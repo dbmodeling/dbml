@@ -254,19 +254,13 @@ pub fn route_edges_internal(
     edges
 }
 
-/// Calcula toda a geometria da cena (posições, grupos, tabelas, arestas ortogonais roteadas).
-#[must_use]
-#[expect(
-    clippy::implicit_hasher,
-    reason = "Concrete HashMap<String, NodeCoordinate> keeps Option::None callers ergonomic without turbofish"
-)]
-pub fn compute_scene_internal(
+/// Posiciona as tabelas: as informadas ficam fixas e as demais são afastadas delas.
+/// Retorna os retângulos ocupados (base para posicionar os enums).
+fn place_tables(
     schema: &Schema,
+    pos: &mut HashMap<String, NodeCoordinate>,
     provided_positions: Option<&HashMap<String, NodeCoordinate>>,
-) -> SceneGeometry {
-    let mut pos = auto_layout_schema(schema);
-    // Tabelas com posição informada ficam fixas; as demais partem do slot do auto-layout e são
-    // afastadas se caírem em cima de um cartão já posicionado (ex.: import em modo append).
+) -> Vec<layout::Rect> {
     let mut fixed: Vec<layout::Rect> = Vec::new();
     if let Some(custom) = provided_positions {
         let mut provided: HashSet<String> = HashSet::new();
@@ -322,9 +316,17 @@ pub fn compute_scene_internal(
             }
         }
     }
+    fixed
+}
 
-    ensure_positions(&mut pos, schema);
-
+/// Posiciona os enums: os informados ficam fixos; os demais vão para uma grade de 4 colunas
+/// abaixo das tabelas, afastados de qualquer cartão já posicionado.
+fn place_enums(
+    schema: &Schema,
+    pos: &mut HashMap<String, NodeCoordinate>,
+    fixed: &mut Vec<layout::Rect>,
+    provided_positions: Option<&HashMap<String, NodeCoordinate>>,
+) -> Vec<EnumVisual> {
     let max_table_bottom = schema
         .tables
         .iter()
@@ -371,7 +373,7 @@ pub fn compute_scene_internal(
             enum_pos.push(None);
         }
     }
-    let placed = layout::place_without_overlap(&fixed, &pending_rects, PLACE_GAP);
+    let placed = layout::place_without_overlap(fixed, &pending_rects, PLACE_GAP);
     for (idx, p) in pending.into_iter().zip(placed) {
         enum_pos[idx] = Some(NodeCoordinate { x: p.x, y: p.y });
     }
@@ -399,7 +401,11 @@ pub fn compute_scene_internal(
             referenced_by,
         });
     }
+    enums
+}
 
+/// Metadados visuais de cada tabela (posição, cor efetiva, grupo e colunas FK).
+fn table_visuals(schema: &Schema, pos: &HashMap<String, NodeCoordinate>) -> Vec<TableVisual> {
     // Colunas que são origem de alguma relação (FK)
     let fks: HashSet<(String, &str)> = schema
         .refs
@@ -441,7 +447,11 @@ pub fn compute_scene_internal(
             fk_columns,
         });
     }
+    tables
+}
 
+/// Molduras de grupo (caixas que envolvem as tabelas do grupo).
+fn group_boxes(schema: &Schema, pos: &HashMap<String, NodeCoordinate>) -> Vec<GroupBox> {
     // Molduras de grupo (caixas que envolvem as tabelas do grupo)
     let mut groups = Vec::new();
     for gr in &schema.groups {
@@ -479,6 +489,31 @@ pub fn compute_scene_internal(
             tables: gr.tables.clone(),
         });
     }
+    groups
+}
+
+/// Calcula toda a geometria da cena (posições, grupos, tabelas, arestas ortogonais roteadas).
+#[must_use]
+#[expect(
+    clippy::implicit_hasher,
+    reason = "Concrete HashMap<String, NodeCoordinate> keeps Option::None callers ergonomic without turbofish"
+)]
+pub fn compute_scene_internal(
+    schema: &Schema,
+    provided_positions: Option<&HashMap<String, NodeCoordinate>>,
+) -> SceneGeometry {
+    let mut pos = auto_layout_schema(schema);
+    // Tabelas com posição informada ficam fixas; as demais partem do slot do auto-layout e são
+    // afastadas se caírem em cima de um cartão já posicionado (ex.: import em modo append).
+    let mut fixed = place_tables(schema, &mut pos, provided_positions);
+
+    ensure_positions(&mut pos, schema);
+
+    let enums = place_enums(schema, &mut pos, &mut fixed, provided_positions);
+
+    let tables = table_visuals(schema, &pos);
+
+    let groups = group_boxes(schema, &pos);
 
     let edges = route_edges_internal(schema, &pos);
 

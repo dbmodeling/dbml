@@ -84,20 +84,44 @@ pub fn compute_minimal_patch(original: &str, updated: &str, line_index: &LineInd
     }
 }
 
+/// Efeitos colaterais de um comando que a UI precisa além do texto (seleção, relayout).
+#[derive(Default)]
+struct PatchMeta {
+    created_table: Option<String>,
+    created_column: Option<(String, String)>,
+    renamed_table: Option<(String, String)>,
+    created_enum: Option<String>,
+    renamed_enum: Option<(String, String)>,
+    should_relayout: bool,
+}
+
 pub(crate) fn apply_command_internal(source: &str, command: Command) -> Result<TextPatch, String> {
     let line_index = LineIndex::new(source);
-    let mut created_table = None;
-    let mut created_column = None;
-    let mut renamed_table = None;
-    let mut created_enum = None;
-    let mut renamed_enum = None;
-    let mut should_relayout = false;
+    let mut meta = PatchMeta::default();
+    let new_source = apply_table_command(source, command, &mut meta)?;
 
-    let new_source = match command {
+    let mut patch = compute_minimal_patch(source, &new_source, &line_index);
+    patch.created_table = meta.created_table;
+    patch.created_column = meta.created_column;
+    patch.renamed_table = meta.renamed_table;
+    patch.created_enum = meta.created_enum;
+    patch.renamed_enum = meta.renamed_enum;
+    patch.should_relayout = meta.should_relayout;
+
+    Ok(patch)
+}
+
+/// Comandos de tabela e coluna; os demais seguem para [`apply_relation_group_command`].
+fn apply_table_command(
+    source: &str,
+    command: Command,
+    meta: &mut PatchMeta,
+) -> Result<String, String> {
+    Ok(match command {
         Command::AddTable { name } => {
             let table_name =
                 name.unwrap_or_else(|| dbml_edit::unique_table_name(source, "new_table"));
-            created_table = Some(table_name.clone());
+            meta.created_table = Some(table_name.clone());
             dbml_edit::add_table(source, &table_name)
         }
         Command::DeleteTable { name } => dbml_edit::delete_table(source, &name),
@@ -106,7 +130,7 @@ pub(crate) fn apply_command_internal(source: &str, command: Command) -> Result<T
         }),
         Command::RenameTable { old_name, new_name } => {
             if old_name != new_name {
-                renamed_table = Some((old_name.clone(), new_name.clone()));
+                meta.renamed_table = Some((old_name.clone(), new_name.clone()));
             }
             dbml_edit::rename_table(source, &old_name, &new_name)
         }
@@ -114,7 +138,7 @@ pub(crate) fn apply_command_internal(source: &str, command: Command) -> Result<T
             let col_name =
                 name.unwrap_or_else(|| dbml_edit::unique_column_name(source, &table, "column"));
             let col_ty = ty.unwrap_or_else(|| "varchar(255)".to_string());
-            created_column = Some((table.clone(), col_name.clone()));
+            meta.created_column = Some((table.clone(), col_name.clone()));
             dbml_edit::add_column_text(source, &table, &col_name, &col_ty)
                 .ok_or_else(|| format!("Table '{table}' not found when adding column"))?
         }
@@ -148,6 +172,18 @@ pub(crate) fn apply_command_internal(source: &str, command: Command) -> Result<T
                 format!("Could not toggle flag '{flag}' on column '{column}' in table '{table}'")
             })?
         }
+        other => return apply_relation_group_command(source, other, meta),
+    })
+}
+
+/// Comandos de relação, grupo e metadados de tabela/coluna; enums e índices seguem para
+/// [`apply_enum_index_command`].
+fn apply_relation_group_command(
+    source: &str,
+    command: Command,
+    meta: &mut PatchMeta,
+) -> Result<String, String> {
+    Ok(match command {
         Command::AddRef {
             from_table,
             from_col: _,
@@ -177,7 +213,7 @@ pub(crate) fn apply_command_internal(source: &str, command: Command) -> Result<T
                 },
             )
             .map_err(|e| e.to_string())?;
-            created_table = Some(resolved_name);
+            meta.created_table = Some(resolved_name);
             patch.apply(source)
         }
         Command::UpdateRef {
@@ -199,17 +235,17 @@ pub(crate) fn apply_command_internal(source: &str, command: Command) -> Result<T
             },
         ),
         Command::GroupTables { name, tables } => {
-            should_relayout = true;
+            meta.should_relayout = true;
             let group_name = name.unwrap_or_else(|| dbml_edit::next_group_name(source));
             let table_refs: Vec<&str> = tables.iter().map(std::string::String::as_str).collect();
             dbml_edit::group_tables(source, &table_refs, &group_name)
         }
         Command::UngroupTable { table } => {
-            should_relayout = true;
+            meta.should_relayout = true;
             dbml_edit::ungroup_table(source, &table)
         }
         Command::UngroupTables { tables } => {
-            should_relayout = true;
+            meta.should_relayout = true;
             tables.iter().fold(source.to_string(), |acc, t| {
                 dbml_edit::ungroup_table(&acc, t)
             })
@@ -229,15 +265,26 @@ pub(crate) fn apply_command_internal(source: &str, command: Command) -> Result<T
             note,
         } => dbml_edit::set_column_note(source, &table, &column, note.as_deref())
             .ok_or_else(|| format!("Column '{column}' not found in table '{table}'"))?,
+        other => return apply_enum_index_command(source, other, meta),
+    })
+}
+
+/// Comandos de enum e de índice.
+fn apply_enum_index_command(
+    source: &str,
+    command: Command,
+    meta: &mut PatchMeta,
+) -> Result<String, String> {
+    Ok(match command {
         Command::AddEnum { name } => {
             let enum_name = name.unwrap_or_else(|| dbml_edit::unique_enum_name(source, "new_enum"));
-            created_enum = Some(enum_name.clone());
+            meta.created_enum = Some(enum_name.clone());
             dbml_edit::add_enum(source, &enum_name)
         }
         Command::DeleteEnum { name } => dbml_edit::delete_enum(source, &name),
         Command::RenameEnum { old_name, new_name } => {
             if old_name != new_name {
-                renamed_enum = Some((old_name.clone(), new_name.clone()));
+                meta.renamed_enum = Some((old_name.clone(), new_name.clone()));
             }
             dbml_edit::rename_enum(source, &old_name, &new_name)
         }
@@ -286,15 +333,6 @@ pub(crate) fn apply_command_internal(source: &str, command: Command) -> Result<T
             dbml_edit::delete_index(source, &table, index_idx)
                 .ok_or_else(|| format!("Index #{index_idx} not found in table '{table}'"))?
         }
-    };
-
-    let mut patch = compute_minimal_patch(source, &new_source, &line_index);
-    patch.created_table = created_table;
-    patch.created_column = created_column;
-    patch.renamed_table = renamed_table;
-    patch.created_enum = created_enum;
-    patch.renamed_enum = renamed_enum;
-    patch.should_relayout = should_relayout;
-
-    Ok(patch)
+        other => return Err(format!("Unhandled command: {other:?}")),
+    })
 }
