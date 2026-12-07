@@ -16,46 +16,9 @@ impl AcpBridge {
                 state,
                 session_id,
                 agent_name,
-            } => {
-                self.state = state;
-                self.session_id = session_id;
-                self.agent_name = agent_name;
-                if state == ConnectionState::Disconnected {
-                    self.pending_permissions.clear();
-                }
-                if state == ConnectionState::Ready {
-                    self.install_progress = None;
-                    if let Some(id) = &self.active_agent_id {
-                        acp_client::mark_agent_installed(id);
-                    }
-                } else if state == ConnectionState::Disconnected {
-                    self.install_progress = None;
-                }
-            }
-            AgentEvent::TextDelta { text } => {
-                if let Some(last) = self.messages.last_mut()
-                    && last.role == ChatRole::Assistant
-                {
-                    last.text.push_str(&text);
-                } else {
-                    self.push_entry(ChatEntry {
-                        role: ChatRole::Assistant,
-                        text,
-                    });
-                }
-            }
-            AgentEvent::ThoughtDelta { text } => {
-                if let Some(last) = self.messages.last_mut()
-                    && last.role == ChatRole::Thought
-                {
-                    last.text.push_str(&text);
-                } else {
-                    self.push_entry(ChatEntry {
-                        role: ChatRole::Thought,
-                        text,
-                    });
-                }
-            }
+            } => self.apply_state_changed(state, session_id, agent_name),
+            AgentEvent::TextDelta { text } => self.append_delta(ChatRole::Assistant, text),
+            AgentEvent::ThoughtDelta { text } => self.append_delta(ChatRole::Thought, text),
             AgentEvent::ToolCallUpdated {
                 tool_call_id,
                 title,
@@ -117,21 +80,53 @@ impl AcpBridge {
             AgentEvent::InstallProgress(progress) => {
                 self.install_progress = Some(progress);
             }
-            AgentEvent::Error { message } => {
-                if self.state == ConnectionState::Connecting
-                    && let Some(id) = &self.active_agent_id
-                {
-                    acp_client::unmark_agent_installed(id);
-                }
-                self.install_progress = None;
-                let clean = format_acp_error(&message);
-                self.last_error = Some(clean.clone());
-                self.push_entry(ChatEntry {
-                    role: ChatRole::Error,
-                    text: clean,
-                });
+            AgentEvent::Error { message } => self.apply_error(message),
+        }
+    }
+
+    fn apply_state_changed(
+        &mut self,
+        state: ConnectionState,
+        session_id: Option<String>,
+        agent_name: Option<String>,
+    ) {
+        self.state = state;
+        self.session_id = session_id;
+        self.agent_name = agent_name;
+        if state == ConnectionState::Disconnected {
+            self.pending_permissions.clear();
+            self.install_progress = None;
+        } else if state == ConnectionState::Ready {
+            self.install_progress = None;
+            if let Some(id) = &self.active_agent_id {
+                acp_client::mark_agent_installed(id);
             }
         }
+    }
+
+    fn append_delta(&mut self, role: ChatRole, text: String) {
+        if let Some(last) = self.messages.last_mut()
+            && last.role == role
+        {
+            last.text.push_str(&text);
+        } else {
+            self.push_entry(ChatEntry { role, text });
+        }
+    }
+
+    fn apply_error(&mut self, message: String) {
+        if self.state == ConnectionState::Connecting
+            && let Some(id) = &self.active_agent_id
+        {
+            acp_client::unmark_agent_installed(id);
+        }
+        self.install_progress = None;
+        let clean = format_acp_error(&message);
+        self.last_error = Some(clean.clone());
+        self.push_entry(ChatEntry {
+            role: ChatRole::Error,
+            text: clean,
+        });
     }
 
     pub(super) fn push_entry(&mut self, entry: ChatEntry) {
