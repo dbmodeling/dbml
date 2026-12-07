@@ -64,3 +64,9 @@ pub const GIT_BASE_ERR_UNTRACKED: &str = "untracked";
 pub const GIT_BASE_ERR_NOT_UTF8: &str = "not_utf8";
 /// Qualquer outra falha (arquivo ativo mudou, tarefa interrompida).
 pub const GIT_BASE_ERR_OTHER: &str = "other";
+
+/// Tipo de mensagem WebSocket enviada pelo servidor para eventos do agente ACP.
+pub const WS_MSG_ACP_EVENT: &str = "acp_event";
+/// Mensagem de erro quando ACP é bloqueado em modo `--public-demo`.
+pub const ACP_PUBLIC_DEMO_DISABLED: &str =
+    "ACP agents are disabled in --public-demo mode for security.";

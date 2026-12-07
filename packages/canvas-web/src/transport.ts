@@ -3,6 +3,7 @@
  * com a Webview do VS Code e com o servidor Axum CLI via WebSocket.
  */
 
+import type { AgentCommand, AgentEvent } from './acp-protocol';
 import { GIT_BASE_ERROR, TRANSPORT_COMMAND, TRANSPORT_ERROR, TRANSPORT_EVENT } from './constants';
 import {
   HostTransport,
@@ -93,6 +94,7 @@ export class VsCodeTransport implements HostTransport {
   ) => void;
   private externalChangeCallback?: (newSource: string, documentId?: string) => void;
   private errorCallback?: (diagnostics: Diagnostic[]) => void;
+  private acpEventCallback?: (event: AgentEvent) => void;
   private pendingIntrospect = new Map<
     number,
     { resolve: (r: IntrospectResult) => void; reject: (e: Error) => void }
@@ -121,6 +123,11 @@ export class VsCodeTransport implements HostTransport {
       const message = event.data;
       if (!message) return;
       switch (message.type) {
+        case TRANSPORT_EVENT.ACP_EVENT:
+          if (this.acpEventCallback && message.payload) {
+            this.acpEventCallback(message.payload as AgentEvent);
+          }
+          break;
         case 'result': {
           this.version.adopt(message.version);
           const p = this.pending.get(message.id);
@@ -338,6 +345,14 @@ export class VsCodeTransport implements HostTransport {
   public onError(callback: (diagnostics: Diagnostic[]) => void): void {
     this.errorCallback = callback;
   }
+
+  public sendAcpCommand(command: AgentCommand): void {
+    this.vscode.postMessage({ command: TRANSPORT_COMMAND.ACP_COMMAND, payload: command });
+  }
+
+  public onAcpEvent(callback: (event: AgentEvent) => void): void {
+    this.acpEventCallback = callback;
+  }
 }
 
 export const RECONNECT_BASE_MS = 1000;
@@ -378,6 +393,7 @@ export class WebSocketTransport implements HostTransport {
   private requestSeq = 0;
   private pendingGitBase = new Map<number, GitBaseWaiter>();
   private pending = new Map<number, { resolve: () => void; reject: (e: Error) => void }>();
+  private acpEventCallback?: (event: AgentEvent) => void;
   private request(type: string, payload: unknown): Promise<void> {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Disconnected; reconnect and save again'));
     const id = ++this.requestSeq;
@@ -515,6 +531,8 @@ export class WebSocketTransport implements HostTransport {
             if (this.externalChangeCallback) {
               this.externalChangeCallback(msg.source, msg.documentId);
             }
+          } else if (msg.type === TRANSPORT_EVENT.ACP_EVENT && msg.payload) {
+            this.acpEventCallback?.(msg.payload as AgentEvent);
           }
         } catch (e) {
           console.error('Erro ao processar mensagem WebSocket:', e);
@@ -665,5 +683,14 @@ export class WebSocketTransport implements HostTransport {
 
   public onFileChangedExternally(callback: (newSource: string, documentId?: string) => void): void {
     this.externalChangeCallback = callback;
+  }
+
+  public sendAcpCommand(command: AgentCommand): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ type: TRANSPORT_COMMAND.ACP_COMMAND, payload: command }));
+  }
+
+  public onAcpEvent(callback: (event: AgentEvent) => void): void {
+    this.acpEventCallback = callback;
   }
 }

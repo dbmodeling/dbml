@@ -4,6 +4,8 @@
 //! (Arquivos / Esquema / Problemas) · editor · canvas · inspector · barra de status.
 //! Todas as ações passam por `actions::catalog`.
 
+mod acp_markdown;
+mod agent_panel;
 mod connect_dialog;
 pub(crate) mod guide_ui;
 mod panels;
@@ -229,6 +231,27 @@ pub struct Shell {
     update_observer: Option<Task<()>>,
     /// some com "Atualizado" depois de 4 s
     update_dismiss: Option<Task<()>>,
+    /// painel lateral do agente ACP aberto
+    agent_open: bool,
+    /// menu dropdown `+` de External Agents aberto
+    acp_menu_open: bool,
+    /// drawer de sessões salvas aberto
+    acp_sessions_open: bool,
+    /// seção de configuração manual (`+ Add More Agents`) expandida
+    acp_config_open: bool,
+    /// comando/args/label do agente ACP (persistidos em `settings.txt`)
+    acp_command: String,
+    acp_args: String,
+    acp_label: String,
+    /// estado e canais do cliente ACP
+    acp_bridge: crate::acp_bridge::AcpBridge,
+    acp_prompt_input: Option<Entity<InputState>>,
+    acp_cmd_input: Option<Entity<InputState>>,
+    acp_args_input: Option<Entity<InputState>>,
+    /// seletor pesquisável aberto no composer ACP (`"__mode__"` ou `config_option.id`)
+    acp_open_picker: Option<String>,
+    acp_picker_search: Option<Entity<InputState>>,
+    acp_poll_task: Option<Task<()>>,
 }
 
 impl Focusable for Shell {
@@ -729,6 +752,20 @@ impl Shell {
             updates: crate::auto_update::Controller::start(auto_update),
             update_observer: None,
             update_dismiss: None,
+            agent_open: false,
+            acp_menu_open: false,
+            acp_sessions_open: false,
+            acp_config_open: false,
+            acp_command: prefs.acp_command,
+            acp_args: prefs.acp_args,
+            acp_label: prefs.acp_label,
+            acp_bridge: crate::acp_bridge::AcpBridge::default(),
+            acp_prompt_input: None,
+            acp_cmd_input: None,
+            acp_args_input: None,
+            acp_open_picker: None,
+            acp_picker_search: None,
+            acp_poll_task: None,
         };
         this.update_observer = Some(this.spawn_update_observer(window, cx));
         this.disk_watcher = Some(Self::spawn_disk_watcher(window, cx));
@@ -4116,6 +4153,9 @@ impl Shell {
             onboarding_done: self.onboarding_done,
             last_seen_version: self.last_seen_version.clone(),
             auto_update: self.auto_update,
+            acp_command: self.acp_command.clone(),
+            acp_args: self.acp_args.clone(),
+            acp_label: self.acp_label.clone(),
         });
     }
 
@@ -4486,6 +4526,7 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         FilterExplorer => filter_explorer,
         ToggleSidebar => toggle_sidebar,
         ToggleInspector => toggle_inspector,
+        ToggleAgentPanel => toggle_agent_panel,
         ToggleLegend => toggle_legend,
         ToggleMinimap => toggle_minimap,
         FitView => fit,
@@ -4617,6 +4658,11 @@ impl Render for Shell {
         }
         let sidebar = self.sidebar(&g, window, cx);
         let inspector = self.inspector(&g, window, cx);
+        let agent_panel = if self.agent_open {
+            Some(self.render_agent_panel(&g, window, cx))
+        } else {
+            None
+        };
         let editor = self.editor_panel(&g, cx);
         let origin = self
             .doc()
@@ -4757,6 +4803,7 @@ impl Render for Shell {
                         )),
                 )
             })
+            .children(agent_panel)
             .into_any_element();
         div()
             .id("shell")
@@ -4818,6 +4865,7 @@ impl Render for Shell {
             .on_action(cx.listener(Self::filter_explorer))
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(Self::toggle_inspector))
+            .on_action(cx.listener(Self::toggle_agent_panel))
             .on_action(cx.listener(Self::toggle_legend))
             .on_action(cx.listener(Self::toggle_minimap))
             .on_action(cx.listener(Self::fit))

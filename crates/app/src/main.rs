@@ -9,6 +9,7 @@
 
 //! DB Modeling: visual database modeling with DBML ↔ canvas.
 
+mod acp_bridge;
 mod actions;
 mod auto_update;
 mod canvas;

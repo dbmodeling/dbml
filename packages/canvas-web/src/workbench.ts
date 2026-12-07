@@ -5,6 +5,7 @@
  */
 
 import {
+  ACP_PANEL_ID,
   CONNECT_DIALOG,
   CONNECT_NETWORK_ROW_IDS,
   DIFF_ACT,
@@ -69,6 +70,7 @@ import { iconSvg, IconName } from './icons';
 import { ActionId, COLUMN_PRESET_ACTIONS, GROUP_EXPORT_CODE, GROUP_EXPORT_IMAGE, catalog } from './actions';
 import { MINIMAP_H, MINIMAP_PAD, MINIMAP_W, MinimapTransform, computeMinimapTransform, panForMapPoint, worldToMap } from './minimap';
 import { Language, connectionHint, diagnosticMessage, isTlsCertError, setLanguage, systemLanguage, t, t as translate } from './i18n';
+import { AgentPanelController } from './agent-panel';
 import { WORKBENCH_CSS } from './workbench-css';
 import { tokenizeLine, tableLineRange } from './dbml-highlight';
 import { curvedEdge, edgeDrawing } from './edge-path';
@@ -151,7 +153,7 @@ const ACTION_ICON: Partial<Record<ActionId, IconName>> = {
 const MAIN_MENU: ReadonlyArray<readonly [string, IconName, ActionId[]]> = [
   ['Arquivo', 'File', ['NewFile', 'SaveFile', 'ExportDbml', 'ImportSqlDdl', 'ConnectDatabase']],
   ['Editar', 'Pencil', ['Undo', 'Redo', 'FormatDocument']],
-  ['Exibir', 'PanelsTopLeft', ['ShowFiles', 'ShowSchema', 'ShowProblems', 'ToggleDiff', 'ToggleTheme', 'ToggleEditor', 'ToggleSidebar', 'ToggleInspector', 'ToggleLegend']],
+  ['Exibir', 'PanelsTopLeft', ['ShowFiles', 'ShowSchema', 'ShowProblems', 'ToggleDiff', 'ToggleTheme', 'ToggleEditor', 'ToggleSidebar', 'ToggleInspector', 'ToggleAgentPanel', 'ToggleLegend']],
   ['Canvas', 'Frame', ['ToolSelect', 'ToolHand', 'FitView', 'Relayout', 'ZoomIn', 'ZoomOut', 'Deselect']],
   ['Tabelas', 'Table2', ['NewTable', 'NewEnum', 'DeleteSelection', 'RenameSelected', 'GroupSelection', 'UngroupSelection']],
 ];
@@ -347,6 +349,7 @@ export class Workbench {
   private resizeObserver: ResizeObserver | null = null;
 
   private els: Record<string, HTMLElement> = {};
+  private acpPanel: AgentPanelController;
 
   constructor(root: HTMLElement, transport: HostTransport, wasm?: WasmApi, options?: { autoGuide?: boolean }) {
     setLanguage(this.prefs.lang);
@@ -356,8 +359,27 @@ export class Workbench {
     const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
     this.autoGuide = options?.autoGuide ?? !isJsdom;
     this.guideState = this.loadLocalGuideState();
+    this.acpPanel = new AgentPanelController({
+      sendCommand: (cmd) => this.transport.sendAcpCommand?.(cmd),
+      getSchemaContext: () => ({
+        dbmlPath: this.title || undefined,
+        selectedTable: this.selection[0] || undefined,
+        diagnostics: this.diags.map((d) => ({
+          severity: d.severity,
+          message: d.message,
+          line: d.line,
+        })),
+      }),
+      onClose: () => this.renderRails(),
+    });
     this.build();
     this.bind();
+    if (this.els[ACP_PANEL_ID]) {
+      this.acpPanel.mount(this.els[ACP_PANEL_ID]);
+    }
+    transport.onAcpEvent?.((ev) => {
+      if (!this.destroyed) this.acpPanel.handleEvent(ev);
+    });
     transport.onDocumentUpdated((src, layout, meta) => { if (!this.destroyed) this.setDocument(src, layout, meta); });
     // edição fora do app (outro editor, git checkout): a CLI avisa via `external_change`
     transport.onFileChangedExternally?.((src, documentId) => {
@@ -422,6 +444,7 @@ export class Workbench {
         </div>
         <button type="button" class="panel-resize" data-resize="right"></button>
         <div class="inspector ui" id="inspector" data-tour="inspector" role="region" aria-label="${t('Inspetor')}"></div>
+        <div class="ui" id="${ACP_PANEL_ID}" role="region" aria-label="ACP Agent" style="display:none"></div>
       </div>
       <div class="status ui" id="status"></div>
       <div class="toast" id="toast" role="status"></div>
@@ -429,7 +452,7 @@ export class Workbench {
     this.root.appendChild(this.wb);
     for (const id of [
       'titlebar', 'rail-left', 'sidebar', 'editor', 'surface', 'world', 'marquee', 'empty', 'tools', 'zoomi',
-      'minimap', 'legend', 'inspector', 'status', 'toast', 'live', 'code', 'ed-head', 'ebd', 'ebd-in',
+      'minimap', 'legend', 'inspector', ACP_PANEL_ID, 'status', 'toast', 'live', 'code', 'ed-head', 'ebd', 'ebd-in',
     ]) {
       this.els[id] = this.wb.querySelector('#' + id) as HTMLElement;
     }
@@ -1801,6 +1824,7 @@ export class Workbench {
       ${rb('ToggleDiff', 'GitCompare', 'Comparar com o git HEAD · D', this.diff.status !== 'off')}
       ${rb('ConnectDatabase', 'Database', 'Conectar ao banco')}
       ${rb('ImportSqlDdl', 'FileInput', 'Importar SQL DDL')}
+      ${rb('ToggleAgentPanel', 'WandSparkles', 'Agente ACP · Ctrl+Shift+A', this.acpPanel.open)}
       <div class="grow"></div>
       ${rb('menu:appearance', 'Palette', 'Aparência')}
       ${rb('ShowShortcuts', 'Keyboard', 'Atalhos de teclado · Ctrl+/')}
@@ -2656,6 +2680,10 @@ export class Workbench {
         void this.transport.exportFile?.(this.title || 'schema.dbml', this.source, false);
         return;
       case 'ToggleInspector': this.prefs.inspector = !this.prefs.inspector; break;
+      case 'ToggleAgentPanel':
+        this.acpPanel.toggle();
+        this.renderRails();
+        return;
       case 'ToggleLegend': this.prefs.legend = !this.prefs.legend; break;
       case 'ToggleMinimap': this.prefs.minimap = !this.prefs.minimap; break;
       case 'FitView': this.glide(() => this.fit()); return;

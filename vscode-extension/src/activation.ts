@@ -2,6 +2,8 @@ import * as vscode from 'vscode';
 import { DbmlCustomEditorProvider } from './customEditor.js';
 import { syncDefaultEditor } from './editorAssociation.js';
 import { byPath, displayPath, findDbmlFiles } from './workspaceFiles.js';
+import type { AcpHost } from './acpHost.js';
+import { webAcpHost } from './acpHost.web.js';
 import type { CliHost } from './cliHost.js';
 
 /** Árvore de arquivos `.dbml` do workspace exibida na Activity Bar. */
@@ -79,11 +81,15 @@ async function newFile(): Promise<void> {
   await openInCanvas(target);
 }
 
-/** Ativação comum aos hosts Node e web; só o `CliHost` muda. */
-export function activateExtension(context: vscode.ExtensionContext, cli: CliHost): void {
+/** Ativação comum aos hosts Node e web; só `CliHost` e `AcpHost` mudam. */
+export function activateExtension(
+  context: vscode.ExtensionContext,
+  cli: CliHost,
+  acp: AcpHost = webAcpHost
+): void {
   const diagnostics = vscode.languages.createDiagnosticCollection('dbml');
   context.subscriptions.push(diagnostics);
-  context.subscriptions.push(DbmlCustomEditorProvider.register(context, diagnostics, cli));
+  context.subscriptions.push(DbmlCustomEditorProvider.register(context, diagnostics, cli, acp));
 
   // `dbmodeling.defaultEditor` → workbench.editorAssociations (o editor customizado tem priority "option")
   void syncDefaultEditor();

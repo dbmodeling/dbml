@@ -112,6 +112,7 @@ export const TRANSPORT_EVENT = {
   EXTERNAL_CHANGE: 'external_change',
   WORKSPACE_FILES: 'workspace_files',
   GIT_BASE_RESULT: 'git_base_result',
+  ACP_EVENT: 'acp_event',
 } as const;
 
 export const TRANSPORT_COMMAND = {
@@ -120,7 +121,21 @@ export const TRANSPORT_COMMAND = {
   SAVE_LAYOUT: 'save_layout',
   SAVE_GUIDE_STATE: 'save_guide_state',
   GIT_BASE: 'git_base',
+  ACP_COMMAND: 'acp_command',
 } as const;
+
+/** Constantes do painel ACP (Agent Client Protocol) no workbench web. */
+export const ACP_PANEL_ID = 'acp-panel';
+export const ACP_STORAGE_KEY = 'dbmodeling.acp.profile';
+export const ACP_SESSIONS_STORAGE_KEY = 'dbmodeling.acp.sessions';
+export const ACP_MAX_SAVED_SESSIONS = 50;
+export const ACP_MAX_MESSAGES = 200;
+export const ACP_PANEL_WIDTH_PX = 340;
+export const ACP_QUICK_PROMPTS = [
+  'Review this schema for missing indexes and foreign keys',
+  'Add created_at and updated_at timestamps to all tables',
+  'Suggest normalization improvements for this schema',
+] as const;
 
 /** Códigos de erro de `git_base_result` (CLI `dbml run` e extensão VS Code usam os mesmos). */
 export const GIT_BASE_ERROR = {

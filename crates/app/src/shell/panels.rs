@@ -814,6 +814,14 @@ impl Shell {
                 false,
                 0,
             ))
+            .child(item(
+                crate::constants::ID_ACP_RAIL_BTN,
+                IconName::WandSparkles,
+                crate::i18n::t("Agente ACP"),
+                Box::new(ToggleAgentPanel),
+                self.agent_open,
+                0,
+            ))
             .child(div().flex_1())
             .child(self.appearance_popover(g, cx))
             .child(item(
