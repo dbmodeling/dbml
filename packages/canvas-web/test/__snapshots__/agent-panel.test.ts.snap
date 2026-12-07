@@ -1,0 +1,1035 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`AgentPanelController (caracterização) > carrega perfil e sessões persistidos 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">ACP Agent</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg><span style="font-size:10px;color:var(--text-faint);">2</span></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      
+      
+      <div style="padding:10px;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--text);">Custom ACP Agent</div>
+          <input data-acp-cmd="" type="text" value="c" placeholder="e.g. agy, claude-code-acp, gemini" style="width:100%;padding:5px 8px;border-radius:6px;border:1px solid var(--edge);background:var(--bg);color:var(--text);font-size:12px;">
+          <input data-acp-args="" type="text" value="x y" placeholder="Arguments (optional)" style="width:100%;padding:5px 8px;border-radius:6px;border:1px solid var(--edge);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;justify-content:flex-end;">
+            <button data-acp-act="save-connect" class="btn primary" style="font-size:11px;padding:4px 10px;">Connect</button>
+          </div>
+        </div>
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        
+        
+        
+        
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" disabled="" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              
+              
+            </div>
+            <button data-acp-act="send" class="btn primary" disabled="" style="font-size:11px;padding:4px 9px;">Send</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > busy 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--accent);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Hello &lt;b&gt;world&lt;/b&gt;second</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg><span style="font-size:10px;color:var(--text-faint);">1</span></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          <button data-acp-act="disconnect" class="btn" style="font-size:11px;padding:2px 6px;">Stop</button>
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      
+      
+      
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        
+        
+        <div style="padding:8px 10px;border-radius:8px;background:var(--hover);font-size:12px;color:var(--text);white-space:pre-wrap;word-break:break-word;">Hello &lt;b&gt;world&lt;/b&gt;second</div><div style="padding:4px 8px;border-left:1px solid var(--edge);font-size:12px;color:var(--text-faint);white-space:pre-wrap;word-break:break-word;">thinking &lt;i&gt;</div><div style="padding:2px;font-size:12px;line-height:1.55;color:var(--text);display:flex;flex-direction:column;gap:4px;word-break:break-word;"><div style="padding-top:6px;font-size:13px;font-weight:600;color:var(--text);">Title &lt;script&gt;alert(1)&lt;/script&gt;</div><div style="height:4px;"></div><div style="display:flex;align-items:flex-start;gap:6px;padding-left:4px;"><span style="width:4px;height:4px;border-radius:999px;background:var(--text-faint);margin-top:7px;flex:0 0 auto;"></span><div style="flex:1 1 auto;min-width:0;">item <strong style="font-weight:600;color:var(--text);">bold</strong> and <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">code</code> and <em>em</em></div></div><div style="display:flex;align-items:flex-start;gap:6px;padding-left:4px;"><span style="width:4px;height:4px;border-radius:999px;background:var(--text-faint);margin-top:7px;flex:0 0 auto;"></span><div style="flex:1 1 auto;min-width:0;"><span style="color:var(--accent);text-decoration:underline;">link</span>) "quoted" &amp; more</div></div><hr style="border:none;border-top:1px solid var(--edge-soft);margin:6px 0;"><pre style="margin:4px 0;padding:8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);font-family:var(--font-mono);font-size:11px;overflow-x:auto;white-space:pre-wrap;">&lt;img src=x onerror=alert(1)&gt;</pre><div>plain &lt;a href="x"&gt;a&lt;/a&gt;</div><pre style="margin:4px 0;padding:8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);font-family:var(--font-mono);font-size:11px;overflow-x:auto;white-space:pre-wrap;">unterminated "code"</pre></div><div style="padding:5px 8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;">
+            <span style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">edit &lt;file&gt;</span>
+            <span style="color:var(--text-faint);flex:0 0 auto;">running</span>
+          </div><div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--danger);">Could not start agent</div>
+          <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">bad <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">thing</code> &lt;x&gt;</div>
+          <div style="display:flex;gap:6px;padding-top:2px;">
+            <button data-acp-act="toggle-menu" class="btn" style="font-size:11px;padding:3px 8px;">Choose another agent</button>
+          </div>
+        </div>
+        
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              <button data-acp-open-picker="__mode__" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);">Code ▾</button>
+              <button data-acp-open-picker="model" title="Model" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Model &lt;Two&gt; ▾</button>
+            </div>
+            <button data-acp-act="cancel" class="btn" style="font-size:11px;padding:4px 9px;">Cancel</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > commands 1`] = `
+[
+  {
+    "type": "listAgents",
+  },
+  {
+    "profile": {
+      "args": [
+        "--acp",
+        "-v",
+      ],
+      "command": "my-agent",
+      "label": "",
+    },
+    "type": "connect",
+  },
+  {
+    "context": {
+      "dbmlPath": "schema.dbml",
+      "selectedTable": "users",
+    },
+    "text": "Hello <b>world</b>second",
+    "type": "sendPrompt",
+  },
+  {
+    "modeId": "code",
+    "type": "setMode",
+  },
+  {
+    "configId": "model",
+    "type": "setConfigOption",
+    "value": "m2",
+  },
+  {
+    "decision": {
+      "optionId": "o1",
+      "outcome": "selected",
+    },
+    "requestId": "r"1",
+    "type": "resolvePermission",
+  },
+  {
+    "decision": {
+      "outcome": "cancelled",
+    },
+    "requestId": "r2",
+    "type": "resolvePermission",
+  },
+  {
+    "type": "cancelTurn",
+  },
+  {
+    "type": "disconnect",
+  },
+]
+`;
+
+exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > config 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">ACP Agent</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      
+      
+      <div style="padding:10px;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--text);">Custom ACP Agent</div>
+          <input data-acp-cmd="" type="text" value="" placeholder="e.g. agy, claude-code-acp, gemini" style="width:100%;padding:5px 8px;border-radius:6px;border:1px solid var(--edge);background:var(--bg);color:var(--text);font-size:12px;">
+          <input data-acp-args="" type="text" value="" placeholder="Arguments (optional)" style="width:100%;padding:5px 8px;border-radius:6px;border:1px solid var(--edge);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;justify-content:flex-end;">
+            <button data-acp-act="save-connect" class="btn primary" style="font-size:11px;padding:4px 10px;">Connect</button>
+          </div>
+        </div>
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        
+        
+        
+        
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" disabled="" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              
+              
+            </div>
+            <button data-acp-act="send" class="btn primary" disabled="" style="font-size:11px;padding:4px 9px;">Send</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > connected-empty 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--ok);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">New My Agent Thread</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg><span style="font-size:10px;color:var(--text-faint);">1</span></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          <button data-acp-act="disconnect" class="btn" style="font-size:11px;padding:2px 6px;">Stop</button>
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      
+      
+      
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        
+        <div style="padding-top:14px;display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:13px;font-weight:600;color:var(--text);">My Agent</div>
+            <div style="font-size:12px;color:var(--text-muted);line-height:1.4;">Edits apply directly to your DBML buffer with full undo support.</div>
+            <button data-acp-quick="0" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid var(--edge-soft);background:var(--sidebar);color:var(--text-muted);font-size:12px;cursor:pointer;">Review this schema for missing indexes and foreign keys</button><button data-acp-quick="1" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid var(--edge-soft);background:var(--sidebar);color:var(--text-muted);font-size:12px;cursor:pointer;">Add created_at and updated_at timestamps to all tables</button><button data-acp-quick="2" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid var(--edge-soft);background:var(--sidebar);color:var(--text-muted);font-size:12px;cursor:pointer;">Suggest normalization improvements for this schema</button>
+          </div>
+        
+        
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              <button data-acp-open-picker="__mode__" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);">Ask ▾</button>
+              <button data-acp-open-picker="model" title="Model" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Model One ▾</button>
+            </div>
+            <button data-acp-act="send" class="btn primary" style="font-size:11px;padding:4px 9px;">Send</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > mode-picker 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--ok);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Hello &lt;b&gt;world&lt;/b&gt;second</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg><span style="font-size:10px;color:var(--text-faint);">1</span></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          <button data-acp-act="disconnect" class="btn" style="font-size:11px;padding:2px 6px;">Stop</button>
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      
+      
+      
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        
+        
+        <div style="padding:8px 10px;border-radius:8px;background:var(--hover);font-size:12px;color:var(--text);white-space:pre-wrap;word-break:break-word;">Hello &lt;b&gt;world&lt;/b&gt;second</div><div style="padding:4px 8px;border-left:1px solid var(--edge);font-size:12px;color:var(--text-faint);white-space:pre-wrap;word-break:break-word;">thinking &lt;i&gt;</div><div style="padding:2px;font-size:12px;line-height:1.55;color:var(--text);display:flex;flex-direction:column;gap:4px;word-break:break-word;"><div style="padding-top:6px;font-size:13px;font-weight:600;color:var(--text);">Title &lt;script&gt;alert(1)&lt;/script&gt;</div><div style="height:4px;"></div><div style="display:flex;align-items:flex-start;gap:6px;padding-left:4px;"><span style="width:4px;height:4px;border-radius:999px;background:var(--text-faint);margin-top:7px;flex:0 0 auto;"></span><div style="flex:1 1 auto;min-width:0;">item <strong style="font-weight:600;color:var(--text);">bold</strong> and <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">code</code> and <em>em</em></div></div><div style="display:flex;align-items:flex-start;gap:6px;padding-left:4px;"><span style="width:4px;height:4px;border-radius:999px;background:var(--text-faint);margin-top:7px;flex:0 0 auto;"></span><div style="flex:1 1 auto;min-width:0;"><span style="color:var(--accent);text-decoration:underline;">link</span>) "quoted" &amp; more</div></div><hr style="border:none;border-top:1px solid var(--edge-soft);margin:6px 0;"><pre style="margin:4px 0;padding:8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);font-family:var(--font-mono);font-size:11px;overflow-x:auto;white-space:pre-wrap;">&lt;img src=x onerror=alert(1)&gt;</pre><div>plain &lt;a href="x"&gt;a&lt;/a&gt;</div><pre style="margin:4px 0;padding:8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);font-family:var(--font-mono);font-size:11px;overflow-x:auto;white-space:pre-wrap;">unterminated "code"</pre></div><div style="padding:5px 8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;">
+            <span style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">edit &lt;file&gt;</span>
+            <span style="color:var(--text-faint);flex:0 0 auto;">running</span>
+          </div><div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--danger);">Could not start agent</div>
+          <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">bad <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">thing</code> &lt;x&gt;</div>
+          <div style="display:flex;gap:6px;padding-top:2px;">
+            <button data-acp-act="toggle-menu" class="btn" style="font-size:11px;padding:3px 8px;">Choose another agent</button>
+          </div>
+        </div>
+        <div style="padding:9px;border:1px solid var(--accent);border-radius:8px;background:var(--sidebar);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--text);">Permission required: Write &lt;file&gt;</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <button data-acp-perm="r&quot;1" data-acp-opt="o1" class="btn primary" style="font-size:11px;padding:3px 8px;">Allow</button>
+            <button data-acp-perm="r&quot;1" data-acp-deny="1" class="btn" style="font-size:11px;padding:3px 8px;">Deny</button>
+          </div>
+        </div>
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        <div style="margin-bottom:6px;padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span style="font-size:11px;font-weight:600;color:var(--text-muted);">Select Mode</span>
+              <button data-acp-close-picker="" class="ib sm"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+            </div>
+            <input data-acp-picker-search="" type="text" value="" placeholder="Search…" style="width:100%;padding:5px 7px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+            <div style="max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;"><button data-acp-pick-val="ask" style="width:100%;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:var(--hover);color:var(--text);font-weight:600;">
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Ask</span>
+                        <span style="width:6px;height:6px;border-radius:999px;background:var(--accent);flex:0 0 auto;"></span>
+                      </button><button data-acp-pick-val="code" style="width:100%;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Code</span>
+                        
+                      </button></div>
+          </div>
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              <button data-acp-open-picker="__mode__" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);">Ask ▾</button>
+              <button data-acp-open-picker="model" title="Model" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Model One ▾</button>
+            </div>
+            <button data-acp-act="send" class="btn primary" style="font-size:11px;padding:4px 9px;">Send</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > mode-picker-filtered 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--ok);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Hello &lt;b&gt;world&lt;/b&gt;second</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg><span style="font-size:10px;color:var(--text-faint);">1</span></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          <button data-acp-act="disconnect" class="btn" style="font-size:11px;padding:2px 6px;">Stop</button>
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      
+      
+      
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        
+        
+        <div style="padding:8px 10px;border-radius:8px;background:var(--hover);font-size:12px;color:var(--text);white-space:pre-wrap;word-break:break-word;">Hello &lt;b&gt;world&lt;/b&gt;second</div><div style="padding:4px 8px;border-left:1px solid var(--edge);font-size:12px;color:var(--text-faint);white-space:pre-wrap;word-break:break-word;">thinking &lt;i&gt;</div><div style="padding:2px;font-size:12px;line-height:1.55;color:var(--text);display:flex;flex-direction:column;gap:4px;word-break:break-word;"><div style="padding-top:6px;font-size:13px;font-weight:600;color:var(--text);">Title &lt;script&gt;alert(1)&lt;/script&gt;</div><div style="height:4px;"></div><div style="display:flex;align-items:flex-start;gap:6px;padding-left:4px;"><span style="width:4px;height:4px;border-radius:999px;background:var(--text-faint);margin-top:7px;flex:0 0 auto;"></span><div style="flex:1 1 auto;min-width:0;">item <strong style="font-weight:600;color:var(--text);">bold</strong> and <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">code</code> and <em>em</em></div></div><div style="display:flex;align-items:flex-start;gap:6px;padding-left:4px;"><span style="width:4px;height:4px;border-radius:999px;background:var(--text-faint);margin-top:7px;flex:0 0 auto;"></span><div style="flex:1 1 auto;min-width:0;"><span style="color:var(--accent);text-decoration:underline;">link</span>) "quoted" &amp; more</div></div><hr style="border:none;border-top:1px solid var(--edge-soft);margin:6px 0;"><pre style="margin:4px 0;padding:8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);font-family:var(--font-mono);font-size:11px;overflow-x:auto;white-space:pre-wrap;">&lt;img src=x onerror=alert(1)&gt;</pre><div>plain &lt;a href="x"&gt;a&lt;/a&gt;</div><pre style="margin:4px 0;padding:8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);font-family:var(--font-mono);font-size:11px;overflow-x:auto;white-space:pre-wrap;">unterminated "code"</pre></div><div style="padding:5px 8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;">
+            <span style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">edit &lt;file&gt;</span>
+            <span style="color:var(--text-faint);flex:0 0 auto;">running</span>
+          </div><div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--danger);">Could not start agent</div>
+          <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">bad <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">thing</code> &lt;x&gt;</div>
+          <div style="display:flex;gap:6px;padding-top:2px;">
+            <button data-acp-act="toggle-menu" class="btn" style="font-size:11px;padding:3px 8px;">Choose another agent</button>
+          </div>
+        </div>
+        <div style="padding:9px;border:1px solid var(--accent);border-radius:8px;background:var(--sidebar);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--text);">Permission required: Write &lt;file&gt;</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <button data-acp-perm="r&quot;1" data-acp-opt="o1" class="btn primary" style="font-size:11px;padding:3px 8px;">Allow</button>
+            <button data-acp-perm="r&quot;1" data-acp-deny="1" class="btn" style="font-size:11px;padding:3px 8px;">Deny</button>
+          </div>
+        </div>
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        <div style="margin-bottom:6px;padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span style="font-size:11px;font-weight:600;color:var(--text-muted);">Select Mode</span>
+              <button data-acp-close-picker="" class="ib sm"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+            </div>
+            <input data-acp-picker-search="" type="text" value="co" placeholder="Search…" style="width:100%;padding:5px 7px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+            <div style="max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;"><button data-acp-pick-val="code" style="width:100%;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Code</span>
+                        
+                      </button></div>
+          </div>
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              <button data-acp-open-picker="__mode__" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);">Ask ▾</button>
+              <button data-acp-open-picker="model" title="Model" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Model One ▾</button>
+            </div>
+            <button data-acp-act="send" class="btn primary" style="font-size:11px;padding:4px 9px;">Send</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > model-picker 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--ok);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Hello &lt;b&gt;world&lt;/b&gt;second</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg><span style="font-size:10px;color:var(--text-faint);">1</span></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          <button data-acp-act="disconnect" class="btn" style="font-size:11px;padding:2px 6px;">Stop</button>
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      
+      
+      
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        
+        
+        <div style="padding:8px 10px;border-radius:8px;background:var(--hover);font-size:12px;color:var(--text);white-space:pre-wrap;word-break:break-word;">Hello &lt;b&gt;world&lt;/b&gt;second</div><div style="padding:4px 8px;border-left:1px solid var(--edge);font-size:12px;color:var(--text-faint);white-space:pre-wrap;word-break:break-word;">thinking &lt;i&gt;</div><div style="padding:2px;font-size:12px;line-height:1.55;color:var(--text);display:flex;flex-direction:column;gap:4px;word-break:break-word;"><div style="padding-top:6px;font-size:13px;font-weight:600;color:var(--text);">Title &lt;script&gt;alert(1)&lt;/script&gt;</div><div style="height:4px;"></div><div style="display:flex;align-items:flex-start;gap:6px;padding-left:4px;"><span style="width:4px;height:4px;border-radius:999px;background:var(--text-faint);margin-top:7px;flex:0 0 auto;"></span><div style="flex:1 1 auto;min-width:0;">item <strong style="font-weight:600;color:var(--text);">bold</strong> and <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">code</code> and <em>em</em></div></div><div style="display:flex;align-items:flex-start;gap:6px;padding-left:4px;"><span style="width:4px;height:4px;border-radius:999px;background:var(--text-faint);margin-top:7px;flex:0 0 auto;"></span><div style="flex:1 1 auto;min-width:0;"><span style="color:var(--accent);text-decoration:underline;">link</span>) "quoted" &amp; more</div></div><hr style="border:none;border-top:1px solid var(--edge-soft);margin:6px 0;"><pre style="margin:4px 0;padding:8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);font-family:var(--font-mono);font-size:11px;overflow-x:auto;white-space:pre-wrap;">&lt;img src=x onerror=alert(1)&gt;</pre><div>plain &lt;a href="x"&gt;a&lt;/a&gt;</div><pre style="margin:4px 0;padding:8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);font-family:var(--font-mono);font-size:11px;overflow-x:auto;white-space:pre-wrap;">unterminated "code"</pre></div><div style="padding:5px 8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;">
+            <span style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">edit &lt;file&gt;</span>
+            <span style="color:var(--text-faint);flex:0 0 auto;">running</span>
+          </div><div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--danger);">Could not start agent</div>
+          <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">bad <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">thing</code> &lt;x&gt;</div>
+          <div style="display:flex;gap:6px;padding-top:2px;">
+            <button data-acp-act="toggle-menu" class="btn" style="font-size:11px;padding:3px 8px;">Choose another agent</button>
+          </div>
+        </div>
+        <div style="padding:9px;border:1px solid var(--accent);border-radius:8px;background:var(--sidebar);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--text);">Permission required: Write &lt;file&gt;</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <button data-acp-perm="r&quot;1" data-acp-opt="o1" class="btn primary" style="font-size:11px;padding:3px 8px;">Allow</button>
+            <button data-acp-perm="r&quot;1" data-acp-deny="1" class="btn" style="font-size:11px;padding:3px 8px;">Deny</button>
+          </div>
+        </div>
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        <div style="margin-bottom:6px;padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span style="font-size:11px;font-weight:600;color:var(--text-muted);">Model</span>
+              <button data-acp-close-picker="" class="ib sm"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+            </div>
+            <input data-acp-picker-search="" type="text" value="" placeholder="Search…" style="width:100%;padding:5px 7px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+            <div style="max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;"><button data-acp-pick-val="m1" style="width:100%;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:var(--hover);color:var(--text);font-weight:600;">
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Model One</span>
+                        <span style="width:6px;height:6px;border-radius:999px;background:var(--accent);flex:0 0 auto;"></span>
+                      </button><button data-acp-pick-val="m2" style="width:100%;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Model &lt;Two&gt;</span>
+                        
+                      </button></div>
+          </div>
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              <button data-acp-open-picker="__mode__" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);">Code ▾</button>
+              <button data-acp-open-picker="model" title="Model" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Model One ▾</button>
+            </div>
+            <button data-acp-act="send" class="btn primary" style="font-size:11px;padding:4px 9px;">Send</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > sessions 1`] = `"[{"id":"thread-1700000000000","title":"Hello <b>world</b>second","profile":{"label":"","command":"my-agent","args":["--acp","-v"]},"updatedAt":1700000000000,"messages":[{"role":"user","text":"Hello <b>world</b>second"},{"role":"thought","text":"thinking <i>"},{"role":"assistant","text":"# Title <script>alert(1)</script>\\n\\n- item **bold** and \`code\` and *em*\\n* [link](javascript:alert(1)) \\"quoted\\" & more\\n---\\n\`\`\`\\n<img src=x onerror=alert(1)>\\n\`\`\`\\nplain <a href=\\"x\\">a</a>\\n\`\`\`\\nunterminated \\"code\\""},{"role":"tool","text":"edit <file>","toolCallId":"t1","toolStatus":""},{"role":"error","text":"ACP protocol error: Internal error: bad \`thing\` <x>: {\\"a\\":1}"}]}]"`;
+
+exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > sessions-drawer 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--accent);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Hello &lt;b&gt;world&lt;/b&gt;second</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg><span style="font-size:10px;color:var(--text-faint);">1</span></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          <button data-acp-act="disconnect" class="btn" style="font-size:11px;padding:2px 6px;">Stop</button>
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      <div style="padding:8px;max-height:260px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:4px;">
+          <div style="padding:0 6px 2px;font-size:11px;font-weight:500;color:var(--text-faint);">Saved Sessions</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 6px;border-radius:6px;background:var(--hover);">
+                      <button data-acp-resume="thread-1700000000000" style="flex:1 1 auto;min-width:0;text-align:left;background:transparent;border:none;cursor:pointer;padding:0;display:flex;flex-direction:column;gap:2px;">
+                        <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Hello &lt;b&gt;world&lt;/b&gt;second</span>
+                        <span style="font-size:11px;color:var(--text-faint);">my-agent · 5 msgs</span>
+                      </button>
+                      <button data-acp-del-session="thread-1700000000000" class="ib sm" title="Delete session"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+                    </div>
+        </div>
+      
+      
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        
+        
+        <div style="padding:8px 10px;border-radius:8px;background:var(--hover);font-size:12px;color:var(--text);white-space:pre-wrap;word-break:break-word;">Hello &lt;b&gt;world&lt;/b&gt;second</div><div style="padding:4px 8px;border-left:1px solid var(--edge);font-size:12px;color:var(--text-faint);white-space:pre-wrap;word-break:break-word;">thinking &lt;i&gt;</div><div style="padding:2px;font-size:12px;line-height:1.55;color:var(--text);display:flex;flex-direction:column;gap:4px;word-break:break-word;"><div style="padding-top:6px;font-size:13px;font-weight:600;color:var(--text);">Title &lt;script&gt;alert(1)&lt;/script&gt;</div><div style="height:4px;"></div><div style="display:flex;align-items:flex-start;gap:6px;padding-left:4px;"><span style="width:4px;height:4px;border-radius:999px;background:var(--text-faint);margin-top:7px;flex:0 0 auto;"></span><div style="flex:1 1 auto;min-width:0;">item <strong style="font-weight:600;color:var(--text);">bold</strong> and <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">code</code> and <em>em</em></div></div><div style="display:flex;align-items:flex-start;gap:6px;padding-left:4px;"><span style="width:4px;height:4px;border-radius:999px;background:var(--text-faint);margin-top:7px;flex:0 0 auto;"></span><div style="flex:1 1 auto;min-width:0;"><span style="color:var(--accent);text-decoration:underline;">link</span>) "quoted" &amp; more</div></div><hr style="border:none;border-top:1px solid var(--edge-soft);margin:6px 0;"><pre style="margin:4px 0;padding:8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);font-family:var(--font-mono);font-size:11px;overflow-x:auto;white-space:pre-wrap;">&lt;img src=x onerror=alert(1)&gt;</pre><div>plain &lt;a href="x"&gt;a&lt;/a&gt;</div><pre style="margin:4px 0;padding:8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);font-family:var(--font-mono);font-size:11px;overflow-x:auto;white-space:pre-wrap;">unterminated "code"</pre></div><div style="padding:5px 8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;">
+            <span style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">edit &lt;file&gt;</span>
+            <span style="color:var(--text-faint);flex:0 0 auto;">running</span>
+          </div><div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--danger);">Could not start agent</div>
+          <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">bad <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">thing</code> &lt;x&gt;</div>
+          <div style="display:flex;gap:6px;padding-top:2px;">
+            <button data-acp-act="toggle-menu" class="btn" style="font-size:11px;padding:3px 8px;">Choose another agent</button>
+          </div>
+        </div>
+        
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              <button data-acp-open-picker="__mode__" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);">Code ▾</button>
+              <button data-acp-open-picker="model" title="Model" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Model &lt;Two&gt; ▾</button>
+            </div>
+            <button data-acp-act="cancel" class="btn" style="font-size:11px;padding:4px 9px;">Cancel</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > stored-profile 1`] = `"{"command":"my-agent","args":"--acp -v","label":""}"`;
+
+exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > transcript 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--ok);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Hello &lt;b&gt;world&lt;/b&gt;second</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg><span style="font-size:10px;color:var(--text-faint);">1</span></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          <button data-acp-act="disconnect" class="btn" style="font-size:11px;padding:2px 6px;">Stop</button>
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      
+      
+      
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        
+        
+        <div style="padding:8px 10px;border-radius:8px;background:var(--hover);font-size:12px;color:var(--text);white-space:pre-wrap;word-break:break-word;">Hello &lt;b&gt;world&lt;/b&gt;second</div><div style="padding:4px 8px;border-left:1px solid var(--edge);font-size:12px;color:var(--text-faint);white-space:pre-wrap;word-break:break-word;">thinking &lt;i&gt;</div><div style="padding:2px;font-size:12px;line-height:1.55;color:var(--text);display:flex;flex-direction:column;gap:4px;word-break:break-word;"><div style="padding-top:6px;font-size:13px;font-weight:600;color:var(--text);">Title &lt;script&gt;alert(1)&lt;/script&gt;</div><div style="height:4px;"></div><div style="display:flex;align-items:flex-start;gap:6px;padding-left:4px;"><span style="width:4px;height:4px;border-radius:999px;background:var(--text-faint);margin-top:7px;flex:0 0 auto;"></span><div style="flex:1 1 auto;min-width:0;">item <strong style="font-weight:600;color:var(--text);">bold</strong> and <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">code</code> and <em>em</em></div></div><div style="display:flex;align-items:flex-start;gap:6px;padding-left:4px;"><span style="width:4px;height:4px;border-radius:999px;background:var(--text-faint);margin-top:7px;flex:0 0 auto;"></span><div style="flex:1 1 auto;min-width:0;"><span style="color:var(--accent);text-decoration:underline;">link</span>) "quoted" &amp; more</div></div><hr style="border:none;border-top:1px solid var(--edge-soft);margin:6px 0;"><pre style="margin:4px 0;padding:8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);font-family:var(--font-mono);font-size:11px;overflow-x:auto;white-space:pre-wrap;">&lt;img src=x onerror=alert(1)&gt;</pre><div>plain &lt;a href="x"&gt;a&lt;/a&gt;</div><pre style="margin:4px 0;padding:8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);font-family:var(--font-mono);font-size:11px;overflow-x:auto;white-space:pre-wrap;">unterminated "code"</pre></div><div style="padding:5px 8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;">
+            <span style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">edit &lt;file&gt;</span>
+            <span style="color:var(--text-faint);flex:0 0 auto;">running</span>
+          </div><div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--danger);">Could not start agent</div>
+          <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">bad <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">thing</code> &lt;x&gt;</div>
+          <div style="display:flex;gap:6px;padding-top:2px;">
+            <button data-acp-act="toggle-menu" class="btn" style="font-size:11px;padding:3px 8px;">Choose another agent</button>
+          </div>
+        </div>
+        <div style="padding:9px;border:1px solid var(--accent);border-radius:8px;background:var(--sidebar);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--text);">Permission required: Write &lt;file&gt;</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <button data-acp-perm="r&quot;1" data-acp-opt="o1" class="btn primary" style="font-size:11px;padding:3px 8px;">Allow</button>
+            <button data-acp-perm="r&quot;1" data-acp-deny="1" class="btn" style="font-size:11px;padding:3px 8px;">Deny</button>
+          </div>
+        </div>
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              <button data-acp-open-picker="__mode__" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);">Ask ▾</button>
+              <button data-acp-open-picker="model" title="Model" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Model One ▾</button>
+            </div>
+            <button data-acp-act="send" class="btn primary" style="font-size:11px;padding:4px 9px;">Send</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > fechado fica oculto e abrir lista agentes 1`] = `"display: flex; width: 340px; flex: 0 0 auto; flex-direction: column; border-left: 1px solid var(--edge); background: var(--surface); height: 100%; overflow: hidden;"`;
+
+exports[`AgentPanelController (caracterização) > fechado fica oculto e abrir lista agentes 2`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">ACP Agent</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      
+      <div style="padding:8px;max-height:270px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:2px;">
+          <div style="padding:0 6px 4px;font-size:11px;font-weight:500;color:var(--text-faint);">External Agents</div>
+          <button data-acp-agent="claude-agent" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Claude Agent</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="codex" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Codex</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="gemini" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Gemini CLI</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="google-antigravity" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Google Antigravity</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="amp" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Amp</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="cline" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Cline</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="opencode" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>OpenCode</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="pi-acp" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>pi ACP</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button>
+          <div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--edge-soft);">
+            <button data-acp-act="toggle-config" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">
+              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span>Add More Agents</span>
+            </button>
+          </div>
+        </div>
+      
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        
+        
+        
+        
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" disabled="" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              
+              
+            </div>
+            <button data-acp-act="send" class="btn primary" disabled="" style="font-size:11px;padding:4px 9px;">Send</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > quick prompts, instalação com progresso, retomar e apagar sessão, fechar > agent-menu 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--ok);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Add created_at and updated_at time…</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg><span style="font-size:10px;color:var(--text-faint);">1</span></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          <button data-acp-act="disconnect" class="btn" style="font-size:11px;padding:2px 6px;">Stop</button>
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      
+      <div style="padding:8px;max-height:270px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:2px;">
+          <div style="padding:0 6px 4px;font-size:11px;font-weight:500;color:var(--text-faint);">External Agents</div>
+          <button data-acp-agent="z" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--ok);flex:0 0 auto;"></span>
+                  <span>Zed &lt;Agent&gt;</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--ok);padding:2px 6px;border-radius:4px;background:var(--hover);">Use</span>
+              </button>
+          <div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--edge-soft);">
+            <button data-acp-act="toggle-config" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">
+              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span>Add More Agents</span>
+            </button>
+          </div>
+        </div>
+      
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        
+        
+        <div style="padding:8px 10px;border-radius:8px;background:var(--hover);font-size:12px;color:var(--text);white-space:pre-wrap;word-break:break-word;">Add created_at and updated_at timestamps to all tables</div>
+        
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              
+              
+            </div>
+            <button data-acp-act="send" class="btn primary" style="font-size:11px;padding:4px 9px;">Send</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > quick prompts, instalação com progresso, retomar e apagar sessão, fechar > commands 1`] = `
+[
+  {
+    "type": "listAgents",
+  },
+  {
+    "agent": {
+      "args": [
+        "--experimental-acp",
+      ],
+      "command": "gemini",
+      "id": "gemini",
+      "label": "Gemini CLI",
+    },
+    "type": "installAndConnect",
+  },
+  {
+    "context": {
+      "dbmlPath": "schema.dbml",
+      "selectedTable": "users",
+    },
+    "text": "Add created_at and updated_at timestamps to all tables",
+    "type": "sendPrompt",
+  },
+  {
+    "type": "listAgents",
+  },
+  {
+    "profile": {
+      "args": [
+        "a",
+      ],
+      "command": "z",
+      "label": "Zed <Agent>",
+    },
+    "type": "connect",
+  },
+  {
+    "profile": {
+      "args": [
+        "a",
+      ],
+      "command": "z",
+      "label": "Zed <Agent>",
+    },
+    "type": "connect",
+  },
+  {
+    "type": "disconnect",
+  },
+  {
+    "context": {
+      "dbmlPath": "schema.dbml",
+      "selectedTable": "users",
+    },
+    "text": "via enter",
+    "type": "sendPrompt",
+  },
+]
+`;
+
+exports[`AgentPanelController (caracterização) > quick prompts, instalação com progresso, retomar e apagar sessão, fechar > progress-partial 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">New Gemini CLI Thread</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg><span style="font-size:10px;color:var(--text-faint);">1</span></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      
+      <div style="padding:8px;max-height:270px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:2px;">
+          <div style="padding:0 6px 4px;font-size:11px;font-weight:500;color:var(--text-faint);">External Agents</div>
+          <button data-acp-agent="claude-agent" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Claude Agent</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="codex" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Codex</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="gemini" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Gemini CLI</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="google-antigravity" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Google Antigravity</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="amp" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Amp</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="cline" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Cline</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="opencode" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>OpenCode</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="pi-acp" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>pi ACP</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button>
+          <div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--edge-soft);">
+            <button data-acp-act="toggle-config" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">
+              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span>Add More Agents</span>
+            </button>
+          </div>
+        </div>
+      
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        <div style="padding:10px;border:1px solid var(--edge);border-radius:8px;background:var(--sidebar);display:flex;flex-direction:column;gap:6px;">
+            <div style="font-size:12px;font-weight:600;color:var(--text);">Setting up Gemini CLI</div>
+            <div style="font-size:11px;color:var(--text-muted);">Downloading · 2.0 MB</div>
+            <div style="width:100%;height:5px;border-radius:999px;background:var(--hover);overflow:hidden;">
+              <div style="height:100%;width:55%;background:var(--accent);border-radius:999px;transition:width 120ms ease;"></div>
+            </div>
+          </div>
+        
+        
+        
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" disabled="" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              
+              
+            </div>
+            <button data-acp-act="send" class="btn primary" disabled="" style="font-size:11px;padding:4px 9px;">Send</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > quick prompts, instalação com progresso, retomar e apagar sessão, fechar > progress-total 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">New Gemini CLI Thread</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg><span style="font-size:10px;color:var(--text-faint);">1</span></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      
+      <div style="padding:8px;max-height:270px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:2px;">
+          <div style="padding:0 6px 4px;font-size:11px;font-weight:500;color:var(--text-faint);">External Agents</div>
+          <button data-acp-agent="claude-agent" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Claude Agent</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="codex" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Codex</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="gemini" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Gemini CLI</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="google-antigravity" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Google Antigravity</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="amp" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Amp</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="cline" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>Cline</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="opencode" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>OpenCode</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button><button data-acp-agent="pi-acp" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
+                  <span>pi ACP</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
+              </button>
+          <div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--edge-soft);">
+            <button data-acp-act="toggle-config" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">
+              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span>Add More Agents</span>
+            </button>
+          </div>
+        </div>
+      
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        <div style="padding:10px;border:1px solid var(--edge);border-radius:8px;background:var(--sidebar);display:flex;flex-direction:column;gap:6px;">
+            <div style="font-size:12px;font-weight:600;color:var(--text);">Setting up Gemini CLI</div>
+            <div style="font-size:11px;color:var(--text-muted);">Downloading · 1.0 / 4.0 MB (25%)</div>
+            <div style="width:100%;height:5px;border-radius:999px;background:var(--hover);overflow:hidden;">
+              <div style="height:100%;width:25%;background:var(--accent);border-radius:999px;transition:width 120ms ease;"></div>
+            </div>
+          </div>
+        
+        
+        
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" disabled="" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              
+              
+            </div>
+            <button data-acp-act="send" class="btn primary" disabled="" style="font-size:11px;padding:4px 9px;">Send</button>
+          </div>
+        </div>
+      </div>
+    "
+`;
+
+exports[`AgentPanelController (caracterização) > quick prompts, instalação com progresso, retomar e apagar sessão, fechar > remaining 1`] = `[]`;
+
+exports[`AgentPanelController (caracterização) > quick prompts, instalação com progresso, retomar e apagar sessão, fechar > sessions 1`] = `
+"
+      <div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:var(--ok);flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">New Zed &lt;Agent&gt; Thread</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button data-acp-act="toggle-sessions" class="ib sm" title="Saved Sessions" style="width:auto;padding:0 5px;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M3 5h.01"></path><path d="M3 12h.01"></path><path d="M3 19h.01"></path><path d="M8 5h13"></path><path d="M8 12h13"></path><path d="M8 19h13"></path></svg><span style="font-size:10px;color:var(--text-faint);">1</span></button>
+          <button data-acp-act="toggle-menu" class="ib sm" title="New External Agent Thread"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+          <button data-acp-act="disconnect" class="btn" style="font-size:11px;padding:2px 6px;">Stop</button>
+          <button data-acp-act="close" class="ib sm" title="Close Agent Panel"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+        </div>
+      </div>
+      <div style="padding:8px;max-height:260px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:4px;">
+          <div style="padding:0 6px 2px;font-size:11px;font-weight:500;color:var(--text-faint);">Saved Sessions</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 6px;border-radius:6px;background:var(--hover);">
+                      <button data-acp-resume="thread-1700000000000" style="flex:1 1 auto;min-width:0;text-align:left;background:transparent;border:none;cursor:pointer;padding:0;display:flex;flex-direction:column;gap:2px;">
+                        <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">New Zed &lt;Agent&gt; Thread</span>
+                        <span style="font-size:11px;color:var(--text-faint);">Zed &lt;Agent&gt; · 0 msgs</span>
+                      </button>
+                      <button data-acp-del-session="thread-1700000000000" class="ib sm" title="Delete session"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+                    </div>
+        </div>
+      
+      
+      <div data-acp-transcript="" style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        
+        <div style="padding-top:14px;display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:13px;font-weight:600;color:var(--text);">Zed &lt;Agent&gt;</div>
+            <div style="font-size:12px;color:var(--text-muted);line-height:1.4;">Edits apply directly to your DBML buffer with full undo support.</div>
+            <button data-acp-quick="0" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid var(--edge-soft);background:var(--sidebar);color:var(--text-muted);font-size:12px;cursor:pointer;">Review this schema for missing indexes and foreign keys</button><button data-acp-quick="1" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid var(--edge-soft);background:var(--sidebar);color:var(--text-muted);font-size:12px;cursor:pointer;">Add created_at and updated_at timestamps to all tables</button><button data-acp-quick="2" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid var(--edge-soft);background:var(--sidebar);color:var(--text-muted);font-size:12px;cursor:pointer;">Suggest normalization improvements for this schema</button>
+          </div>
+        
+        
+      </div>
+      <div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">schema.dbml · users</span></div>
+          <input data-acp-prompt="" type="text" placeholder="Ask about this schema… (Enter to send)" style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              
+              
+            </div>
+            <button data-acp-act="send" class="btn primary" style="font-size:11px;padding:4px 9px;">Send</button>
+          </div>
+        </div>
+      </div>
+    "
+`;

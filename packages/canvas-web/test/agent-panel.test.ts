@@ -1,0 +1,187 @@
+// @vitest-environment jsdom
+/**
+ * Caracterização do painel ACP: fixa o DOM renderizado, os comandos enviados ao host e o que vai
+ * para o localStorage, para que a divisão em controller/store/renderer/view não mude nada.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AgentPanelController, type AgentPanelHost } from '../src/agent-panel';
+import type { AgentCommand, AgentEvent } from '../src/acp-protocol';
+import { ACP_SESSIONS_STORAGE_KEY, ACP_STORAGE_KEY } from '../src/constants';
+
+const FIXED_NOW = 1_700_000_000_000;
+
+function setup() {
+  const sent: AgentCommand[] = [];
+  let closed = 0;
+  const host: AgentPanelHost = {
+    sendCommand: (c) => sent.push(JSON.parse(JSON.stringify(c))),
+    getSchemaContext: () => ({ dbmlPath: 'schema.dbml', selectedTable: 'users' }),
+    onClose: () => {
+      closed += 1;
+    },
+  };
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  const panel = new AgentPanelController(host);
+  panel.mount(el);
+  return { panel, el, sent, closedCount: () => closed };
+}
+
+function click(el: HTMLElement, selector: string) {
+  const btn = el.querySelector<HTMLElement>(selector);
+  if (!btn) throw new Error(`missing ${selector}`);
+  btn.click();
+}
+
+describe('AgentPanelController (caracterização)', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    document.body.innerHTML = '';
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('fechado fica oculto e abrir lista agentes', () => {
+    const { panel, el, sent } = setup();
+    expect(el.id).toBe('acp-panel');
+    expect(el.style.display).toBe('none');
+    panel.toggle();
+    expect(sent).toEqual([{ type: 'listAgents' }]);
+    expect(el.style.cssText).toMatchSnapshot();
+    expect(el.innerHTML).toMatchSnapshot();
+  });
+
+  it('config custom, conexão, transcript, markdown, permissões e seletores', () => {
+    const { panel, el, sent } = setup();
+    panel.toggle();
+    click(el, '[data-acp-act="toggle-config"]');
+    expect(el.innerHTML).toMatchSnapshot('config');
+    el.querySelector<HTMLInputElement>('[data-acp-cmd]')!.value = 'my-agent';
+    el.querySelector<HTMLInputElement>('[data-acp-args]')!.value = ' --acp  -v ';
+    click(el, '[data-acp-act="save-connect"]');
+    expect(window.localStorage.getItem(ACP_STORAGE_KEY)).toMatchSnapshot('stored-profile');
+
+    const events: AgentEvent[] = [
+      { type: 'stateChanged', state: 'ready', sessionId: 's1', agentName: 'My Agent' },
+      { type: 'modesUpdated', currentModeId: 'ask', modes: [{ id: 'ask', name: 'Ask' }, { id: 'code', name: 'Code' }] },
+      {
+        type: 'configOptionsUpdated',
+        options: [
+          { id: 'model', name: 'Model', currentValue: 'm1', choices: [{ value: 'm1', name: 'Model One' }, { value: 'm2', name: 'Model <Two>' }] },
+          { id: 'm', name: 'Mode', category: 'mode', currentValue: 'x', choices: [{ value: 'x', name: 'X' }] },
+        ],
+      },
+    ];
+    events.forEach((e) => panel.handleEvent(e));
+    expect(el.innerHTML).toMatchSnapshot('connected-empty');
+
+    el.querySelector<HTMLInputElement>('[data-acp-prompt]')!.value = 'Hello <b>world</b>\nsecond';
+    click(el, '[data-acp-act="send"]');
+
+    const md = [
+      '# Title <script>alert(1)</script>',
+      '',
+      '- item **bold** and `code` and *em*',
+      '* [link](javascript:alert(1)) "quoted" & more',
+      '---',
+      '```',
+      '<img src=x onerror=alert(1)>',
+      '```',
+      'plain <a href="x">a</a>',
+      '```',
+      'unterminated "code"',
+    ].join('\n');
+    const more: AgentEvent[] = [
+      { type: 'thoughtDelta', text: 'thinking <i>' },
+      { type: 'textDelta', text: md },
+      { type: 'toolCallUpdated', toolCallId: 't1', title: 'edit <file>', status: '' },
+      { type: 'permissionRequested', requestId: 'r"1', title: 'Write <file>', options: [{ optionId: 'o1', name: 'Allow', kind: 'allow_once' }] },
+      { type: 'error', message: 'ACP protocol error: Internal error: bad `thing` <x>: {"a":1}' },
+    ];
+    more.forEach((e) => panel.handleEvent(e));
+    expect(el.innerHTML).toMatchSnapshot('transcript');
+
+    click(el, '[data-acp-open-picker="__mode__"]');
+    expect(el.innerHTML).toMatchSnapshot('mode-picker');
+    const search = el.querySelector<HTMLInputElement>('[data-acp-picker-search]')!;
+    search.value = 'co';
+    search.dispatchEvent(new Event('input'));
+    expect(el.innerHTML).toMatchSnapshot('mode-picker-filtered');
+    click(el, '[data-acp-pick-val="code"]');
+
+    click(el, '[data-acp-open-picker="model"]');
+    expect(el.innerHTML).toMatchSnapshot('model-picker');
+    click(el, '[data-acp-pick-val="m2"]');
+
+    click(el, '[data-acp-perm][data-acp-opt]');
+    panel.handleEvent({ type: 'permissionRequested', requestId: 'r2', title: 'Other', options: [] });
+    click(el, '[data-acp-perm="r2"][data-acp-deny]');
+
+    panel.handleEvent({ type: 'stateChanged', state: 'busy' });
+    expect(el.innerHTML).toMatchSnapshot('busy');
+    click(el, '[data-acp-act="cancel"]');
+    panel.handleEvent({ type: 'turnCompleted', stopReason: 'end_turn' });
+    expect(window.localStorage.getItem(ACP_SESSIONS_STORAGE_KEY)).toMatchSnapshot('sessions');
+
+    click(el, '[data-acp-act="toggle-sessions"]');
+    expect(el.innerHTML).toMatchSnapshot('sessions-drawer');
+    click(el, '[data-acp-act="disconnect"]');
+
+    expect(sent).toMatchSnapshot('commands');
+  });
+
+  it('quick prompts, instalação com progresso, retomar e apagar sessão, fechar', () => {
+    const { panel, el, sent, closedCount } = setup();
+    panel.toggle();
+    click(el, '[data-acp-agent="gemini"]');
+    expect(panel.state.installProgress?.stage).toBe('Preparing download…');
+    panel.handleEvent({ type: 'installProgress', agentId: 'gemini', label: 'Gemini CLI', stage: 'Downloading', downloadedBytes: 1048576, totalBytes: 4194304 });
+    expect(el.innerHTML).toMatchSnapshot('progress-total');
+    panel.handleEvent({ type: 'installProgress', agentId: 'gemini', label: 'Gemini CLI', stage: 'Downloading', downloadedBytes: 2097152 });
+    expect(el.innerHTML).toMatchSnapshot('progress-partial');
+    panel.handleEvent({ type: 'stateChanged', state: 'ready', agentName: 'Gemini CLI' });
+    click(el, '[data-acp-quick="1"]');
+    panel.handleEvent({ type: 'turnCompleted', stopReason: 'end_turn' });
+
+    panel.handleEvent({ type: 'agentsUpdated', agents: [{ id: 'z', label: 'Zed <Agent>', command: 'z', args: ['a'], installed: true }] });
+    click(el, '[data-acp-act="toggle-menu"]');
+    expect(el.innerHTML).toMatchSnapshot('agent-menu');
+    click(el, '[data-acp-agent="z"]');
+
+    click(el, '[data-acp-act="toggle-sessions"]');
+    expect(el.innerHTML).toMatchSnapshot('sessions');
+    const firstId = panel.savedSessions[panel.savedSessions.length - 1].id;
+    click(el, `[data-acp-resume="${firstId}"]`);
+    click(el, '[data-acp-act="toggle-sessions"]');
+    click(el, `[data-acp-del-session="${firstId}"]`);
+    expect(panel.savedSessions.map((s) => s.id)).toMatchSnapshot('remaining');
+
+    const prompt = el.querySelector<HTMLInputElement>('[data-acp-prompt]')!;
+    prompt.value = 'via enter';
+    prompt.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+
+    click(el, '[data-acp-act="close"]');
+    expect(el.style.display).toBe('none');
+    expect(closedCount()).toBe(1);
+    expect(sent).toMatchSnapshot('commands');
+  });
+
+  it('carrega perfil e sessões persistidos', () => {
+    window.localStorage.setItem(ACP_STORAGE_KEY, JSON.stringify({ command: 'c', args: 'x y', label: 5 }));
+    window.localStorage.setItem(
+      ACP_SESSIONS_STORAGE_KEY,
+      JSON.stringify([
+        { id: 'a', title: 'A', profile: { label: '', command: 'c', args: [] }, updatedAt: 1, messages: [] },
+        { id: 'b', title: 'B', profile: { label: 'L', command: 'c', args: [] }, updatedAt: 9, messages: [] },
+        { id: 3, title: 'bad' },
+      ])
+    );
+    const { panel, el } = setup();
+    expect(panel.savedSessions.map((s) => s.id)).toEqual(['b', 'a']);
+    panel.toggle();
+    click(el, '[data-acp-act="toggle-config"]');
+    expect(el.innerHTML).toMatchSnapshot();
+  });
+});

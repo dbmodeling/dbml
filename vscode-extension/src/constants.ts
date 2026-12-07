@@ -50,6 +50,17 @@ export const ACP_MAX_FS_BYTES = 4 * 1024 * 1024;
 export const ACP_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
 export const ACP_REGISTRY_FALLBACK_URL =
   'https://github.com/agentclientprotocol/registry/releases/latest/download/registry.json';
+/** Versão anunciada em `clientInfo` no `initialize` do ACP. */
+export const ACP_CLIENT_VERSION = '0.4.3';
+export const ACP_PERMISSION_ID_PREFIX = 'perm-';
+export const ACP_DEFAULT_STOP_REASON = 'end_turn';
+export const ACP_REGISTRY_SOURCE = 'registry';
+export const ACP_HOST_ERROR = {
+  NO_COMMAND: 'No ACP agent command configured.',
+  DISCONNECTED: 'ACP session is disconnected.',
+  DEFAULT_PERMISSION_TITLE: 'Agent permission request',
+  fileTooLarge: (max: number) => `File exceeds maximum allowed size (${max} bytes)`,
+} as const;
 export const ACP_WEB_UNAVAILABLE_REASON =
   'ACP agents require a local Node.js VS Code extension host and are not available in web workspaces.';
 

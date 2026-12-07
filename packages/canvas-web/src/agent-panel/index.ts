@@ -1,0 +1,339 @@
+/**
+ * Zed-style collapsible Web Agent Panel for ACP (Agent Client Protocol),
+ * with persisted sessions (resume & delete), live ACP Registry discovery,
+ * 1-click Download/Use + progress bar, and native Mode/Model selectors.
+ *
+ * `AgentPanelController` guarda o estado e fala com o host; delega persistência a
+ * `AgentSessionStore`, Markdown a `AgentMarkdownRenderer` e DOM/eventos a `AgentPanelView`.
+ */
+
+import {
+  AcpPanelState,
+  AgentCommand,
+  AgentEvent,
+  AgentProfile,
+  BUILTIN_EXTERNAL_AGENTS,
+  DiscoveredAgent,
+  SchemaContext,
+  applyAcpEvent,
+  createAcpPanelState,
+  parseAgentProfile,
+  pushAcpEntry,
+} from '../acp-protocol';
+import {
+  ACP_ELLIPSIS,
+  ACP_MODE_PICKER_KEY,
+  ACP_PANEL_ID,
+  ACP_QUICK_PROMPTS,
+  ACP_SESSION_TITLE_MAX,
+  ACP_TEXT,
+  ACP_THREAD_ID_PREFIX,
+} from '../constants';
+import { AgentPanelView, type AgentPanelActions, type AgentPanelViewModel } from './panel-view';
+import { AgentSessionStore, type SavedWebSession } from './session-store';
+
+export { AgentMarkdownRenderer } from './markdown-renderer';
+export { AgentPanelView } from './panel-view';
+export type { AgentPanelActions, AgentPanelViewModel } from './panel-view';
+export { AgentSessionStore } from './session-store';
+export type { SavedWebSession, StoredProfile } from './session-store';
+
+export interface AgentPanelHost {
+  sendCommand(command: AgentCommand): void;
+  getSchemaContext(): SchemaContext;
+  onClose?(): void;
+}
+
+const copyProfile = (p: AgentProfile): AgentProfile => ({ ...p, args: [...p.args] });
+
+export class AgentPanelController implements AgentPanelActions {
+  public open = false;
+  public menuOpen = false;
+  public sessionsOpen = false;
+  public configOpen = false;
+  private openPickerKey: string | null = null;
+  private pickerQuery = '';
+  public readonly state: AcpPanelState = createAcpPanelState();
+  private readonly store = new AgentSessionStore();
+  private activeThreadId: string | null = null;
+  private activeProfile: AgentProfile | null = null;
+  private container: HTMLElement | null = null;
+  private host: AgentPanelHost;
+  private readonly view = new AgentPanelView(this);
+
+  constructor(host: AgentPanelHost) {
+    this.host = host;
+  }
+
+  /** Sessões salvas (mais recente primeiro). */
+  public get savedSessions(): SavedWebSession[] {
+    return this.store.sessions;
+  }
+
+  public set savedSessions(sessions: SavedWebSession[]) {
+    this.store.sessions = sessions;
+  }
+
+  // ---- Ciclo de vida ------------------------------------------------------------------------
+
+  public mount(container: HTMLElement): void {
+    this.container = container;
+    this.container.id = ACP_PANEL_ID;
+    this.render();
+  }
+
+  public toggle(): void {
+    this.open = !this.open;
+    if (this.open) {
+      this.host.sendCommand({ type: 'listAgents' });
+    } else {
+      this.menuOpen = false;
+      this.sessionsOpen = false;
+    }
+    this.render();
+  }
+
+  public close(): void {
+    this.open = false;
+    this.menuOpen = false;
+    this.sessionsOpen = false;
+    this.render();
+    this.host.onClose?.();
+  }
+
+  public handleEvent(event: AgentEvent): void {
+    applyAcpEvent(this.state, event);
+    if (event.type === 'turnCompleted') {
+      this.persistActiveSession();
+    }
+    this.render();
+  }
+
+  public render(): void {
+    const el = this.container;
+    if (!el) return;
+    if (!this.open) {
+      this.view.hide(el);
+      return;
+    }
+    this.view.render(el, this.viewModel());
+  }
+
+  private viewModel(): AgentPanelViewModel {
+    return {
+      state: this.state,
+      sessions: this.store.sessions,
+      activeThreadId: this.activeThreadId,
+      profile: this.store.profile,
+      menuOpen: this.menuOpen,
+      sessionsOpen: this.sessionsOpen,
+      configOpen: this.configOpen,
+      openPickerKey: this.openPickerKey,
+      pickerQuery: this.pickerQuery,
+      context: this.host.getSchemaContext(),
+    };
+  }
+
+  // ---- Sessões ------------------------------------------------------------------------------
+
+  private persistActiveSession(): void {
+    if (!this.activeThreadId || !this.activeProfile) return;
+    const firstUser = this.state.messages.find((m) => m.role === 'user');
+    const rawTitle = firstUser?.text.split('\n')[0]?.trim() ?? '';
+    const title =
+      rawTitle.length > 0
+        ? rawTitle.length > ACP_SESSION_TITLE_MAX
+          ? `${rawTitle.slice(0, ACP_SESSION_TITLE_MAX)}${ACP_ELLIPSIS}`
+          : rawTitle
+        : ACP_TEXT.NEW_THREAD(this.activeProfile.label || this.activeProfile.command);
+
+    this.store.upsert({
+      id: this.activeThreadId,
+      title,
+      profile: copyProfile(this.activeProfile),
+      updatedAt: Date.now(),
+      messages: this.state.messages.map((m) => ({ ...m })),
+    });
+  }
+
+  public deleteSession(sessionId: string): void {
+    this.store.delete(sessionId);
+    if (this.activeThreadId === sessionId) {
+      this.host.sendCommand({ type: 'disconnect' });
+      this.state.messages = [];
+      this.activeThreadId = null;
+      this.activeProfile = null;
+    }
+    this.render();
+  }
+
+  public resumeSession(id: string | undefined): void {
+    const saved = this.store.find(id);
+    if (!saved) return;
+    this.activeThreadId = saved.id;
+    this.activeProfile = copyProfile(saved.profile);
+    this.state.messages = saved.messages.map((m) => ({ ...m }));
+    this.state.agentName = saved.profile.label || saved.profile.command;
+    this.closeDrawers();
+    this.host.sendCommand({ type: 'connect', profile: this.activeProfile });
+    this.render();
+  }
+
+  private closeDrawers(): void {
+    this.menuOpen = false;
+    this.sessionsOpen = false;
+    this.configOpen = false;
+  }
+
+  /** Abre uma thread nova (id por timestamp) para `profile`, zerando o transcript. */
+  private startThread(profile: AgentProfile, agentName: string): void {
+    this.activeThreadId = `${ACP_THREAD_ID_PREFIX}${Date.now()}`;
+    this.activeProfile = copyProfile(profile);
+    this.state.messages = [];
+    this.state.agentName = agentName;
+  }
+
+  // ---- Conexão --------------------------------------------------------------------------------
+
+  private connectProfile(profile: AgentProfile): void {
+    if (!profile.command.trim()) {
+      this.configOpen = true;
+      this.render();
+      return;
+    }
+    this.store.saveProfile({
+      command: profile.command,
+      args: profile.args.join(' '),
+      label: profile.label,
+    });
+    this.startThread(profile, profile.label || profile.command);
+    this.closeDrawers();
+    this.persistActiveSession();
+    this.host.sendCommand({ type: 'connect', profile });
+    this.render();
+  }
+
+  public pickAgent(id: string | undefined): void {
+    const found =
+      this.state.agents.find((a) => a.id === id) ?? BUILTIN_EXTERNAL_AGENTS.find((a) => a.id === id);
+    if (!found) return;
+    const profile = { label: found.label, command: found.command, args: [...found.args] };
+    if (found.installed) {
+      this.connectProfile(profile);
+    } else {
+      this.installAndConnect(found, profile);
+    }
+  }
+
+  private installAndConnect(found: DiscoveredAgent, profile: AgentProfile): void {
+    this.closeDrawers();
+    this.startThread(profile, found.label);
+    this.state.installProgress = {
+      agentId: found.id,
+      label: found.label,
+      stage: ACP_TEXT.PREPARING_DOWNLOAD,
+      downloadedBytes: 0,
+    };
+    this.persistActiveSession();
+    this.host.sendCommand({ type: 'installAndConnect', agent: found });
+    this.render();
+  }
+
+  public saveConnect(command: string, args: string): void {
+    this.connectProfile(parseAgentProfile(command, args, ''));
+  }
+
+  public disconnect(): void {
+    this.host.sendCommand({ type: 'disconnect' });
+  }
+
+  // ---- Gavetas ------------------------------------------------------------------------------
+
+  public toggleSessions(): void {
+    this.sessionsOpen = !this.sessionsOpen;
+    if (this.sessionsOpen) this.menuOpen = false;
+    this.render();
+  }
+
+  public toggleMenu(): void {
+    this.menuOpen = !this.menuOpen;
+    if (this.menuOpen) {
+      this.sessionsOpen = false;
+      this.host.sendCommand({ type: 'listAgents' });
+    }
+    this.render();
+  }
+
+  public toggleConfig(): void {
+    this.menuOpen = false;
+    this.configOpen = !this.configOpen;
+    this.render();
+  }
+
+  // ---- Prompt -------------------------------------------------------------------------------
+
+  public sendPrompt(rawText: string): void {
+    const text = rawText.trim();
+    if (!text) return;
+    pushAcpEntry(this.state, { role: 'user', text });
+    this.persistActiveSession();
+    const context = this.host.getSchemaContext();
+    this.host.sendCommand({ type: 'sendPrompt', text, context });
+    this.render();
+  }
+
+  public quickPrompt(index: number): void {
+    const prompt = ACP_QUICK_PROMPTS[index];
+    if (prompt) this.sendPrompt(prompt);
+  }
+
+  public cancel(): void {
+    this.host.sendCommand({ type: 'cancelTurn' });
+  }
+
+  // ---- Seletores (modo / config options) ----------------------------------------------------
+
+  public togglePicker(key: string | null): boolean {
+    this.openPickerKey = this.openPickerKey === key ? null : key;
+    this.pickerQuery = '';
+    this.render();
+    return Boolean(this.openPickerKey);
+  }
+
+  public closePicker(): void {
+    this.openPickerKey = null;
+    this.pickerQuery = '';
+    this.render();
+  }
+
+  public setPickerQuery(query: string): void {
+    this.pickerQuery = query;
+    this.render();
+  }
+
+  public pickValue(value: string | undefined): void {
+    const key = this.openPickerKey;
+    if (!value || !key) return;
+    if (key === ACP_MODE_PICKER_KEY) {
+      this.state.currentModeId = value;
+      this.host.sendCommand({ type: 'setMode', modeId: value });
+    } else {
+      const opt = this.state.configOptions.find((o) => o.id === key);
+      if (opt) opt.currentValue = value;
+      this.host.sendCommand({ type: 'setConfigOption', configId: key, value });
+    }
+    this.closePicker();
+  }
+
+  // ---- Permissões ---------------------------------------------------------------------------
+
+  public resolvePermission(requestId: string, optionId: string | undefined): void {
+    const perm = this.state.pendingPermissions.find((p) => p.requestId === requestId);
+    if (perm) perm.resolved = true;
+    const decision = optionId
+      ? ({ outcome: 'selected', optionId } as const)
+      : ({ outcome: 'cancelled' } as const);
+    this.host.sendCommand({ type: 'resolvePermission', requestId, decision });
+    this.render();
+  }
+}
