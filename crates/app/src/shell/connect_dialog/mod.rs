@@ -406,3 +406,68 @@ fn render_connect_body(
         })
         .child(status::footer(test_btn, connect_btn, &apply, replace_label))
 }
+
+pub(super) fn is_tls_cert_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "invalid peer certificate",
+        "unknownissuer",
+        "unknown issuer",
+        "certificate",
+        "self-signed",
+        "self signed",
+        "notvalidforname",
+        "badcertificate",
+        "webpki",
+        "tls",
+        "ssl",
+        "handshake",
+    ]
+    .iter()
+    .any(|reason| lower.contains(reason))
+}
+
+pub(super) fn connection_hint(message: &str, sqlite: bool) -> &'static str {
+    let empty = "Conectado, mas nenhuma tabela foi encontrada. Verifique o banco e o schema.";
+    if message == crate::i18n::t(empty) {
+        return empty;
+    }
+    let lower = message.to_ascii_lowercase();
+    if [
+        "authenticat",
+        "login failed",
+        "access denied for user",
+        "password",
+        "28p01",
+        "18456",
+    ]
+    .iter()
+    .any(|reason| lower.contains(reason))
+    {
+        "O banco recusou a autenticação. Confira o usuário e a senha."
+    } else if [
+        "timeout",
+        "timed out",
+        "time out",
+        "connection refused",
+        "could not resolve",
+        "network is unreachable",
+        "no route to host",
+        "name or service not known",
+        "failed to lookup",
+        "host unreachable",
+    ]
+    .iter()
+    .any(|reason| lower.contains(reason))
+    {
+        "O banco não respondeu. Confira o host, a porta e se o serviço está rodando."
+    } else if lower.contains("could not read the catalog") {
+        "Não foi possível ler o esquema. Verifique as permissões de leitura do catálogo."
+    } else if !sqlite && is_tls_cert_error(message) {
+        "O certificado TLS do servidor não pôde ser verificado (comum em AWS RDS, GCP Cloud SQL, Azure e Supabase). Mude TLS para Exigir e tente novamente."
+    } else if sqlite {
+        "Não foi possível abrir o banco SQLite. Confira o caminho e as permissões do arquivo."
+    } else {
+        "Não foi possível conectar. Confira os dados da conexão e tente novamente."
+    }
+}
