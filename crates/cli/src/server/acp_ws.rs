@@ -4,25 +4,78 @@ use crate::constants::{ACP_PUBLIC_DEMO_DISABLED, WS_MSG_ACP_EVENT};
 use crate::state::AppState;
 use std::sync::Arc;
 
+type AcpSession = (acp_client::AcpSessionHandle, tokio::task::JoinHandle<()>);
+type ReplyTx = tokio::sync::mpsc::UnboundedSender<String>;
+
+fn emit_event(reply_tx: &ReplyTx, event: &acp_client::AgentEvent) {
+    let msg = serde_json::json!({
+        "type": WS_MSG_ACP_EVENT,
+        "payload": event,
+    })
+    .to_string();
+    let _ = reply_tx.send(msg);
+}
+
+fn project_root(state: &AppState) -> std::path::PathBuf {
+    state
+        .project_dir
+        .clone()
+        .or_else(|| state.target_path.parent().map(std::path::PathBuf::from))
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+}
+
+async fn disconnect(session: &mut Option<AcpSession>) {
+    if let Some((handle, task)) = session.take() {
+        let _ = handle.send(acp_client::AgentCommand::Disconnect).await;
+        task.abort();
+    }
+}
+
+fn start_session(
+    profile: &acp_client::AgentProfile,
+    root: &std::path::Path,
+    reply_tx: &ReplyTx,
+    session: &mut Option<AcpSession>,
+) {
+    match acp_client::spawn_acp_session(profile, root, Arc::new(acp_client::DiskFileHooks)) {
+        Ok((handle, mut rx)) => {
+            let tx = reply_tx.clone();
+            let forward = tokio::spawn(async move {
+                while let Some(event) = rx.recv().await {
+                    let msg = serde_json::json!({
+                        "type": WS_MSG_ACP_EVENT,
+                        "payload": event,
+                    })
+                    .to_string();
+                    if tx.send(msg).is_err() {
+                        break;
+                    }
+                }
+            });
+            *session = Some((handle, forward));
+        }
+        Err(err) => emit_event(
+            reply_tx,
+            &acp_client::AgentEvent::Error {
+                message: err.to_string(),
+            },
+        ),
+    }
+}
+
 pub(super) async fn handle_acp_ws_command(
     state: &AppState,
     cmd: acp_client::AgentCommand,
-    session: &mut Option<(acp_client::AcpSessionHandle, tokio::task::JoinHandle<()>)>,
-    reply_tx: &tokio::sync::mpsc::UnboundedSender<String>,
+    session: &mut Option<AcpSession>,
+    reply_tx: &ReplyTx,
 ) {
-    let emit_event = |ev: acp_client::AgentEvent| {
-        let msg = serde_json::json!({
-            "type": WS_MSG_ACP_EVENT,
-            "payload": ev,
-        })
-        .to_string();
-        let _ = reply_tx.send(msg);
-    };
-
     if state.public_demo {
-        emit_event(acp_client::AgentEvent::Error {
-            message: ACP_PUBLIC_DEMO_DISABLED.to_owned(),
-        });
+        emit_event(
+            reply_tx,
+            &acp_client::AgentEvent::Error {
+                message: ACP_PUBLIC_DEMO_DISABLED.to_owned(),
+            },
+        );
         return;
     }
 
@@ -42,16 +95,9 @@ pub(super) async fn handle_acp_ws_command(
             });
         }
         acp_client::AgentCommand::InstallAndConnect { agent } => {
-            if let Some((old_handle, old_task)) = session.take() {
-                let _ = old_handle.try_send(acp_client::AgentCommand::Disconnect);
-                old_task.abort();
-            }
+            disconnect(session).await;
             let tx = reply_tx.clone();
-            let root = state
-                .project_dir
-                .clone()
-                .or_else(|| state.target_path.parent().map(std::path::PathBuf::from))
-                .unwrap_or_else(|| std::path::PathBuf::from("."));
+            let root = project_root(state);
             let installed_profile = tokio::task::spawn_blocking(move || {
                 acp_client::ensure_agent_installed_with_progress(&agent, |prog| {
                     let msg = serde_json::json!({
@@ -66,106 +112,58 @@ pub(super) async fn handle_acp_ws_command(
 
             match installed_profile {
                 Ok(Ok(profile)) => {
-                    match acp_client::spawn_acp_session(
-                        &profile,
-                        &root,
-                        Arc::new(acp_client::DiskFileHooks),
-                    ) {
-                        Ok((handle, mut rx)) => {
-                            let tx_ev = reply_tx.clone();
-                            let forward = tokio::spawn(async move {
-                                while let Some(ev) = rx.recv().await {
-                                    let msg = serde_json::json!({
-                                        "type": WS_MSG_ACP_EVENT,
-                                        "payload": ev,
-                                    })
-                                    .to_string();
-                                    if tx_ev.send(msg).is_err() {
-                                        break;
-                                    }
-                                }
-                            });
-                            *session = Some((handle, forward));
-                        }
-                        Err(err) => {
-                            emit_event(acp_client::AgentEvent::Error {
-                                message: err.to_string(),
-                            });
-                        }
-                    }
+                    start_session(&profile, &root, reply_tx, session);
                 }
                 Ok(Err(err)) => {
-                    emit_event(acp_client::AgentEvent::Error {
-                        message: err.to_string(),
-                    });
+                    emit_event(
+                        reply_tx,
+                        &acp_client::AgentEvent::Error {
+                            message: err.to_string(),
+                        },
+                    );
                 }
                 Err(err) => {
-                    emit_event(acp_client::AgentEvent::Error {
-                        message: format!("install task failed: {err}"),
-                    });
+                    emit_event(
+                        reply_tx,
+                        &acp_client::AgentEvent::Error {
+                            message: format!("install task failed: {err}"),
+                        },
+                    );
                 }
             }
         }
         acp_client::AgentCommand::Connect { profile } => {
-            if let Some((old_handle, old_task)) = session.take() {
-                let _ = old_handle.try_send(acp_client::AgentCommand::Disconnect);
-                old_task.abort();
-            }
-            let root = state
-                .project_dir
-                .clone()
-                .or_else(|| state.target_path.parent().map(std::path::PathBuf::from))
-                .unwrap_or_else(|| std::path::PathBuf::from("."));
-            match acp_client::spawn_acp_session(
-                &profile,
-                &root,
-                Arc::new(acp_client::DiskFileHooks),
-            ) {
-                Ok((handle, mut rx)) => {
-                    let tx = reply_tx.clone();
-                    let forward = tokio::spawn(async move {
-                        while let Some(ev) = rx.recv().await {
-                            let msg = serde_json::json!({
-                                "type": WS_MSG_ACP_EVENT,
-                                "payload": ev,
-                            })
-                            .to_string();
-                            if tx.send(msg).is_err() {
-                                break;
-                            }
-                        }
-                    });
-                    *session = Some((handle, forward));
-                }
-                Err(err) => {
-                    emit_event(acp_client::AgentEvent::Error {
-                        message: err.to_string(),
-                    });
-                }
-            }
+            disconnect(session).await;
+            start_session(&profile, &project_root(state), reply_tx, session);
         }
         acp_client::AgentCommand::Disconnect => {
-            if let Some((handle, task)) = session.take() {
-                let _ = handle.send(acp_client::AgentCommand::Disconnect).await;
-                task.abort();
-            }
-            emit_event(acp_client::AgentEvent::StateChanged {
-                state: acp_client::ConnectionState::Disconnected,
-                session_id: None,
-                agent_name: None,
-            });
+            disconnect(session).await;
+            emit_event(
+                reply_tx,
+                &acp_client::AgentEvent::StateChanged {
+                    state: acp_client::ConnectionState::Disconnected,
+                    session_id: None,
+                    agent_name: None,
+                },
+            );
         }
         other => {
             if let Some((handle, _)) = session.as_ref() {
                 if let Err(err) = handle.send(other).await {
-                    emit_event(acp_client::AgentEvent::Error {
-                        message: err.to_string(),
-                    });
+                    emit_event(
+                        reply_tx,
+                        &acp_client::AgentEvent::Error {
+                            message: err.to_string(),
+                        },
+                    );
                 }
             } else {
-                emit_event(acp_client::AgentEvent::Error {
-                    message: acp_client::AcpError::Disconnected.to_string(),
-                });
+                emit_event(
+                    reply_tx,
+                    &acp_client::AgentEvent::Error {
+                        message: acp_client::AcpError::Disconnected.to_string(),
+                    },
+                );
             }
         }
     }
