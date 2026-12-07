@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeTransport, frame, installDomStubs, mount } from './helpers/harness';
+import { fakeTransport, frame, installDomStubs, mount, partsOf } from './helpers/harness';
 import { WebSocketTransport } from '../src/transport';
 
 class FakeSocket {
@@ -39,10 +39,10 @@ describe('Workbench.destroy', () => {
     transport.update('Table users { id int }', undefined, { saved: true });
     await frame();
 
-    const internals = workbench as unknown as Record<string, (e: Event) => void>;
-    const onKey = vi.spyOn(internals, 'onKey');
-    const onMove = vi.spyOn(internals, 'onMove');
-    const onUp = vi.spyOn(internals, 'onUp');
+    const parts = partsOf(workbench);
+    const onKey = vi.spyOn(parts.input as unknown as Record<string, (e: Event) => void>, 'onKey');
+    const onMove = vi.spyOn(parts.canvas as unknown as Record<string, (e: Event) => void>, 'onMove');
+    const onUp = vi.spyOn(parts.canvas as unknown as Record<string, (e: Event) => void>, 'onUp');
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
     window.dispatchEvent(new MouseEvent('mousemove'));

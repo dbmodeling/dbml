@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeTransport, frame, installDomStubs, mount } from './helpers/harness';
+import { fakeTransport, frame, installDomStubs, mount, partsOf } from './helpers/harness';
 import type { WasmApi } from '../src/types';
 
 const XSS = '<img src=x onerror="window.__xss=1">';
@@ -86,15 +86,11 @@ describe('XSS escaping across workbench innerHTML (#39)', () => {
     );
     await frame();
 
-    const anyWb = workbench as unknown as {
-      pane: string;
-      selection: string[];
-      renderAll: () => void;
-    };
-    anyWb.selection = [`t_${XSS}`];
-    for (const pane of ['files', 'schema', 'problems']) {
-      anyWb.pane = pane;
-      anyWb.renderAll();
+    const parts = partsOf(workbench);
+    parts.state.selection = [`t_${XSS}`];
+    for (const pane of ['files', 'schema', 'problems'] as const) {
+      parts.state.pane = pane;
+      parts.render.renderAll();
     }
 
     expect(root.querySelectorAll('img')).toHaveLength(0);

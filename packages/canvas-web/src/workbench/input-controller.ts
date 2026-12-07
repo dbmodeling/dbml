@@ -1,0 +1,241 @@
+/**
+ * Ligação de eventos DOM, delegação de `data-act` e atalhos de teclado.
+ */
+
+import { JUNCTION_INPUT_ID } from '../constants';
+import { catalog } from '../actions';
+import { MINIMAP_H, MINIMAP_W } from '../minimap';
+import { WorkbenchPart } from './part';
+import { ActDispatcher } from './act-dispatcher';
+
+export class InputController extends WorkbenchPart {
+  private readonly acts = new ActDispatcher(this.ctx);
+
+  // ───────────────────────── eventos ─────────────────────────
+
+  bind(): void {
+    this.bindDelegatedClicks();
+    this.bindMinimap();
+    this.bindSurface();
+    this.bindPanelResize();
+    this.bindWindowKeys();
+    this.bindEditor();
+    this.bindInspector();
+  }
+
+  /** Cliques em qualquer `[data-act]` do workbench; fora de menus, fecha os menus. */
+  private bindDelegatedClicks(): void {
+    const wb = this.s.wb;
+    wb.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      const el = target.closest('[data-act]') as HTMLElement | null;
+      if (!el) { if (!target.closest('.menu')) this.ctx.overlays.closeMenus(); return; }
+      if (el.dataset.act === 'toggle-col' && target.tagName === 'INPUT') return;
+      this.acts.handleAct(el.dataset.act!, el);
+    });
+  }
+
+  /** Arrastar o retângulo do minimapa (os listeners de janela vêm antes dos do canvas). */
+  private bindMinimap(): void {
+    const mm = this.s.els['minimap'];
+    mm.addEventListener('wheel', (e) => { e.stopPropagation(); e.preventDefault(); }, { passive: false });
+    mm.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || !this.s.minimapXform || !this.s.minimapVpRect) return;
+      e.stopPropagation();
+      e.preventDefault();
+      this.ctx.render.stopTween();
+      const mr = mm.getBoundingClientRect();
+      const mx = ((e.clientX - mr.left) / Math.max(1, mr.width)) * MINIMAP_W;
+      const my = ((e.clientY - mr.top) / Math.max(1, mr.height)) * MINIMAP_H;
+      const vr = this.s.minimapVpRect;
+      const inside = mx >= vr.x && mx <= vr.x + vr.w && my >= vr.y && my <= vr.y + vr.h;
+      const grabX = inside ? mx - (vr.x + vr.w * 0.5) : 0;
+      const grabY = inside ? my - (vr.y + vr.h * 0.5) : 0;
+      this.s.minimapDrag = { grabX, grabY };
+      if (!inside) this.ctx.canvas.panFromMinimap(e.clientX, e.clientY, 0, 0);
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!this.s.minimapDrag) return;
+      this.ctx.canvas.panFromMinimap(e.clientX, e.clientY, this.s.minimapDrag.grabX, this.s.minimapDrag.grabY);
+    }, { signal: this.s.abort.signal });
+    window.addEventListener('mouseup', () => {
+      if (!this.s.minimapDrag) return;
+      this.s.minimapDrag = null;
+      this.ctx.doc.queueSaveLayout();
+    }, { signal: this.s.abort.signal });
+  }
+
+  /** Ponteiro, roda e menu de contexto das arestas no canvas; observa o tamanho. */
+  private bindSurface(): void {
+    const surf = this.s.els['surface'];
+    surf.addEventListener('mousedown', (e) => this.ctx.canvas.onDown(e));
+    surf.addEventListener('contextmenu', (e) => {
+      const hit = (e.target as Element).closest('[data-edge]') as HTMLElement | null;
+      if (!hit) return;
+      e.preventDefault();
+      this.ctx.canvas.selectEdge(hit);
+      this.ctx.render.scheduleRender();
+      this.ctx.overlays.closeMenus();
+      const menu = document.createElement('div');
+      menu.className = 'menu';
+      menu.innerHTML = this.ctx.overlays.miHtml('ToggleEdgeStraight', 'Relação: reta/curva') + this.ctx.overlays.miHtml('ResetEdgeCurve', 'Relação: restaurar curva automática');
+      this.s.wb.appendChild(menu);
+      menu.style.left = `${Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8)}px`;
+      menu.style.top = `${Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 8)}px`;
+    });
+    const { signal } = this.s.abort;
+    window.addEventListener('mousemove', (e) => this.ctx.canvas.onMove(e), { signal });
+    window.addEventListener('mouseup', () => this.ctx.canvas.onUp(), { signal });
+    surf.addEventListener('wheel', (e) => this.ctx.canvas.onWheel(e), { passive: false });
+    this.s.resizeObserver = new ResizeObserver(() => this.ctx.render.scheduleRender());
+    this.s.resizeObserver.observe(surf);
+  }
+
+  /** Alças de redimensionar painéis (ponteiro e setas). */
+  private bindPanelResize(): void {
+    const wb = this.s.wb;
+    for (const handle of wb.querySelectorAll<HTMLButtonElement>('[data-resize]')) {
+      const isLeft = handle.dataset.resize === 'left';
+      const panel = () => this.s.els[isLeft ? (this.s.editorOpen ? 'editor' : 'sidebar') : 'inspector'];
+      const resize = (el: HTMLElement, width: number) => {
+        const scale = Number(getComputedStyle(el).zoom) || 1;
+        el.style.width = `${width / scale}px`;
+        this.ctx.render.scheduleRender();
+      };
+      handle.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        const el = panel();
+        const x = e.clientX;
+        const width = el.getBoundingClientRect().width;
+        const move = (move: PointerEvent) => resize(el, width + (move.clientX - x) * (isLeft ? 1 : -1));
+        handle.setPointerCapture(e.pointerId);
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', move), { once: true });
+      });
+      handle.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        e.stopPropagation();
+        const el = panel();
+        const grow = (e.key === 'ArrowRight') === isLeft;
+        resize(el, el.getBoundingClientRect().width + (grow ? 24 : -24));
+      });
+    }
+  }
+
+  private bindWindowKeys(): void {
+    const { signal } = this.s.abort;
+    window.addEventListener('keydown', (e) => this.onKey(e), { signal });
+    window.addEventListener('beforeunload', (e) => {
+      if (this.ctx.doc.isDirty()) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    }, { signal });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Space') { this.s.space = false; this.ctx.render.scheduleRender(); }
+    }, { signal });
+  }
+
+  private bindEditor(): void {
+    // editor DBML
+    const ta = this.s.els['code'] as HTMLTextAreaElement;
+    ta.addEventListener('input', () => {
+      if (ta.value === this.s.source) return;
+      this.ctx.history.pushHistory();
+      this.ctx.doc.applyPatch(this.ctx.doc.fullReplace(ta.value));
+      this.ctx.render.scheduleRender();
+    });
+    ta.addEventListener('scroll', () => this.ctx.editor.syncEditorScroll());
+  }
+
+  private bindInspector(): void {
+    // inspector
+    const insp = this.s.els['inspector'];
+    insp.addEventListener('change', (e) => this.ctx.inspector.onInspectorChange(e.target as HTMLInputElement));
+    insp.addEventListener('keydown', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.dataset.act === 'toggle-col' && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault(); e.stopPropagation();
+        const col = t.dataset.col;
+        this.acts.handleAct('toggle-col', t);
+        (Array.from(insp.querySelectorAll<HTMLElement>('[data-act=toggle-col]')).find((row) => row.dataset.col === col))?.focus();
+        return;
+      }
+      if (t.id === JUNCTION_INPUT_ID) {
+        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); this.ctx.inspector.confirmJunction(); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.s.junctionDraft = null; this.ctx.inspector.renderInspector(); }
+        return;
+      }
+      if (t.tagName !== 'INPUT') return;
+      if (e.key === 'Enter') t.blur();
+      else if (e.key === 'Escape') { t.value = t.dataset.orig || ''; t.blur(); this.ctx.overlays.closeMenus(); e.stopPropagation(); }
+    });
+    insp.addEventListener('focusin', (e) => this.ctx.inspector.suggest(e.target as HTMLInputElement));
+    insp.addEventListener('input', (e) => this.ctx.inspector.suggest(e.target as HTMLInputElement));
+    insp.addEventListener('focusout', () => setTimeout(() => this.s.wb.querySelectorAll('.suggest').forEach((n) => n.remove()), 120));
+  }
+
+  private keyOf(e: KeyboardEvent): string {
+    let k = e.key.toLowerCase();
+    if (e.code.startsWith('Digit')) k = e.code.slice(5);
+    else if (e.code === 'Minus') k = '-';
+    else if (e.code === 'Equal') k = '=';
+    else if (e.code === 'Slash') k = '/';
+    if (k === 'backspace') k = 'delete';
+    if (k === 'arrowup') k = 'up';
+    if (k === 'arrowdown') k = 'down';
+    const mods = [(e.ctrlKey || e.metaKey) && 'ctrl', e.altKey && 'alt', e.shiftKey && 'shift'].filter(Boolean);
+    return [...mods, k].join('-');
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    const ae = document.activeElement as HTMLElement | null;
+    const typing = !!ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
+    if (e.code === 'Space' && !typing && !this.s.paletteOpen && !this.s.quickSearchOpen && ae?.tagName !== 'BUTTON') {
+      if (!this.s.space) { this.s.space = true; this.ctx.render.scheduleRender(); }
+      e.preventDefault();
+      return;
+    }
+    if ((this.s.paletteOpen || this.s.quickSearchOpen) && e.key !== 'Escape') return;
+    if (this.s.selectedRef && !typing && !this.s.shortcutsOpen && !e.ctrlKey && !e.metaKey && !e.altKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+      const step = e.shiftKey ? 1 : 8;
+      this.ctx.history.pushHistory();
+      this.ctx.canvas.moveEdge(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+      this.ctx.doc.queueSaveLayout();
+      this.ctx.render.scheduleRender();
+      e.preventDefault();
+      return;
+    }
+    const focusedCard = !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !this.s.shortcutsOpen
+      ? ae?.closest<HTMLElement>('.card') ?? null
+      : null;
+    if (focusedCard && this.ctx.canvas.cardKey(focusedCard, e)) {
+      e.preventDefault();
+      return;
+    }
+    const key = this.keyOf(e);
+    if (key === 'ctrl-p') {
+      e.preventDefault();
+      this.ctx.overlays.closeMenus();
+      this.ctx.overlays.openQuickSearch();
+      return;
+    }
+    const entry = catalog().find((a) => a.key === key || (a.id === 'DeleteSelection' && key === 'delete'));
+    const modalOpen = this.s.paletteOpen || this.s.quickSearchOpen || this.s.shortcutsOpen || this.s.whatsNewOpen;
+    if (!entry || !entry.key) {
+      if (e.key === 'Escape' && modalOpen) this.ctx.overlays.closeModal();
+      return;
+    }
+    if (entry.context === 'Canvas' && (typing || modalOpen)) {
+      if (entry.id === 'Deselect' && modalOpen) this.ctx.overlays.closeModal();
+      return;
+    }
+    // Alt+Up/Down só valem dentro do editor DBML
+    if ((entry.id === 'MoveLineUp' || entry.id === 'MoveLineDown') && ae !== this.s.els['code']) return;
+    e.preventDefault();
+    this.ctx.overlays.closeMenus();
+    if (entry.id === 'Deselect' && modalOpen) { this.ctx.overlays.closeModal(); return; }
+    this.ctx.actions.runAction(entry.id);
+  }
+}

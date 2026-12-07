@@ -1,0 +1,177 @@
+/**
+ * Estado do workbench (documento, seleção, viewport, UI) e tipos compartilhados.
+ */
+
+import { DIFF_PANE_ID } from '../constants';
+import {
+  Diagnostic,
+  HostTransport,
+  Schema,
+  SceneGeometry,
+  SidecarLayout,
+  ConnectionState,
+  WasmApi,
+  WasmSession,
+  EdgeStyle,
+  WorkspaceFileEntry,
+} from '../types';
+import { MinimapTransform } from '../minimap';
+import { AgentPanelController } from '../agent-panel';
+import { DbEngine } from '../connect-db';
+import { ImportDialect } from '../import-sql';
+import { GuideState } from '../guide';
+import { TourController } from '../tour';
+import { DIFF_OFF, type DiffState } from '../diff/state';
+import { loadPrefs, type Prefs } from './prefs-store';
+
+export type Pt = { x: number; y: number };
+export type Pane = 'files' | 'schema' | 'problems' | typeof DIFF_PANE_ID;
+export type Drag =
+  | { kind: 'edge'; last: Pt; snapshot: Snapshot; moved: boolean }
+  | { kind: 'pan'; lx: number; ly: number }
+  | { kind: 'cards'; last: Pt }
+  | { kind: 'enum'; name: string; last: Pt }
+  | { kind: 'group'; name: string; last: Pt }
+  | { kind: 'marquee'; start: Pt; now: Pt; base: string[] }
+  | { kind: 'link'; table: string; col: string; now: Pt };
+
+export type SelectedRef = { from_table: string; from_col: string; to_table: string; to_col: string } | null;
+
+/** Foto do documento para desfazer/refazer. */
+export interface Snapshot {
+  source: string;
+  positions: Record<string, Pt>;
+  selection: string[];
+  selectedEnum: string | null;
+  selectedRef: SelectedRef;
+  edges: Record<string, EdgeStyle>;
+}
+
+/** Estado mutável compartilhado por todos os controllers/views do workbench. */
+export class WorkbenchState {
+  root: HTMLElement;
+  wb!: HTMLElement;
+  transport: HostTransport;
+  wasm: WasmApi | undefined;
+  /** Documento analisado por versão de texto (#107/#110); ausente em hosts sem `Session`. */
+  session: WasmSession | null = null;
+  /** Posições mudaram no arrasto: as arestas são reroteadas uma vez por quadro, não por mousemove. */
+  edgesDirty = false;
+
+  source = '';
+  savedSource = '';
+  canDiscard = true;
+  hostSource = '';
+  documentId?: string;
+  patchQueue: Promise<void> = Promise.resolve();
+  patchError: Error | null = null;
+  autosave = true;
+  connection: ConnectionState = 'online';
+  autosaveTimer?: number;
+  title = 'example.dbml';
+  files: WorkspaceFileEntry[] = [];
+  schema: Schema = { tables: [], refs: [], groups: [] };
+  lastValid: Schema | null = null;
+  diags: Diagnostic[] = [];
+  enums: string[] = [];
+  scene: SceneGeometry | null = null;
+  positions: Record<string, Pt> = {};
+  extraLayout: Partial<SidecarLayout> = {};
+  undoStack: Snapshot[] = [];
+  redoStack: Snapshot[] = [];
+  edges: Record<string, EdgeStyle> = {};
+  dragStartPositions: Record<string, Pt> | null = null;
+
+  selection: string[] = [];
+  selectedEnum: string | null = null;
+  selectedRef: SelectedRef = null;
+  top: string | null = null;
+  tool: 'select' | 'hand' = 'select';
+  space = false;
+  zoom = 1;
+  pan: Pt = { x: 60, y: 60 };
+  drag: Drag | null = null;
+  needsFit = true;
+  viewport: Pt | null = null;
+
+  prefs: Prefs = loadPrefs();
+  pane: Pane = 'schema';
+  editorOpen = false;
+  paletteOpen = false;
+  quickSearchOpen = false;
+  shortcutsOpen = false;
+  whatsNewOpen = false;
+  tour: TourController | null = null;
+  guideChecked = false;
+  guideState: GuideState = { onboardingDone: false, lastSeenVersion: null };
+  readonly autoGuide: boolean;
+  paletteQuery = '';
+  paletteIdx = 0;
+  quickSearchQuery = '';
+  quickSearchIdx = 0;
+  focusMode = false;
+  focusDepth: 1 | 2 = 1;
+  /** Modo Comparar (somente leitura): base = git HEAD do arquivo aberto; nunca toca o buffer nem o histórico. */
+  diff: DiffState = DIFF_OFF;
+  /** Texto do documento contra o qual `diff` foi calculado. */
+  diffHead = '';
+  /** Descarta respostas atrasadas de um pedido de base já substituído ou cancelado. */
+  diffSeq = 0;
+  diffPrevPane: Exclude<Pane, typeof DIFF_PANE_ID> = 'schema';
+  diffGhostPositions: Record<string, Pt> = {};
+  highlightedColumn: [string, string] | null = null;
+  minimapXform: MinimapTransform | null = null;
+  minimapVpRect: { x: number; y: number; w: number; h: number } | null = null;
+  minimapDrag: { grabX: number; grabY: number } | null = null;
+  connectEngine: DbEngine = 'postgres';
+  /** Diálogo "Conectar ao banco" aberto, para a ação de revelar a senha da command palette. */
+  connectDialog: { bg: HTMLElement; togglePassword: () => void } | null = null;
+  importDialect: ImportDialect = 'postgres';
+  focusCol: [string, string] | null = null;
+  openCol: string | null = null;
+  openColTable: string | null = null;
+  schemaFilterOpen = false;
+  schemaFilter = '';
+  pendingNew: string | null = null;
+  pendingPos: Pt | null = null;
+  junctionDraft: { left: string; right: string; name: string } | null = null;
+  sessionTimer: number | null = null;
+  collapsed = new Set<string>();
+  /** Efeitos em curso sobre elementos que o render recria: reaplicados com atraso negativo (retomam do ponto). */
+  fx: Array<{ sel: string; cls: string; t0: number; dur: number }> = [];
+  /** Cartões excluídos que ainda estão sumindo. */
+  ghosts: Array<{ node: HTMLElement; t0: number }> = [];
+  shown = new WeakMap<HTMLElement, boolean>();
+  tweenRaf: number | null = null;
+  toastTimer = 0;
+  /** Estado do último render, para animar só o que mudou. */
+  seen: { title: string; tables: Set<string>; edges: Set<string>; sel: Set<string>; insp: string; pane: string } | null = null;
+  edKey = '';
+  menuSub = 'Arquivo';
+  saveTimer: number | null = null;
+  raf: number | null = null;
+  /** Cancela todos os listeners globais (window) no `destroy()`. */
+  readonly abort = new AbortController();
+  destroyed = false;
+  /** Regiões pendentes para o próximo quadro (`Dirty.*`). */
+  dirtyMask = 0;
+  announcedSelection = '';
+  /** O Wasm sofreu um trap: aguarda reinstanciação ou recarga da página. */
+  engineFailed = false;
+  wasmRecoveryCount = 0;
+  wasmRecovering = false;
+  styleEl: HTMLStyleElement | null = null;
+  resizeObserver: ResizeObserver | null = null;
+
+  els: Record<string, HTMLElement> = {};
+  acpPanel!: AgentPanelController;
+
+  lastMouse: Pt = { x: 0, y: 0 };
+
+  constructor(root: HTMLElement, transport: HostTransport, wasm: WasmApi | undefined, autoGuide: boolean) {
+    this.root = root;
+    this.transport = transport;
+    this.wasm = wasm;
+    this.autoGuide = autoGuide;
+  }
+}
