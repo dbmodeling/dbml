@@ -346,10 +346,10 @@ Texto para colar nas notas da Release `v0.4.0`:
 | **`updater`** (crate pura) | `crates/updater/` | Manifesto, plataforma, política e razão de desativação, verificação (SHA-256 e minisign), máquina de estados, agendamento, trava e a trait `Transport`. Sem GPUI nem rede concreta; constantes em `constants.rs`. |
 | **`updater-net`** (rede) | `crates/updater-net/` | `ureq` + `rustls`, política de URL, diretório privado, `ETag`, download com limites e a rodada completa (`run_round`). Gancho de teste só em debug/`harness`. |
 | **`auto-update-helper`** (só Windows) | `crates/auto-update-helper/` | Troca de arquivos com jobs `apply`/`rollback`, recuperação de restos, janela "Atualizando…". Binário `auto_update_helper.exe`. |
-| Controlador e UI | `crates/app/src/auto_update.rs`, `updater_ui.rs`, `shell/updates.rs`, `update_notice.rs`, `relaunch.rs`, `update_install.rs` | Thread do updater, visão da title bar, aviso pós-reinício, relançamento e o ponto de plug dos instaladores. |
+| Controlador e UI | `crates/app/src/auto_update/`, `updater_ui.rs`, `shell/updates.rs`, `update_notice.rs`, `relaunch.rs`, `update_install.rs` | Thread do updater, visão da title bar, aviso pós-reinício, relançamento e o ponto de plug dos instaladores. |
 | Instalador Windows | `crates/app/src/install_windows.rs` + `scripts/windows/installer.iss` | Roda o Inno em `/update=true`, reconcilia restos, chama o helper. |
-| Instalador macOS | `crates/app/src/install_macos.rs` | `hdiutil`, `codesign`/Team ID e `rsync`. |
-| Instalador Linux | `crates/app/src/install_linux.rs`, `scripts/build-linux-tarball.sh`, `scripts/install.sh` | `tar` + `rsync` no prefixo do usuário; o `install.sh` instala o tarball por padrão (sem `sudo`) e `--system` instala `.deb`/`.rpm`. |
+| Instalador macOS | `crates/app/src/install_macos/` | `hdiutil`, `codesign`/Team ID e `rsync`. |
+| Instalador Linux | `crates/app/src/install_linux/`, `scripts/build-linux-tarball.sh`, `scripts/install.sh` | `tar` + `rsync` no prefixo do usuário; o `install.sh` instala o tarball por padrão (sem `sudo`) e `--system` instala `.deb`/`.rpm`. |
 | Migração dos pacotes | `scripts/migrate-package.sh` | Roda uma vez em quem tem `.deb`/`.rpm` da v0.4.0: baixa o pacote novo, confere o sha256 e instala por cima. |
 | Preferência | `crates/app/src/settings.rs` (`auto_update`) | Interruptor persistido. |
 | Release | `.github/workflows/release.yml`, `ci.yml` | Gera o tarball, assina o helper e o instalador e, no job `publish`, gera, assina e confere `latest.json`/`latest.json.sig` numa Release rascunho antes de publicar (`scripts/{generate,sign,verify}-update-manifest.sh`). **Nunca rodou no Actions.** |
@@ -427,7 +427,7 @@ também está pendente. O ticket 10 registra executor e data de cada item.
 6. Depois de qualquer falha, `hdiutil info` não mostra volume montado e não sobra `db-modeling-update-*` em `~/Library/Caches/db-modeling/updates`.
 7. Formato real da saída de `hdiutil attach -plist`, `codesign -dv` e `rsync`; a flag `-readonly` do `attach`; o spawn
    direto do executável no relançamento.
-8. Compilar `cargo clippy -p app --all-targets -- -D warnings` no macOS (primeira vez que `install_macos.rs` roda com
+8. Compilar `cargo clippy -p app --all-targets -- -D warnings` no macOS (primeira vez que `install_macos/` roda com
    `cfg(macos)`).
 
 ### Linux (Ubuntu 22.04/24.04 e Fedora 40/41)

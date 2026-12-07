@@ -325,7 +325,7 @@ pub const KILL_BIN: &str = "kill";
 /// Argumento de `kill` que só testa a existência do processo.
 #[cfg(target_os = "macos")]
 pub const KILL_PROBE_SIGNAL: &str = "-0";
-/// Instalador do macOS (`install_macos.rs`, ticket 06): comandos, argumentos e marcadores da saída
+/// Instalador do macOS (`install_macos/`, ticket 06): comandos, argumentos e marcadores da saída
 /// de `hdiutil`/`codesign`. Compilado no macOS e nos testes (a lógica é pura e roda no Linux).
 #[cfg(any(target_os = "macos", test))]
 pub mod macos_update {

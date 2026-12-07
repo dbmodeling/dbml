@@ -59,10 +59,13 @@ python3 - <<'PY'
 import pathlib, re, sys
 
 app_src = pathlib.Path("crates/app/src")
-files = {p.name: p.read_text(encoding="utf-8") for p in app_src.rglob("*.rs")}
+files = {
+    p.relative_to(app_src).as_posix(): p.read_text(encoding="utf-8")
+    for p in app_src.rglob("*.rs")
+}
 
 # Verifica se constantes com #[cfg(any(target_os = "linux", test))] são usadas
-# em testes que rodam fora do Linux (isto é, fora de install_linux.rs).
+# em testes que rodam fora do Linux (isto é, fora de install_linux/).
 const_text = files["constants.rs"]
 pattern = re.compile(
     r'#\[cfg\(any\(target_os\s*=\s*"linux",\s*test\)\)\]\s*pub\s+const\s+([A-Z0-9_]+)\b'
@@ -72,7 +75,7 @@ for match in pattern.finditer(const_text):
     name = match.group(1)
     used_outside_linux_only = False
     for fname, content in files.items():
-        if fname in ("constants.rs", "install_linux.rs", "updater_ui.rs"):
+        if fname in ("constants.rs", "updater_ui.rs") or fname.startswith("install_linux/"):
             continue
         if re.search(r"\b" + re.escape(name) + r"\b", content):
             used_outside_linux_only = True
@@ -80,7 +83,7 @@ for match in pattern.finditer(const_text):
     if not used_outside_linux_only:
         errors.append(
             f"crates/app/src/constants.rs: `{name}` tem #[cfg(any(target_os = \"linux\", test))], "
-            f"mas só é usada em install_linux.rs (#[cfg(target_os = \"linux\")]). "
+            f"mas só é usada em install_linux/ (#[cfg(target_os = \"linux\")]). "
             f"Em `cargo clippy --all-targets` no Windows/macOS ela causará `dead_code`!"
         )
 
