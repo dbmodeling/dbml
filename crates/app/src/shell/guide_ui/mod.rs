@@ -92,6 +92,63 @@ pub(super) struct CardLayout {
     pub arrow_offset: f32,
 }
 
+fn pick_tour_side(t: BoxRect, preferred: TourPlacement, vp_w: f32, vp_h: f32) -> TourPlacement {
+    let fits = |side: TourPlacement| match side {
+        TourPlacement::Bottom => {
+            t.y + t.h
+                + TOUR_HOLE_PAD_PX
+                + TOUR_CARD_GAP_PX
+                + TOUR_CARD_H_PX
+                + TOUR_VIEWPORT_MARGIN_PX
+                <= vp_h
+        }
+        TourPlacement::Top => {
+            t.y - TOUR_HOLE_PAD_PX - TOUR_CARD_GAP_PX - TOUR_CARD_H_PX - TOUR_VIEWPORT_MARGIN_PX
+                >= 0.0
+        }
+        TourPlacement::Right => {
+            t.x + t.w
+                + TOUR_HOLE_PAD_PX
+                + TOUR_CARD_GAP_PX
+                + TOUR_CARD_W_PX
+                + TOUR_VIEWPORT_MARGIN_PX
+                <= vp_w
+        }
+        TourPlacement::Left => {
+            t.x - TOUR_HOLE_PAD_PX - TOUR_CARD_GAP_PX - TOUR_CARD_W_PX - TOUR_VIEWPORT_MARGIN_PX
+                >= 0.0
+        }
+        TourPlacement::Center => true,
+    };
+    let order = match preferred {
+        TourPlacement::Bottom => [
+            TourPlacement::Bottom,
+            TourPlacement::Top,
+            TourPlacement::Right,
+            TourPlacement::Left,
+        ],
+        TourPlacement::Top => [
+            TourPlacement::Top,
+            TourPlacement::Bottom,
+            TourPlacement::Right,
+            TourPlacement::Left,
+        ],
+        TourPlacement::Right => [
+            TourPlacement::Right,
+            TourPlacement::Left,
+            TourPlacement::Bottom,
+            TourPlacement::Top,
+        ],
+        TourPlacement::Left | TourPlacement::Center => [
+            TourPlacement::Left,
+            TourPlacement::Right,
+            TourPlacement::Bottom,
+            TourPlacement::Top,
+        ],
+    };
+    order.into_iter().find(|&s| fits(s)).unwrap_or(order[0])
+}
+
 /// Calcula a posição do card popover e o lado da seta sem sair dos limites da janela.
 pub(super) fn compute_card_layout(
     target: Option<BoxRect>,
@@ -120,63 +177,7 @@ pub(super) fn compute_card_layout(
 
     let cx = t.x + t.w * 0.5;
     let cy = t.y + t.h * 0.5;
-
-    let fits = |side: TourPlacement| match side {
-        TourPlacement::Bottom => {
-            t.y + t.h
-                + TOUR_HOLE_PAD_PX
-                + TOUR_CARD_GAP_PX
-                + TOUR_CARD_H_PX
-                + TOUR_VIEWPORT_MARGIN_PX
-                <= vp_h
-        }
-        TourPlacement::Top => {
-            t.y - TOUR_HOLE_PAD_PX - TOUR_CARD_GAP_PX - TOUR_CARD_H_PX - TOUR_VIEWPORT_MARGIN_PX
-                >= 0.0
-        }
-        TourPlacement::Right => {
-            t.x + t.w
-                + TOUR_HOLE_PAD_PX
-                + TOUR_CARD_GAP_PX
-                + TOUR_CARD_W_PX
-                + TOUR_VIEWPORT_MARGIN_PX
-                <= vp_w
-        }
-        TourPlacement::Left => {
-            t.x - TOUR_HOLE_PAD_PX - TOUR_CARD_GAP_PX - TOUR_CARD_W_PX - TOUR_VIEWPORT_MARGIN_PX
-                >= 0.0
-        }
-        TourPlacement::Center => true,
-    };
-
-    let order = match preferred {
-        TourPlacement::Bottom => [
-            TourPlacement::Bottom,
-            TourPlacement::Top,
-            TourPlacement::Right,
-            TourPlacement::Left,
-        ],
-        TourPlacement::Top => [
-            TourPlacement::Top,
-            TourPlacement::Bottom,
-            TourPlacement::Right,
-            TourPlacement::Left,
-        ],
-        TourPlacement::Right => [
-            TourPlacement::Right,
-            TourPlacement::Left,
-            TourPlacement::Bottom,
-            TourPlacement::Top,
-        ],
-        TourPlacement::Left | TourPlacement::Center => [
-            TourPlacement::Left,
-            TourPlacement::Right,
-            TourPlacement::Bottom,
-            TourPlacement::Top,
-        ],
-    };
-
-    let side = order.into_iter().find(|&s| fits(s)).unwrap_or(order[0]);
+    let side = pick_tour_side(t, preferred, vp_w, vp_h);
     match side {
         TourPlacement::Bottom | TourPlacement::Top => {
             let x = clamp(

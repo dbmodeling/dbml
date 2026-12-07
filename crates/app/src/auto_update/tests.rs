@@ -453,6 +453,10 @@ fn sem_pendencia_ou_sem_instalador_abre_em_repouso() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "end-to-end auto-update install verification test with fixture transport"
+)]
 fn install_recalcula_hash_antes_de_chamar_instalador_e_grava_aviso() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use updater::constants::{MANIFEST_SIGNATURE_URL, MANIFEST_URL};

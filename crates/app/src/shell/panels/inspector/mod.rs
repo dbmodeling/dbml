@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod column_widgets;
 mod columns;
 mod enum_view;
 mod indexes;
@@ -28,6 +29,10 @@ struct TableView<'a> {
 }
 
 impl Shell {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI inspector builder; splitting obscures panel hierarchy."
+    )]
     pub(in crate::shell) fn inspector(
         &self,
         g: &Glass,

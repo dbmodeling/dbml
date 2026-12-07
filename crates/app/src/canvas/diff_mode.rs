@@ -326,6 +326,10 @@ impl Diagram {
 
     /// Painel de resumo do modo Comparar: contagens, itens agrupados (clique centraliza a vista),
     /// estado vazio ("sem diferenças") e de erro (sem base no git).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI panel builder; splitting obscures the diff hierarchy."
+    )]
     pub(super) fn diff_panel(d: &DiffSession, g: &Glass, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = crate::i18n::t;
         let summary = d.view.summary;

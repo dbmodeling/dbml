@@ -5,20 +5,16 @@ use crate::constants::{
     DIFF_UNCHANGED_OPACITY,
 };
 use crate::diff_view::{DiffStatus, DiffView};
-use crate::glass::{FONT_MONO, Glass, Mode, hex};
+use crate::glass::{FONT_MONO, Glass};
 use crate::motion;
-use gpui_kit::assets::IconName;
-use gpui_kit::component::Icon;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::rc::Rc;
 use std::time::Instant;
 
-use layout::{CARD_W, GROUP_PAD, HEADER_H, ROW_H, card_h};
+use layout::{CARD_W, HEADER_H, ROW_H};
 
 use super::diff_mode::diff_color;
-use super::layout_routing::group_color;
-use super::{Diagram, Drag, Tool};
+use super::{Diagram, Drag};
 
 /// Peso de opacidade do que fica fora da vizinhança no Modo Foco.
 pub(super) const FOCUS_DIM: f32 = 0.18;
@@ -69,6 +65,10 @@ pub(super) struct VectorScene {
 }
 
 impl Diagram {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI canvas builder; splitting obscures the layer hierarchy."
+    )]
     pub fn view(&mut self, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let now = Instant::now();
         if self.advance_motion(now, motion::disabled() || cx.reduce_motion()) {
@@ -335,6 +335,10 @@ impl Diagram {
     }
 
     /// Camada vetorial: grade de pontos, arestas, relações removidas, alça e ligação provisória.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI vector layer builder; splitting obscures the scene hierarchy."
+    )]
     fn vector_layer(
         scene: VectorScene,
         g: &Glass,
@@ -479,122 +483,6 @@ impl Diagram {
         .absolute()
         .size_full()
         .into_any_element()
-    }
-
-    /// Molduras de grupo (abaixo dos cartões): caixa que envolve as tabelas do grupo.
-    pub(super) fn group_frames(
-        &self,
-        g: &Glass,
-        f: &Frame,
-        cx: &mut Context<Self>,
-    ) -> Vec<Stateful<Div>> {
-        let (z, pan_x, pan_y) = (f.z, f.pan_x, f.pan_y);
-        let focus_sub = &f.focus_sub;
-        let s = move |v: f32| px(v * z);
-        let schema = &self.schema;
-        let mut out = Vec::new();
-        let dark = g.mode == Mode::Dark;
-        for gr in &schema.groups {
-            let members: Vec<_> = gr
-                .tables
-                .iter()
-                .filter_map(|t| Some((self.pos.get(t)?, schema.table(t)?)))
-                .collect();
-            if members.is_empty() {
-                continue;
-            }
-            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-            for ((x, y), t) in &members {
-                x0 = x0.min(*x);
-                y0 = y0.min(*y);
-                x1 = x1.max(x + CARD_W);
-                y1 = y1.max(y + card_h(t.columns.len()));
-            }
-            let pad = GROUP_PAD - 8.;
-            let c = gr
-                .color
-                .as_deref()
-                .and_then(hex)
-                .unwrap_or_else(|| group_color(schema, &gr.name));
-            let group_dim = match &focus_sub {
-                Some(sub)
-                    if !members
-                        .iter()
-                        .any(|(_, t)| sub.tables.contains(&t.qualified_name())) =>
-                {
-                    FOCUS_DIM
-                }
-                _ => 1.0,
-            };
-            let name = gr.name.clone();
-            out.push(
-                div()
-                    .id(SharedString::from(format!("group-{}", gr.name)))
-                    .role(Role::Group)
-                    .aria_label(crate::i18n::t("Grupo {}").replace("{}", &gr.name))
-                    .absolute()
-                    .left(s(x0 - pad) + px(pan_x))
-                    .top(s(y0 - pad - 8.) + px(pan_y))
-                    .w(s(x1 - x0 + 2. * pad))
-                    .h(s(y1 - y0 + 2. * pad + 8.))
-                    .rounded(s(20.))
-                    .border_1()
-                    .border_color(c.opacity(if dark { 0.18 } else { 0.22 }))
-                    .bg(c.opacity(if dark { 0.06 } else { 0.07 }))
-                    .opacity(group_dim)
-                    // etiqueta em pílula: ponto, nome, contagem
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("group-label-{}", gr.name)))
-                            .absolute()
-                            .top(s(12.))
-                            .left(s(16.))
-                            .h(s(20.))
-                            .flex()
-                            .items_center()
-                            .gap(s(6.))
-                            .text_size(s(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(c)
-                            .when(self.tool == Tool::Select, gpui_kit::Styled::cursor_move)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                                    if this.tool == Tool::Hand || this.diff.is_some() {
-                                        return;
-                                    }
-                                    this.interrupt_motion();
-                                    window.focus(&this.focus, cx);
-                                    let (lx, ly) = this.to_local(e.position);
-                                    let at = (
-                                        (lx - this.pan.0) / this.zoom,
-                                        (ly - this.pan.1) / this.zoom,
-                                    );
-                                    this.drag_start_pos = Some(this.pos.clone());
-                                    this.drag = Some(Drag::Group {
-                                        name: name.clone(),
-                                        last: at,
-                                    });
-                                    cx.stop_propagation();
-                                    cx.notify();
-                                }),
-                            )
-                            .child(Icon::new(IconName::Layers).size(s(13.)))
-                            .child(gr.name.clone())
-                            .child(
-                                div()
-                                    .font_family(FONT_MONO)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_size(s(10.5))
-                                    .px(s(6.))
-                                    .rounded(s(9.))
-                                    .bg(c.opacity(0.14))
-                                    .child(members.len().to_string()),
-                            ),
-                    ),
-            );
-        }
-        out
     }
 }
 

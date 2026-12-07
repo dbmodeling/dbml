@@ -21,6 +21,10 @@ use std::time::Instant;
 
 #[cfg(target_os = "linux")]
 #[::core::prelude::v1::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "headless GPUI canvas motion scenario test"
+)]
 fn headless_motion_preserves_targets_and_direct_manipulation() {
     gpui_kit::platform::headless()
         .with_assets(crate::AppAssets)

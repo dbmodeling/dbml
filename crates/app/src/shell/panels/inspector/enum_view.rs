@@ -4,6 +4,10 @@ use super::*;
 
 impl Shell {
     /// Enum selecionado.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI inspector builder; splitting obscures enum editor hierarchy."
+    )]
     pub(super) fn inspector_enum(
         &self,
         g: &Glass,

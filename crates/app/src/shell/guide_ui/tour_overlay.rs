@@ -14,6 +14,10 @@ use gpui_kit::component::Icon;
 use gpui_kit::*;
 
 impl Shell {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI tour builder; splitting obscures overlay hierarchy."
+    )]
     pub(in crate::shell) fn render_tour_overlay(
         &self,
         g: &Glass,

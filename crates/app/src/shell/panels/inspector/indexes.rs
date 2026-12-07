@@ -4,6 +4,10 @@ use super::*;
 
 impl Shell {
     /// Seção ÍNDICES da tabela selecionada.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI inspector builder; splitting obscures index editor hierarchy."
+    )]
     pub(super) fn inspector_indexes(g: &Glass, view: TableView, cx: &mut Context<Self>) -> Div {
         let TableView {
             t,

@@ -57,6 +57,10 @@ pub(super) fn main_menu_items(
 
 /// Botão da titlebar que abre o popover de exportação (290px): título em caixa alta e uma linha
 /// por formato, com selo da extensão (imagem: com descrição). As ações são as do catálogo.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Declarative GPUI menu builder; splitting obscures menu hierarchy."
+)]
 pub(super) fn export_dropdown(
     g: &Glass,
     focus: &FocusHandle,

@@ -129,6 +129,10 @@ pub struct Entry {
 }
 
 /// Fonte única para keybindings, paleta de comandos, menus e diálogo de atalhos.
+#[expect(
+    clippy::too_many_lines,
+    reason = "declarative action catalog table; kept flat as single source of truth"
+)]
 pub fn catalog() -> Vec<Entry> {
     fn e<A: Action + Clone>(
         key: &'static str,

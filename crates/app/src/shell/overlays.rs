@@ -3,6 +3,10 @@
 use super::*;
 
 impl Shell {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI palette builder; splitting obscures popup hierarchy."
+    )]
     pub(super) fn open_palette(
         &mut self,
         _: &OpenPalette,
@@ -196,6 +200,10 @@ impl Shell {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI search builder; splitting obscures popup hierarchy."
+    )]
     pub(super) fn open_quick_search(
         &mut self,
         _: &QuickSearch,

@@ -3,6 +3,10 @@
 use super::*;
 
 impl Shell {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI pane builder; splitting obscures schema-pane hierarchy."
+    )]
     pub(super) fn schema_pane(&self, g: &Glass, cx: &mut Context<Self>) -> Div {
         let Some(doc) = self.doc() else { return div() };
         // filtro do explorador: substring sem diferenciar maiúsculas; vazio = tudo

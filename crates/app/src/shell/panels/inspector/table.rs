@@ -4,6 +4,10 @@ use super::*;
 
 impl Shell {
     /// Uma tabela selecionada: identidade, GERAL, COLUNAS, ÍNDICES e RELAÇÕES.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI inspector builder; splitting obscures table editor hierarchy."
+    )]
     pub(super) fn inspector_table(
         &self,
         g: &Glass,
@@ -575,21 +579,19 @@ impl Shell {
                 None,
             ))
             .child(rels_el);
-
-        (
+        let del_lbl = crate::i18n::t("Excluir tabela");
+        let body =
             div()
                 .flex()
                 .flex_col()
-                .child(ident)
-                .child(general_sec)
-                .child(cols_sec)
-                .child(indexes_sec)
-                .child(rels_sec),
+                .children([ident, general_sec, cols_sec, indexes_sec, rels_sec]);
+        (
+            body,
             Some(footer_danger(
                 g,
                 "insp-del-table",
-                crate::i18n::t("Excluir tabela").to_string(),
-                crate::i18n::t("Excluir tabela"),
+                del_lbl.to_string(),
+                del_lbl,
                 true,
             )),
         )

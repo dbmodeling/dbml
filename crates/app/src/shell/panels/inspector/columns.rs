@@ -1,9 +1,14 @@
 //! Seção COLUNAS do inspector: cartões sanfonados, editores inline, sugestões de tipo, flags e presets.
 
+use super::column_widgets::{column_presets_bar, inline_col_field, type_suggestions_box};
 use super::*;
 
 impl Shell {
     /// Seção COLUNAS da tabela selecionada.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI inspector builder; splitting obscures column editor hierarchy."
+    )]
     pub(super) fn inspector_columns(
         &self,
         g: &Glass,
@@ -334,124 +339,39 @@ impl Shell {
                         cx,
                     ));
 
-                let def_box: AnyElement = match &editing {
-                    Some((tg, st)) if *tg == target_def => div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(edit_box(g, st))
-                        .into_any_element(),
-                    _ => {
-                        let val = c.default_value.clone().unwrap_or_default();
-                        let has = !val.is_empty();
-                        let display = if has {
-                            val.clone()
-                        } else {
-                            crate::i18n::t("nenhum").to_string()
-                        };
-                        let t_def = target_def.clone();
-                        div()
-                            .id(SharedString::from(format!("col-def-{}", c.name)))
-                            .role(Role::Button)
-                            .aria_label(crate::i18n::t("Editar valor padrão"))
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(26.))
-                            .px(px(8.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(g.edge_soft)
-                            .flex()
-                            .items_center()
-                            .font_family(FONT_MONO)
-                            .text_size(px(12.))
-                            .text_color(if has { g.text } else { g.text_faint })
-                            .cursor_text()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.start_edit(t_def.clone(), val.clone(), window, cx);
-                            }))
-                            .child(div().truncate().child(display))
-                            .into_any_element()
-                    }
-                };
-
-                let chk_box: AnyElement = match &editing {
-                    Some((tg, st)) if *tg == target_chk => div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(edit_box(g, st))
-                        .into_any_element(),
-                    _ => {
-                        let val = c.check.clone().unwrap_or_default();
-                        let has = !val.is_empty();
-                        let display = if has {
-                            val.clone()
-                        } else {
-                            crate::i18n::t("expressão…").to_string()
-                        };
-                        let t_chk = target_chk.clone();
-                        div()
-                            .id(SharedString::from(format!("col-chk-{}", c.name)))
-                            .role(Role::Button)
-                            .aria_label(crate::i18n::t("Editar expressão check"))
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(26.))
-                            .px(px(8.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(g.edge_soft)
-                            .flex()
-                            .items_center()
-                            .font_family(FONT_MONO)
-                            .text_size(px(12.))
-                            .text_color(if has { g.text } else { g.text_faint })
-                            .cursor_text()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.start_edit(t_chk.clone(), val.clone(), window, cx);
-                            }))
-                            .child(div().truncate().child(display))
-                            .into_any_element()
-                    }
-                };
-
-                let col_note_box: AnyElement = match &editing {
-                    Some((tg, st)) if *tg == target_note => div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(edit_box(g, st))
-                        .into_any_element(),
-                    _ => {
-                        let val = c.note.clone().unwrap_or_default();
-                        let has = !val.is_empty();
-                        let display = if has {
-                            val.clone()
-                        } else {
-                            crate::i18n::t("adicionar nota…").to_string()
-                        };
-                        let t_note = target_note.clone();
-                        div()
-                            .id(SharedString::from(format!("col-note-edit-{}", c.name)))
-                            .role(Role::Button)
-                            .aria_label(crate::i18n::t("Editar nota da coluna"))
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(26.))
-                            .px(px(8.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(g.edge_soft)
-                            .flex()
-                            .items_center()
-                            .text_size(px(12.))
-                            .text_color(if has { g.text } else { g.text_faint })
-                            .cursor_text()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.start_edit(t_note.clone(), val.clone(), window, cx);
-                            }))
-                            .child(div().truncate().child(display))
-                            .into_any_element()
-                    }
-                };
+                let def_box = inline_col_field(
+                    g,
+                    SharedString::from(format!("col-def-{}", c.name)),
+                    crate::i18n::t("Editar valor padrão"),
+                    crate::i18n::t("nenhum"),
+                    c.default_value.as_deref(),
+                    true,
+                    target_def.clone(),
+                    editing.as_ref(),
+                    cx,
+                );
+                let chk_box = inline_col_field(
+                    g,
+                    SharedString::from(format!("col-chk-{}", c.name)),
+                    crate::i18n::t("Editar expressão check"),
+                    crate::i18n::t("expressão…"),
+                    c.check.as_deref(),
+                    true,
+                    target_chk.clone(),
+                    editing.as_ref(),
+                    cx,
+                );
+                let col_note_box = inline_col_field(
+                    g,
+                    SharedString::from(format!("col-note-edit-{}", c.name)),
+                    crate::i18n::t("Editar nota da coluna"),
+                    crate::i18n::t("adicionar nota…"),
+                    c.note.as_deref(),
+                    false,
+                    target_note.clone(),
+                    editing.as_ref(),
+                    cx,
+                );
 
                 let (table_mv, col_mv) = (qname.clone(), c.name.clone());
                 let mut up = step(
@@ -532,72 +452,7 @@ impl Shell {
                     }
                     suggestions.truncate(4);
                     if !suggestions.is_empty() {
-                        let mut sugg_box = div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .p(px(4.))
-                            .rounded(px(9.))
-                            .bg(g.modal.alpha(1.))
-                            .border_1()
-                            .border_color(g.edge_strong)
-                            .shadow_md()
-                            .child(
-                                div()
-                                    .h(px(22.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .px(px(6.))
-                                    .text_size(px(10.5))
-                                    .text_color(g.text_faint)
-                                    .child(crate::i18n::t("Sugestões"))
-                                    .child("Esc"),
-                            );
-                        for (si, (s_type, s_desc)) in suggestions.into_iter().enumerate() {
-                            let opt_type = s_type.to_string();
-                            let (tbl, cl) = (qname.clone(), c.name.clone());
-                            sugg_box = sugg_box.child(
-                                div()
-                                    .id(SharedString::from(format!(
-                                        "type-opt-{tbl}-{cl}-{opt_type}"
-                                    )))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .h(px(28.))
-                                    .px(px(6.))
-                                    .rounded(px(6.))
-                                    .cursor_pointer()
-                                    .when(si == 0, |d| d.bg(g.hover))
-                                    .hover(|s| s.bg(g.hover))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _, window, cx| {
-                                            this.apply_column_type(
-                                                &tbl, &cl, &opt_type, window, cx,
-                                            );
-                                        }),
-                                    )
-                                    .child(
-                                        div()
-                                            .font_family(FONT_MONO)
-                                            .text_size(px(12.))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(g.text)
-                                            .child(s_type.to_string()),
-                                    )
-                                    .child(div().flex_1())
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .text_size(px(11.))
-                                            .text_color(g.text_faint)
-                                            .child(s_desc.to_string()),
-                                    ),
-                            );
-                        }
+                        let sugg_box = type_suggestions_box(g, &qname, &c.name, suggestions, cx);
                         open_body = open_body.child(
                             div()
                                 .flex()
@@ -661,42 +516,7 @@ impl Shell {
             cols = cols.child(card);
         }
 
-        let presets_el = div()
-            .pt(px(8.))
-            .px(px(6.))
-            .flex()
-            .flex_wrap()
-            .gap(px(4.))
-            .children(dbml_edit::ColumnPreset::all().into_iter().map(|preset| {
-                div()
-                    .id(SharedString::from(format!("insp-preset-{}", preset.id())))
-                    .role(Role::Button)
-                    .aria_label(preset.label())
-                    .h(px(24.))
-                    .px(px(8.))
-                    .rounded(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .border_1()
-                    .border_color(g.edge_soft)
-                    .text_size(px(11.5))
-                    .text_color(g.text_muted)
-                    .cursor_pointer()
-                    .hover({
-                        let (h, t) = (g.hover, g.text);
-                        move |s| s.bg(h).text_color(t)
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.apply_column_preset(preset, window, cx);
-                    }))
-                    .child(
-                        Icon::new(IconName::Plus)
-                            .size(px(11.))
-                            .text_color(g.text_faint),
-                    )
-                    .child(preset.label())
-            }));
+        let presets_el = column_presets_bar(g, cx);
 
         let add_col_table = t_qname.clone();
         let add_col_btn = div()

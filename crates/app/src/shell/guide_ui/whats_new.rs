@@ -21,6 +21,10 @@ fn dispatch_named_action(name: &str, window: &mut Window, cx: &mut App) {
 }
 
 impl Shell {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI modal builder; splitting obscures dialog hierarchy."
+    )]
     pub(super) fn open_whats_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tour_step = None;
         self.last_seen_version = Some(env!("CARGO_PKG_VERSION").to_string());

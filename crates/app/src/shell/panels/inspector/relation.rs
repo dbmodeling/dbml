@@ -4,6 +4,10 @@ use super::*;
 
 impl Shell {
     /// Relação selecionada.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI inspector builder; splitting obscures relation editor hierarchy."
+    )]
     pub(super) fn inspector_relation(
         &self,
         g: &Glass,

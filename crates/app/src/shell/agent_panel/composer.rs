@@ -192,6 +192,10 @@ impl Shell {
     }
 
     /// Popup pesquisável com as opções do seletor `key`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI picker builder; splitting obscures popup hierarchy."
+    )]
     fn render_acp_picker_popup(&self, key: &str, g: &Glass, cx: &mut Context<Self>) -> Option<Div> {
         let query = self
             .acp_picker_search

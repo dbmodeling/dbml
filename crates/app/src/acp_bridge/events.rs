@@ -121,7 +121,7 @@ impl AcpBridge {
             acp_client::unmark_agent_installed(id);
         }
         self.install_progress = None;
-        let clean = format_acp_error(&message);
+        let clean = format_acp_error(message);
         self.last_error = Some(clean.clone());
         self.push_entry(ChatEntry {
             role: ChatRole::Error,

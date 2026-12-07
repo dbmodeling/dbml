@@ -163,23 +163,28 @@ fn changed<T>(change: &Change<T>) -> &T {
     }
 }
 
-/// Monta o modelo de visualização do diff (as listas já vêm ordenadas pelo núcleo).
-pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
-    let mut view = DiffView {
-        summary: diff.summary(),
-        ..DiffView::default()
-    };
-    let mut by_group: HashMap<DiffGroup, Vec<DiffItem>> = HashMap::new();
-    let mut push = |group, status, label: String, detail: String, target| {
-        by_group.entry(group).or_default().push(DiffItem {
-            group,
-            status,
-            label,
-            detail,
-            target,
-        });
-    };
+fn push_diff_item(
+    by_group: &mut HashMap<DiffGroup, Vec<DiffItem>>,
+    group: DiffGroup,
+    status: DiffStatus,
+    label: String,
+    detail: String,
+    target: DiffTarget,
+) {
+    by_group.entry(group).or_default().push(DiffItem {
+        group,
+        status,
+        label,
+        detail,
+        target,
+    });
+}
 
+fn collect_table_diffs(
+    diff: &SchemaDiff,
+    view: &mut DiffView,
+    by_group: &mut HashMap<DiffGroup, Vec<DiffItem>>,
+) {
     for change in &diff.tables {
         match change {
             TableChange::Added(t) | TableChange::Removed(t) => {
@@ -202,7 +207,8 @@ pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
                         },
                     );
                 }
-                push(
+                push_diff_item(
+                    by_group,
                     DiffGroup::Tables,
                     status,
                     qname.clone(),
@@ -230,7 +236,8 @@ pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
                     ghost_columns: Vec::new(),
                 };
                 if let Some(props) = &m.props {
-                    push(
+                    push_diff_item(
+                        by_group,
                         DiffGroup::Tables,
                         DiffStatus::Modified,
                         qname.clone(),
@@ -249,7 +256,8 @@ pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
                         table.ghost_columns.push(col.clone());
                     }
                     table.columns.insert(col.name.clone(), status);
-                    push(
+                    push_diff_item(
+                        by_group,
                         DiffGroup::Columns,
                         status,
                         format!("{qname}.{}", col.name),
@@ -263,7 +271,8 @@ pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
                         .into_iter()
                         .filter_map(|(on, w)| on.then_some(w))
                         .collect();
-                    push(
+                    push_diff_item(
+                        by_group,
                         DiffGroup::Indexes,
                         DiffStatus::of(ix),
                         format!("{qname} · {}", index_label(def)),
@@ -275,7 +284,13 @@ pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
             }
         }
     }
+}
 
+fn collect_enum_diffs(
+    diff: &SchemaDiff,
+    view: &mut DiffView,
+    by_group: &mut HashMap<DiffGroup, Vec<DiffItem>>,
+) {
     for change in &diff.enums {
         match change {
             EnumChange::Added(e) | EnumChange::Removed(e) => {
@@ -297,7 +312,8 @@ pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
                         },
                     );
                 }
-                push(
+                push_diff_item(
+                    by_group,
                     DiffGroup::Enums,
                     status,
                     e.name.clone(),
@@ -321,7 +337,8 @@ pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
                     if status == DiffStatus::Removed {
                         en.ghost_values.push(value.name.clone());
                     }
-                    push(
+                    push_diff_item(
+                        by_group,
                         DiffGroup::Enums,
                         status,
                         format!("{}.{}", m.name, value.name),
@@ -336,7 +353,13 @@ pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
             }
         }
     }
+}
 
+fn collect_ref_diffs(
+    diff: &SchemaDiff,
+    view: &mut DiffView,
+    by_group: &mut HashMap<DiffGroup, Vec<DiffItem>>,
+) {
     for change in &diff.refs {
         let status = DiffStatus::of(change);
         let r = changed(change);
@@ -345,7 +368,8 @@ pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
             Change::Modified { before, after } => ref_detail(before, after),
             _ => ref_kind_label(r.kind).to_owned(),
         };
-        push(
+        push_diff_item(
+            by_group,
             DiffGroup::Refs,
             status,
             ref_label(r),
@@ -363,7 +387,18 @@ pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
             },
         );
     }
+}
 
+/// Monta o modelo de visualização do diff (as listas já vêm ordenadas pelo núcleo).
+pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
+    let mut view = DiffView {
+        summary: diff.summary(),
+        ..DiffView::default()
+    };
+    let mut by_group: HashMap<DiffGroup, Vec<DiffItem>> = HashMap::new();
+    collect_table_diffs(diff, &mut view, &mut by_group);
+    collect_enum_diffs(diff, &mut view, &mut by_group);
+    collect_ref_diffs(diff, &mut view, &mut by_group);
     view.items = DiffGroup::ALL
         .iter()
         .flat_map(|g| by_group.remove(g).unwrap_or_default())

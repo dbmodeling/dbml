@@ -15,6 +15,10 @@ impl Shell {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI dialog builder; splitting obscures dialog hierarchy."
+    )]
     pub(super) fn import_sql_ddl(
         &mut self,
         _: &ImportSqlDdl,

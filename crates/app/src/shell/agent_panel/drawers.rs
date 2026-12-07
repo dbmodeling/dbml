@@ -21,6 +21,10 @@ use super::super::Shell;
 
 impl Shell {
     /// Cabeçalho do painel: status, título da thread e ações (sessões, nova thread, parar, fechar).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI header builder; splitting obscures the panel hierarchy."
+    )]
     pub(super) fn render_acp_header(
         &self,
         g: &Glass,
@@ -282,6 +286,10 @@ impl Shell {
     }
 
     /// Seletor de agentes externos no estilo Zed.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI picker builder; splitting obscures popup hierarchy."
+    )]
     pub(super) fn render_acp_agent_picker(
         &self,
         g: &Glass,

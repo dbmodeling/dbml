@@ -4,6 +4,10 @@ use super::*;
 
 impl Shell {
     /// Seleção múltipla.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI inspector builder; splitting obscures multi-selection hierarchy."
+    )]
     pub(super) fn inspector_multi(
         &self,
         g: &Glass,

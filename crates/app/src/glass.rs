@@ -336,146 +336,154 @@ impl Glass {
     fn base(mode: Mode, translucent: bool) -> Self {
         match mode {
             // hierarquia (protótipo v5, linhas 584–609): `glass = true` vs `glass = false`
-            Mode::Dark => Self {
-                mode,
-                translucent,
-                ui_scale: 1.0,
-                editor_open: false,
-                chrome: if translucent {
-                    c(0x0e0f11cc)
-                } else {
-                    c(0x0e0f11ff)
-                },
-                rail: if translucent {
-                    c(0x00000014)
-                } else {
-                    c(0x0b0c0eff)
-                },
-                sidebar: if translucent {
-                    c(0xffffff05)
-                } else {
-                    c(0x121316ff)
-                },
-                surface: if translucent {
-                    c(0x00000026)
-                } else {
-                    c(0x0a0b0cff)
-                },
-                editor: if translucent {
-                    c(0x00000040)
-                } else {
-                    c(0x0a0b0cff)
-                },
-                grid: c(0xffffff16),
-                card: if translucent {
-                    c(0x18191ccc)
-                } else {
-                    c(0x17181bff)
-                },
-                island: c(0x1c1d20db),
-                edge: c(0xffffff1f),
-                edge_soft: c(0xffffff12),
-                hover: c(0xffffff0f),
-                active: c(0xffffff17),
-                selected: c(0xe567312e),
-                sel: c(0xffffff17),
-                input: c(0xffffff0d),
-                input_solid: c(0x0000004d),
-                swatch_ring: c(0x121316ff),
-                link: c(0x589aedff),
-                idx: c(0x00b1baff),
-                rel_stroke: c(0xdce1eb52),
-                rel_line: c(0xdce1eb6b),
-                syn_kw: c(0x7cb4fcff),
-                syn_name: c(0xececeeff),
-                syn_type: c(0x64d1d7ff),
-                edge_strong: c(0xffffff1f),
-                modal: c(0x18191cf0),
-                scrim: c(0x00000066),
-                syn_attr: c(0xe39bdcff),
-                syn_num: c(0xf6b669ff),
-                syn_comment: c(0x5d6067ff),
-                syn_punct: c(0x8b8e95ff),
-                text: c(0xececeeff),
-                text_muted: c(0xa3a5abff),
-                text_faint: c(0x858890ff),
-                accent: c(0xe56731ff),
-                danger: c(0xed4a49ff),
-                warning: c(0xeba941ff),
-                ok: c(0x3eab5eff),
+            Mode::Dark => Self::dark_base(translucent),
+            Mode::Light => Self::light_base(translucent),
+        }
+    }
+
+    fn dark_base(translucent: bool) -> Self {
+        Self {
+            mode: Mode::Dark,
+            translucent,
+            ui_scale: 1.0,
+            editor_open: false,
+            chrome: if translucent {
+                c(0x0e0f11cc)
+            } else {
+                c(0x0e0f11ff)
             },
-            Mode::Light => Self {
-                mode,
-                translucent,
-                ui_scale: 1.0,
-                editor_open: false,
-                chrome: if translucent {
-                    c(0xf6f6f4cc)
-                } else {
-                    c(0xf3f3f1ff)
-                },
-                rail: if translucent {
-                    c(0x0000000a)
-                } else {
-                    c(0xececeaff)
-                },
-                sidebar: if translucent {
-                    c(0xffffff14)
-                } else {
-                    c(0xf7f7f5ff)
-                },
-                surface: if translucent {
-                    c(0xffffff40)
-                } else {
-                    c(0xfbfbfaff)
-                },
-                editor: if translucent {
-                    c(0xffffff66)
-                } else {
-                    c(0xffffffff)
-                },
-                grid: c(0x0000001f),
-                card: if translucent {
-                    c(0xffffffcc)
-                } else {
-                    c(0xffffffff)
-                },
-                island: c(0xffffffdb),
-                edge: c(0x14141e1f),
-                edge_soft: c(0x14141e14),
-                hover: c(0x0000000d),
-                active: c(0x00000017),
-                selected: c(0xe567311f),
-                sel: c(0xffffffff),
-                input: if translucent {
-                    c(0x0000000b)
-                } else {
-                    c(0xebebe8ff)
-                },
-                input_solid: c(0xffffffff),
-                swatch_ring: c(0xf6f6f4ff),
-                link: c(0x589aedff),
-                idx: c(0x00b1baff),
-                rel_stroke: c(0x1e1e284d),
-                rel_line: c(0x1e1e286b),
-                syn_kw: c(0x2663c9ff),
-                syn_name: c(0x17181bff),
-                syn_type: c(0x007d86ff),
-                edge_strong: c(0x14141e21),
-                modal: c(0xfcfcfbf0),
-                scrim: c(0x1e1e2824),
-                syn_attr: c(0xa04c9aff),
-                syn_num: c(0xab5900ff),
-                syn_comment: c(0x9a9ca2ff),
-                syn_punct: c(0x6b6e75ff),
-                text: c(0x17181bff),
-                text_muted: c(0x55585fff),
-                text_faint: c(0x6b6e75ff),
-                accent: c(0xe56731ff),
-                danger: c(0xed4a49ff),
-                warning: c(0xb97a12ff),
-                ok: c(0x3eab5eff),
+            rail: if translucent {
+                c(0x00000014)
+            } else {
+                c(0x0b0c0eff)
             },
+            sidebar: if translucent {
+                c(0xffffff05)
+            } else {
+                c(0x121316ff)
+            },
+            surface: if translucent {
+                c(0x00000026)
+            } else {
+                c(0x0a0b0cff)
+            },
+            editor: if translucent {
+                c(0x00000040)
+            } else {
+                c(0x0a0b0cff)
+            },
+            grid: c(0xffffff16),
+            card: if translucent {
+                c(0x18191ccc)
+            } else {
+                c(0x17181bff)
+            },
+            island: c(0x1c1d20db),
+            edge: c(0xffffff1f),
+            edge_soft: c(0xffffff12),
+            hover: c(0xffffff0f),
+            active: c(0xffffff17),
+            selected: c(0xe567312e),
+            sel: c(0xffffff17),
+            input: c(0xffffff0d),
+            input_solid: c(0x0000004d),
+            swatch_ring: c(0x121316ff),
+            link: c(0x589aedff),
+            idx: c(0x00b1baff),
+            rel_stroke: c(0xdce1eb52),
+            rel_line: c(0xdce1eb6b),
+            syn_kw: c(0x7cb4fcff),
+            syn_name: c(0xececeeff),
+            syn_type: c(0x64d1d7ff),
+            edge_strong: c(0xffffff1f),
+            modal: c(0x18191cf0),
+            scrim: c(0x00000066),
+            syn_attr: c(0xe39bdcff),
+            syn_num: c(0xf6b669ff),
+            syn_comment: c(0x5d6067ff),
+            syn_punct: c(0x8b8e95ff),
+            text: c(0xececeeff),
+            text_muted: c(0xa3a5abff),
+            text_faint: c(0x858890ff),
+            accent: c(0xe56731ff),
+            danger: c(0xed4a49ff),
+            warning: c(0xeba941ff),
+            ok: c(0x3eab5eff),
+        }
+    }
+
+    fn light_base(translucent: bool) -> Self {
+        Self {
+            mode: Mode::Light,
+            translucent,
+            ui_scale: 1.0,
+            editor_open: false,
+            chrome: if translucent {
+                c(0xf6f6f4cc)
+            } else {
+                c(0xf3f3f1ff)
+            },
+            rail: if translucent {
+                c(0x0000000a)
+            } else {
+                c(0xececeaff)
+            },
+            sidebar: if translucent {
+                c(0xffffff14)
+            } else {
+                c(0xf7f7f5ff)
+            },
+            surface: if translucent {
+                c(0xffffff40)
+            } else {
+                c(0xfbfbfaff)
+            },
+            editor: if translucent {
+                c(0xffffff66)
+            } else {
+                c(0xffffffff)
+            },
+            grid: c(0x0000001f),
+            card: if translucent {
+                c(0xffffffcc)
+            } else {
+                c(0xffffffff)
+            },
+            island: c(0xffffffdb),
+            edge: c(0x14141e1f),
+            edge_soft: c(0x14141e14),
+            hover: c(0x0000000d),
+            active: c(0x00000017),
+            selected: c(0xe567311f),
+            sel: c(0xffffffff),
+            input: if translucent {
+                c(0x0000000b)
+            } else {
+                c(0xebebe8ff)
+            },
+            input_solid: c(0xffffffff),
+            swatch_ring: c(0xf6f6f4ff),
+            link: c(0x589aedff),
+            idx: c(0x00b1baff),
+            rel_stroke: c(0x1e1e284d),
+            rel_line: c(0x1e1e286b),
+            syn_kw: c(0x2663c9ff),
+            syn_name: c(0x17181bff),
+            syn_type: c(0x007d86ff),
+            edge_strong: c(0x14141e21),
+            modal: c(0xfcfcfbf0),
+            scrim: c(0x1e1e2824),
+            syn_attr: c(0xa04c9aff),
+            syn_num: c(0xab5900ff),
+            syn_comment: c(0x9a9ca2ff),
+            syn_punct: c(0x6b6e75ff),
+            text: c(0x17181bff),
+            text_muted: c(0x55585fff),
+            text_faint: c(0x6b6e75ff),
+            accent: c(0xe56731ff),
+            danger: c(0xed4a49ff),
+            warning: c(0xb97a12ff),
+            ok: c(0x3eab5eff),
         }
     }
 }

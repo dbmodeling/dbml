@@ -10,6 +10,7 @@ mod rail;
 mod sidebar_chrome;
 mod sidebar_schema;
 mod titlebar;
+mod titlebar_parts;
 mod workspace_chrome;
 
 impl Shell {

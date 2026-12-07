@@ -4,6 +4,10 @@ use super::*;
 
 impl Shell {
     /// Botão Aparência do rail + popover de 310px: tema, escala da interface e painéis.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI popover builder; splitting obscures menu hierarchy."
+    )]
     pub(super) fn appearance_popover(&self, g: &Glass, cx: &mut Context<Self>) -> Popover {
         let g = *g;
         let (mode, ui_scale, auto_hide) = (self.mode, self.ui_scale, self.inspector_auto_hide);

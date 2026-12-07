@@ -27,6 +27,10 @@ impl Shell {
             .child(content)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI pane builder; splitting obscures file-pane hierarchy."
+    )]
     fn files_pane(&self, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let active_path = self.doc().and_then(|d| d.path.clone());
         let root_dir = self.project.clone().or_else(|| {
@@ -184,6 +188,10 @@ impl Shell {
         )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI pane builder; splitting obscures problems-pane hierarchy."
+    )]
     fn problems_pane(&self, g: &Glass, cx: &mut Context<Self>) -> Div {
         let Some(doc) = self.doc() else { return div() };
         let text = doc.editor.read(cx).value().to_string();

@@ -69,6 +69,10 @@ impl Diagram {
     }
 
     /// Minimapa no canto inferior direito; grava a transformação usada pelo arrasto.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI minimap builder; splitting obscures the overlay hierarchy."
+    )]
     pub(super) fn minimap_overlay(&self, g: &Glass, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (xf, vp_world) = self.minimap_transform()?;
         self.minimap_xform.set(Some(xf));

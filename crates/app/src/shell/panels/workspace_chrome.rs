@@ -108,6 +108,10 @@ impl Shell {
     }
 
     /// Tela inicial (sem arquivo aberto): hero `dbmodeling` + colunas `INICIAR` e `RECENTES`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI empty-state builder; splitting obscures hierarchy."
+    )]
     pub(in crate::shell) fn empty_state(&self, g: &Glass, cx: &mut Context<Self>) -> Div {
         let item = |id: &'static str,
                     icon: IconName,
@@ -338,6 +342,10 @@ impl Shell {
             .child(text)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI statusbar builder; splitting obscures hierarchy."
+    )]
     pub(in crate::shell) fn statusbar(&self, g: &Glass, compact: bool, cx: &App) -> Div {
         let mut bar = div()
             .h(STATUSBAR_H)

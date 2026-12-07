@@ -4,6 +4,10 @@ use super::*;
 
 impl Shell {
     /// Barra de atividades (ícones à esquerda), como no VS Code / GitHub Desktop.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI rail builder; splitting obscures navigation hierarchy."
+    )]
     pub(in crate::shell) fn rail(&self, g: &Glass, cx: &mut Context<Self>) -> Div {
         let errors = self.doc().map_or(0, |d| d.counts().0);
         let item = |id: &'static str,
