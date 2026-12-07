@@ -80,7 +80,7 @@ impl AcpBridge {
             AgentEvent::InstallProgress(progress) => {
                 self.install_progress = Some(progress);
             }
-            AgentEvent::Error { message } => self.apply_error(message),
+            AgentEvent::Error { message } => self.apply_error(&message),
         }
     }
 
@@ -114,7 +114,7 @@ impl AcpBridge {
         }
     }
 
-    fn apply_error(&mut self, message: String) {
+    fn apply_error(&mut self, message: &str) {
         if self.state == ConnectionState::Connecting
             && let Some(id) = &self.active_agent_id
         {
