@@ -1,0 +1,300 @@
+//! Comandos semânticos da UI convertidos em patches textuais mínimos.
+
+use crate::line_index::{self, LineIndex};
+use crate::types::{Command, TextPatch};
+
+/// Calcula o patch textual mínimo comparando o texto original e o novo texto gerado.
+/// Localiza o prefixo comum e o sufixo comum para gerar a edição mais pontual possível.
+#[must_use]
+pub fn compute_minimal_patch(original: &str, updated: &str, line_index: &LineIndex) -> TextPatch {
+    if original == updated {
+        let empty_pos = line_index.offset_to_position(original, original.len());
+        return TextPatch {
+            range: line_index::Range {
+                start: empty_pos,
+                end: empty_pos,
+            },
+            byte_start: original.len(),
+            byte_end: original.len(),
+            new_text: String::new(),
+            updated_source: Some(updated.to_string()),
+            created_table: None,
+            created_column: None,
+            renamed_table: None,
+            created_enum: None,
+            renamed_enum: None,
+            should_relayout: false,
+        };
+    }
+
+    let orig_bytes = original.as_bytes();
+    let upd_bytes = updated.as_bytes();
+
+    // 1. Encontra o prefixo comum mais longo a nível de bytes
+    let mut prefix_len = 0;
+    while prefix_len < orig_bytes.len()
+        && prefix_len < upd_bytes.len()
+        && orig_bytes[prefix_len] == upd_bytes[prefix_len]
+    {
+        prefix_len += 1;
+    }
+
+    // Garante que o prefixo termine em uma fronteira válida de caractere UTF-8 em ambas as strings
+    while prefix_len > 0
+        && (!original.is_char_boundary(prefix_len) || !updated.is_char_boundary(prefix_len))
+    {
+        prefix_len -= 1;
+    }
+
+    // 2. Encontra o sufixo comum mais longo a nível de bytes
+    let mut orig_suffix = orig_bytes.len();
+    let mut upd_suffix = upd_bytes.len();
+
+    while orig_suffix > prefix_len
+        && upd_suffix > prefix_len
+        && orig_bytes[orig_suffix - 1] == upd_bytes[upd_suffix - 1]
+    {
+        orig_suffix -= 1;
+        upd_suffix -= 1;
+    }
+
+    // Garante que o sufixo inicie em uma fronteira válida de caractere UTF-8 em ambas as strings
+    while orig_suffix < orig_bytes.len() && !original.is_char_boundary(orig_suffix) {
+        orig_suffix += 1;
+    }
+    while upd_suffix < upd_bytes.len() && !updated.is_char_boundary(upd_suffix) {
+        upd_suffix += 1;
+    }
+
+    let new_text = updated[prefix_len..upd_suffix].to_string();
+    let range = line_index.byte_range_to_range(original, prefix_len..orig_suffix);
+
+    TextPatch {
+        range,
+        byte_start: prefix_len,
+        byte_end: orig_suffix,
+        new_text,
+        updated_source: Some(updated.to_string()),
+        created_table: None,
+        created_column: None,
+        renamed_table: None,
+        created_enum: None,
+        renamed_enum: None,
+        should_relayout: false,
+    }
+}
+
+pub(crate) fn apply_command_internal(source: &str, command: Command) -> Result<TextPatch, String> {
+    let line_index = LineIndex::new(source);
+    let mut created_table = None;
+    let mut created_column = None;
+    let mut renamed_table = None;
+    let mut created_enum = None;
+    let mut renamed_enum = None;
+    let mut should_relayout = false;
+
+    let new_source = match command {
+        Command::AddTable { name } => {
+            let table_name =
+                name.unwrap_or_else(|| dbml_edit::unique_table_name(source, "new_table"));
+            created_table = Some(table_name.clone());
+            dbml_edit::add_table(source, &table_name)
+        }
+        Command::DeleteTable { name } => dbml_edit::delete_table(source, &name),
+        Command::DeleteTables { names } => names.iter().fold(source.to_string(), |acc, t| {
+            dbml_edit::delete_table(&acc, t)
+        }),
+        Command::RenameTable { old_name, new_name } => {
+            if old_name != new_name {
+                renamed_table = Some((old_name.clone(), new_name.clone()));
+            }
+            dbml_edit::rename_table(source, &old_name, &new_name)
+        }
+        Command::AddColumn { table, name, ty } => {
+            let col_name =
+                name.unwrap_or_else(|| dbml_edit::unique_column_name(source, &table, "column"));
+            let col_ty = ty.unwrap_or_else(|| "varchar(255)".to_string());
+            created_column = Some((table.clone(), col_name.clone()));
+            dbml_edit::add_column_text(source, &table, &col_name, &col_ty)
+                .ok_or_else(|| format!("Table '{table}' not found when adding column"))?
+        }
+        Command::AddColumnPreset { table, preset } => {
+            let preset = dbml_edit::ColumnPreset::from_id(&preset)
+                .ok_or_else(|| format!("Unknown column preset '{preset}'"))?;
+            dbml_edit::add_column_preset_text(source, &table, preset)
+                .ok_or_else(|| format!("Table '{table}' not found when adding preset"))?
+        }
+        Command::DeleteColumn { table, column } => {
+            dbml_edit::delete_column(source, &table, &column)
+                .ok_or_else(|| format!("Column '{column}' not found in table '{table}'"))?
+        }
+        Command::RenameColumn {
+            table,
+            old_name,
+            new_name,
+        } => dbml_edit::rename_column(source, &table, &old_name, &new_name)
+            .ok_or_else(|| format!("Column '{old_name}' not found in table '{table}'"))?,
+        Command::SetColumnType { table, column, ty } => {
+            dbml_edit::set_column_type(source, &table, &column, &ty)
+                .ok_or_else(|| format!("Column '{column}' not found in table '{table}'"))?
+        }
+        Command::SetColumnFlag {
+            table,
+            column,
+            flag,
+            value,
+        } => {
+            dbml_edit::set_column_flag(source, &table, &column, &flag, value).ok_or_else(|| {
+                format!("Could not toggle flag '{flag}' on column '{column}' in table '{table}'")
+            })?
+        }
+        Command::AddRef {
+            from_table,
+            from_col: _,
+            to_table,
+            to_col: _,
+        } => dbml_edit::link_tables(source, &from_table, &to_table),
+        Command::DeleteRef {
+            from_table,
+            from_col,
+            to_table,
+            to_col,
+        } => dbml_edit::delete_ref(source, (&from_table, &from_col), (&to_table, &to_col)),
+        Command::CreateJunctionTable {
+            left_table,
+            right_table,
+            junction_name,
+        } => {
+            let desired = junction_name.unwrap_or_default();
+            let resolved_name =
+                dbml_edit::resolve_junction_name(source, &left_table, &right_table, &desired);
+            let patch = dbml_edit::edit(
+                source,
+                &dbml_edit::Command::CreateJunctionTable {
+                    left_table,
+                    right_table,
+                    junction_name: desired,
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            created_table = Some(resolved_name);
+            patch.apply(source)
+        }
+        Command::UpdateRef {
+            from_table,
+            from_col,
+            to_table,
+            to_col,
+            kind,
+            on_delete,
+            on_update,
+        } => dbml_edit::update_ref(
+            source,
+            (&from_table, &from_col),
+            (&to_table, &to_col),
+            dbml_edit::RefUpdate {
+                kind,
+                on_delete,
+                on_update,
+            },
+        ),
+        Command::GroupTables { name, tables } => {
+            should_relayout = true;
+            let group_name = name.unwrap_or_else(|| dbml_edit::next_group_name(source));
+            let table_refs: Vec<&str> = tables.iter().map(std::string::String::as_str).collect();
+            dbml_edit::group_tables(source, &table_refs, &group_name)
+        }
+        Command::UngroupTable { table } => {
+            should_relayout = true;
+            dbml_edit::ungroup_table(source, &table)
+        }
+        Command::UngroupTables { tables } => {
+            should_relayout = true;
+            tables.iter().fold(source.to_string(), |acc, t| {
+                dbml_edit::ungroup_table(&acc, t)
+            })
+        }
+        Command::SetTableColor { table, color } => {
+            dbml_edit::set_table_color(source, &table, color.as_deref())
+                .ok_or_else(|| format!("Table '{table}' not found when setting color"))?
+        }
+        Command::SetTableNote { table, note } => {
+            let patch = dbml_edit::set_table_note(source, &table, note.as_deref())
+                .map_err(|e| e.to_string())?;
+            patch.apply(source)
+        }
+        Command::SetColumnNote {
+            table,
+            column,
+            note,
+        } => dbml_edit::set_column_note(source, &table, &column, note.as_deref())
+            .ok_or_else(|| format!("Column '{column}' not found in table '{table}'"))?,
+        Command::AddEnum { name } => {
+            let enum_name = name.unwrap_or_else(|| dbml_edit::unique_enum_name(source, "new_enum"));
+            created_enum = Some(enum_name.clone());
+            dbml_edit::add_enum(source, &enum_name)
+        }
+        Command::DeleteEnum { name } => dbml_edit::delete_enum(source, &name),
+        Command::RenameEnum { old_name, new_name } => {
+            if old_name != new_name {
+                renamed_enum = Some((old_name.clone(), new_name.clone()));
+            }
+            dbml_edit::rename_enum(source, &old_name, &new_name)
+        }
+        Command::AddEnumValue { enum_name, value } => {
+            let val = value.unwrap_or_else(|| "new_value".to_string());
+            dbml_edit::add_enum_value(source, &enum_name, &val)
+                .ok_or_else(|| format!("Enum '{enum_name}' not found when adding value"))?
+        }
+        Command::DeleteEnumValue { enum_name, value } => {
+            dbml_edit::delete_enum_value(source, &enum_name, &value)
+                .ok_or_else(|| format!("Value '{value}' not found in enum '{enum_name}'"))?
+        }
+        Command::RenameEnumValue {
+            enum_name,
+            old_value,
+            new_value,
+        } => dbml_edit::rename_enum_value(source, &enum_name, &old_value, &new_value)
+            .ok_or_else(|| format!("Value '{old_value}' not found in enum '{enum_name}'"))?,
+        Command::ReorderEnumValue {
+            enum_name,
+            value,
+            up,
+        } => dbml_edit::reorder_enum_value(source, &enum_name, &value, up)
+            .ok_or_else(|| format!("Could not reorder '{value}' in enum '{enum_name}'"))?,
+        Command::SetColumnDefault {
+            table,
+            column,
+            default_value,
+        } => dbml_edit::set_column_default(source, &table, &column, default_value.as_deref())
+            .ok_or_else(|| format!("Column '{column}' not found in table '{table}'"))?,
+        Command::SetColumnCheck {
+            table,
+            column,
+            check,
+        } => dbml_edit::set_column_check(source, &table, &column, check.as_deref())
+            .ok_or_else(|| format!("Column '{column}' not found in table '{table}'"))?,
+        Command::AddIndex { table, index } => dbml_edit::add_index(source, &table, &index)
+            .ok_or_else(|| format!("Could not add index to table '{table}'"))?,
+        Command::UpdateIndex {
+            table,
+            index_idx,
+            index,
+        } => dbml_edit::update_index(source, &table, index_idx, &index)
+            .ok_or_else(|| format!("Index #{index_idx} not found in table '{table}'"))?,
+        Command::DeleteIndex { table, index_idx } => {
+            dbml_edit::delete_index(source, &table, index_idx)
+                .ok_or_else(|| format!("Index #{index_idx} not found in table '{table}'"))?
+        }
+    };
+
+    let mut patch = compute_minimal_patch(source, &new_source, &line_index);
+    patch.created_table = created_table;
+    patch.created_column = created_column;
+    patch.renamed_table = renamed_table;
+    patch.created_enum = created_enum;
+    patch.renamed_enum = renamed_enum;
+    patch.should_relayout = should_relayout;
+
+    Ok(patch)
+}
