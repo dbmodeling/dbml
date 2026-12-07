@@ -2,7 +2,7 @@
 //!
 //! Traduz o estado do updater (`UpdateStatus`) e os avisos do controlador (`UpdateNotice`) no
 //! que o controle único da title bar mostra, e como ele se comporta (ação ao ativar, rótulo
-//! acessível, tempo de exibição). A ligação GPUI (`shell/panels.rs`) só desenha o que este
+//! acessível, tempo de exibição). A ligação GPUI (`shell/panels/titlebar.rs`) só desenha o que este
 //! módulo decide.
 //!
 //! Textos ficam em pt-BR como chave de `i18n::t` (o inglês está em `i18n/catalog.rs`).
