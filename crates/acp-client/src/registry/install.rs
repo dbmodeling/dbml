@@ -104,6 +104,103 @@ pub fn ensure_agent_installed(agent: &DiscoveredAgent) -> Result<AgentProfile, A
     ensure_agent_installed_with_progress(agent, |_| {})
 }
 
+/// Baixa `url` para `archive_path` em blocos, reportando progresso e respeitando
+/// [`ACP_INSTALL_MAX_BYTES`]. Retorna `(bytes baixados, content-length)`.
+fn download_archive(
+    url: &str,
+    archive_path: &Path,
+    report: &mut dyn FnMut(&str, u64, Option<u64>),
+) -> Result<(u64, Option<u64>), AcpError> {
+    report("Connecting to registry…", 0, None);
+
+    let http = ureq::Agent::config_builder()
+        .timeout_global(Some(ACP_INSTALL_TIMEOUT))
+        .build()
+        .new_agent();
+    let resp = http
+        .get(url)
+        .call()
+        .map_err(|err| AcpError::Protocol(format!("failed to download `{url}`: {err}")))?;
+
+    let total_bytes = resp
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok());
+
+    let mut reader = resp.into_body().into_reader();
+    let mut file = std::fs::File::create(archive_path).map_err(|source| AcpError::Io {
+        path: archive_path.to_path_buf(),
+        source,
+    })?;
+
+    let mut downloaded: u64 = 0;
+    let mut buf = vec![0u8; 32 * 1024];
+    report("Downloading…", 0, total_bytes);
+    loop {
+        let n = reader.read(&mut buf).map_err(|source| AcpError::Io {
+            path: archive_path.to_path_buf(),
+            source,
+        })?;
+        if n == 0 {
+            break;
+        }
+        downloaded = downloaded.saturating_add(n as u64);
+        if downloaded > ACP_INSTALL_MAX_BYTES {
+            let _ = std::fs::remove_file(archive_path);
+            return Err(AcpError::Protocol(format!(
+                "archive `{url}` exceeded maximum allowed size ({ACP_INSTALL_MAX_BYTES} bytes)"
+            )));
+        }
+        file.write_all(&buf[..n]).map_err(|source| AcpError::Io {
+            path: archive_path.to_path_buf(),
+            source,
+        })?;
+        report("Downloading…", downloaded, total_bytes);
+    }
+    drop(file);
+    Ok((downloaded, total_bytes))
+}
+
+/// Extrai o arquivo baixado em `target_dir` com a ferramenta do sistema (`tar`/`unzip`).
+fn extract_archive(
+    archive_path: &Path,
+    target_dir: &Path,
+    is_zip: bool,
+) -> Result<std::process::ExitStatus, AcpError> {
+    if is_zip {
+        #[cfg(windows)]
+        {
+            std::process::Command::new("tar")
+                .args(["-xf"])
+                .arg(archive_path)
+                .arg("-C")
+                .arg(target_dir)
+                .status()
+        }
+        #[cfg(not(windows))]
+        {
+            std::process::Command::new("unzip")
+                .args(["-qo"])
+                .arg(archive_path)
+                .arg("-d")
+                .arg(target_dir)
+                .status()
+        }
+    } else {
+        std::process::Command::new("tar")
+            .args(["-xzf"])
+            .arg(archive_path)
+            .arg("-C")
+            .arg(target_dir)
+            .status()
+    }
+    .map_err(|source| AcpError::Io {
+        path: archive_path.to_path_buf(),
+        source,
+    })
+}
+
 /// Same as [`ensure_agent_installed`], reporting live download and extraction progress
 /// via `on_progress`.
 ///
@@ -177,54 +274,10 @@ where
         "archive.tar.gz"
     });
 
-    emit(&mut on_progress, "Connecting to registry…", 0, None);
-
-    let http = ureq::Agent::config_builder()
-        .timeout_global(Some(ACP_INSTALL_TIMEOUT))
-        .build()
-        .new_agent();
-    let resp = http
-        .get(url)
-        .call()
-        .map_err(|err| AcpError::Protocol(format!("failed to download `{url}`: {err}")))?;
-
-    let total_bytes = resp
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<u64>().ok());
-
-    let mut reader = resp.into_body().into_reader();
-    let mut file = std::fs::File::create(&archive_path).map_err(|source| AcpError::Io {
-        path: archive_path.clone(),
-        source,
-    })?;
-
-    let mut downloaded: u64 = 0;
-    let mut buf = vec![0u8; 32 * 1024];
-    emit(&mut on_progress, "Downloading…", 0, total_bytes);
-    loop {
-        let n = reader.read(&mut buf).map_err(|source| AcpError::Io {
-            path: archive_path.clone(),
-            source,
+    let (downloaded, total_bytes) =
+        download_archive(url, &archive_path, &mut |stage, done, total| {
+            emit(&mut on_progress, stage, done, total);
         })?;
-        if n == 0 {
-            break;
-        }
-        downloaded = downloaded.saturating_add(n as u64);
-        if downloaded > ACP_INSTALL_MAX_BYTES {
-            let _ = std::fs::remove_file(&archive_path);
-            return Err(AcpError::Protocol(format!(
-                "archive `{url}` exceeded maximum allowed size ({ACP_INSTALL_MAX_BYTES} bytes)"
-            )));
-        }
-        file.write_all(&buf[..n]).map_err(|source| AcpError::Io {
-            path: archive_path.clone(),
-            source,
-        })?;
-        emit(&mut on_progress, "Downloading…", downloaded, total_bytes);
-    }
-    drop(file);
 
     emit(
         &mut on_progress,
@@ -233,37 +286,7 @@ where
         total_bytes.or(Some(downloaded)),
     );
 
-    let status = if is_zip {
-        #[cfg(windows)]
-        {
-            std::process::Command::new("tar")
-                .args(["-xf"])
-                .arg(&archive_path)
-                .arg("-C")
-                .arg(&target_dir)
-                .status()
-        }
-        #[cfg(not(windows))]
-        {
-            std::process::Command::new("unzip")
-                .args(["-qo"])
-                .arg(&archive_path)
-                .arg("-d")
-                .arg(&target_dir)
-                .status()
-        }
-    } else {
-        std::process::Command::new("tar")
-            .args(["-xzf"])
-            .arg(&archive_path)
-            .arg("-C")
-            .arg(&target_dir)
-            .status()
-    }
-    .map_err(|source| AcpError::Io {
-        path: archive_path.clone(),
-        source,
-    })?;
+    let status = extract_archive(&archive_path, &target_dir, is_zip)?;
 
     let _ = std::fs::remove_file(&archive_path);
 

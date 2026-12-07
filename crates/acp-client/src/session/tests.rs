@@ -22,6 +22,55 @@ impl WorkspaceFileHooks for RecordingHooks {
     }
 }
 
+/// Script do agente simulado durante um turno: delta de texto, pedido de permissão,
+/// leitura e escrita do DBML pelos callbacks de fs do ACP.
+async fn run_mock_turn(cx: &ConnectionTo<Client>, sid: SessionId, target_path: PathBuf) {
+    // 1. Stream a text delta.
+    cx.send_notification(SessionNotification::new(
+        sid.clone(),
+        SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::from(
+            "Updating schema...",
+        ))),
+    ))
+    .unwrap();
+
+    // 2. Request permission from client.
+    let perm_req = RequestPermissionRequest::new(
+        sid.clone(),
+        ToolCallUpdate::new(
+            ToolCallId::new("tc-1"),
+            ToolCallUpdateFields::new().title("Write schema.dbml"),
+        ),
+        vec![PermissionOption::new(
+            PermissionOptionId::new("allow-once"),
+            "Allow once",
+            PermissionOptionKind::AllowOnce,
+        )],
+    );
+    let perm_response = cx.send_request(perm_req).block_task().await.unwrap();
+    assert!(matches!(
+        perm_response.outcome,
+        RequestPermissionOutcome::Selected(_)
+    ));
+
+    // 3. Read & write the DBML file via ACP fs callbacks.
+    let read_res = cx
+        .send_request(ReadTextFileRequest::new(sid.clone(), target_path.clone()))
+        .block_task()
+        .await
+        .unwrap();
+    assert!(read_res.content.contains("Table users"));
+
+    cx.send_request(WriteTextFileRequest::new(
+        sid,
+        target_path,
+        "Table users { id int [pk] }\nTable orders { id int [pk] }\n",
+    ))
+    .block_task()
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn full_acp_handshake_prompt_permission_and_fs_hooks() {
     let dir = tempdir().unwrap();
@@ -57,51 +106,7 @@ async fn full_acp_handshake_prompt_permission_and_fs_hooks() {
             async move |req: PromptRequest, responder, cx: ConnectionTo<Client>| {
                 let target_path = target_path.clone();
                 tokio::spawn(async move {
-                    let sid = req.session_id.clone();
-                    // 1. Stream a text delta.
-                    cx.send_notification(SessionNotification::new(
-                        sid.clone(),
-                        SessionUpdate::AgentMessageChunk(ContentChunk::new(ContentBlock::from(
-                            "Updating schema...",
-                        ))),
-                    ))
-                    .unwrap();
-
-                    // 2. Request permission from client.
-                    let perm_req = RequestPermissionRequest::new(
-                        sid.clone(),
-                        ToolCallUpdate::new(
-                            ToolCallId::new("tc-1"),
-                            ToolCallUpdateFields::new().title("Write schema.dbml"),
-                        ),
-                        vec![PermissionOption::new(
-                            PermissionOptionId::new("allow-once"),
-                            "Allow once",
-                            PermissionOptionKind::AllowOnce,
-                        )],
-                    );
-                    let perm_response = cx.send_request(perm_req).block_task().await.unwrap();
-                    assert!(matches!(
-                        perm_response.outcome,
-                        RequestPermissionOutcome::Selected(_)
-                    ));
-
-                    // 3. Read & write the DBML file via ACP fs callbacks.
-                    let read_res = cx
-                        .send_request(ReadTextFileRequest::new(sid.clone(), target_path.clone()))
-                        .block_task()
-                        .await
-                        .unwrap();
-                    assert!(read_res.content.contains("Table users"));
-
-                    cx.send_request(WriteTextFileRequest::new(
-                        sid,
-                        target_path,
-                        "Table users { id int [pk] }\nTable orders { id int [pk] }\n",
-                    ))
-                    .block_task()
-                    .await
-                    .unwrap();
+                    run_mock_turn(&cx, req.session_id.clone(), target_path).await;
 
                     responder
                         .respond(PromptResponse::new(StopReason::EndTurn))

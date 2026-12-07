@@ -9,8 +9,8 @@ use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
     CancelNotification, ClientCapabilities, ContentBlock, FileSystemCapabilities, Implementation,
-    InitializeRequest, NewSessionRequest, PermissionOptionId, PromptRequest, ReadTextFileRequest,
-    ReadTextFileResponse, RequestPermissionOutcome, RequestPermissionRequest,
+    InitializeRequest, NewSessionRequest, NewSessionResponse, PermissionOptionId, PromptRequest,
+    ReadTextFileRequest, ReadTextFileResponse, RequestPermissionOutcome, RequestPermissionRequest,
     RequestPermissionResponse, SelectedPermissionOutcome, SessionId, SessionNotification,
     SetSessionConfigOptionRequest, SetSessionModeRequest, WriteTextFileRequest,
     WriteTextFileResponse,
@@ -25,7 +25,7 @@ use crate::error::AcpError;
 use crate::fs_guard::WorkspaceFsGuard;
 use crate::protocol::{
     AgentCommand, AgentEvent, AgentProfile, ConnectionState, PermissionDecision,
-    PermissionOptionDto,
+    PermissionOptionDto, SchemaContext,
 };
 
 mod fs;
@@ -194,21 +194,7 @@ async fn run_session_loop<T>(
             async move |request: RequestPermissionRequest, responder, _cx: ConnectionTo<Agent>| {
                 let id_num = perm_counter.fetch_add(1, Ordering::Relaxed);
                 let request_id = format!("perm-{id_num}");
-                let title = request
-                    .tool_call
-                    .fields
-                    .title
-                    .clone()
-                    .unwrap_or_else(|| "Agent permission request".to_owned());
-                let options = request
-                    .options
-                    .iter()
-                    .map(|opt| PermissionOptionDto {
-                        option_id: opt.option_id.0.to_string(),
-                        name: opt.name.clone(),
-                        kind: permission_kind_label(opt.kind).to_owned(),
-                    })
-                    .collect();
+                let (title, options) = permission_prompt(&request);
 
                 let (tx, rx) = oneshot::channel();
                 perm_map.lock().await.insert(request_id.clone(), tx);
@@ -223,16 +209,7 @@ async fn run_session_loop<T>(
 
                 let perm_map_cleanup = Arc::clone(&perm_map);
                 tokio::spawn(async move {
-                    let outcome = match rx.await {
-                        Ok(PermissionDecision::Selected { option_id }) => {
-                            RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(
-                                PermissionOptionId::new(option_id),
-                            ))
-                        }
-                        Ok(PermissionDecision::Cancelled) | Err(_) => {
-                            RequestPermissionOutcome::Cancelled
-                        }
-                    };
+                    let outcome = permission_outcome(rx.await);
                     perm_map_cleanup.lock().await.remove(&request_id);
                     let _ = responder.respond(RequestPermissionResponse::new(outcome));
                 });
@@ -272,184 +249,18 @@ async fn run_session_loop<T>(
             agent_client_protocol::on_receive_request!(),
         )
         .connect_with(transport, async |cx: ConnectionTo<Agent>| {
-            let init_req = InitializeRequest::new(ProtocolVersion::V1)
-                .client_capabilities(
-                    ClientCapabilities::new().fs(FileSystemCapabilities::new()
-                        .read_text_file(true)
-                        .write_text_file(true)),
-                )
-                .client_info(Implementation::new(CLIENT_NAME, env!("CARGO_PKG_VERSION")));
-
-            let init_response =
-                tokio::time::timeout(HANDSHAKE_TIMEOUT, cx.send_request(init_req).block_task())
-                    .await
-                    .map_err(|_| {
-                        agent_client_protocol::Error::internal_error()
-                            .data(AcpError::HandshakeTimeout.to_string())
-                    })??;
-
-            let agent_name = init_response
-                .agent_info
-                .as_ref()
-                .map(|info| info.title.clone().unwrap_or_else(|| info.name.clone()));
-
-            let session_res = tokio::time::timeout(
-                HANDSHAKE_TIMEOUT,
-                cx.send_request(NewSessionRequest::new(workspace_root.clone()))
-                    .block_task(),
-            )
-            .await
-            .map_err(|_| {
-                agent_client_protocol::Error::internal_error()
-                    .data(AcpError::HandshakeTimeout.to_string())
-            })??;
-
-            let session_id: SessionId = session_res.session_id;
-            let session_id_str = session_id.0.to_string();
-
-            let _ = event_tx
-                .send(AgentEvent::StateChanged {
-                    state: ConnectionState::Ready,
-                    session_id: Some(session_id_str.clone()),
-                    agent_name: agent_name.clone(),
-                })
+            let (agent_name, session_res) = handshake(&cx, workspace_root.clone()).await?;
+            let session = ActiveSession {
+                cx: &cx,
+                session_id_str: session_res.session_id.0.to_string(),
+                session_id: session_res.session_id.clone(),
+                agent_name,
+                event_tx: &event_tx,
+            };
+            session.publish_ready(session_res).await;
+            session
+                .run_commands(&mut cmd_rx, &pending_permissions)
                 .await;
-
-            if let Some(modes_state) = session_res.modes {
-                let _ = event_tx.send(map_mode_state(&modes_state)).await;
-            }
-            if let Some(config_opts) = session_res.config_options {
-                let options = map_config_options(&config_opts);
-                if !options.is_empty() {
-                    let _ = event_tx
-                        .send(AgentEvent::ConfigOptionsUpdated { options })
-                        .await;
-                }
-            }
-
-            let mut active_turn: Option<tokio::task::JoinHandle<()>> = None;
-
-            while let Some(cmd) = cmd_rx.recv().await {
-                match cmd {
-                    AgentCommand::Connect { .. }
-                    | AgentCommand::ListAgents
-                    | AgentCommand::InstallAndConnect { .. } => {}
-                    AgentCommand::Disconnect => {
-                        if let Some(handle) = active_turn.take() {
-                            handle.abort();
-                        }
-                        break;
-                    }
-                    AgentCommand::ResolvePermission {
-                        request_id,
-                        decision,
-                    } => {
-                        if let Some(tx) = pending_permissions.lock().await.remove(&request_id) {
-                            let _ = tx.send(decision);
-                        }
-                    }
-                    AgentCommand::CancelTurn => {
-                        let _ = cx.send_notification(CancelNotification::new(session_id.clone()));
-                    }
-                    AgentCommand::SetMode { mode_id } => {
-                        let req = SetSessionModeRequest::new(session_id.clone(), mode_id.clone());
-                        match cx.send_request(req).block_task().await {
-                            Ok(_) => {
-                                let _ = event_tx
-                                    .send(AgentEvent::ModesUpdated {
-                                        current_mode_id: mode_id,
-                                        modes: Vec::new(),
-                                    })
-                                    .await;
-                            }
-                            Err(err) => {
-                                let _ = event_tx
-                                    .send(AgentEvent::Error {
-                                        message: err.to_string(),
-                                    })
-                                    .await;
-                            }
-                        }
-                    }
-                    AgentCommand::SetConfigOption { config_id, value } => {
-                        let req = SetSessionConfigOptionRequest::new(
-                            session_id.clone(),
-                            config_id,
-                            value.as_str(),
-                        );
-                        match cx.send_request(req).block_task().await {
-                            Ok(resp) => {
-                                let options = map_config_options(&resp.config_options);
-                                let _ = event_tx
-                                    .send(AgentEvent::ConfigOptionsUpdated { options })
-                                    .await;
-                            }
-                            Err(err) => {
-                                let _ = event_tx
-                                    .send(AgentEvent::Error {
-                                        message: err.to_string(),
-                                    })
-                                    .await;
-                            }
-                        }
-                    }
-                    AgentCommand::SendPrompt { text, context } => {
-                        let full_prompt = match context.and_then(|c| c.format_prompt_prefix()) {
-                            Some(prefix) => format!("{prefix}{text}"),
-                            None => text,
-                        };
-
-                        let _ = event_tx
-                            .send(AgentEvent::StateChanged {
-                                state: ConnectionState::Busy,
-                                session_id: Some(session_id_str.clone()),
-                                agent_name: agent_name.clone(),
-                            })
-                            .await;
-
-                        let prompt_req = PromptRequest::new(
-                            session_id.clone(),
-                            vec![ContentBlock::from(full_prompt)],
-                        );
-                        let sent = cx.send_request(prompt_req);
-                        let tx_done = event_tx.clone();
-                        let sid_done = session_id_str.clone();
-                        let name_done = agent_name.clone();
-
-                        active_turn = Some(tokio::spawn(async move {
-                            match sent.block_task().await {
-                                Ok(resp) => {
-                                    let _ = tx_done
-                                        .send(AgentEvent::TurnCompleted {
-                                            stop_reason: format!("{:?}", resp.stop_reason),
-                                        })
-                                        .await;
-                                }
-                                Err(err) => {
-                                    let _ = tx_done
-                                        .send(AgentEvent::Error {
-                                            message: err.to_string(),
-                                        })
-                                        .await;
-                                }
-                            }
-                            let _ = tx_done
-                                .send(AgentEvent::StateChanged {
-                                    state: ConnectionState::Ready,
-                                    session_id: Some(sid_done),
-                                    agent_name: name_done,
-                                })
-                                .await;
-                        }));
-                    }
-                }
-            }
-
-            // Cancel any pending permissions on disconnect.
-            let mut pending = pending_permissions.lock().await;
-            for (_, tx) in pending.drain() {
-                let _ = tx.send(PermissionDecision::Cancelled);
-            }
 
             Ok(())
         })
@@ -471,4 +282,244 @@ async fn run_session_loop<T>(
             agent_name: None,
         })
         .await;
+}
+
+/// Extrai título e opções exibíveis de um pedido de permissão do agente.
+fn permission_prompt(request: &RequestPermissionRequest) -> (String, Vec<PermissionOptionDto>) {
+    let title = request
+        .tool_call
+        .fields
+        .title
+        .clone()
+        .unwrap_or_else(|| "Agent permission request".to_owned());
+    let options = request
+        .options
+        .iter()
+        .map(|opt| PermissionOptionDto {
+            option_id: opt.option_id.0.to_string(),
+            name: opt.name.clone(),
+            kind: permission_kind_label(opt.kind).to_owned(),
+        })
+        .collect();
+    (title, options)
+}
+
+/// `initialize` + `session/new` com [`HANDSHAKE_TIMEOUT`]; retorna o nome do agente e a sessão.
+async fn handshake(
+    cx: &ConnectionTo<Agent>,
+    workspace_root: PathBuf,
+) -> Result<(Option<String>, NewSessionResponse), agent_client_protocol::Error> {
+    let init_req = InitializeRequest::new(ProtocolVersion::V1)
+        .client_capabilities(
+            ClientCapabilities::new().fs(FileSystemCapabilities::new()
+                .read_text_file(true)
+                .write_text_file(true)),
+        )
+        .client_info(Implementation::new(CLIENT_NAME, env!("CARGO_PKG_VERSION")));
+
+    let init_response =
+        tokio::time::timeout(HANDSHAKE_TIMEOUT, cx.send_request(init_req).block_task())
+            .await
+            .map_err(|_| {
+                agent_client_protocol::Error::internal_error()
+                    .data(AcpError::HandshakeTimeout.to_string())
+            })??;
+
+    let agent_name = init_response
+        .agent_info
+        .as_ref()
+        .map(|info| info.title.clone().unwrap_or_else(|| info.name.clone()));
+
+    let session_res = tokio::time::timeout(
+        HANDSHAKE_TIMEOUT,
+        cx.send_request(NewSessionRequest::new(workspace_root))
+            .block_task(),
+    )
+    .await
+    .map_err(|_| {
+        agent_client_protocol::Error::internal_error().data(AcpError::HandshakeTimeout.to_string())
+    })??;
+    Ok((agent_name, session_res))
+}
+
+/// Sessão ACP estabelecida: despacha comandos da UI e publica eventos.
+struct ActiveSession<'a> {
+    cx: &'a ConnectionTo<Agent>,
+    session_id: SessionId,
+    session_id_str: String,
+    agent_name: Option<String>,
+    event_tx: &'a mpsc::Sender<AgentEvent>,
+}
+
+impl ActiveSession<'_> {
+    async fn emit(&self, event: AgentEvent) {
+        let _ = self.event_tx.send(event).await;
+    }
+
+    async fn emit_error(&self, message: String) {
+        self.emit(AgentEvent::Error { message }).await;
+    }
+
+    /// Anuncia `Ready` e os modos/opções iniciais devolvidos por `session/new`.
+    async fn publish_ready(&self, session_res: NewSessionResponse) {
+        self.emit(AgentEvent::StateChanged {
+            state: ConnectionState::Ready,
+            session_id: Some(self.session_id_str.clone()),
+            agent_name: self.agent_name.clone(),
+        })
+        .await;
+
+        if let Some(modes_state) = session_res.modes {
+            self.emit(map_mode_state(&modes_state)).await;
+        }
+        if let Some(config_opts) = session_res.config_options {
+            let options = map_config_options(&config_opts);
+            if !options.is_empty() {
+                self.emit(AgentEvent::ConfigOptionsUpdated { options })
+                    .await;
+            }
+        }
+    }
+
+    /// Laço de comandos até `Disconnect`/canal fechado; cancela permissões pendentes ao sair.
+    async fn run_commands(
+        &self,
+        cmd_rx: &mut mpsc::Receiver<AgentCommand>,
+        pending_permissions: &PendingPermissions,
+    ) {
+        let mut active_turn: Option<tokio::task::JoinHandle<()>> = None;
+
+        while let Some(cmd) = cmd_rx.recv().await {
+            match cmd {
+                AgentCommand::Connect { .. }
+                | AgentCommand::ListAgents
+                | AgentCommand::InstallAndConnect { .. } => {}
+                AgentCommand::Disconnect => {
+                    if let Some(handle) = active_turn.take() {
+                        handle.abort();
+                    }
+                    break;
+                }
+                AgentCommand::ResolvePermission {
+                    request_id,
+                    decision,
+                } => {
+                    if let Some(tx) = pending_permissions.lock().await.remove(&request_id) {
+                        let _ = tx.send(decision);
+                    }
+                }
+                AgentCommand::CancelTurn => {
+                    let _ = self
+                        .cx
+                        .send_notification(CancelNotification::new(self.session_id.clone()));
+                }
+                AgentCommand::SetMode { mode_id } => self.set_mode(mode_id).await,
+                AgentCommand::SetConfigOption { config_id, value } => {
+                    self.set_config_option(config_id, value).await;
+                }
+                AgentCommand::SendPrompt { text, context } => {
+                    active_turn = Some(self.start_prompt_turn(text, context).await);
+                }
+            }
+        }
+
+        // Cancel any pending permissions on disconnect.
+        let mut pending = pending_permissions.lock().await;
+        for (_, tx) in pending.drain() {
+            let _ = tx.send(PermissionDecision::Cancelled);
+        }
+    }
+
+    async fn set_mode(&self, mode_id: String) {
+        let req = SetSessionModeRequest::new(self.session_id.clone(), mode_id.clone());
+        match self.cx.send_request(req).block_task().await {
+            Ok(_) => {
+                self.emit(AgentEvent::ModesUpdated {
+                    current_mode_id: mode_id,
+                    modes: Vec::new(),
+                })
+                .await;
+            }
+            Err(err) => self.emit_error(err.to_string()).await,
+        }
+    }
+
+    async fn set_config_option(&self, config_id: String, value: String) {
+        let req =
+            SetSessionConfigOptionRequest::new(self.session_id.clone(), config_id, value.as_str());
+        match self.cx.send_request(req).block_task().await {
+            Ok(resp) => {
+                let options = map_config_options(&resp.config_options);
+                self.emit(AgentEvent::ConfigOptionsUpdated { options })
+                    .await;
+            }
+            Err(err) => self.emit_error(err.to_string()).await,
+        }
+    }
+
+    /// Marca `Busy`, envia o prompt e devolve a tarefa que aguarda o fim do turno.
+    async fn start_prompt_turn(
+        &self,
+        text: String,
+        context: Option<SchemaContext>,
+    ) -> tokio::task::JoinHandle<()> {
+        let full_prompt = match context.and_then(|c| c.format_prompt_prefix()) {
+            Some(prefix) => format!("{prefix}{text}"),
+            None => text,
+        };
+
+        self.emit(AgentEvent::StateChanged {
+            state: ConnectionState::Busy,
+            session_id: Some(self.session_id_str.clone()),
+            agent_name: self.agent_name.clone(),
+        })
+        .await;
+
+        let prompt_req = PromptRequest::new(
+            self.session_id.clone(),
+            vec![ContentBlock::from(full_prompt)],
+        );
+        let sent = self.cx.send_request(prompt_req);
+        let tx_done = self.event_tx.clone();
+        let sid_done = self.session_id_str.clone();
+        let name_done = self.agent_name.clone();
+
+        tokio::spawn(async move {
+            match sent.block_task().await {
+                Ok(resp) => {
+                    let _ = tx_done
+                        .send(AgentEvent::TurnCompleted {
+                            stop_reason: format!("{:?}", resp.stop_reason),
+                        })
+                        .await;
+                }
+                Err(err) => {
+                    let _ = tx_done
+                        .send(AgentEvent::Error {
+                            message: err.to_string(),
+                        })
+                        .await;
+                }
+            }
+            let _ = tx_done
+                .send(AgentEvent::StateChanged {
+                    state: ConnectionState::Ready,
+                    session_id: Some(sid_done),
+                    agent_name: name_done,
+                })
+                .await;
+        })
+    }
+}
+
+/// Converte a decisão da UI (ou o canal fechado) no desfecho ACP do pedido de permissão.
+fn permission_outcome(
+    decision: Result<PermissionDecision, oneshot::error::RecvError>,
+) -> RequestPermissionOutcome {
+    match decision {
+        Ok(PermissionDecision::Selected { option_id }) => RequestPermissionOutcome::Selected(
+            SelectedPermissionOutcome::new(PermissionOptionId::new(option_id)),
+        ),
+        Ok(PermissionDecision::Cancelled) | Err(_) => RequestPermissionOutcome::Cancelled,
+    }
 }
