@@ -101,7 +101,7 @@ determinística. Validar a saída contra o parser oficial do Mermaid nos testes 
   sessão e das preferências passa por `session.rs` e `settings.rs`.
 - **CLI Web.** [WebSocketTransport](../packages/canvas-web/src/transport.ts)
   envia patches e pedidos de salvamento ao servidor Axum. O
-  [servidor](../crates/cli/src/server.rs) verifica o arquivo ativo e, em
+  [servidor](../crates/cli/src/server/mod.rs) verifica o arquivo ativo e, em
   alterações de texto, compara a versão esperada antes de salvar.
 - **VS Code.** `VsCodeTransport` usa mensagens do webview. O
   [editor customizado](../vscode-extension/src/customEditor.ts) aplica

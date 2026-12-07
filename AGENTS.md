@@ -26,7 +26,7 @@ Whenever you implement a feature, fix a bug, change keyboard shortcuts, modify c
 | **Workbench (Topbar, Sidebar, Inspector, Statusbar)** | `crates/app/src/shell/mod.rs` + `crates/app/src/shell/panels.rs` | `packages/canvas-web/src/workbench.ts` + `panels.ts` |
 | **Shortcuts & Command Palette** | `crates/app/src/actions.rs` | `packages/canvas-web/src/actions.ts` |
 | **Visual Tokens & Palette (8 Colors)** | `crates/app/src/glass.rs` | `packages/canvas-web/src/glass.ts` |
-| **Persistence & Sidecar (`.layout.json`)** | `crates/app/src/shell/mod.rs`, `session.rs`, `settings.rs` (atomic writes) | `crates/cli/src/server.rs` (CLI) / `vscode-extension/src/customEditor.ts` (VS Code) |
+| **Persistence & Sidecar (`.layout.json`)** | `crates/app/src/shell/mod.rs`, `session.rs`, `settings.rs` (atomic writes) | `crates/cli/src/server/mod.rs` (CLI) / `vscode-extension/src/customEditor.ts` (VS Code) |
 
 ### Checklist Before Finishing Any Task:
 1. **Changed Rust core (`schema`, `dbml-syntax`, `dbml-analysis`, `dbml-edit`, `layout`)?**
