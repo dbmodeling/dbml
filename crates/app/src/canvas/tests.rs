@@ -1,8 +1,10 @@
+use super::CtxOn;
+#[cfg(target_os = "linux")]
+use super::Diagram;
 use super::diff_mode::{DiffSaved, DiffSession};
 use super::input::context_menu_items;
 use super::layout_routing::{ENUM_W, auto_layout, enum_h};
 use super::overlays::tool_items;
-use super::{CtxOn, Diagram};
 use crate::actions::{
     DeleteSelection, DuplicateTable, FitView, GroupSelection, NewEnum, NewTable, Relayout,
     RenameSelected, ResetEdgeCurve, RevealInDbml, ToggleDiffMode, ToggleEdgeStraight, ToggleEditor,
@@ -10,13 +12,18 @@ use crate::actions::{
 };
 use crate::constants::ID_TOOL_DIFF;
 use crate::git_base::BaseState;
+#[cfg(target_os = "linux")]
 use crate::glass::{Glass, Mode};
+#[cfg(target_os = "linux")]
 use crate::motion;
-use gpui_kit::{Action, App, AppContext as _, WindowOptions, point, px, size};
+use gpui_kit::Action;
+#[cfg(target_os = "linux")]
+use gpui_kit::{App, AppContext as _, WindowOptions, point, px, size};
 use layout::{CARD_W, HEADER_H, card_h};
 use schema::Schema;
 use std::collections::HashMap;
 use std::rc::Rc;
+#[cfg(target_os = "linux")]
 use std::time::Instant;
 
 #[cfg(target_os = "linux")]
