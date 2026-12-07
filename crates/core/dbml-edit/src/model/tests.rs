@@ -1,4 +1,3 @@
-
 use super::*;
 
 const S: &str = "// loja\nTable users {\n  id int [pk]\n  email text\n}\n\nTable posts {\n  id int [pk]\n  user_id int [ref: > users.id]\n}\n\nRef: posts.user_id > users.id\n\nTableGroup g {\n  users\n  posts\n}\n";

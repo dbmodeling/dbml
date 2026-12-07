@@ -1,4 +1,3 @@
-
 use super::*;
 use dbml_analysis::{Severity, analyze, lint};
 

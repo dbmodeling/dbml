@@ -206,17 +206,15 @@ fn rewrite_bracket_actions(
     }
 }
 
-/// Updates cardinality and `delete:` / `update:` actions on an existing top-level or inline `Ref`.
-#[must_use]
-pub(crate) fn update_ref(
+/// Edições de cardinalidade/ações nos `Ref:` de topo que ligam `from` ↔ `to` (em qualquer sentido).
+fn top_level_ref_edits(
     text: &str,
+    root: &SyntaxNode,
     from: (&str, &str),
     to: (&str, &str),
     update: RefUpdate,
-) -> String {
-    let root = parse(text).syntax();
-    let mut edits = Vec::new();
-
+    edits: &mut Vec<(Range<usize>, String)>,
+) {
     for r in root.children().filter(|n| n.kind() == SyntaxKind::Ref) {
         let toks = sig(&r);
         let Some(colon) = toks.iter().position(|t| t.text() == ":") else {
@@ -289,8 +287,18 @@ pub(crate) fn update_ref(
             }
         }
     }
+}
 
-    if let Some(t) = find_table(&root, from.0)
+/// Edições no `[ref: ...]` inline da coluna `from` que aponta para `to`.
+fn inline_ref_edits(
+    text: &str,
+    root: &SyntaxNode,
+    from: (&str, &str),
+    to: (&str, &str),
+    update: RefUpdate,
+    edits: &mut Vec<(Range<usize>, String)>,
+) {
+    if let Some(t) = find_table(root, from.0)
         && let Some(c) = find_column(&t, from.1)
     {
         let toks = sig(&c);
@@ -372,6 +380,21 @@ pub(crate) fn update_ref(
             }
         }
     }
+}
+
+/// Updates cardinality and `delete:` / `update:` actions on an existing top-level or inline `Ref`.
+#[must_use]
+pub(crate) fn update_ref(
+    text: &str,
+    from: (&str, &str),
+    to: (&str, &str),
+    update: RefUpdate,
+) -> String {
+    let root = parse(text).syntax();
+    let mut edits = Vec::new();
+
+    top_level_ref_edits(text, &root, from, to, update, &mut edits);
+    inline_ref_edits(text, &root, from, to, update, &mut edits);
 
     if edits.is_empty() {
         return text.to_string();

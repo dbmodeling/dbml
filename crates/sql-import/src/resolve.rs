@@ -3,7 +3,8 @@
 
 use crate::SqlDialect;
 use crate::model::{
-    Column, EnumType, Fk, FkAction, ImportWarning, IndexCol, Ir, Name, TableConstraint, Text,
+    Column, Comment, EnumType, Fk, FkAction, ImportWarning, Index, IndexCol, Ir, Name,
+    TableConstraint, Text,
 };
 use std::borrow::Cow;
 
@@ -359,6 +360,75 @@ fn resolve_fk<'a>(
     })
 }
 
+/// Attaches standalone `CREATE INDEX` statements to their tables, dropping unknown targets.
+fn bind_indexes<'a>(
+    out: &mut [RTable<'a>],
+    indexes: Vec<Index<'a>>,
+    warnings: &mut Vec<ImportWarning>,
+) {
+    for ix in indexes {
+        let pos = (ix.line, ix.col);
+        let Some(idx) = find_table(out, &ix.table) else {
+            warn(
+                warnings,
+                pos,
+                format!("index on unknown table `{}` dropped", ix.table.name),
+            );
+            continue;
+        };
+        let Some(table) = out.get_mut(idx) else {
+            continue;
+        };
+        let mut cols = Vec::with_capacity(ix.cols.len());
+        let mut valid = true;
+        for c in ix.cols {
+            match c {
+                IndexCol::Column(name) => {
+                    match known_cols(table, std::slice::from_ref(&name), "index", pos, warnings)
+                        .and_then(|mut v| v.pop())
+                    {
+                        Some(actual) => cols.push(IndexCol::Column(actual)),
+                        None => valid = false,
+                    }
+                }
+                expr @ IndexCol::Expr(_) => cols.push(expr),
+            }
+        }
+        if valid && !cols.is_empty() {
+            table.indexes.push(RIndex {
+                name: ix.name,
+                cols,
+                kind: if ix.unique {
+                    IndexKind::Unique
+                } else {
+                    IndexKind::Plain
+                },
+            });
+        }
+    }
+}
+
+/// Applies `COMMENT ON` statements to tables and columns; unknown targets are ignored.
+fn bind_comments<'a>(out: &mut [RTable<'a>], comments: Vec<Comment<'a>>) {
+    for c in comments {
+        let Some(table) = find_table(out, &c.table).and_then(|i| out.get_mut(i)) else {
+            continue;
+        };
+        match c.column {
+            None => table.comment = Some(c.text),
+            Some(col) => {
+                if let Some(target) = table
+                    .columns
+                    .iter_mut()
+                    .find(|k| k.name.eq_ignore_ascii_case(&col))
+                {
+                    target.comment = Some(c.text);
+                }
+            }
+        }
+    }
+}
+
 /// Binds late constraints, indexes and comments, then validates every reference.
 pub(crate) fn resolve<'a>(mut ir: Ir<'a>, dialect: SqlDialect) -> Resolved<'a> {
     match dialect {
@@ -430,70 +500,8 @@ pub(crate) fn resolve<'a>(mut ir: Ir<'a>, dialect: SqlDialect) -> Resolved<'a> {
         }
     }
 
-    for ix in indexes {
-        let pos = (ix.line, ix.col);
-        let Some(idx) = find_table(&out, &ix.table) else {
-            warn(
-                &mut warnings,
-                pos,
-                format!("index on unknown table `{}` dropped", ix.table.name),
-            );
-            continue;
-        };
-        let Some(table) = out.get_mut(idx) else {
-            continue;
-        };
-        let mut cols = Vec::with_capacity(ix.cols.len());
-        let mut valid = true;
-        for c in ix.cols {
-            match c {
-                IndexCol::Column(name) => {
-                    match known_cols(
-                        table,
-                        std::slice::from_ref(&name),
-                        "index",
-                        pos,
-                        &mut warnings,
-                    )
-                    .and_then(|mut v| v.pop())
-                    {
-                        Some(actual) => cols.push(IndexCol::Column(actual)),
-                        None => valid = false,
-                    }
-                }
-                expr @ IndexCol::Expr(_) => cols.push(expr),
-            }
-        }
-        if valid && !cols.is_empty() {
-            table.indexes.push(RIndex {
-                name: ix.name,
-                cols,
-                kind: if ix.unique {
-                    IndexKind::Unique
-                } else {
-                    IndexKind::Plain
-                },
-            });
-        }
-    }
-
-    for c in comments {
-        let Some(table) = find_table(&out, &c.table).and_then(|i| out.get_mut(i)) else {
-            continue;
-        };
-        match c.column {
-            None => table.comment = Some(c.text),
-            Some(col) => {
-                if let Some(target) = table
-                    .columns
-                    .iter_mut()
-                    .find(|k| k.name.eq_ignore_ascii_case(&col))
-                {
-                    target.comment = Some(c.text);
-                }
-            }
-        }
-    }
+    bind_indexes(&mut out, indexes, &mut warnings);
+    bind_comments(&mut out, comments);
 
     synthesize_enums(&mut out, &mut enums);
 
