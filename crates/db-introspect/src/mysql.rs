@@ -176,6 +176,27 @@ async fn read_conn(
     Ok(db)
 }
 
+/// Table name -> position in `Introspected::tables`, for the schema being read.
+type TablePos = HashMap<String, usize>;
+
+/// What the per-schema readers share: connection target (for error scrubbing), the schema being
+/// read and whether names are schema-qualified (more than one schema selected).
+struct SchemaCtx<'a> {
+    target: &'a str,
+    schema: &'a str,
+    qualify: bool,
+}
+
+impl SchemaCtx<'_> {
+    fn sch(&self) -> Option<String> {
+        self.qualify.then(|| self.schema.to_owned())
+    }
+
+    fn err(&self, x: &sqlx::Error) -> Error {
+        qerr(self.target, x)
+    }
+}
+
 async fn read_schema(
     conn: &mut MySqlConnection,
     target: &str,
@@ -183,32 +204,112 @@ async fn read_schema(
     qualify: bool,
     db: &mut Introspected,
 ) -> Result<(), Error> {
-    let sch = || qualify.then(|| schema.to_owned());
-    let e = |x: sqlx::Error| qerr(target, &x);
+    let cx = SchemaCtx {
+        target,
+        schema,
+        qualify,
+    };
+    let pos = read_tables(conn, &cx, db).await?;
+    read_columns(conn, &cx, &pos, db).await?;
+    read_indexes(conn, &cx, &pos, db).await?;
+    read_foreign_keys(conn, &cx, &pos, db).await
+}
 
+async fn read_tables(
+    conn: &mut MySqlConnection,
+    cx: &SchemaCtx<'_>,
+    db: &mut Introspected,
+) -> Result<TablePos, Error> {
     let tables = sqlx::query(
         "SELECT CAST(table_name AS CHAR) AS n, CAST(table_comment AS CHAR) AS c \
          FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE' \
          ORDER BY table_name",
     )
-    .bind(schema)
+    .bind(cx.schema)
     .fetch_all(&mut *conn)
     .await
-    .map_err(e)?;
-    let mut pos: HashMap<String, usize> = HashMap::new();
+    .map_err(|x| cx.err(&x))?;
+    let mut pos: TablePos = HashMap::new();
     for t in &tables {
-        let name = text(t, "n", target)?;
-        let comment = opt(t, "c", target)?.filter(|c| !c.is_empty());
+        let name = text(t, "n", cx.target)?;
+        let comment = opt(t, "c", cx.target)?.filter(|c| !c.is_empty());
         pos.insert(name.clone(), db.tables.len());
         db.tables.push(Table {
-            schema: sch(),
+            schema: cx.sch(),
             name,
             columns: Vec::new(),
             indexes: Vec::new(),
             comment,
         });
     }
+    Ok(pos)
+}
 
+/// DBML type for a column; inline `enum(...)` columns become a named enum type pushed on `db`.
+fn column_dbml_type(cx: &SchemaCtx<'_>, row: &ColumnInfo<'_>, db: &mut Introspected) -> String {
+    let ColumnInfo {
+        table,
+        name,
+        column_type,
+        data_type,
+    } = row;
+    if let Some(values) = enum_values(column_type) {
+        let ename = format!("{table}_{name}");
+        db.enums.push(EnumType {
+            schema: cx.sch(),
+            name: ename.clone(),
+            values,
+        });
+        if cx.qualify {
+            format!("{}.{ename}", cx.schema)
+        } else {
+            ename
+        }
+    } else if column_type.eq_ignore_ascii_case("tinyint(1)") {
+        "boolean".to_owned()
+    } else {
+        if *data_type == "set" {
+            db.warnings.push(format!(
+                "{table}.{name}: SET type kept as `{column_type}` (no DBML equivalent)"
+            ));
+        }
+        (*column_type).to_owned()
+    }
+}
+
+/// Identity of a column row, as needed to pick its DBML type.
+struct ColumnInfo<'a> {
+    table: &'a str,
+    name: &'a str,
+    column_type: &'a str,
+    data_type: &'a str,
+}
+
+/// Default value as DBML expects it; empty string means "no default".
+fn column_default(raw: String, ty: &str, data_type: &str, extra: &str) -> String {
+    let generated_default = extra.contains("default_generated");
+    if extra.contains("generated") && !generated_default {
+        return String::new(); // virtual/stored generated column: no default
+    }
+    if raw.eq_ignore_ascii_case("null") {
+        String::new() // MariaDB reports `DEFAULT NULL` as the text NULL
+    } else if generated_default || raw.starts_with('(') || raw.starts_with('\'') {
+        raw // an expression such as CURRENT_TIMESTAMP or (uuid()), or a MariaDB literal
+    } else if ty == "boolean" && matches!(raw.as_str(), "0" | "1") {
+        (raw == "1").to_string()
+    } else if numeric(data_type) {
+        raw
+    } else {
+        quote(&raw)
+    }
+}
+
+async fn read_columns(
+    conn: &mut MySqlConnection,
+    cx: &SchemaCtx<'_>,
+    pos: &TablePos,
+    db: &mut Introspected,
+) -> Result<(), Error> {
     let cols = sqlx::query(
         "SELECT CAST(table_name AS CHAR) AS t, CAST(column_name AS CHAR) AS c, \
          CAST(column_type AS CHAR) AS ty, CAST(data_type AS CHAR) AS dt, \
@@ -217,10 +318,11 @@ async fn read_schema(
          FROM information_schema.columns WHERE table_schema = ? \
          ORDER BY table_name, ordinal_position",
     )
-    .bind(schema)
+    .bind(cx.schema)
     .fetch_all(&mut *conn)
     .await
-    .map_err(e)?;
+    .map_err(|x| cx.err(&x))?;
+    let target = cx.target;
     for c in &cols {
         let table = text(c, "t", target)?;
         let Some(&ti) = pos.get(&table) else {
@@ -235,46 +337,17 @@ async fn read_schema(
         let nullable = text(c, "nul", target)? == "YES";
         let raw_default = opt(c, "d", target)?;
 
-        let ty = if let Some(values) = enum_values(&column_type) {
-            let ename = format!("{table}_{name}");
-            db.enums.push(EnumType {
-                schema: sch(),
-                name: ename.clone(),
-                values,
-            });
-            if qualify {
-                format!("{schema}.{ename}")
-            } else {
-                ename
-            }
-        } else if column_type.eq_ignore_ascii_case("tinyint(1)") {
-            "boolean".to_owned()
-        } else {
-            if data_type == "set" {
-                db.warnings.push(format!(
-                    "{table}.{name}: SET type kept as `{column_type}` (no DBML equivalent)"
-                ));
-            }
-            column_type.clone()
-        };
-
-        let generated_default = extra.contains("default_generated");
-        let default = raw_default.map(|d| {
-            if extra.contains("generated") && !generated_default {
-                return String::new(); // virtual/stored generated column: no default
-            }
-            if d.eq_ignore_ascii_case("null") {
-                String::new() // MariaDB reports `DEFAULT NULL` as the text NULL
-            } else if generated_default || d.starts_with('(') || d.starts_with('\'') {
-                d // an expression such as CURRENT_TIMESTAMP or (uuid()), or a MariaDB literal
-            } else if ty == "boolean" && matches!(d.as_str(), "0" | "1") {
-                (d == "1").to_string()
-            } else if numeric(&data_type) {
-                d
-            } else {
-                quote(&d)
-            }
-        });
+        let ty = column_dbml_type(
+            cx,
+            &ColumnInfo {
+                table: &table,
+                name: &name,
+                column_type: &column_type,
+                data_type: &data_type,
+            },
+            db,
+        );
+        let default = raw_default.map(|d| column_default(d, &ty, &data_type, &extra));
         db.tables[ti].columns.push(Column {
             name,
             ty,
@@ -287,30 +360,47 @@ async fn read_schema(
             check: None,
         });
     }
+    Ok(())
+}
 
+/// `(table, index, unique, columns)`; a column is `None` when that index part is an expression.
+type IndexGroup = (String, String, bool, Vec<Option<String>>);
+
+async fn fetch_index_groups(
+    conn: &mut MySqlConnection,
+    cx: &SchemaCtx<'_>,
+) -> Result<Vec<IndexGroup>, Error> {
     let stats = sqlx::query(
         "SELECT CAST(table_name AS CHAR) AS t, CAST(index_name AS CHAR) AS i, non_unique AS nu, \
          CAST(column_name AS CHAR) AS c \
          FROM information_schema.statistics WHERE table_schema = ? \
          ORDER BY table_name, index_name, seq_in_index",
     )
-    .bind(schema)
+    .bind(cx.schema)
     .fetch_all(&mut *conn)
     .await
-    .map_err(e)?;
-    // (table, index) -> (unique, columns or None when a part is an expression)
-    let mut groups: Vec<(String, String, bool, Vec<Option<String>>)> = Vec::new();
+    .map_err(|x| cx.err(&x))?;
+    let mut groups: Vec<IndexGroup> = Vec::new();
     for r in &stats {
-        let table = text(r, "t", target)?;
-        let iname = text(r, "i", target)?;
-        let non_unique: i64 = r.try_get("nu").map_err(e)?;
-        let col = opt(r, "c", target)?;
+        let table = text(r, "t", cx.target)?;
+        let iname = text(r, "i", cx.target)?;
+        let non_unique: i64 = r.try_get("nu").map_err(|x| cx.err(&x))?;
+        let col = opt(r, "c", cx.target)?;
         match groups.last_mut() {
             Some((t, i, _, cols)) if *t == table && *i == iname => cols.push(col),
             _ => groups.push((table, iname, non_unique == 0, vec![col])),
         }
     }
-    for (table, iname, unique, cols) in groups {
+    Ok(groups)
+}
+
+async fn read_indexes(
+    conn: &mut MySqlConnection,
+    cx: &SchemaCtx<'_>,
+    pos: &TablePos,
+    db: &mut Introspected,
+) -> Result<(), Error> {
+    for (table, iname, unique, cols) in fetch_index_groups(conn, cx).await? {
         let Some(&ti) = pos.get(&table) else { continue };
         let Some(cols) = cols.into_iter().collect::<Option<Vec<String>>>() else {
             db.warnings.push(format!(
@@ -339,7 +429,16 @@ async fn read_schema(
             }),
         }
     }
+    Ok(())
+}
 
+async fn read_foreign_keys(
+    conn: &mut MySqlConnection,
+    cx: &SchemaCtx<'_>,
+    pos: &TablePos,
+    db: &mut Introspected,
+) -> Result<(), Error> {
+    let target = cx.target;
     let fks = sqlx::query(
         "SELECT CAST(k.constraint_name AS CHAR) AS cn, CAST(k.table_name AS CHAR) AS t, \
          CAST(k.column_name AS CHAR) AS c, CAST(k.referenced_table_schema AS CHAR) AS rs, \
@@ -352,10 +451,10 @@ async fn read_schema(
          WHERE k.table_schema = ? AND k.referenced_table_name IS NOT NULL \
          ORDER BY k.table_name, k.constraint_name, k.ordinal_position",
     )
-    .bind(schema)
+    .bind(cx.schema)
     .fetch_all(&mut *conn)
     .await
-    .map_err(e)?;
+    .map_err(|x| cx.err(&x))?;
     let mut last: Option<(String, String)> = None;
     let mut fk_names: Vec<(String, String)> = Vec::new();
     for r in &fks {
@@ -371,10 +470,10 @@ async fn read_schema(
         }
         let rs = text(r, "rs", target)?;
         db.refs.push(ForeignKey {
-            from_schema: sch(),
+            from_schema: cx.sch(),
             from_table: key.0.clone(),
             from_cols: vec![col],
-            to_schema: (qualify || rs != schema).then_some(rs),
+            to_schema: (cx.qualify || rs != cx.schema).then_some(rs),
             to_table: text(r, "rt", target)?,
             to_cols: vec![rcol],
             on_delete: action(&text(r, "dr", target)?),

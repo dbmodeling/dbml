@@ -121,15 +121,35 @@ fn schema_of(s: String) -> Option<String> {
     (s != "public").then_some(s)
 }
 
+/// `(schema, table)` -> position in `Introspected::tables`.
+type TablePos = HashMap<(String, String), usize>;
+
+/// Schemas the caller asked for; `None` means every non-system schema.
+fn schema_filter(options: &Options) -> Option<&[String]> {
+    (!options.schemas.is_empty()).then_some(&options.schemas[..])
+}
+
 async fn read_conn(
     conn: &mut PgConnection,
     target: &str,
     options: &Options,
 ) -> Result<Introspected, Error> {
     let mut db = Introspected::default();
-    let schemas: Option<&[String]> = (!options.schemas.is_empty()).then_some(&options.schemas[..]);
-    let e = |x: sqlx::Error| qerr(target, &x);
+    let schemas = schema_filter(options);
+    read_enums(conn, target, schemas, &mut db).await?;
+    let pos = read_tables(conn, target, schemas, &mut db).await?;
+    read_constraints(conn, target, schemas, &pos, &mut db).await?;
+    read_indexes(conn, target, schemas, &pos, &mut db).await?;
+    Ok(db)
+}
 
+async fn read_enums(
+    conn: &mut PgConnection,
+    target: &str,
+    schemas: Option<&[String]>,
+    db: &mut Introspected,
+) -> Result<(), Error> {
+    let e = |x: sqlx::Error| qerr(target, &x);
     let enums = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT n.nspname, t.typname, array_agg(e.enumlabel ORDER BY e.enumsortorder)::text[] AS vals \
          FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid \
@@ -148,19 +168,16 @@ async fn read_conn(
             values: r.try_get("vals").map_err(e)?,
         });
     }
+    Ok(())
+}
 
-    let tables = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT n.nspname, c.relname, c.oid::int8 AS oid, obj_description(c.oid, 'pg_class') AS cmt \
-         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
-         WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND {SYSTEM_SCHEMAS} \
-         AND ($1::text[] IS NULL OR n.nspname = ANY($1)) ORDER BY 1, 2"
-    )))
-    .bind(schemas)
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(e)?;
-
-    // Busca todas as colunas de todas as tabelas selecionadas em uma única query (#114).
+/// Columns of every selected table, keyed by table OID, in a single query (#114).
+async fn fetch_columns(
+    conn: &mut PgConnection,
+    target: &str,
+    schemas: Option<&[String]>,
+) -> Result<HashMap<i64, Vec<Column>>, Error> {
+    let e = |x: sqlx::Error| qerr(target, &x);
     let all_cols = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT a.attrelid::int8 AS oid, a.attname, format_type(a.atttypid, a.atttypmod) AS ty, \
          a.attnotnull, pg_get_expr(d.adbin, d.adrelid) AS dflt, a.attidentity::text AS ident, \
@@ -206,9 +223,31 @@ async fn read_conn(
             check: None,
         });
     }
+    Ok(cols_by_oid)
+}
 
-    // (schema, table) -> index into db.tables
-    let mut pos: HashMap<(String, String), usize> = HashMap::new();
+/// Tables with their columns attached; returns the `(schema, table)` position map.
+async fn read_tables(
+    conn: &mut PgConnection,
+    target: &str,
+    schemas: Option<&[String]>,
+    db: &mut Introspected,
+) -> Result<TablePos, Error> {
+    let e = |x: sqlx::Error| qerr(target, &x);
+    let tables = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT n.nspname, c.relname, c.oid::int8 AS oid, obj_description(c.oid, 'pg_class') AS cmt \
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND {SYSTEM_SCHEMAS} \
+         AND ($1::text[] IS NULL OR n.nspname = ANY($1)) ORDER BY 1, 2"
+    )))
+    .bind(schemas)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(e)?;
+
+    let mut cols_by_oid = fetch_columns(conn, target, schemas).await?;
+
+    let mut pos: TablePos = HashMap::new();
     for t in &tables {
         let schema: String = t.try_get("nspname").map_err(e)?;
         let name: String = t.try_get("relname").map_err(e)?;
@@ -224,7 +263,18 @@ async fn read_conn(
             comment,
         });
     }
+    Ok(pos)
+}
 
+/// Primary keys, unique constraints (folded into columns or composite indexes) and foreign keys.
+async fn read_constraints(
+    conn: &mut PgConnection,
+    target: &str,
+    schemas: Option<&[String]>,
+    pos: &TablePos,
+    db: &mut Introspected,
+) -> Result<(), Error> {
+    let e = |x: sqlx::Error| qerr(target, &x);
     let constraints = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT con.contype::text AS kind, con.conname, n.nspname, rel.relname, \
            (SELECT array_agg(a.attname::text ORDER BY k.ord) \
@@ -290,7 +340,18 @@ async fn read_conn(
             }
         }
     }
+    Ok(())
+}
 
+/// Plain (non-constraint) indexes; expression indexes are skipped with a warning.
+async fn read_indexes(
+    conn: &mut PgConnection,
+    target: &str,
+    schemas: Option<&[String]>,
+    pos: &TablePos,
+    db: &mut Introspected,
+) -> Result<(), Error> {
+    let e = |x: sqlx::Error| qerr(target, &x);
     let idx = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT n.nspname, t.relname AS tbl, i.relname AS iname, ix.indisunique, \
            (SELECT array_agg(pg_get_indexdef(ix.indexrelid, k.n, true) ORDER BY k.n) \
@@ -336,7 +397,7 @@ async fn read_conn(
             primary_key: false,
         });
     }
-    Ok(db)
+    Ok(())
 }
 
 #[cfg(test)]
