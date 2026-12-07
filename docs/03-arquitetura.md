@@ -58,7 +58,7 @@ volta ao mesmo fluxo de análise do editor de código.
 | Responsabilidade | Desktop | CLI Web e VS Code |
 |---|---|---|
 | Composição e painéis | [shell](../crates/app/src/shell/) | [workbench.ts](../packages/canvas-web/src/workbench.ts) |
-| Diagrama e interação | [canvas.rs](../crates/app/src/canvas.rs) | [canvas-view.ts](../packages/canvas-web/src/canvas-view.ts) e [renderer.ts](../packages/canvas-web/src/renderer.ts) |
+| Diagrama e interação | [canvas/](../crates/app/src/canvas/mod.rs) | [canvas-view.ts](../packages/canvas-web/src/canvas-view.ts) e [renderer.ts](../packages/canvas-web/src/renderer.ts) |
 | Cores e superfícies | [glass.rs](../crates/app/src/glass.rs) | [glass.ts](../packages/canvas-web/src/glass.ts) |
 | Atalhos e paleta | [actions.rs](../crates/app/src/actions.rs) | [actions.ts](../packages/canvas-web/src/actions.ts) |
 

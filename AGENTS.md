@@ -22,7 +22,7 @@ Whenever you implement a feature, fix a bug, change keyboard shortcuts, modify c
 | **Lint, Diagnostics & Autocomplete** | `crates/core/dbml-analysis` | Shared via `crates/dbml-wasm` (`analyze`, `complete`, `format_source`) |
 | **Structural Editing (Text Patches)** | `crates/core/dbml-edit` | Shared via `crates/dbml-wasm` (`apply_command`, `add_group`, etc.) |
 | **Auto-Layout, Routing & Card Geometry** | `crates/core/layout` (`CARD_W`, `HEADER_H`, `ROW_H`, `GROUP_PAD`, `TABLE_COLORS`, `compute_diagram_positions`) | Shared via `crates/dbml-wasm` (`compute_layout`, `build_scene`) |
-| **Canvas (Render, Pan/Zoom, Hit-test)** | `crates/app/src/canvas.rs` + `crates/app/src/canvas_geom.rs` | `packages/canvas-web/src/canvas-view.ts` + `renderer.ts` |
+| **Canvas (Render, Pan/Zoom, Hit-test)** | `crates/app/src/canvas/` (`mod.rs`, `render.rs`, `cards.rs`, `input.rs`, `overlays.rs`, `minimap.rs`, `diff_mode.rs`, `layout_routing.rs`) + `crates/app/src/canvas_geom.rs` | `packages/canvas-web/src/canvas-view.ts` + `renderer.ts` |
 | **Workbench (Topbar, Sidebar, Inspector, Statusbar)** | `crates/app/src/shell/mod.rs` + `crates/app/src/shell/panels.rs` | `packages/canvas-web/src/workbench.ts` + `panels.ts` |
 | **Shortcuts & Command Palette** | `crates/app/src/actions.rs` | `packages/canvas-web/src/actions.ts` |
 | **Visual Tokens & Palette (8 Colors)** | `crates/app/src/glass.rs` | `packages/canvas-web/src/glass.ts` |
