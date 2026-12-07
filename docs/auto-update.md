@@ -265,7 +265,7 @@ Para trocar chaves é preciso mudar `PUBLIC_KEY_PRIMARY` e `PUBLIC_KEY_RESERVE` 
 
 ## Política de compatibilidade
 
-O que o código faz hoje com os arquivos do usuário, em `session.rs` e `settings.rs`:
+O que o código faz hoje com os arquivos do usuário, em `session/` e `settings.rs`:
 
 | Arquivo | Leitura | Escrita | Consequência entre versões |
 |---|---|---|---|
