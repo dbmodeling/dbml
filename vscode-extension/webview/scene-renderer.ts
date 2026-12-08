@@ -1,6 +1,7 @@
 import {
   ATTR,
   CLS,
+  COLUMN_ICON_PATH,
   CSS_DISPLAY_NONE,
   CSS_DISPLAY_SHOWN,
   DATA,
@@ -230,8 +231,10 @@ export class SceneRenderer {
       [ATTR.FILL]: g.color,
       [ATTR.FILL_OPACITY]: DRAW.GROUP_FILL_OPACITY,
       [ATTR.STROKE]: g.color,
+      [ATTR.STROKE_OPACITY]: DRAW.GROUP_STROKE_OPACITY,
     });
     const label = this.text(CLS.GROUP_LABEL, g.id, DRAW.GROUP_LABEL_X, DRAW.GROUP_LABEL_Y);
+    label.setAttribute(ATTR.FILL, g.color);
     const el = this.make(SVG_TAG.G, {
       [ATTR.CLASS]: CLS.GROUP,
       [ATTR.TRANSFORM]: translate(g.x, g.y),
@@ -295,7 +298,7 @@ export class SceneRenderer {
     });
   }
 
-  /** Corpo, faixa de cor, título, contagem e separador do cabeçalho. */
+  /** Corpo, barra vertical de cor à esquerda do título (Figma), contagem e separador do cabeçalho. */
   private cardChrome(node: Rect, title: string, count: string, color: string | undefined, headerH: number): SVGElement[] {
     const body = this.make(SVG_TAG.RECT, {
       [ATTR.CLASS]: CLS.CARD_BODY,
@@ -308,15 +311,18 @@ export class SceneRenderer {
       out.push(
         this.make(SVG_TAG.RECT, {
           [ATTR.CLASS]: CLS.CARD_STRIPE,
-          [ATTR.WIDTH]: node.w,
+          [ATTR.X]: DRAW.CARD_PAD_X,
+          [ATTR.Y]: (headerH - DRAW.STRIPE_H) / 2,
+          [ATTR.WIDTH]: DRAW.STRIPE_W,
           [ATTR.HEIGHT]: DRAW.STRIPE_H,
-          [ATTR.RX]: DRAW.CARD_RADIUS,
+          [ATTR.RX]: DRAW.STRIPE_RADIUS,
           [ATTR.FILL]: color,
         })
       );
     }
+    const titleX = color ? DRAW.CARD_PAD_X + DRAW.STRIPE_W + DRAW.STRIPE_GAP : DRAW.CARD_PAD_X;
     out.push(
-      this.text(CLS.CARD_TITLE, title, DRAW.CARD_PAD_X, headerH / 2),
+      this.text(CLS.CARD_TITLE, title, titleX, headerH / 2),
       this.text(CLS.CARD_COUNT, count, node.w - DRAW.CARD_PAD_X, headerH / 2, TEXT_ANCHOR_END),
       this.make(SVG_TAG.PATH, { [ATTR.CLASS]: CLS.CARD_SEPARATOR, [ATTR.D]: `M 0 ${headerH} H ${node.w}` })
     );
@@ -331,11 +337,27 @@ export class SceneRenderer {
     });
     const mid = row_h / 2;
     row.append(
-      this.text(CLS.ROW_MARK, mark, DRAW.CARD_PAD_X, mid),
+      this.drawMark(mark, DRAW.CARD_PAD_X, mid),
       this.text(CLS.ROW_NAME, name, DRAW.CARD_PAD_X + DRAW.MARK_W, mid),
       this.text(CLS.ROW_TYPE, type, width - DRAW.CARD_PAD_X, mid, TEXT_ANCHOR_END)
     );
     return row;
+  }
+
+  /** Ícone vetorial 12×12 de PK (chave) ou FK (elo), fiel ao protótipo Figma. */
+  private drawMark(mark: string, x: number, midY: number): SVGElement {
+    const g = this.make(SVG_TAG.G, {
+      [ATTR.CLASS]: CLS.ROW_MARK,
+      [ATTR.TRANSFORM]: translate(x, midY - DRAW.ICON_SIZE / 2),
+    });
+    if (mark === MARK.PK || mark === MARK.FK) {
+      const iconCls = mark === MARK.PK ? CLS.ROW_MARK_PK : CLS.ROW_MARK_FK;
+      const d = mark === MARK.PK ? COLUMN_ICON_PATH.PK : COLUMN_ICON_PATH.FK;
+      const title = this.make(SVG_TAG.TITLE);
+      title.textContent = mark;
+      g.append(title, this.make(SVG_TAG.PATH, { [ATTR.CLASS]: iconCls, [ATTR.D]: d }));
+    }
+    return g;
   }
 
   private text(cls: string, content: string, x: number, y: number, anchor?: string): SVGElement {

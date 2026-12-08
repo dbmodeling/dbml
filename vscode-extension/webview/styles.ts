@@ -18,6 +18,8 @@ export const THEME_VAR = {
   ERROR: '--dbm-error',
   FONT_UI: '--dbm-font-ui',
   FONT_CODE: '--dbm-font-code',
+  WIDGET_SHADOW: '--dbm-widget-shadow',
+  PK_ICON: '--dbm-pk-icon',
 } as const;
 
 /** Variáveis extras da barra de ferramentas (HTML, fora do SVG). */
@@ -41,23 +43,26 @@ const RULES: readonly string[] = [
   `.${CLS.SVG_HAND} { cursor: grab; }`,
   `.${CLS.SVG_PANNING} { cursor: grabbing; }`,
   `.${CLS.WORLD} { transform-origin: 0 0; }`,
-  `.${CLS.GRID_DOT} { fill: ${v(THEME_VAR.GRID)}; }`,
+  `.${CLS.GRID_DOT} { fill: ${v(THEME_VAR.GRID)}; opacity: ${DRAW.GRID_DOT_OPACITY}; }`,
   `.${CLS.GROUP_BOX} { stroke-dasharray: ${DRAW.GROUP_DASH}; stroke-width: ${DRAW.BORDER_W}; pointer-events: stroke; }`,
-  `.${CLS.GROUP_LABEL} { fill: ${v(THEME_VAR.FG_MUTED)}; font-size: ${px(DRAW.FONT_SMALL)}; }`,
-  `.${CLS.EDGE} path:not(.${CLS.EDGE_HIT}) { fill: none; stroke: ${v(THEME_VAR.EDGE)}; stroke-width: ${DRAW.EDGE_W}; }`,
+  `.${CLS.GROUP_LABEL} { font-size: ${px(DRAW.FONT_SMALL)}; font-weight: ${DRAW.TITLE_WEIGHT}; }`,
+  `.${CLS.EDGE} path:not(.${CLS.EDGE_HIT}) { fill: none; stroke: ${v(THEME_VAR.EDGE)}; stroke-width: ${DRAW.EDGE_W}; stroke-opacity: ${DRAW.EDGE_OPACITY}; }`,
   `.${CLS.EDGE_HIT} { stroke: transparent; stroke-width: ${DRAW.EDGE_HIT_W}; fill: none; pointer-events: stroke; }`,
-  `.${CLS.EDGE}.${CLS.SELECTED} path:not(.${CLS.EDGE_HIT}) { stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.SELECTED_EDGE_W}; }`,
-  `.${CLS.GROUP}.${CLS.SELECTED} .${CLS.GROUP_BOX} { stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.FOCUS_W}; }`,
+  `.${CLS.EDGE}:hover path:not(.${CLS.EDGE_HIT}) { stroke-opacity: 1; }`,
+  `.${CLS.EDGE}.${CLS.SELECTED} path:not(.${CLS.EDGE_HIT}) { stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.SELECTED_EDGE_W}; stroke-opacity: 1; }`,
+  `.${CLS.GROUP}.${CLS.SELECTED} .${CLS.GROUP_BOX} { stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.FOCUS_W}; stroke-opacity: 1; }`,
   `.${CLS.DIMMED} { opacity: ${DRAW.DIMMED_OPACITY}; }`,
-  `.${CLS.EDGE_LABEL} { fill: ${v(THEME_VAR.FG_MUTED)}; font-size: ${px(DRAW.FONT_SMALL)}; text-anchor: middle; dominant-baseline: central; }`,
-  `.${CLS.CARD} { outline: none; }`,
+  `.${CLS.EDGE_LABEL} { fill: ${v(THEME_VAR.FG_MUTED)}; font-size: ${px(DRAW.FONT_SMALL)}; text-anchor: middle; dominant-baseline: central; opacity: 0; pointer-events: none; }`,
+  `.${CLS.EDGE}:hover .${CLS.EDGE_LABEL}, .${CLS.EDGE}.${CLS.SELECTED} .${CLS.EDGE_LABEL} { opacity: 1; }`,
+  `.${CLS.CARD} { outline: none; filter: drop-shadow(0 ${px(DRAW.CARD_SHADOW_Y)} ${px(DRAW.CARD_SHADOW_BLUR)} ${v(THEME_VAR.WIDGET_SHADOW)}); }`,
   `.${CLS.CARD_BODY} { fill: ${v(THEME_VAR.CARD_BG)}; stroke: ${v(THEME_VAR.CARD_BORDER)}; stroke-width: ${DRAW.BORDER_W}; }`,
   `.${CLS.CARD}:focus-visible .${CLS.CARD_BODY} { stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.FOCUS_W}; }`,
-  `.${CLS.CARD}.${CLS.SELECTED} .${CLS.CARD_BODY} { fill: ${v(THEME_VAR.SELECTION_BG)}; stroke: ${v(THEME_VAR.FOCUS)}; }`,
-  `.${CLS.CARD_SEPARATOR} { fill: none; stroke: ${v(THEME_VAR.CARD_BORDER)}; stroke-width: ${DRAW.BORDER_W}; }`,
+  `.${CLS.CARD}.${CLS.SELECTED} .${CLS.CARD_BODY} { stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.FOCUS_W}; }`,
+  `.${CLS.CARD_SEPARATOR} { fill: none; stroke: ${v(THEME_VAR.CARD_BORDER)}; stroke-width: ${DRAW.BORDER_W}; stroke-opacity: ${DRAW.SEPARATOR_OPACITY}; }`,
   `.${CLS.CARD_TITLE} { fill: ${v(THEME_VAR.FG)}; font-weight: ${DRAW.TITLE_WEIGHT}; dominant-baseline: central; }`,
   `.${CLS.CARD_COUNT} { fill: ${v(THEME_VAR.FG_MUTED)}; font-size: ${px(DRAW.FONT_SMALL)}; dominant-baseline: central; }`,
-  `.${CLS.ROW_MARK} { fill: ${v(THEME_VAR.FG_MUTED)}; font-family: ${v(THEME_VAR.FONT_CODE)}; font-size: ${px(DRAW.FONT_SMALL)}; dominant-baseline: central; }`,
+  `.${CLS.ROW_MARK_PK} { fill: ${v(THEME_VAR.PK_ICON)}; }`,
+  `.${CLS.ROW_MARK_FK} { fill: none; stroke: ${v(THEME_VAR.FG_MUTED)}; stroke-width: ${DRAW.EDGE_W}; stroke-linecap: round; }`,
   `.${CLS.ROW_NAME} { fill: ${v(THEME_VAR.FG)}; font-family: ${v(THEME_VAR.FONT_CODE)}; font-size: ${px(DRAW.FONT_CODE)}; dominant-baseline: central; }`,
   `.${CLS.ROW_TYPE} { fill: ${v(THEME_VAR.FG_MUTED)}; font-family: ${v(THEME_VAR.FONT_CODE)}; font-size: ${px(DRAW.FONT_CODE)}; dominant-baseline: central; }`,
 ];
@@ -71,12 +76,13 @@ export const DIAGRAM_STYLESHEET: string = RULES.join('\n');
 const T = TOOLBAR_METRICS;
 
 const TOOLBAR_RULES: readonly string[] = [
-  `.${CLS.TOOLBAR} { position: absolute; top: ${px(T.OFFSET)}; left: ${px(T.OFFSET)}; z-index: ${T.Z_INDEX}; display: flex;` +
+  `.${CLS.TOOLBAR} { position: absolute; top: ${px(T.OFFSET)}; left: 50%; transform: translateX(-50%); z-index: ${T.Z_INDEX}; display: flex;` +
     ` align-items: center; gap: ${px(T.GAP)}; padding: ${px(T.PADDING)}; border-radius: ${px(T.RADIUS)};` +
-    ` background: ${v(TOOLBAR_VAR.WIDGET_BG)}; box-shadow: 0 0 ${px(T.SHADOW_BLUR)} ${px(T.SHADOW_SPREAD)} ${v(TOOLBAR_VAR.WIDGET_SHADOW)};` +
+    ` border: ${px(DRAW.BORDER_W)} solid ${v(THEME_VAR.CARD_BORDER)};` +
+    ` background: ${v(TOOLBAR_VAR.WIDGET_BG)}; box-shadow: 0 ${px(T.SHADOW_Y)} ${px(T.SHADOW_BLUR)} ${px(T.SHADOW_SPREAD)} ${v(TOOLBAR_VAR.WIDGET_SHADOW)};` +
     ` color: ${v(THEME_VAR.FG)}; font-family: ${v(THEME_VAR.FONT_UI)}; font-size: ${v(TOOLBAR_VAR.FONT_SIZE_UI)}; }`,
   `.${CLS.TOOLBAR_GROUP} { display: flex; align-items: center; gap: ${px(T.BUTTON_GAP)}; }`,
-  `.${CLS.TOOLBAR_BUTTON} { min-width: ${px(T.BUTTON_SIZE)}; height: ${px(T.BUTTON_SIZE)}; padding: 0 ${px(T.BUTTON_PAD_X)};` +
+  `.${CLS.TOOLBAR_BUTTON} { display: inline-flex; align-items: center; justify-content: center; min-width: ${px(T.BUTTON_SIZE)}; height: ${px(T.BUTTON_SIZE)}; padding: 0 ${px(T.BUTTON_PAD_X)};` +
     ` border: 0; border-radius: ${px(T.BUTTON_RADIUS)}; background: transparent; color: inherit; font: inherit; cursor: pointer; }`,
   `.${CLS.TOOLBAR_BUTTON}:hover { background: ${v(TOOLBAR_VAR.TOOLBAR_HOVER)}; }`,
   `.${CLS.TOOLBAR_BUTTON}:focus-visible { outline: ${px(DRAW.BORDER_W)} solid ${v(THEME_VAR.FOCUS)}; outline-offset: -${px(DRAW.BORDER_W)}; }`,

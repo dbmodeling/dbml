@@ -55,6 +55,7 @@ export const ATTR = {
   FILL: 'fill',
   FILL_OPACITY: 'fill-opacity',
   STROKE: 'stroke',
+  STROKE_OPACITY: 'stroke-opacity',
   CX: 'cx',
   CY: 'cy',
   R: 'r',
@@ -104,6 +105,8 @@ export const CLS = {
   CARD_SEPARATOR: 'dbm-card-separator',
   ROW: 'dbm-row',
   ROW_MARK: 'dbm-row-mark',
+  ROW_MARK_PK: 'dbm-row-mark-pk',
+  ROW_MARK_FK: 'dbm-row-mark-fk',
   ROW_NAME: 'dbm-row-name',
   ROW_TYPE: 'dbm-row-type',
   ENUM: 'dbm-enum',
@@ -155,40 +158,58 @@ export const QUALIFIER_SEPARATOR = '.';
 // --- Geometria de desenho (o que `layout_metrics()` não cobre) --------------------------------
 
 export const DRAW = {
-  /** Espessura da faixa de cor no topo do cabeçalho do cartão. */
-  STRIPE_H: 4,
+  /** Barra vertical de cor à esquerda do título do cartão (protótipo Figma). */
+  STRIPE_W: 3,
+  STRIPE_H: 14,
+  STRIPE_RADIUS: 1.5,
+  STRIPE_GAP: 7,
   /** Raio dos cantos do cartão. */
-  CARD_RADIUS: 6,
+  CARD_RADIUS: 8,
   /** Raio dos cantos da caixa do grupo. */
-  GROUP_RADIUS: 8,
+  GROUP_RADIUS: 10,
   /** Recuo horizontal do conteúdo dentro do cartão. */
   CARD_PAD_X: 12,
-  /** Largura reservada ao marcador PK/FK. */
-  MARK_W: 22,
+  /** Largura reservada ao ícone PK/FK. */
+  MARK_W: 18,
+  /** Tamanho dos ícones SVG de chave/link (px de mundo). */
+  ICON_SIZE: 12,
   /** Deslocamento do rótulo do grupo dentro da caixa. */
   GROUP_LABEL_X: 12,
-  GROUP_LABEL_Y: 18,
-  /** Opacidade do preenchimento do grupo (~7%). */
+  GROUP_LABEL_Y: 16,
+  /** Opacidades suaves (protótipo Figma). */
   GROUP_FILL_OPACITY: 0.07,
+  GROUP_STROKE_OPACITY: 0.4,
+  GRID_DOT_OPACITY: 0.35,
+  EDGE_OPACITY: 0.65,
+  SEPARATOR_OPACITY: 0.4,
   /** Padrão tracejado da borda do grupo. */
-  GROUP_DASH: '6 4',
+  GROUP_DASH: '5 4',
   /** Tamanho do passo da grade de pontos (px de mundo). */
   GRID_SIZE: 24,
-  GRID_DOT_R: 1,
+  GRID_DOT_R: 0.85,
   /** Fonte (px). */
   FONT_UI: 13,
   FONT_CODE: 12,
   FONT_SMALL: 11,
   /** Espessuras de traço. */
   BORDER_W: 1,
-  EDGE_W: 1.5,
-  FOCUS_W: 2,
-  SELECTED_EDGE_W: 3,
+  EDGE_W: 1.25,
+  FOCUS_W: 1.5,
+  SELECTED_EDGE_W: 2,
   /** Largura do traço invisível que facilita clicar numa aresta fina. */
   EDGE_HIT_W: 12,
   /** Opacidade dos elementos fora da vizinhança no modo foco. */
   DIMMED_OPACITY: 0.25,
   TITLE_WEIGHT: 600,
+  /** Sombra sutil dos cartões. */
+  CARD_SHADOW_Y: 4,
+  CARD_SHADOW_BLUR: 12,
+} as const;
+
+/** Ícones vetoriais 12×12 de chave (PK) e elo (FK) desenhados nas linhas das tabelas. */
+export const COLUMN_ICON_PATH = {
+  PK: 'M7.5 1.5a3 3 0 1 0 2.12 5.12L10.5 7.5H9v1.5H7.5v1.5H6L4.62 9.12A3 3 0 0 0 7.5 1.5Zm0 1.5a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z',
+  FK: 'M4.5 6h3M3.5 3.5h-1a2.5 2.5 0 0 0 0 5h1M8.5 3.5h1a2.5 2.5 0 0 1 0 5h-1',
 } as const;
 
 export const GRID_PATTERN_ID = 'dbm-grid-pattern';
@@ -429,20 +450,21 @@ export const REF_KIND_OPERATOR: Readonly<Record<string, string>> = {
   ManyToMany: '<>',
 };
 
-/** Medidas da barra flutuante (px, exceto onde indicado). */
+/** Medidas da barra flutuante centralizada no topo (px, exceto onde indicado). */
 export const TOOLBAR_METRICS = {
-  OFFSET: 8,
+  OFFSET: 12,
   Z_INDEX: 2,
-  GAP: 6,
+  GAP: 4,
   PADDING: 4,
   RADIUS: 6,
-  SHADOW_BLUR: 8,
-  SHADOW_SPREAD: 2,
+  SHADOW_Y: 4,
+  SHADOW_BLUR: 16,
+  SHADOW_SPREAD: 0,
   BUTTON_GAP: 2,
-  BUTTON_SIZE: 26,
-  BUTTON_PAD_X: 8,
+  BUTTON_SIZE: 28,
+  BUTTON_PAD_X: 4,
   BUTTON_RADIUS: 4,
   SEPARATOR_MARGIN: 4,
-  SEPARATOR_OPACITY: 0.4,
-  ZOOM_MIN_W: 44,
+  SEPARATOR_OPACITY: 0.35,
+  ZOOM_MIN_W: 42,
 } as const;

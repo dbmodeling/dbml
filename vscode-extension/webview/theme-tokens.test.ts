@@ -35,6 +35,7 @@ const REQUIRED_ROLES = [
   '--dbm-button-hover-bg',
   '--dbm-hover-bg',
   '--dbm-toolbar-hover',
+  '--dbm-pk-icon',
 ];
 
 function bodyWith(...classes: string[]) {

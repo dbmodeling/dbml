@@ -30,6 +30,7 @@ export const THEME_TOKEN = {
   BUTTON_HOVER_BG: '--dbm-button-hover-bg',
   HOVER_BG: '--dbm-hover-bg',
   TOOLBAR_HOVER: '--dbm-toolbar-hover',
+  PK_ICON: '--dbm-pk-icon',
 } as const;
 export type ThemeToken = (typeof THEME_TOKEN)[keyof typeof THEME_TOKEN];
 
@@ -65,6 +66,7 @@ export const THEME_TOKEN_MAP: Readonly<Record<ThemeToken, string>> = {
   [THEME_TOKEN.BUTTON_HOVER_BG]: vscodeVar('button-hoverBackground'),
   [THEME_TOKEN.HOVER_BG]: vscodeVar('list-hoverBackground'),
   [THEME_TOKEN.TOOLBAR_HOVER]: vscodeVar('toolbar-hoverBackground'),
+  [THEME_TOKEN.PK_ICON]: vscodeVar('charts-orange', vscodeVar('symbolIcon-keyForeground', vscodeVar('foreground'))),
 };
 
 /** Em alto contraste (escuro e claro) bordas e foco passam a usar as variáveis de contraste. */

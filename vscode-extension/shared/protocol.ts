@@ -17,7 +17,7 @@ export const DIAGRAM_PLACEHOLDER_CLASS = 'diagram-placeholder';
  * o host decide se inclui o `<link>`, a barra do diagrama decide entre ícone e texto.
  * TODO(ticket 05): ligar quando `@vscode/codicons` entrar nas `devDependencies`.
  */
-export const WEBVIEW_CODICONS_BUNDLED = false;
+export const WEBVIEW_CODICONS_BUNDLED = true;
 
 /** Comandos enviados pelo webview ao host (campo `command`). */
 export const DIAGRAM_COMMAND = {

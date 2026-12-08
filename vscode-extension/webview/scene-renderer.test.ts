@@ -219,6 +219,8 @@ describe('tema: só variáveis --dbm-* (ticket 05 as liga às --vscode-*)', () =
         '--dbm-error',
         '--dbm-font-ui',
         '--dbm-font-code',
+        '--dbm-pk-icon',
+        '--dbm-widget-shadow',
       ].sort()
     );
   });
