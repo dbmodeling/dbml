@@ -92,21 +92,28 @@ struct FkRow {
     on_delete: String,
 }
 
-fn read_conn(conn: &Connection, target: &str) -> Result<Introspected, Error> {
+/// `(table name, CREATE TABLE statement)` for every user table, ordered by name.
+type MasterRow = (String, Option<String>);
+
+/// `(table, column)` -> CHECK expression, as recovered by re-parsing the table DDL.
+type ColumnChecks = HashMap<(String, String), Option<String>>;
+
+fn list_tables(conn: &Connection, target: &str) -> Result<Vec<MasterRow>, Error> {
     let e = |x: rusqlite::Error| qerr(target, &x);
-    let mut db = Introspected::default();
+    conn.prepare(
+        "SELECT name, sql FROM sqlite_master \
+         WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
+    )
+    .map_err(e)?
+    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+    .map_err(e)?
+    .collect::<Result<_, _>>()
+    .map_err(e)
+}
 
-    let masters: Vec<(String, Option<String>)> = conn
-        .prepare(
-            "SELECT name, sql FROM sqlite_master \
-             WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
-        )
-        .map_err(e)?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-        .map_err(e)?
-        .collect::<Result<_, _>>()
-        .map_err(e)?;
-
+/// Re-imports the DDL to recover column CHECK constraints (not exposed by the pragmas) and
+/// forwards the importer's warnings to `db`.
+fn column_checks(masters: &[MasterRow], db: &mut Introspected) -> ColumnChecks {
     let ddl = masters
         .iter()
         .filter_map(|(_, ddl)| ddl.as_deref())
@@ -115,146 +122,180 @@ fn read_conn(conn: &Connection, target: &str) -> Result<Introspected, Error> {
     let imported = sql_import::import_sql_ddl(&ddl, sql_import::SqlDialect::Sqlite);
     db.warnings
         .extend(imported.warnings.into_iter().map(|warning| warning.message));
-    let checks = dbml_analysis::analyze(&imported.dbml);
-
-    let mut pk_cols: HashMap<String, Vec<String>> = HashMap::new();
-    let mut raw_fks: Vec<(String, Vec<FkRow>)> = Vec::new();
-
-    for (name, ddl) in &masters {
-        let autoinc = ddl
-            .as_deref()
-            .is_some_and(|s| s.to_ascii_uppercase().contains("AUTOINCREMENT"));
-
-        // (name, type, notnull, default, pk position)
-        let col_rows: Vec<(String, String, i64, Option<String>, i64)> = conn
-            .prepare(
-                "SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_xinfo(?1) \
-                 WHERE hidden != 1 ORDER BY cid",
-            )
-            .map_err(e)?
-            .query_map([name], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-            })
-            .map_err(e)?
-            .collect::<Result<_, _>>()
-            .map_err(e)?;
-
-        let mut columns = Vec::new();
-        let mut pks: Vec<(i64, String)> = Vec::new();
-        for (cname, ty, notnull, default, pk) in col_rows {
-            if pk > 0 {
-                pks.push((pk, cname.clone()));
-            }
-            columns.push(Column {
-                name: cname,
-                ty,
-                not_null: notnull != 0,
-                primary_key: false,
-                unique: false,
-                auto_increment: false,
-                default,
-                comment: None,
-                check: None,
-            });
+    let analyzed = dbml_analysis::analyze(&imported.dbml);
+    let mut checks = ColumnChecks::new();
+    for table in &analyzed.tables {
+        for column in &table.columns {
+            // First match wins, as with `find` over tables and columns.
+            checks
+                .entry((table.name.clone(), column.name.clone()))
+                .or_insert_with(|| column.check.clone());
         }
-        if let Some(table) = checks.tables.iter().find(|table| table.name == *name) {
-            for column in &mut columns {
-                if let Some(source) = table.columns.iter().find(|c| c.name == column.name) {
-                    column.check.clone_from(&source.check);
-                }
-            }
-        }
-        pks.sort_by_key(|(order, _)| *order);
-        let mut indexes = Vec::new();
-        match pks.as_slice() {
-            [] => {}
-            [(_, only)] => {
-                if let Some(c) = columns.iter_mut().find(|c| &c.name == only) {
-                    c.primary_key = true;
-                    c.auto_increment = autoinc;
-                }
-            }
-            many => indexes.push(Index {
-                name: None,
-                columns: many.iter().map(|(_, n)| n.clone()).collect(),
-                unique: false,
-                primary_key: true,
-            }),
-        }
-        pk_cols.insert(name.clone(), pks.iter().map(|(_, n)| n.clone()).collect());
+    }
+    checks
+}
 
-        let idx_rows: Vec<(String, i64, String)> = conn
-            .prepare("SELECT name, \"unique\", origin FROM pragma_index_list(?1) ORDER BY seq")
-            .map_err(e)?
-            .query_map([name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .map_err(e)?
-            .collect::<Result<_, _>>()
-            .map_err(e)?;
-        for (iname, unique, origin) in idx_rows {
-            if origin == "pk" {
-                continue;
-            }
-            let cols: Vec<Option<String>> = conn
-                .prepare("SELECT name FROM pragma_index_info(?1) ORDER BY seqno")
-                .map_err(e)?
-                .query_map([&iname], |r| r.get(0))
-                .map_err(e)?
-                .collect::<Result<_, _>>()
-                .map_err(e)?;
-            let Some(cols) = cols.into_iter().collect::<Option<Vec<String>>>() else {
-                db.warnings.push(format!(
-                    "{name}: index `{iname}` uses an expression and was skipped"
-                ));
-                continue;
-            };
-            // Single-column UNIQUE constraint declared in the table: fold into the column.
-            if origin == "u"
-                && unique != 0
-                && cols.len() == 1
-                && let Some(c) = columns.iter_mut().find(|c| c.name == cols[0])
-            {
-                c.unique = true;
-                continue;
-            }
-            indexes.push(Index {
-                // Auto-named constraint indexes (`sqlite_autoindex_*`) carry no information.
-                name: (!iname.starts_with("sqlite_autoindex_")).then_some(iname),
-                columns: cols,
-                unique: unique != 0,
-                primary_key: false,
-            });
+/// `(pk position, column name)` pairs of a table's primary key.
+type PkParts = Vec<(i64, String)>;
+
+/// Columns of `name` (checks applied) plus the `(pk position, column)` pairs, unsorted.
+fn read_columns(
+    conn: &Connection,
+    target: &str,
+    name: &str,
+    checks: &ColumnChecks,
+) -> Result<(Vec<Column>, PkParts), Error> {
+    let e = |x: rusqlite::Error| qerr(target, &x);
+    // (name, type, notnull, default, pk position)
+    let col_rows: Vec<(String, String, i64, Option<String>, i64)> = conn
+        .prepare(
+            "SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_xinfo(?1) \
+             WHERE hidden != 1 ORDER BY cid",
+        )
+        .map_err(e)?
+        .query_map([name], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .map_err(e)?
+        .collect::<Result<_, _>>()
+        .map_err(e)?;
+
+    let mut columns = Vec::new();
+    let mut pks: Vec<(i64, String)> = Vec::new();
+    for (cname, ty, notnull, default, pk) in col_rows {
+        if pk > 0 {
+            pks.push((pk, cname.clone()));
         }
-
-        let fk_rows: Vec<FkRow> = conn
-            .prepare(
-                "SELECT id, \"table\", \"from\", \"to\", on_update, on_delete \
-                 FROM pragma_foreign_key_list(?1) ORDER BY id, seq",
-            )
-            .map_err(e)?
-            .query_map([name], |r| {
-                Ok(FkRow {
-                    id: r.get(0)?,
-                    table: r.get(1)?,
-                    from: r.get(2)?,
-                    to: r.get(3)?,
-                    on_update: r.get(4)?,
-                    on_delete: r.get(5)?,
-                })
-            })
-            .map_err(e)?
-            .collect::<Result<_, _>>()
-            .map_err(e)?;
-        raw_fks.push((name.clone(), fk_rows));
-
-        db.tables.push(Table {
-            schema: None,
-            name: name.clone(),
-            columns,
-            indexes,
+        columns.push(Column {
+            name: cname,
+            ty,
+            not_null: notnull != 0,
+            primary_key: false,
+            unique: false,
+            auto_increment: false,
+            default,
             comment: None,
+            check: None,
         });
     }
+    for column in &mut columns {
+        if let Some(check) = checks.get(&(name.to_owned(), column.name.clone())) {
+            column.check.clone_from(check);
+        }
+    }
+    Ok((columns, pks))
+}
 
+/// Folds a single-column primary key into the column, or emits a composite primary-key index.
+/// Sorts `pks` by position.
+fn apply_primary_key(
+    columns: &mut [Column],
+    pks: &mut [(i64, String)],
+    autoinc: bool,
+) -> Vec<Index> {
+    pks.sort_by_key(|(order, _)| *order);
+    let mut indexes = Vec::new();
+    match &*pks {
+        [] => {}
+        [(_, only)] => {
+            if let Some(c) = columns.iter_mut().find(|c| &c.name == only) {
+                c.primary_key = true;
+                c.auto_increment = autoinc;
+            }
+        }
+        many => indexes.push(Index {
+            name: None,
+            columns: many.iter().map(|(_, n)| n.clone()).collect(),
+            unique: false,
+            primary_key: true,
+        }),
+    }
+    indexes
+}
+
+/// Secondary indexes of `name`; single-column UNIQUE constraints are folded into `columns`.
+fn read_indexes(
+    conn: &Connection,
+    target: &str,
+    name: &str,
+    columns: &mut [Column],
+    indexes: &mut Vec<Index>,
+    warnings: &mut Vec<String>,
+) -> Result<(), Error> {
+    let e = |x: rusqlite::Error| qerr(target, &x);
+    let idx_rows: Vec<(String, i64, String)> = conn
+        .prepare("SELECT name, \"unique\", origin FROM pragma_index_list(?1) ORDER BY seq")
+        .map_err(e)?
+        .query_map([name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(e)?
+        .collect::<Result<_, _>>()
+        .map_err(e)?;
+    for (iname, unique, origin) in idx_rows {
+        if origin == "pk" {
+            continue;
+        }
+        let cols: Vec<Option<String>> = conn
+            .prepare("SELECT name FROM pragma_index_info(?1) ORDER BY seqno")
+            .map_err(e)?
+            .query_map([&iname], |r| r.get(0))
+            .map_err(e)?
+            .collect::<Result<_, _>>()
+            .map_err(e)?;
+        let Some(cols) = cols.into_iter().collect::<Option<Vec<String>>>() else {
+            warnings.push(format!(
+                "{name}: index `{iname}` uses an expression and was skipped"
+            ));
+            continue;
+        };
+        // Single-column UNIQUE constraint declared in the table: fold into the column.
+        if origin == "u"
+            && unique != 0
+            && cols.len() == 1
+            && let Some(c) = columns.iter_mut().find(|c| c.name == cols[0])
+        {
+            c.unique = true;
+            continue;
+        }
+        indexes.push(Index {
+            // Auto-named constraint indexes (`sqlite_autoindex_*`) carry no information.
+            name: (!iname.starts_with("sqlite_autoindex_")).then_some(iname),
+            columns: cols,
+            unique: unique != 0,
+            primary_key: false,
+        });
+    }
+    Ok(())
+}
+
+fn read_fk_rows(conn: &Connection, target: &str, name: &str) -> Result<Vec<FkRow>, Error> {
+    let e = |x: rusqlite::Error| qerr(target, &x);
+    conn.prepare(
+        "SELECT id, \"table\", \"from\", \"to\", on_update, on_delete \
+         FROM pragma_foreign_key_list(?1) ORDER BY id, seq",
+    )
+    .map_err(e)?
+    .query_map([name], |r| {
+        Ok(FkRow {
+            id: r.get(0)?,
+            table: r.get(1)?,
+            from: r.get(2)?,
+            to: r.get(3)?,
+            on_update: r.get(4)?,
+            on_delete: r.get(5)?,
+        })
+    })
+    .map_err(e)?
+    .collect::<Result<_, _>>()
+    .map_err(e)
+}
+
+/// Groups the raw per-table FK rows into foreign keys and resolves implicit parent columns
+/// (`REFERENCES parent`) through `pk_cols`; unresolvable keys become warnings.
+fn resolve_foreign_keys(
+    raw_fks: Vec<(String, Vec<FkRow>)>,
+    pk_cols: &HashMap<String, Vec<String>>,
+    db: &mut Introspected,
+) {
     for (from_table, rows) in raw_fks {
         let mut groups: Vec<(i64, ForeignKey, bool)> = Vec::new();
         for r in rows {
@@ -296,6 +337,44 @@ fn read_conn(conn: &Connection, target: &str) -> Result<Introspected, Error> {
             }
         }
     }
+}
+
+fn read_conn(conn: &Connection, target: &str) -> Result<Introspected, Error> {
+    let mut db = Introspected::default();
+    let masters = list_tables(conn, target)?;
+    let checks = column_checks(&masters, &mut db);
+
+    let mut pk_cols: HashMap<String, Vec<String>> = HashMap::new();
+    let mut raw_fks: Vec<(String, Vec<FkRow>)> = Vec::new();
+
+    for (name, ddl) in &masters {
+        let autoinc = ddl
+            .as_deref()
+            .is_some_and(|s| s.to_ascii_uppercase().contains("AUTOINCREMENT"));
+
+        let (mut columns, mut pks) = read_columns(conn, target, name, &checks)?;
+        let mut indexes = apply_primary_key(&mut columns, &mut pks, autoinc);
+        pk_cols.insert(name.clone(), pks.iter().map(|(_, n)| n.clone()).collect());
+        read_indexes(
+            conn,
+            target,
+            name,
+            &mut columns,
+            &mut indexes,
+            &mut db.warnings,
+        )?;
+        raw_fks.push((name.clone(), read_fk_rows(conn, target, name)?));
+
+        db.tables.push(Table {
+            schema: None,
+            name: name.clone(),
+            columns,
+            indexes,
+            comment: None,
+        });
+    }
+
+    resolve_foreign_keys(raw_fks, &pk_cols, &mut db);
     Ok(db)
 }
 

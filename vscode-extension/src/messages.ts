@@ -34,7 +34,8 @@ export type WebviewMessage =
   | { command: 'test_connection' | 'introspect'; id?: number; request: IntrospectRequest }
   | { command: 'open_file'; id?: number; path: string }
   | { command: 'save_session'; id?: number; session: Record<string, unknown> }
-  | { command: 'save_guide_state'; id?: number; state: { onboardingDone: boolean; lastSeenVersion: string | null } };
+  | { command: 'save_guide_state'; id?: number; state: { onboardingDone: boolean; lastSeenVersion: string | null } }
+  | { command: typeof WEBVIEW_COMMAND.ACP_COMMAND; id?: number; payload: Record<string, unknown> };
 
 export type ParseResult =
   | { ok: true; message: WebviewMessage }
@@ -135,6 +136,12 @@ export function parseWebviewMessage(raw: unknown): ParseResult {
         ok: true,
         message: { command, id, state: { onboardingDone: raw.state.onboardingDone, lastSeenVersion: v } },
       };
+    }
+    case WEBVIEW_COMMAND.ACP_COMMAND: {
+      if (!isRecord(raw.payload) || !isString(raw.payload.type)) {
+        return invalid('invalid acp payload');
+      }
+      return { ok: true, message: { command, id, payload: raw.payload } };
     }
     default:
       return { ok: false, reason: `unknown command: ${command}`, command, id };

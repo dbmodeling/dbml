@@ -1,0 +1,384 @@
+use super::CtxOn;
+#[cfg(target_os = "linux")]
+use super::Diagram;
+use super::diff_mode::{DiffSaved, DiffSession};
+use super::input::context_menu_items;
+use super::layout_routing::{ENUM_W, auto_layout, enum_h};
+use super::overlays::tool_items;
+use crate::actions::{
+    DeleteSelection, DuplicateTable, FitView, GroupSelection, NewEnum, NewTable, Relayout,
+    RenameSelected, ResetEdgeCurve, RevealInDbml, ToggleDiffMode, ToggleEdgeStraight, ToggleEditor,
+    ToggleFocusMode, ToolHand, ToolSelect, UngroupSelection,
+};
+use crate::constants::ID_TOOL_DIFF;
+use crate::git_base::BaseState;
+#[cfg(target_os = "linux")]
+use crate::glass::{Glass, Mode};
+#[cfg(target_os = "linux")]
+use crate::motion;
+use gpui_kit::Action;
+#[cfg(target_os = "linux")]
+use gpui_kit::{App, AppContext as _, WindowOptions, point, px, size};
+use layout::{CARD_W, HEADER_H, card_h};
+use schema::Schema;
+use std::collections::HashMap;
+use std::rc::Rc;
+#[cfg(target_os = "linux")]
+use std::time::Instant;
+
+#[cfg(target_os = "linux")]
+#[::core::prelude::v1::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "headless GPUI canvas motion scenario test"
+)]
+fn headless_motion_preserves_targets_and_direct_manipulation() {
+    gpui_kit::platform::headless()
+        .with_assets(crate::AppAssets)
+        .run(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(motion::disabled());
+            cx.text_system()
+                .add_fonts(
+                    crate::FONTS
+                        .iter()
+                        .map(|f| std::borrow::Cow::Borrowed(*f))
+                        .collect(),
+                )
+                .unwrap();
+            let (handle, diagram) = gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| {
+                    let mut d = Diagram::new(
+                        dbml_analysis::analyze("Table a {\n id int\n}\nTable b {\n id int\n}"),
+                        cx,
+                    );
+                    d.glass = Some(Glass::of(Mode::Dark, false));
+                    d
+                })
+            })
+            .unwrap();
+            let draw = |cx: &mut App| {
+                cx.update_window(handle, |_, window, cx| {
+                    window.draw(cx).clear(cx);
+                })
+                .unwrap();
+            };
+            draw(cx);
+            draw(cx);
+            diagram.update(cx, |d, cx| {
+                assert!(!d.needs_fit);
+                assert!(d.viewport_motion.is_none());
+                d.selected = Some("a".into());
+                let before_resize = d.pan;
+                let old_size = d.size;
+                d.resize_viewport(d.origin, size(old_size.width - px(100.), old_size.height - px(40.)));
+                assert_eq!(d.pan, (before_resize.0 - 50., before_resize.1 - 20.));
+                d.resize_viewport(d.origin, old_size);
+                assert_eq!(d.pan, before_resize);
+                let before = (d.pan, d.zoom);
+                d.zoom_by(1.25);
+                d.zoom_by(1.25);
+                assert!((d.viewport().0 - before.1 * 1.25 * 1.25).abs() < 0.0001);
+                if !motion::disabled() {
+                    assert!(d.viewport_motion.is_some());
+                }
+                let target = d.viewport();
+                d.advance_motion(Instant::now() + motion::SLOW, false);
+                assert_eq!((d.zoom, d.pan.0, d.pan.1), target);
+                d.fit();
+                d.zoom_at((200., 100.), 1.1);
+                assert!(d.viewport_motion.is_none());
+                d.pos.get_mut("a").unwrap().0 += 300.;
+                d.relayout();
+                assert_eq!(*d.positions(), auto_layout(&d.schema));
+                d.interrupt_motion();
+                assert!(d.layout_motion.is_none());
+                assert_eq!(d.positions(), &d.pos);
+                let added = dbml_analysis::analyze(
+                    "Table a {\n id int\n}\nTable b {\n id int\n}\nTable c {\n id int\n}",
+                );
+                d.set_schema(added.clone());
+                d.apply_snapshot(added, d.pos.clone(), Some("c".into()), None, Vec::new());
+                assert_eq!(d.appearing.contains_key("c"), !motion::disabled());
+                // posições do sidecar: respeita as salvas, completa as ausentes, ignora as órfãs
+                d.seed_positions(HashMap::from([("a".to_string(), (500., 600.)), ("ghost".to_string(), (1., 1.))]));
+                assert_eq!(d.pos["a"], (500., 600.));
+                assert!(!d.pos.contains_key("ghost"));
+                assert!(d.pos.contains_key("b") && d.pos.contains_key("c"));
+                // tabela ausente de `pos` nunca entra em pânico (#94)
+                let saved_a = d.pos.remove("a");
+                d.fit();
+                let _ = d.column_at((0., 0.));
+                let _ = d.table_at((0., 0.));
+                if let Some(p) = saved_a {
+                    d.pos.insert("a".to_string(), p);
+                }
+                // cache de rotas: reaproveita sem mudança (pan/zoom não contam), recalcula ao mover
+                d.set_schema(dbml_analysis::analyze(
+                    "Table a {\n id int\n}\nTable b {\n id int\n}\nTable c {\n id int\n}\nRef: a.id > b.id",
+                ));
+                d.validate_routes();
+                let first = d.ref_geom(0).unwrap();
+                d.pan.0 += 50.;
+                d.zoom *= 1.1;
+                d.validate_routes();
+                assert!(Rc::ptr_eq(&first, &d.ref_geom(0).unwrap()));
+                assert_eq!(d.ref_at((-1e6, -1e6)), None);
+                d.pos.get_mut("c").unwrap().0 += 10.;
+                d.validate_routes();
+                assert!(!Rc::ptr_eq(&first, &d.ref_geom(0).unwrap()));
+                // modo Comparar: base lida em segundo plano; só o último pedido é aceito
+                let stale = d.begin_diff();
+                let ticket = d.begin_diff();
+                assert!(d.diff_waiting_for(ticket) && !d.diff_waiting_for(stale));
+                assert!(!d.finish_diff(stale, Ok(Schema::default())));
+                let base = dbml_analysis::analyze(
+                    "Table a {\n id int\n}\nTable b {\n id int\n}\nTable c {\n id int\n}\nTable old {\n id int\n}",
+                );
+                assert!(d.finish_diff(ticket, Ok(base)));
+                assert!(!d.diff_waiting_for(ticket));
+                // o cartão fantasma (abaixo do diagrama) cabe no "ajustar à tela"
+                let ghost = d.diff.as_ref().unwrap().ghost_rects()[0];
+                d.do_fit();
+                let (vw, vh) = (f32::from(d.size.width), f32::from(d.size.height));
+                let (gx0, gy0) = (ghost.x * d.zoom + d.pan.0, ghost.y * d.zoom + d.pan.1);
+                let (gx1, gy1) = (gx0 + ghost.w * d.zoom, gy0 + ghost.h * d.zoom);
+                assert!(gx0 >= 0. && gy0 >= 0. && gx1 <= vw && gy1 <= vh, "{ghost:?}");
+                assert!(d.minimap_has_cards());
+                d.exit_diff();
+                assert!(!d.finish_diff(ticket, Ok(Schema::default())));
+                assert!(!d.diff_active());
+                cx.notify();
+            });
+            draw(cx);
+            cx.update_window(handle, |_, window, cx| {
+                diagram.update(cx, |d, cx| {
+                    d.open_context_menu(point(px(50.), px(50.)), window, cx);
+                });
+            })
+            .unwrap();
+            draw(cx);
+            cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+        });
+}
+
+#[::core::prelude::v1::test]
+fn sample_layout_respects_groups_and_does_not_overlap() {
+    let s = dbml_analysis::analyze(include_str!("../../assets/sample.dbml"));
+    let p = auto_layout(&s);
+    let x = |n: &str| p[n].0;
+    // dentro de cada grupo, quem referencia fica à direita
+    assert!(x("orders") < x("order_items"), "{p:?}");
+    assert!(x("products") < x("reviews"), "{p:?}");
+    // nenhum par de cartões se sobrepõe
+    for a in &s.tables {
+        for b in &s.tables {
+            if a.name >= b.name {
+                continue;
+            }
+            let (pa, pb) = (p[&a.name], p[&b.name]);
+            let (ha, hb) = (card_h(a.columns.len()), card_h(b.columns.len()));
+            let apart = pa.0 + CARD_W <= pb.0
+                || pb.0 + CARD_W <= pa.0
+                || pa.1 + ha <= pb.1
+                || pb.1 + hb <= pa.1;
+            assert!(apart, "{} e {} se sobrepõem: {p:?}", a.name, b.name);
+        }
+    }
+}
+/// Importação de SQL com enums: nenhum cartão (tabela ou enum) pode ficar sobre outro, e
+/// enum com schema precisa receber posição sob a chave qualificada usada na renderização.
+#[::core::prelude::v1::test]
+fn imported_schema_with_enums_has_no_overlapping_cards() {
+    use std::fmt::Write as _;
+    let mut dbml = String::new();
+    for i in 0..24 {
+        let _ = write!(dbml, "Table t{i} {{\n  id int [pk]\n");
+        for c in 0..(i * 7 % 23) {
+            let _ = writeln!(dbml, "  c{c} int");
+        }
+        if i > 0 {
+            let _ = writeln!(dbml, "  parent int [ref: > t{}.id]", i / 3);
+        }
+        dbml.push_str("}\n");
+    }
+    for i in 0..6 {
+        let _ = write!(
+            dbml,
+            "Enum app.kind{i} {{\n  a\n  b\n  c\n  d\n  e\n  f\n  g\n  h\n}}\n"
+        );
+    }
+    let s = dbml_analysis::analyze(&dbml);
+    assert_eq!((s.tables.len(), s.enums.len()), (24, 6));
+    let p = auto_layout(&s);
+    let mut rects: Vec<layout::Rect> = Vec::new();
+    for t in &s.tables {
+        let (x, y) = p[&t.qualified_name()];
+        rects.push(layout::Rect {
+            x,
+            y,
+            w: CARD_W,
+            h: card_h(t.columns.len()),
+        });
+    }
+    for e in &s.enums {
+        let (x, y) = p[&format!("enum:app.{}", e.name)];
+        rects.push(layout::Rect {
+            x,
+            y,
+            w: ENUM_W,
+            h: enum_h(e),
+        });
+    }
+    for (i, a) in rects.iter().enumerate() {
+        for b in &rects[i + 1..] {
+            assert!(!a.intersects(b), "{a:?} sobrepõe {b:?}");
+        }
+    }
+}
+
+/// Ações e divisores da ilha de ferramentas.
+#[::core::prelude::v1::test]
+fn tool_island_order_and_separators() {
+    let want: [(&str, &dyn Action, bool); 9] = [
+        ("tool-select", &ToolSelect, false),
+        ("tool-hand", &ToolHand, false),
+        ("tool-table", &NewTable, true),
+        ("tool-enum", &NewEnum, false),
+        ("tool-group", &GroupSelection, false),
+        ("tool-layout", &Relayout, true),
+        ("tool-focus", &ToggleFocusMode, false),
+        (ID_TOOL_DIFF, &ToggleDiffMode, false),
+        ("tool-editor", &ToggleEditor, false),
+    ];
+    let got = tool_items();
+    assert_eq!(got.len(), want.len());
+    for ((id, _, _, a, sep), (wid, wa, wsep)) in got.iter().zip(want) {
+        assert_eq!((*id, *sep), (wid, wsep));
+        assert!(a.partial_eq(wa), "{id}: ação errada");
+    }
+}
+
+fn diff_session(base: &str, head: &Schema) -> DiffSession {
+    let base = dbml_analysis::analyze(base);
+    let view = crate::diff_view::build_diff_view(&schema::diff_schemas(&base, head));
+    DiffSession {
+        base: BaseState::Ready(base),
+        view: Rc::new(view),
+        ghost_tables: HashMap::from([("old".to_string(), (0., 900.))]),
+        ghost_enums: HashMap::from([("gone".to_string(), (400., 900.))]),
+        cursor: None,
+        saved: DiffSaved {
+            pan: (0., 0.),
+            zoom: 1.,
+            selected: None,
+            selected_enum: None,
+            multi: Vec::new(),
+            selected_ref: None,
+            focus_mode: false,
+            highlighted_column: None,
+        },
+    }
+}
+
+/// Cartões fantasma (removidos) entram nos limites do "ajustar à tela" e do minimapa.
+#[::core::prelude::v1::test]
+fn ghost_cards_extend_the_diagram_bounds() {
+    let head = dbml_analysis::analyze("Table a {\n id int\n}\n");
+    let s = diff_session(
+        "Table a {\n id int\n}\nTable old {\n id int\n x int\n}\nEnum gone {\n  v\n}\n",
+        &head,
+    );
+    let ghosts = s.ghost_rects();
+    let old_h = card_h(2);
+    assert_eq!(ghosts.len(), 2);
+    assert!(ghosts.contains(&layout::Rect {
+        x: 0.,
+        y: 900.,
+        w: CARD_W,
+        h: old_h
+    }));
+    let gone = &dbml_analysis::analyze("Enum gone {\n  v\n}\n").enums[0];
+    assert!(ghosts.contains(&layout::Rect {
+        x: 400.,
+        y: 900.,
+        w: ENUM_W,
+        h: enum_h(gone)
+    }));
+    let head_card = layout::Rect {
+        x: 0.,
+        y: 0.,
+        w: CARD_W,
+        h: card_h(1),
+    };
+    let b = crate::canvas_geom::world_bounds(std::iter::once(head_card).chain(ghosts));
+    assert_eq!(
+        b,
+        Some((0., 0., 400. + ENUM_W, 900. + old_h.max(enum_h(gone))))
+    );
+    // base ainda carregando: nenhum fantasma
+    let mut loading = diff_session("Table old {}\n", &head);
+    loading.base = BaseState::Loading(1);
+    loading.view = Rc::default();
+    assert_eq!(loading.ghost_rects(), Vec::new());
+}
+
+/// Enum v4: cabeçalho + linhas de 26px + 6px de respiro em cima e embaixo.
+#[::core::prelude::v1::test]
+fn enum_card_height_matches_v4_rows() {
+    let s = dbml_analysis::analyze("Enum e {\n  a\n  b\n}\n");
+    assert_eq!(enum_h(&s.enums[0]), HEADER_H + 2. * 26. + 12.);
+    assert_eq!(ENUM_W, 220.);
+}
+
+/// Menu de contexto: itens e ações por alvo (tabela × fundo), na ordem exibida.
+#[::core::prelude::v1::test]
+fn context_menu_items_per_target() {
+    let check = |on: CtxOn, want: &[Option<(&str, &dyn Action, bool)>]| {
+        let got = context_menu_items(on);
+        assert_eq!(got.len(), want.len());
+        for (g, w) in got.iter().zip(want) {
+            match (g, w) {
+                (None, None) => {}
+                (Some((l, _, a, d)), Some((wl, wa, wd))) => {
+                    assert_eq!((*l, *d), (*wl, *wd));
+                    assert!(a.partial_eq(*wa), "{l}: ação errada");
+                }
+                _ => panic!("separador fora do lugar"),
+            }
+        }
+    };
+    check(
+        CtxOn::Table,
+        &[
+            Some(("Renomear", &RenameSelected, false)),
+            Some((crate::i18n::t("Duplicar"), &DuplicateTable, false)),
+            Some((crate::i18n::t("Ver no DBML"), &RevealInDbml, false)),
+            Some(("Agrupar tabelas selecionadas", &GroupSelection, false)),
+            Some((crate::i18n::t("Desagrupar"), &UngroupSelection, false)),
+            None,
+            Some(("Excluir tabela", &DeleteSelection, true)),
+        ],
+    );
+    check(
+        CtxOn::Background,
+        &[
+            Some(("Nova tabela", &NewTable, false)),
+            Some(("Novo enum", &NewEnum, false)),
+            Some(("Auto-layout", &Relayout, false)),
+            Some(("Ajustar à tela", &FitView, false)),
+            Some(("Alternar editor DBML", &ToggleEditor, false)),
+        ],
+    );
+    check(
+        CtxOn::Edge,
+        &[
+            Some(("Relação: reta/curva", &ToggleEdgeStraight, false)),
+            Some((
+                "Relação: restaurar curva automática",
+                &ResetEdgeCurve,
+                false,
+            )),
+        ],
+    );
+}

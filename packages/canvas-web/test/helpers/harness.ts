@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import { mountWorkbench, type Workbench } from '../../src/workbench';
+import type { WorkbenchParts } from '../../src/workbench/index';
 import type {
   ConnectionState,
   DocumentMetadata,
@@ -88,6 +89,10 @@ export function mount(transport: HostTransport = fakeTransport(), wasm: WasmApi 
   const workbench = mountWorkbench(root, transport, wasm);
   return { root, workbench };
 }
+
+/** Controllers/views internos do workbench, para espiar métodos e estado nos testes. */
+export const partsOf = (workbench: Workbench): WorkbenchParts =>
+  (workbench as unknown as { ctx: WorkbenchParts }).ctx;
 
 /** Deixa o `requestAnimationFrame` do workbench rodar. */
 export const frame = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 40));

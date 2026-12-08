@@ -1,0 +1,464 @@
+/**
+ * Viewport (pan/zoom/fit), foco em tabelas e a máquina de estados de arrasto do canvas (ponteiro, roda, teclado nos cartões).
+ */
+
+import { edgeKey, qualifiedTableName } from '../types';
+import { CARD_W, MIN_ZOOM, MAX_ZOOM, cardH } from '../glass';
+import { MINIMAP_H, MINIMAP_W, panForMapPoint } from '../minimap';
+import { t as translate } from '../i18n';
+import { curvedEdge } from '../edge-path';
+import { MOTION } from '../motion';
+import { canvasGroups } from '../scene-style';
+import { extendBounds } from '../diff/layout';
+import { Dirty } from './shared';
+import type { Pt } from './state';
+import { WorkbenchPart } from './part';
+
+export class CanvasController extends WorkbenchPart {
+  viewCenter(): Pt {
+    const r = this.s.els['surface'].getBoundingClientRect();
+    return { x: (r.width / 2 - this.s.pan.x) / this.s.zoom, y: (r.height / 2 - this.s.pan.y) / this.s.zoom };
+  }
+
+  // ───────────────────────── câmera ─────────────────────────
+
+  fit(): void {
+    const r = this.s.els['surface'].getBoundingClientRect();
+    if (!this.s.scene || r.width === 0) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const t of this.s.scene.tables) {
+      const p = this.s.positions[t.name] || t;
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x + CARD_W); y1 = Math.max(y1, p.y + t.h);
+    }
+    for (const g of this.s.scene.groups) {
+      x0 = Math.min(x0, g.x); y0 = Math.min(y0, g.y);
+      x1 = Math.max(x1, g.x + g.w); y1 = Math.max(y1, g.y + g.h);
+    }
+    for (const e of this.s.scene.enums ?? []) {
+      const p = this.s.positions[`enum:${e.name}`] || e;
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x + e.w); y1 = Math.max(y1, p.y + e.h);
+    }
+    if (!Number.isFinite(x0)) return;
+    ({ minX: x0, minY: y0, maxX: x1, maxY: y1 } = extendBounds({ minX: x0, minY: y0, maxX: x1, maxY: y1 }, this.ctx.diffs.diffGhostRects()));
+    const w = x1 - x0, h = y1 - y0;
+    // a ilha de ferramentas flutua à esquerda (cresce com a escala da UI): o diagrama fica à direita dela
+    const tr = this.s.els['tools']?.getBoundingClientRect();
+    const left = tr && tr.width ? Math.max(0, tr.right - r.left) + 16 : 60;
+    const avail = Math.max(1, r.width - left - 16);
+    const z = Math.min(Math.max(Math.min(avail / w, (r.height - 140) / h, 1.2), MIN_ZOOM), MAX_ZOOM);
+    this.s.zoom = z;
+    this.s.pan = { x: left + (avail - w * z) / 2 - x0 * z, y: (r.height - h * z) / 2 - y0 * z + 14 };
+    this.s.needsFit = false;
+    this.ctx.sessions.scheduleSessionSave();
+  }
+
+  zoomAt(cx: number, cy: number, factor: number): void {
+    const z = Math.min(Math.max(this.s.zoom * factor, MIN_ZOOM), MAX_ZOOM);
+    const k = z / this.s.zoom;
+    this.s.pan = { x: cx - (cx - this.s.pan.x) * k, y: cy - (cy - this.s.pan.y) * k };
+    this.s.zoom = z;
+    this.ctx.sessions.scheduleSessionSave();
+  }
+
+  private toWorld(e: { clientX: number; clientY: number }): Pt {
+    const r = this.s.els['surface'].getBoundingClientRect();
+    return { x: (e.clientX - r.left - this.s.pan.x) / this.s.zoom, y: (e.clientY - r.top - this.s.pan.y) / this.s.zoom };
+  }
+
+  worldToScreen(p: Pt): Pt {
+    return { x: p.x * this.s.zoom + this.s.pan.x, y: p.y * this.s.zoom + this.s.pan.y };
+  }
+
+  focusTable(name: string, highlightCol: string | null = null): void {
+    const p = this.s.positions[name];
+    const t = this.s.schema.tables.find((x) => qualifiedTableName(x) === name);
+    if (!p || !t) return;
+    this.s.selection = [name];
+    this.s.selectedRef = null;
+    this.s.selectedEnum = null;
+    this.s.highlightedColumn = highlightCol ? [name, highlightCol] : null;
+    if (highlightCol) {
+      this.s.openColTable = name;
+      this.s.openCol = highlightCol;
+    }
+    this.s.top = name;
+    this.s.prefs.inspector = true;
+    this.ctx.prefsStore.savePrefs();
+    this.ctx.render.renderAll(); // seleção e inspector já; a câmera desliza até a tabela
+    const r = this.s.els['surface'].getBoundingClientRect();
+    const targetZoom = this.s.zoom < 0.85 ? 1 : this.s.zoom;
+    this.ctx.render.glide(() => {
+      this.s.zoom = targetZoom;
+      this.s.pan = {
+        x: r.width / 2 - (p.x + CARD_W / 2) * targetZoom,
+        y: r.height / 2 - (p.y + cardH(t.columns.length) / 2) * targetZoom,
+      };
+    });
+  }
+
+  focusEnum(name: string): void {
+    const ev = this.s.scene?.enums?.find((e) => e.name === name);
+    const p = this.s.positions[`enum:${name}`] || (ev ? { x: ev.x, y: ev.y } : null);
+    if (!ev || !p) return;
+    this.s.selection = [];
+    this.s.selectedRef = null;
+    this.s.selectedEnum = name;
+    this.s.highlightedColumn = null;
+    this.s.prefs.inspector = true;
+    this.ctx.prefsStore.savePrefs();
+    this.ctx.render.renderAll();
+    const r = this.s.els['surface'].getBoundingClientRect();
+    const targetZoom = this.s.zoom < 0.85 ? 1 : this.s.zoom;
+    this.ctx.render.glide(() => {
+      this.s.zoom = targetZoom;
+      this.s.pan = {
+        x: r.width / 2 - (p.x + ev.w / 2) * targetZoom,
+        y: r.height / 2 - (p.y + ev.h / 2) * targetZoom,
+      };
+    });
+  }
+
+  /** Computes 1-hop or 2-hop FK neighborhood subgraph from current selection (mirrors `Schema::neighborhood`). */
+  focusSubgraph(): { tables: Set<string>; edges: Set<string> } | null {
+    if (!this.s.focusMode || this.s.selection.length === 0 || !this.s.scene) return null;
+    const visited = new Set<string>(this.s.selection);
+    let frontier = new Set<string>(this.s.selection);
+    const edges = new Set<string>();
+    for (let step = 0; step < this.s.focusDepth; step++) {
+      if (frontier.size === 0) break;
+      const next = new Set<string>();
+      for (const e of this.s.scene.edges) {
+        const tf = frontier.has(e.from_table);
+        const tt = frontier.has(e.to_table);
+        if (tf || tt) {
+          edges.add(edgeKey(e));
+          if (!visited.has(e.from_table)) next.add(e.from_table);
+          if (!visited.has(e.to_table)) next.add(e.to_table);
+        }
+      }
+      for (const n of next) visited.add(n);
+      frontier = next;
+    }
+    return { tables: visited, edges };
+  }
+
+  panFromMinimap(clientX: number, clientY: number, grabX: number, grabY: number): void {
+    const el = this.s.els['minimap'];
+    if (!el || !this.s.minimapXform) return;
+    const mr = el.getBoundingClientRect();
+    const mx = ((clientX - mr.left) / Math.max(1, mr.width)) * MINIMAP_W - grabX;
+    const my = ((clientY - mr.top) / Math.max(1, mr.height)) * MINIMAP_H - grabY;
+    const sr = this.s.els['surface'].getBoundingClientRect();
+    this.s.pan = panForMapPoint(this.s.minimapXform, mx, my, this.s.zoom, sr.width || 800, sr.height || 600);
+    this.ctx.render.applyCamera();
+  }
+
+  selectEdge(hit: HTMLElement): void {
+    this.s.selection = [];
+    this.s.selectedEnum = null;
+    this.s.selectedRef = { from_table: hit.dataset.fromTable!, from_col: hit.dataset.fromCol!, to_table: hit.dataset.toTable!, to_col: hit.dataset.toCol! };
+  }
+
+  moveEdge(dx: number, dy: number): void {
+    if (!this.s.selectedRef || (!dx && !dy)) return;
+    const key = edgeKey(this.s.selectedRef);
+    const old = this.s.edges[key];
+    let offset: Pt = { x: old?.dx ?? 0, y: old?.dy ?? 0 };
+    if (old?.straight) {
+      offset = { x: 0, y: 0 };
+      const edge = this.s.scene?.edges.find((e) => edgeKey(e) === key);
+      const a = edge && this.s.positions[edge.from_table], b = edge && this.s.positions[edge.to_table];
+      if (edge && a && b) {
+        const straight = curvedEdge(a.x, edge.ay, b.x, edge.by, old).midpoint;
+        const auto = curvedEdge(a.x, edge.ay, b.x, edge.by).midpoint;
+        offset = { x: (straight.x - auto.x) / 0.75, y: (straight.y - auto.y) / 0.75 };
+      }
+    }
+    this.s.edges[key] = { dx: offset.x + dx / 0.75, dy: offset.y + dy / 0.75 };
+  }
+
+  onDown(e: MouseEvent): void {
+    const t = e.target as HTMLElement;
+    this.ctx.render.stopTween();
+    this.ctx.overlays.closeMenus();
+    this.s.els['surface'].focus();
+    if (t.closest('.island, .legend, .empty')) return;
+    if (e.button === 1 || this.s.tool === 'hand' || this.s.space) {
+      this.s.drag = { kind: 'pan', lx: e.clientX, ly: e.clientY };
+      e.preventDefault();
+      this.ctx.render.scheduleRender();
+      return;
+    }
+    if (e.button !== 0) return;
+    const wp = this.toWorld(e);
+    if (t.closest('[data-edge-handle]') && this.s.selectedRef) {
+      this.s.drag = { kind: 'edge', last: wp, snapshot: this.ctx.history.captureSnapshot(), moved: false };
+      e.preventDefault();
+      return;
+    }
+    const edgeHit = t.closest('[data-edge]') as HTMLElement | null;
+    if (edgeHit) {
+      this.selectEdge(edgeHit);
+      this.ctx.render.scheduleRender();
+      return;
+    }
+    const port = t.closest('[data-port]') as HTMLElement | null;
+    if (port) {
+      this.s.selectedRef = null;
+      this.s.drag = { kind: 'link', table: port.dataset.table!, col: port.dataset.col!, now: wp };
+      e.preventDefault();
+      this.ctx.render.scheduleRender();
+      return;
+    }
+    const plus = t.closest('[data-addcol]') as HTMLElement | null;
+    if (plus) {
+      this.s.selectedRef = null;
+      this.s.selection = [plus.dataset.addcol!];
+      this.ctx.doc.dispatch({ action: 'add_column', payload: { table: plus.dataset.addcol! } });
+      return;
+    }
+    const gl = t.closest('[data-group]') as HTMLElement | null;
+    if (gl) {
+      this.s.selectedRef = null;
+      this.s.dragStartPositions = this.ctx.history.clonePositions();
+      this.s.drag = { kind: 'group', name: gl.dataset.group!, last: wp };
+      this.ctx.render.scheduleRender();
+      return;
+    }
+    const card = t.closest('.card') as HTMLElement | null;
+    if (card && card.dataset.enum) {
+      this.s.selectedRef = null;
+      this.s.selection = [];
+      const enumName = card.dataset.enum;
+      this.s.selectedEnum = enumName;
+      if (e.detail >= 2) {
+        this.ctx.actions.runAction('RenameSelected');
+        return;
+      }
+      this.s.dragStartPositions = this.ctx.history.clonePositions();
+      this.s.drag = { kind: 'enum', name: enumName, last: wp };
+      this.ctx.render.scheduleRender();
+      return;
+    }
+    if (card) {
+      this.s.selectedRef = null;
+      this.s.selectedEnum = null;
+      const name = card.dataset.table!;
+      if (e.shiftKey) {
+        this.s.selection = this.s.selection.includes(name) ? this.s.selection.filter((n) => n !== name) : [...this.s.selection, name];
+      } else if (!this.s.selection.includes(name)) {
+        this.s.selection = [name];
+      }
+      this.s.top = name;
+      if (e.detail >= 2) {
+        this.s.selection = [name];
+        this.ctx.actions.runAction('RenameSelected');
+        return;
+      }
+      this.s.dragStartPositions = this.ctx.history.clonePositions();
+      this.s.drag = { kind: 'cards', last: wp };
+      this.ctx.render.fxStart('.card.sel', 'fx-lift', MOTION.fast);
+      this.ctx.render.scheduleRender();
+      return;
+    }
+    this.s.selectedRef = null;
+    this.s.selectedEnum = null;
+    if (!e.shiftKey) {
+      this.s.focusMode = false;
+      this.s.highlightedColumn = null;
+    }
+    const base = e.shiftKey ? [...this.s.selection] : [];
+    this.s.selection = base;
+    this.s.drag = { kind: 'marquee', start: wp, now: wp, base };
+    this.ctx.render.scheduleRender();
+  }
+
+  onMove(e: MouseEvent): void {
+    const d = this.s.drag;
+    if (!d) return;
+    const wp = this.toWorld(e);
+    if (d.kind === 'pan') {
+      this.s.pan = { x: this.s.pan.x + e.clientX - d.lx, y: this.s.pan.y + e.clientY - d.ly };
+      d.lx = e.clientX; d.ly = e.clientY;
+      this.ctx.render.scheduleCamera();
+      return;
+    } else if (d.kind === 'edge') {
+      const dx = wp.x - d.last.x, dy = wp.y - d.last.y;
+      d.last = wp;
+      if (dx || dy) { this.moveEdge(dx, dy); d.moved = true; }
+    } else if (d.kind === 'cards') {
+      const dx = wp.x - d.last.x, dy = wp.y - d.last.y;
+      d.last = wp;
+      for (const n of this.s.selection) {
+        const p = this.s.positions[n];
+        if (p) { p.x += dx; p.y += dy; }
+      }
+      this.queueEdges();
+    } else if (d.kind === 'enum') {
+      const dx = wp.x - d.last.x, dy = wp.y - d.last.y;
+      d.last = wp;
+      const key = `enum:${d.name}`;
+      const p = this.s.positions[key];
+      if (p) { p.x += dx; p.y += dy; }
+    } else if (d.kind === 'group') {
+      const dx = wp.x - d.last.x, dy = wp.y - d.last.y;
+      d.last = wp;
+      const g = this.s.schema.groups.find((x) => x.name === d.name);
+      for (const n of g?.tables || []) {
+        const p = this.s.positions[n];
+        if (p) { p.x += dx; p.y += dy; }
+      }
+      this.queueEdges();
+    } else if (d.kind === 'marquee') {
+      d.now = wp;
+      this.ctx.world.drawMarquee();
+      return;
+    } else if (d.kind === 'link') {
+      d.now = wp;
+    }
+    this.ctx.render.scheduleRender();
+  }
+
+  /** Recalcula rotas ortogonais com as posições atuais (Wasm: `layout::route`). */
+  recomputeEdges(): void {
+    this.s.edgesDirty = false;
+    if (this.s.engineFailed || this.s.destroyed || !this.s.wasm) return;
+    try {
+      const session = this.ctx.doc.analysisSession();
+      if (session && this.s.scene) {
+        // sem reparse: só as arestas; as molduras de grupo seguem as posições em TS
+        const edges = session.route_edges(this.s.positions);
+        const groups = canvasGroups(this.s.scene.groups, this.s.schema, this.s.positions);
+        this.s.scene = { ...this.s.scene, edges, groups };
+      } else {
+        this.s.scene = this.s.wasm.compute_scene(this.s.source, this.s.positions);
+      }
+    } catch (e) { this.ctx.doc.wasmFailed('rotear arestas (arrasto)', e); /* mantém a cena anterior */ }
+  }
+
+  /** Pede o reroteamento das arestas para o próximo quadro (vários mousemove por quadro viram um). */
+  private queueEdges(): void {
+    this.s.edgesDirty = true;
+    this.ctx.render.scheduleRender();
+  }
+
+  onUp(): void {
+    const d = this.s.drag;
+    if (!d) return;
+    if (this.s.edgesDirty) this.recomputeEdges();
+    this.s.drag = null;
+    if (d.kind === 'cards') this.ctx.render.fxStart('.card.sel', 'fx-drop', MOTION.fast);
+    if (d.kind === 'pan') {
+      this.ctx.sessions.scheduleSessionSave();
+      return;
+    }
+    if (d.kind === 'edge') {
+      if (d.moved) { this.ctx.history.pushHistory(d.snapshot); this.ctx.doc.queueSaveLayout(); }
+    } else if (d.kind === 'marquee') {
+      const x0 = Math.min(d.start.x, d.now.x), x1 = Math.max(d.start.x, d.now.x);
+      const y0 = Math.min(d.start.y, d.now.y), y1 = Math.max(d.start.y, d.now.y);
+      if (x1 - x0 > 2 || y1 - y0 > 2) {
+        const sel = [...d.base];
+        for (const t of this.s.schema.tables) {
+          const qname = qualifiedTableName(t);
+          const p = this.s.positions[qname];
+          if (p && p.x < x1 && p.x + CARD_W > x0 && p.y < y1 && p.y + cardH(t.columns.length) > y0 && !sel.includes(qname)) sel.push(qname);
+        }
+        this.s.selection = sel;
+      }
+    } else if (d.kind === 'link') {
+      const el = document.elementFromPoint(this.s.lastMouse.x, this.s.lastMouse.y) as HTMLElement | null;
+      const targetCard = el?.closest('.card') as HTMLElement | null;
+      const targetTable = targetCard?.dataset.table;
+      if (targetTable && targetTable !== d.table) {
+        this.ctx.doc.dispatch({
+          action: 'add_ref',
+          payload: { from_table: d.table, from_col: d.col, to_table: targetTable, to_col: 'id' },
+        });
+      }
+    } else {
+      if (this.s.dragStartPositions && !this.ctx.history.positionsEqual(this.s.dragStartPositions, this.s.positions)) {
+        this.ctx.history.pushHistory({
+          source: this.s.source,
+          positions: this.s.dragStartPositions,
+          selection: [...this.s.selection],
+          selectedEnum: this.s.selectedEnum,
+          selectedRef: this.s.selectedRef ? { ...this.s.selectedRef } : null,
+          edges: structuredClone(this.s.edges),
+        });
+      }
+      this.s.dragStartPositions = null;
+      this.ctx.doc.queueSaveLayout();
+    }
+    this.ctx.render.scheduleRender();
+  }
+
+  onWheel(e: WheelEvent): void {
+    e.preventDefault();
+    this.ctx.render.stopTween();
+    const r = this.s.els['surface'].getBoundingClientRect();
+    if (e.ctrlKey || e.metaKey) {
+      // pinça do touchpad chega como Ctrl+roda com delta pequeno: precisa de ganho maior que a roda do mouse
+      const gain = Math.abs(e.deltaY) < 50 && e.deltaMode === 0 ? 0.01 : 0.0025;
+      this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.min(Math.max(1 - e.deltaY * gain, 0.5), 2));
+    } else {
+      if (e.shiftKey && e.deltaX === 0) {
+        this.s.pan.x -= e.deltaY;
+      } else {
+        this.s.pan.x -= e.deltaX;
+        this.s.pan.y -= e.deltaY;
+      }
+      this.ctx.doc.queueSaveLayout();
+      this.ctx.render.scheduleCamera();
+      return;
+    }
+    this.ctx.doc.queueSaveLayout();
+    this.ctx.render.invalidate(Dirty.World | Dirty.Islands | Dirty.Status);
+  }
+
+  /** Teclado no cartão focado: Enter seleciona; setas movem (Shift = 1px, senão 8px). */
+  cardKey(card: HTMLElement, e: KeyboardEvent): boolean {
+    const table = card.dataset.table;
+    const enumName = card.dataset.enum;
+    if (e.key === 'Enter' && table !== undefined) {
+      this.s.selection = [table];
+      this.s.selectedEnum = null;
+      this.s.selectedRef = null;
+      this.s.top = table;
+      this.ctx.render.scheduleRender();
+      return true;
+    }
+    const arrows: Record<string, Pt> = {
+      ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+    };
+    const dir = arrows[e.key];
+    if (!dir || (table === undefined && enumName === undefined)) return false;
+    const step = e.shiftKey ? 1 : 8;
+    const keys = table !== undefined
+      ? (this.s.selection.includes(table) ? this.s.selection : [table])
+      : [`enum:${enumName}`];
+    if (table !== undefined && !this.s.selection.includes(table)) {
+      this.s.selection = [table];
+      this.s.selectedEnum = null;
+      this.s.selectedRef = null;
+    }
+    this.ctx.history.pushHistory();
+    for (const k of keys) {
+      const p = this.s.positions[k];
+      if (p) { p.x += dir.x * step; p.y += dir.y * step; }
+    }
+    this.recomputeEdges();
+    this.ctx.doc.queueSaveLayout();
+    this.ctx.render.scheduleRender();
+    const p = this.s.positions[keys[0]];
+    if (p) this.ctx.render.announce(translate('{} movida para x {}, y {}', keys.length > 1 ? translate('{} itens', keys.length) : keys[0].replace(/^enum:/, ''), Math.round(p.x), Math.round(p.y)));
+    return true;
+  }
+
+  // rastreia posição do mouse para soltar relações sobre colunas
+  attachMouseTracking(): void {
+    window.addEventListener('mousemove', (e) => { this.s.lastMouse = { x: e.clientX, y: e.clientY }; }, { signal: this.s.abort.signal });
+  }
+}

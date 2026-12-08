@@ -20,6 +20,7 @@ export type ActionId =
   | 'ToggleEditor'
   | 'ToggleSidebar'
   | 'ToggleInspector'
+  | 'ToggleAgentPanel'
   | 'ToggleLegend'
   | 'ToggleMinimap'
   | 'FitView'
@@ -134,6 +135,7 @@ export function catalog(): ActionEntry[] {
     e('ctrl-e', ['Ctrl', 'E'], 'ToggleEditor', 'Exibir', 'Alternar editor DBML'),
     e('ctrl-b', ['Ctrl', 'B'], 'ToggleSidebar', 'Exibir', 'Alternar barra lateral'),
     e('ctrl-i', ['Ctrl', 'I'], 'ToggleInspector', 'Exibir', 'Alternar inspetor'),
+    e('ctrl-shift-a', ['Ctrl', 'Shift', 'A'], 'ToggleAgentPanel', 'Exibir', 'Alternar agente ACP'),
     e('ctrl-shift-l', ['Ctrl', 'Shift', 'L'], 'ToggleLegend', 'Exibir', 'Alternar legenda'),
     e('m', ['M'], 'ToggleMinimap', 'Canvas', 'Alternar minimapa'),
     e('v', ['V'], 'ToolSelect', 'Canvas', 'Ferramenta Selecionar'),

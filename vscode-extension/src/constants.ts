@@ -31,6 +31,7 @@ export const GLOBAL_STATE_KEY = {
 export const WEBVIEW_COMMAND = {
   SAVE_GUIDE_STATE: 'save_guide_state',
   GIT_BASE: 'git_base',
+  ACP_COMMAND: 'acp_command',
 } as const;
 
 export const WEBVIEW_OUTBOUND_TYPE = {
@@ -39,7 +40,29 @@ export const WEBVIEW_OUTBOUND_TYPE = {
   RESULT: 'result',
   WORKSPACE_FILES: 'workspace_files',
   GIT_BASE_RESULT: 'git_base_result',
+  ACP_EVENT: 'acp_event',
 } as const;
+
+/** Constantes do host ACP (Agent Client Protocol) na extensão VS Code. */
+export const ACP_CLIENT_NAME = 'db-modeling-vscode';
+export const ACP_LAYOUT_SIDECAR_SUFFIX = '.layout.json';
+export const ACP_MAX_FS_BYTES = 4 * 1024 * 1024;
+export const ACP_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
+export const ACP_REGISTRY_FALLBACK_URL =
+  'https://github.com/agentclientprotocol/registry/releases/latest/download/registry.json';
+/** Versão anunciada em `clientInfo` no `initialize` do ACP. */
+export const ACP_CLIENT_VERSION = '0.4.3';
+export const ACP_PERMISSION_ID_PREFIX = 'perm-';
+export const ACP_DEFAULT_STOP_REASON = 'end_turn';
+export const ACP_REGISTRY_SOURCE = 'registry';
+export const ACP_HOST_ERROR = {
+  NO_COMMAND: 'No ACP agent command configured.',
+  DISCONNECTED: 'ACP session is disconnected.',
+  DEFAULT_PERMISSION_TITLE: 'Agent permission request',
+  fileTooLarge: (max: number) => `File exceeds maximum allowed size (${max} bytes)`,
+} as const;
+export const ACP_WEB_UNAVAILABLE_REASON =
+  'ACP agents require a local Node.js VS Code extension host and are not available in web workspaces.';
 
 /** Modo Comparar: leitura do arquivo no `HEAD` do git (mesmos códigos de erro da CLI `dbml run`). */
 export const GIT_PROGRAM = 'git';

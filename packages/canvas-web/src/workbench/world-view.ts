@@ -1,0 +1,370 @@
+/**
+ * Mundo do diagrama: cartões, grupos, arestas, fantasmas do diff, marquee, minimapa e legenda.
+ */
+
+import { DIFF_EDGE_WIDTH, MINIMAP_GHOST_DASH, DIFF_STATUS_COLOR_VAR } from '../constants';
+import { edgeKey, qualifiedTableName, type Column, type EnumVisual, type RoutedEdge, type SceneGeometry, type TableVisual } from '../types';
+import { CARD_W, HEADER_H, ROW_H, cardH, getGlass, hexWithAlpha } from '../glass';
+import { MINIMAP_H, MINIMAP_PAD, MINIMAP_W, computeMinimapTransform, worldToMap } from '../minimap';
+import { t, t as translate } from '../i18n';
+import { curvedEdge, edgeDrawing } from '../edge-path';
+import { MOTION, cssQ } from '../motion';
+import { canvasGridStep, canvasGroups } from '../scene-style';
+import { extendBounds, removedEdges, diffCardHeight } from '../diff/layout';
+import {
+  columnDiffTitle,
+  diffMark,
+  diffStatusClass,
+  diffStatusLabel,
+  renderEnumGhostValues,
+  renderGhostEdges,
+  renderGhostEnum,
+  renderGhostRows,
+  renderGhostTable,
+} from '../diff/render';
+import type { DiffView, TableDiff } from '../diff/model';
+import { esc, ICON } from './shared';
+import type { Pt } from './state';
+import { WorkbenchPart } from './part';
+
+type Glass = ReturnType<typeof getGlass>;
+
+/** Opacidade do que fica fora do subgrafo no modo Foco. */
+const FOCUS_DIM = 0.18;
+
+/** Dados de um render do mundo, compartilhados pelos construtores de marcação. */
+interface WorldPass {
+  sc: SceneGeometry;
+  g: Glass;
+  dark: boolean;
+  sel: Set<string>;
+  focusSub: { tables: Set<string>; edges: Set<string> } | null;
+  dv: DiffView | null;
+  ghostPos: Record<string, Pt>;
+}
+
+export class WorldView extends WorkbenchPart {
+  tint(name: string): string | null {
+    return this.s.scene?.tables.find((t) => t.name === name)?.tint || null;
+  }
+
+  renderWorld(): void {
+    const sc = this.s.scene;
+    const w = this.s.els['world'];
+    this.ctx.render.applyCamera();
+    const g = getGlass(this.s.prefs.mode, 1, this.s.prefs.translucent);
+    this.applySurfaceStyle(g);
+    if (!sc) {
+      w.innerHTML = '';
+      return;
+    }
+    const dv = this.s.diff.status === 'ready' ? this.s.diff.view : null;
+    const pass: WorldPass = {
+      sc,
+      g,
+      dark: this.s.prefs.mode === 'dark',
+      sel: new Set(this.s.selection),
+      focusSub: this.ctx.canvas.focusSubgraph(),
+      dv,
+      ghostPos: dv ? this.ctx.diffs.ghostLayout(dv) : {},
+    };
+    let svg = sc.edges.map((e) => this.edgeSvg(pass, e)).join('') + this.linkDraftSvg(g);
+    if (dv) svg = renderGhostEdges(removedEdges(dv, this.s.schema.tables, this.s.positions, pass.ghostPos)) + svg;
+    let html = `<svg class="edges" aria-hidden="true">${svg}</svg>`;
+    html += this.groupsHtml(pass);
+    // cartões
+    const order = [...sc.tables].sort((a, b) => Number(a.name === this.s.top) - Number(b.name === this.s.top));
+    for (const tv of order) html += this.tableCardHtml(pass, tv);
+    for (const ev of sc.enums || []) html += this.enumCardHtml(pass, ev);
+    if (dv) html += this.removedGhostsHtml(dv, pass.ghostPos);
+    this.commitWorld(w, html);
+  }
+
+  /** Grade de pontos adaptativa (24px no zoom 100%) e cursor da ação em curso. */
+  private applySurfaceStyle(g: Glass): void {
+    const step = canvasGridStep(this.s.zoom);
+    const s = this.s.els['surface'];
+    s.style.backgroundImage = `radial-gradient(${g.grid} 1px, transparent 1.2px)`;
+    s.style.backgroundSize = `${step}px ${step}px`;
+    // cursor da ação em curso: vale sobre cartões e linhas também (CSS `data-cursor`)
+    const k = this.s.drag?.kind;
+    const cur = k === 'marquee' || k === 'link' ? 'crosshair'
+      : k ? 'grabbing'
+      : this.s.tool === 'hand' || this.s.space ? 'grab' : '';
+    if (cur) this.s.wb.dataset.cursor = cur; else delete this.s.wb.dataset.cursor;
+    if (k) this.s.wb.dataset.drag = k; else delete this.s.wb.dataset.drag;
+    s.style.cursor = 'default';
+  }
+
+  private edgeSvg(pass: WorldPass, e: RoutedEdge): string {
+    const { g, sel, focusSub, dv } = pass;
+    const ek = edgeKey(e);
+    const sr = this.s.selectedRef;
+    const isSelRef = !!sr && sr.from_table === e.from_table && sr.from_col === e.from_col && sr.to_table === e.to_table && sr.to_col === e.to_col;
+    const lit = isSelRef || sel.has(e.from_table) || sel.has(e.to_table);
+    const dim = focusSub && !focusSub.edges.has(ek) ? FOCUS_DIM : 1;
+    const refDiff = dv?.refs.get(ek);
+    const col = refDiff && refDiff.status !== 'removed' ? DIFF_STATUS_COLOR_VAR[refDiff.status] : lit ? g.accent : g.relStroke;
+    const a = this.s.positions[e.from_table], b = this.s.positions[e.to_table];
+    if (!a || !b) return '';
+    const style = this.s.edges[ek];
+    const curve = curvedEdge(a.x, e.ay, b.x, e.by, style);
+    const drawn = edgeDrawing(e, curve, style);
+    const d = drawn.path;
+    const lab = lit ? g.accent : g.textFaint;
+    let svg = '';
+    if (dim < 1) svg += `<g opacity="${dim}">`;
+    if (lit) svg += `<path class="halo" d="${d}" fill="none" stroke="${g.accent}" stroke-opacity="0.16" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>`;
+    svg += `<path class="edge" data-ek="${esc(ek)}" d="${d}" fill="none" stroke="${col}" stroke-width="${refDiff ? DIFF_EDGE_WIDTH : lit ? 1.8 : 1.4}" stroke-linejoin="round"/>`;
+    svg += `<path class="edge-hit" d="${d}" fill="none" stroke="transparent" stroke-width="${12 / this.s.zoom}" data-edge="1" data-from-table="${esc(e.from_table)}" data-from-col="${esc(e.from_col)}" data-to-table="${esc(e.to_table)}" data-to-col="${esc(e.to_col)}"/>`;
+    if (isSelRef) svg += `<circle class="edge-handle" data-edge-handle="1" cx="${drawn.midpoint.x}" cy="${drawn.midpoint.y}" r="${4 / this.s.zoom}" fill="${g.accent}" stroke="${g.card}" stroke-width="${1 / this.s.zoom}"/>`;
+    svg += `<circle cx="${curve.x1}" cy="${e.ay}" r="3" fill="${col}"/><circle cx="${curve.x2}" cy="${e.by}" r="3.5" fill="${g.card}" stroke="${col}" stroke-width="1.5"/>`;
+    const lf = `font-family="Geist Mono, monospace" font-size="10" font-weight="500" fill="${lab}"`;
+    svg += `<text text-anchor="middle" x="${curve.x1 + Math.sign(curve.d1) * 11}" y="${e.ay - 6}" ${lf}>${e.start_label}</text>`;
+    svg += `<text text-anchor="middle" x="${curve.x2 + Math.sign(curve.d2) * 11}" y="${e.by - 6}" ${lf}>${e.end_label}</text>`;
+    if (dim < 1) svg += '</g>';
+    return svg;
+  }
+
+  /** Relação sendo puxada de uma coluna até o cursor. */
+  private linkDraftSvg(g: Glass): string {
+    if (this.s.drag?.kind !== 'link') return '';
+    const d = this.s.drag;
+    const p = this.s.positions[d.table];
+    const t = this.s.schema.tables.find((x) => qualifiedTableName(x) === d.table);
+    const i = t ? t.columns.findIndex((c) => c.name === d.col) : -1;
+    if (!p || i < 0) return '';
+    const ay = p.y + HEADER_H + 4 + ROW_H * (i + 0.5);
+    return `<path d="M ${p.x + CARD_W} ${ay} L ${d.now.x} ${d.now.y}" stroke="${g.accent}" stroke-width="2" stroke-dasharray="6 4" fill="none"/><circle cx="${d.now.x}" cy="${d.now.y}" r="5" fill="${g.accent}"/>`;
+  }
+
+  /** Molduras de grupo. */
+  private groupsHtml({ sc, dark, focusSub }: WorldPass): string {
+    let html = '';
+    for (const gr of canvasGroups(sc.groups, this.s.schema, this.s.positions)) {
+      const c = gr.color;
+      const gDim = focusSub && !gr.tables.some((tb) => focusSub.tables.has(tb)) ? `opacity:${FOCUS_DIM};` : '';
+      html += `<div class="group" role="group" aria-label="${esc(translate('Grupo {}', gr.name))}" style="${gDim}left:${gr.x}px;top:${gr.y}px;width:${gr.w}px;height:${gr.h}px;border-color:${hexWithAlpha(c, dark ? 0.18 : 0.22)};background:${hexWithAlpha(c, dark ? 0.06 : 0.07)}">
+        <div class="gl" data-group="${esc(gr.name)}" style="color:${c}">${ICON('Layers', 13)}${esc(gr.name)}<span class="gpill" style="background:${hexWithAlpha(c, 0.14)}">${gr.count}</span></div></div>`;
+    }
+    return html;
+  }
+
+  private tableCardHtml(pass: WorldPass, tv: TableVisual): string {
+    const { g, sel, focusSub, dv } = pass;
+    const t = this.s.schema.tables.find((x) => qualifiedTableName(x) === tv.name);
+    const p = this.s.positions[tv.name];
+    if (!t || !p) return '';
+    const qname = tv.name;
+    const tDim = focusSub && !focusSub.tables.has(qname) ? `opacity:${FOCUS_DIM};` : '';
+    const tDiff = dv?.tables.get(qname);
+    const idxCols = new Set<string>();
+    for (const ix of t.indexes || []) {
+      for (const ic of ix.columns || []) {
+        if (ic.kind === 'column') idxCols.add(ic.value);
+      }
+    }
+    const fk = new Set(tv.fk_columns);
+    const rows = t.columns.map((c) => this.columnRowHtml(qname, c, !!c.fk || fk.has(c.name), idxCols.has(c.name), tDiff)).join('');
+    const schemaBadge = t.schema ? `<span class="sch">${esc(t.schema)}</span>` : '';
+    const tblNote = t.note?.trim();
+    const tblNoteBadge = tblNote
+      ? `<span class="note-ic" style="color:var(--muted);display:flex;flex:none;cursor:help" title="${esc(tblNote)}">${ICON('Info', 12)}</span>`
+      : '';
+    const cardLabel = translate(t.columns.length === 1 ? 'Tabela {}, 1 coluna' : 'Tabela {}, {} colunas', qname, t.columns.length) + (tDiff ? `, ${diffStatusLabel(tDiff.status)}` : '') + (sel.has(qname) ? `, ${translate('selecionada')}` : '');
+    return `<div class="card ${sel.has(qname) ? 'sel' : ''}${tDiff ? ` ${diffStatusClass(tDiff.status)}` : ''}" role="group" tabindex="0" aria-label="${esc(cardLabel)}" data-table="${esc(qname)}" style="${tDim}left:${p.x}px;top:${p.y}px;height:${dv ? diffCardHeight(t, dv) : cardH(t.columns.length)}px">
+        <div class="head"><span style="color:${tv.tint || g.accent};display:flex">${ICON('Table2', 14)}</span>
+        <div class="nm">${esc(t.name)}</div>${schemaBadge}${tblNoteBadge}<div class="cnt">${t.columns.length}</div></div>
+        <div class="rows" role="list">${rows}${tDiff ? renderGhostRows(tDiff) : ''}</div>
+        <div class="plus" data-addcol="${esc(qname)}" title="${translate("Adicionar coluna")}">${ICON('Plus', 14)}</div></div>`;
+  }
+
+  private columnRowHtml(qname: string, c: Column, isFk: boolean, hasIdx: boolean, tDiff: TableDiff | undefined): string {
+    const isHi = this.s.highlightedColumn?.[0] === qname && this.s.highlightedColumn?.[1] === c.name;
+    const colNote = c.note?.trim();
+    const noteBadge = colNote
+      ? `<span class="note-ic" style="color:var(--muted);display:flex;flex:none;cursor:help" title="${esc(colNote)}">${ICON('Info', 11)}</span>`
+      : '';
+    const ic = c.pk
+      ? `<span style="color:var(--accent)">${ICON('KeyRound', 12)}</span>`
+      : isFk
+        ? `<span style="color:var(--link)">${ICON('Link', 12)}</span>`
+        : `<span style="color:var(--faint)">${ICON('Dot', 12)}</span>`;
+    const badges = [
+      hasIdx ? `<span class="badge idx" title="${translate('Indexada')}">IDX</span>` : '',
+      c.not_null ? '<span class="badge">NN</span>' : '',
+      c.unique ? '<span class="badge">UQ</span>' : '',
+    ].join('');
+    const rowLabel = [`${c.name}: ${c.ty}`, c.pk ? translate('chave primária') : '', isFk ? translate('chave estrangeira') : '', c.not_null ? translate('obrigatória') : '', c.unique ? translate('única') : ''].filter(Boolean).join(', ');
+    const cDiff = tDiff?.columns.get(c.name);
+    const diffCls = cDiff ? ` ${diffStatusClass(cDiff.status)}` : '';
+    const diffTitle = cDiff && columnDiffTitle(cDiff) ? ` title="${esc(columnDiffTitle(cDiff))}"` : '';
+    const diffLabel = cDiff ? `, ${diffStatusLabel(cDiff.status)}` : '';
+    return `<div class="row${diffCls}" role="listitem" aria-label="${esc(rowLabel + diffLabel)}"${diffTitle} data-col="${esc(c.name)}" data-table="${esc(qname)}"${isHi ? ' style="background:color-mix(in srgb, var(--accent) 14%, transparent)"' : ''}><div class="rail14">${ic}</div>
+            <div class="cn ${c.pk ? 'pk' : ''}">${esc(c.name)}</div>${cDiff ? diffMark(cDiff.status) : ''}${noteBadge}${badges}<div class="ty">${esc(c.ty)}</div>
+            <div class="port" data-port="1" data-table="${esc(qname)}" data-col="${esc(c.name)}"></div></div>`;
+  }
+
+  private enumCardHtml({ sel, focusSub, dv }: WorldPass, ev: EnumVisual): string {
+    const p = this.s.positions[`enum:${ev.name}`] || { x: ev.x, y: ev.y };
+    const on = this.s.selectedEnum === ev.name;
+    const referencedBySelected = !on && ev.referenced_by.some((tb) => sel.has(tb));
+    const eDim = focusSub && !ev.referenced_by.some((tb) => focusSub.tables.has(tb)) ? `opacity:${FOCUS_DIM};` : '';
+    const eDiff = dv?.enums.get(ev.name);
+    const valRows = (ev.values.length
+      ? ev.values.map((v) => {
+          const vs = eDiff?.values.get(v);
+          return `<div class="ev${vs ? ` ${diffStatusClass(vs)}` : ''}" role="listitem"><span class="ev-ic">${vs ? diffMark(vs) : ICON('Dot', 12)}</span>${esc(v)}</div>`;
+        }).join('')
+      : `<div class="ev" role="listitem" style="color:var(--faint)">${translate("(vazio)")}</div>`) + (eDiff ? renderEnumGhostValues(eDiff) : '');
+    const enumLabel = translate(ev.values.length === 1 ? 'Enum {}, 1 valor' : 'Enum {}, {} valores', ev.name, ev.values.length) + (on ? `, ${translate('selecionada')}` : '');
+    return `<div class="card enum-card ${on ? 'sel' : ''}${eDiff ? ` ${diffStatusClass(eDiff.status)}` : ''}" role="group" tabindex="0" aria-label="${esc(enumLabel)}" data-enum="${esc(ev.name)}" style="${eDim}left:${p.x}px;top:${p.y}px;${referencedBySelected ? 'border-color:var(--accent);' : ''}">
+        <div class="head"><span style="color:var(--accent);display:flex">${ICON('List', 14)}</span>
+        <div class="nm">${esc(ev.name)}</div><span class="tag">ENUM</span></div>
+        <div class="rows" role="list">${valRows}</div></div>`;
+  }
+
+  /** Tabelas e enums removidos (modo Comparar), nas posições fantasmas. */
+  private removedGhostsHtml(dv: DiffView, ghostPos: Record<string, Pt>): string {
+    let html = '';
+    for (const tbl of dv.removedTables) {
+      const p = ghostPos[qualifiedTableName(tbl)];
+      if (p) html += renderGhostTable(tbl, p);
+    }
+    for (const en of dv.removedEnums) {
+      const p = ghostPos[`enum:${en.name}`];
+      if (p) html += renderGhostEnum(en, p);
+    }
+    return html;
+  }
+
+  /** Troca o DOM do mundo preservando o foco do cartão e reanexando os fantasmas que somem. */
+  private commitWorld(w: HTMLElement, html: string): void {
+    const focused = document.activeElement instanceof HTMLElement && w.contains(document.activeElement)
+      ? document.activeElement.closest<HTMLElement>('.card')
+      : null;
+    const focusKey = focused?.dataset.table !== undefined
+      ? `[data-table="${cssQ(focused.dataset.table)}"]`
+      : focused?.dataset.enum !== undefined ? `[data-enum="${cssQ(focused.dataset.enum)}"]` : null;
+    w.innerHTML = html;
+    if (focusKey) w.querySelector<HTMLElement>(`.card${focusKey}`)?.focus({ preventScroll: true });
+    this.ctx.render.announceSelection();
+    // cartões excluídos somem aos poucos (clones fora do fluxo de eventos)
+    const now = performance.now();
+    this.s.ghosts = this.s.ghosts.filter((gh) => now - gh.t0 < MOTION.base);
+    for (const gh of this.s.ghosts) {
+      gh.node.style.setProperty('--fx-dur', `${MOTION.base}ms`);
+      gh.node.style.setProperty('--fx-delay', `-${Math.round(now - gh.t0)}ms`);
+      w.appendChild(gh.node);
+    }
+    this.ctx.render.applyFx();
+    this.drawMarquee();
+  }
+
+  /** Só o retângulo: no arrasto do marquee não refaz o mundo (custava ~70ms/evento com 150 tabelas). */
+  drawMarquee(): void {
+    const m = this.s.els['marquee'];
+    if (this.s.drag?.kind === 'marquee') {
+      const d = this.s.drag;
+      const a = this.ctx.canvas.worldToScreen(d.start), b = this.ctx.canvas.worldToScreen(d.now);
+      m.style.display = 'block';
+      m.style.left = Math.min(a.x, b.x) + 'px';
+      m.style.top = Math.min(a.y, b.y) + 'px';
+      m.style.width = Math.abs(a.x - b.x) + 'px';
+      m.style.height = Math.abs(a.y - b.y) + 'px';
+    } else {
+      m.style.display = 'none';
+    }
+  }
+
+  renderMinimap(): void {
+    const el = this.s.els['minimap'];
+    if (!el) return;
+    const visible = this.s.prefs.minimap && this.s.schema.tables.length > 0 && !!this.s.scene;
+    el.style.display = visible ? 'block' : 'none';
+    const leg = this.s.els['legend'];
+    if (leg) leg.style.bottom = visible ? '202px' : '56px';
+    if (!visible || !this.s.scene) {
+      this.s.minimapXform = null;
+      this.s.minimapVpRect = null;
+      return;
+    }
+    const g = getGlass(this.s.prefs.mode, 1, this.s.prefs.translucent);
+    const dark = this.s.prefs.mode === 'dark';
+    const r = this.s.els['surface'].getBoundingClientRect();
+    const vw = Math.max(1, r.width || this.s.viewport?.x || 800);
+    const vh = Math.max(1, r.height || this.s.viewport?.y || 600);
+    const vpX = -this.s.pan.x / this.s.zoom;
+    const vpY = -this.s.pan.y / this.s.zoom;
+    const vpW = vw / this.s.zoom;
+    const vpH = vh / this.s.zoom;
+    let minX = vpX, minY = vpY, maxX = vpX + vpW, maxY = vpY + vpH;
+    for (const tv of this.s.scene.tables) {
+      const p = this.s.positions[tv.name];
+      if (!p) continue;
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x + CARD_W);
+      maxY = Math.max(maxY, p.y + tv.h);
+    }
+    for (const ev of this.s.scene.enums || []) {
+      const p = this.s.positions[`enum:${ev.name}`] || ev;
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x + ev.w);
+      maxY = Math.max(maxY, p.y + ev.h);
+    }
+    const ghosts = this.ctx.diffs.diffGhostRects();
+    ({ minX, minY, maxX, maxY } = extendBounds({ minX, minY, maxX, maxY }, ghosts));
+    const margin = 40;
+    const xf = computeMinimapTransform(minX - margin, minY - margin, maxX + margin, maxY + margin, MINIMAP_W, MINIMAP_H, MINIMAP_PAD);
+    this.s.minimapXform = xf;
+    const sel = new Set(this.s.selection);
+    let svg = '';
+    for (const gr of canvasGroups(this.s.scene.groups, this.s.schema, this.s.positions)) {
+      const a = worldToMap(xf, gr.x, gr.y);
+      const b = worldToMap(xf, gr.x + gr.w, gr.y + gr.h);
+      svg += `<rect x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}" width="${Math.max(2, b.x - a.x).toFixed(1)}" height="${Math.max(2, b.y - a.y).toFixed(1)}" rx="3" fill="${hexWithAlpha(gr.color, dark ? 0.14 : 0.16)}" stroke="${hexWithAlpha(gr.color, 0.35)}" stroke-width="1"/>`;
+    }
+    for (const ev of this.s.scene.enums || []) {
+      const p = this.s.positions[`enum:${ev.name}`] || ev;
+      const a = worldToMap(xf, p.x, p.y);
+      const b = worldToMap(xf, p.x + ev.w, p.y + ev.h);
+      svg += `<rect x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}" width="${Math.max(3, b.x - a.x).toFixed(1)}" height="${Math.max(3, b.y - a.y).toFixed(1)}" rx="2" fill="${g.textFaint}" fill-opacity="0.45"/>`;
+    }
+    for (const r of ghosts) {
+      const a = worldToMap(xf, r.x, r.y);
+      const b = worldToMap(xf, r.x + r.w, r.y + r.h);
+      svg += `<rect class="minimap-ghost" x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}" width="${Math.max(3, b.x - a.x).toFixed(1)}" height="${Math.max(3, b.y - a.y).toFixed(1)}" rx="2" fill="none" stroke="${DIFF_STATUS_COLOR_VAR.removed}" stroke-width="1" stroke-dasharray="${MINIMAP_GHOST_DASH}"/>`;
+    }
+    for (const tv of this.s.scene.tables) {
+      const p = this.s.positions[tv.name];
+      if (!p) continue;
+      const a = worldToMap(xf, p.x, p.y);
+      const b = worldToMap(xf, p.x + CARD_W, p.y + tv.h);
+      const isSel = sel.has(tv.name);
+      const fill = isSel ? g.accent : (tv.tint || g.textMuted);
+      svg += `<rect x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}" width="${Math.max(3, b.x - a.x).toFixed(1)}" height="${Math.max(3, b.y - a.y).toFixed(1)}" rx="2" fill="${fill}" fill-opacity="${isSel ? 1 : 0.75}"/>`;
+    }
+    const va = worldToMap(xf, vpX, vpY);
+    const vb = worldToMap(xf, vpX + vpW, vpY + vpH);
+    const vr = { x: va.x, y: va.y, w: Math.max(8, vb.x - va.x), h: Math.max(6, vb.y - va.y) };
+    this.s.minimapVpRect = vr;
+    svg += `<rect x="${vr.x.toFixed(1)}" y="${vr.y.toFixed(1)}" width="${vr.w.toFixed(1)}" height="${vr.h.toFixed(1)}" rx="3" fill="${hexWithAlpha(g.accent, 0.14)}" stroke="${g.accent}" stroke-width="1.5"/>`;
+    el.innerHTML = `<svg viewBox="0 0 ${MINIMAP_W} ${MINIMAP_H}" aria-hidden="true">${svg}</svg>`;
+  }
+
+  renderLegend(): void {
+    const el = this.s.els['legend'];
+    this.ctx.render.setShown(el, this.s.prefs.legend, 'block', null);
+    if (!this.s.prefs.legend) return;
+    const row = (vis: string, label: string) => `<div class="lr"><span class="lv">${vis}</span>${t(label)}</div>`;
+    el.innerHTML = `<div class="lh">${t("LEGENDA")}<span class="grow"></span><button class="ib sm" data-act="ToggleLegend" title="${t("Fechar")}">${ICON('X', 13)}</button></div>
+      ${row(`<span style="color:var(--accent);display:flex">${ICON('KeyRound', 12)}</span>`, 'Chave primária')}
+      ${row(`<span style="color:var(--link);display:flex">${ICON('Link', 12)}</span>`, 'Chave estrangeira')}
+      ${row('<span class="mono" style="font:600 9.5px var(--mono);color:var(--faint)">NN</span>', 'Obrigatório (NN) · Único (UQ)')}
+      ${row('<span class="ln-s" style="height:1.5px;background:var(--rel-line)"></span>', 'Relação (coluna → coluna)')}
+      ${row('<span class="mono" style="font:600 9.5px var(--mono);color:var(--muted)">N·1</span>', 'Cardinalidade: muitos · um')}
+      ${row('<span class="ln-s" style="height:2.5px;background:var(--accent)"></span>', 'Tabela selecionada e relações')}`;
+  }
+}

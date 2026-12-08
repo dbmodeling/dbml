@@ -1,0 +1,446 @@
+use clap::{Parser, Subcommand, ValueEnum};
+use std::path::PathBuf;
+
+/// Output format for `dbml export`.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportFormat {
+    /// SQL DDL (`CREATE TABLE`, `FOREIGN KEY`, `CREATE INDEX`).
+    Sql,
+}
+
+/// Output format for `dbml docs`.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocsFormat {
+    /// Self-contained single-page static HTML documentation.
+    Html,
+    /// Structured Markdown documentation with Mermaid `erDiagram`.
+    #[value(alias = "markdown")]
+    Md,
+}
+
+/// Output format for `dbml diff`.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DiffFormat {
+    /// Human-readable text (`+` added, `-` removed, `~` modified).
+    #[default]
+    Text,
+    /// The serialized `SchemaDiff` as JSON.
+    Json,
+}
+
+/// Target SQL dialect for `dbml export --format sql`.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CliDialect {
+    /// PostgreSQL
+    #[value(alias = "postgresql", alias = "pg")]
+    Postgres,
+    /// MySQL
+    Mysql,
+    /// SQLite
+    #[value(alias = "sqlite3")]
+    Sqlite,
+    /// Microsoft SQL Server / T-SQL
+    #[value(alias = "mssql", alias = "tsql")]
+    Sqlserver,
+    /// Oracle Database
+    #[value(alias = "ora")]
+    Oracle,
+}
+
+impl CliDialect {
+    /// Converts this CLI dialect flag into [`dbml_analysis::SqlDialect`].
+    #[must_use]
+    pub const fn to_sql_dialect(self) -> dbml_analysis::SqlDialect {
+        match self {
+            Self::Postgres => dbml_analysis::SqlDialect::Postgres,
+            Self::Mysql => dbml_analysis::SqlDialect::Mysql,
+            Self::Sqlite => dbml_analysis::SqlDialect::Sqlite,
+            Self::Sqlserver => dbml_analysis::SqlDialect::SqlServer,
+            Self::Oracle => dbml_analysis::SqlDialect::Oracle,
+        }
+    }
+}
+
+/// TLS mode for `dbml import --url`.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CliTlsMode {
+    /// Verified TLS on remote hosts; driver default on loopback
+    #[default]
+    Auto,
+    /// Require TLS and verify server certificate and hostname
+    Verify,
+    /// Require TLS without verifying the server certificate (self-signed)
+    Require,
+    /// Disable TLS (clear text — explicit opt-out)
+    Disable,
+}
+
+impl CliTlsMode {
+    /// Converts this CLI flag into [`db_introspect::TlsMode`].
+    #[must_use]
+    pub const fn to_tls_mode(self) -> db_introspect::TlsMode {
+        match self {
+            Self::Auto => db_introspect::TlsMode::Auto,
+            Self::Verify => db_introspect::TlsMode::Verify,
+            Self::Require => db_introspect::TlsMode::Require,
+            Self::Disable => db_introspect::TlsMode::Disable,
+        }
+    }
+}
+
+/// Source SQL dialect for `dbml import`.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportDialect {
+    /// PostgreSQL
+    #[value(alias = "postgresql", alias = "pg")]
+    Postgres,
+    /// MySQL / MariaDB
+    #[value(alias = "mariadb")]
+    Mysql,
+    /// SQLite
+    #[value(alias = "sqlite3")]
+    Sqlite,
+    /// Microsoft SQL Server / T-SQL
+    #[value(alias = "mssql", alias = "tsql")]
+    Sqlserver,
+    /// Oracle Database
+    #[value(alias = "ora")]
+    Oracle,
+}
+
+impl ImportDialect {
+    /// Converts this CLI dialect flag into [`sql_import::SqlDialect`].
+    #[must_use]
+    pub const fn to_sql_dialect(self) -> sql_import::SqlDialect {
+        match self {
+            Self::Postgres => sql_import::SqlDialect::Postgres,
+            Self::Mysql => sql_import::SqlDialect::Mysql,
+            Self::Sqlite => sql_import::SqlDialect::Sqlite,
+            Self::Sqlserver => sql_import::SqlDialect::SqlServer,
+            Self::Oracle => sql_import::SqlDialect::Oracle,
+        }
+    }
+}
+
+/// Flags que controlam a exposição do servidor além do loopback (demo pública atrás de proxy).
+/// Sem nenhuma delas o servidor continua restrito a `localhost` com token aleatório por execução.
+#[derive(clap::Args, Debug, Clone, Default)]
+pub struct ExposureArgs {
+    /// Extra `Host` accepted besides loopback/bind (with or without port; repeatable or
+    /// comma-separated). Needed behind a reverse proxy, e.g. `meu-app.onrender.com`
+    #[arg(
+        long = "allowed-host",
+        env = "DBML_ALLOWED_HOSTS",
+        value_delimiter = ',',
+        value_name = "HOST"
+    )]
+    pub allowed_hosts: Vec<String>,
+
+    /// Fixed session token instead of a random one per start (min 16 chars)
+    #[arg(long, env = "DBML_TOKEN", value_name = "TOKEN", hide_env_values = true)]
+    pub token: Option<String>,
+
+    /// DANGEROUS: no session token required. Anyone who can reach the server can read and write
+    /// the workspace and use the database-connection feature. Only for throwaway public demos
+    #[arg(long, env = "DBML_PUBLIC_DEMO")]
+    pub public_demo: bool,
+
+    /// Max simultaneous WebSocket connections (one per open tab; default 256)
+    #[arg(long, env = "DBML_MAX_CONNECTIONS", value_name = "N")]
+    pub max_connections: Option<usize>,
+}
+
+#[derive(Parser, Debug)]
+#[command(name = "dbml")]
+#[command(about = "DB Modeling CLI - Interactive database schema viewer and editor")]
+#[command(version)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Option<Commands>,
+
+    /// Path to the .dbml file (when executed directly as `dbml schema.dbml`)
+    #[arg(value_name = "FILE")]
+    pub file: Option<PathBuf>,
+
+    /// Local web server port
+    #[arg(short, long, default_value_t = 3000)]
+    pub port: u16,
+
+    /// Bind address
+    #[arg(long, default_value = "127.0.0.1")]
+    pub host: String,
+
+    /// Do not open browser automatically on startup
+    #[arg(long)]
+    pub no_open: bool,
+
+    /// Disable watching for external file changes
+    #[arg(long)]
+    pub no_watch: bool,
+
+    #[command(flatten)]
+    pub exposure: ExposureArgs,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Commands {
+    /// Start the local server and open the visual canvas in the browser
+    Run {
+        /// Path to the .dbml file or project folder
+        #[arg(value_name = "FILE")]
+        file: Option<PathBuf>,
+
+        /// Local web server port
+        #[arg(short, long, default_value_t = 3000)]
+        port: u16,
+
+        /// Bind address
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+
+        /// Do not open browser automatically
+        #[arg(long)]
+        no_open: bool,
+
+        /// Disable watching for external file changes
+        #[arg(long)]
+        no_watch: bool,
+
+        #[command(flatten)]
+        exposure: ExposureArgs,
+    },
+    /// Alias to start the web server
+    Serve {
+        /// Path to the .dbml file or project folder
+        #[arg(value_name = "FILE")]
+        file: Option<PathBuf>,
+
+        /// Local web server port
+        #[arg(short, long, default_value_t = 3000)]
+        port: u16,
+
+        /// Bind address
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+
+        /// Do not open browser automatically
+        #[arg(long)]
+        no_open: bool,
+
+        /// Disable watching for external file changes
+        #[arg(long)]
+        no_watch: bool,
+
+        #[command(flatten)]
+        exposure: ExposureArgs,
+    },
+    /// Export a .dbml file to SQL DDL
+    Export {
+        /// Path to the input .dbml file
+        #[arg(value_name = "FILE")]
+        file: PathBuf,
+
+        /// Export format
+        #[arg(long, value_enum, default_value_t = ExportFormat::Sql)]
+        format: ExportFormat,
+
+        /// Target SQL dialect
+        #[arg(long, value_enum, default_value_t = CliDialect::Postgres)]
+        dialect: CliDialect,
+
+        /// Optional output file path (writes to stdout if omitted)
+        #[arg(short, long, value_name = "OUTPUT")]
+        output: Option<PathBuf>,
+
+        /// Overwrite an existing output file.
+        #[arg(long, requires = "output")]
+        force: bool,
+    },
+    /// Generate static navigable documentation (HTML or Markdown) from a .dbml file
+    Docs {
+        /// Path to the input .dbml file
+        #[arg(value_name = "FILE")]
+        file: PathBuf,
+
+        /// Documentation format (`html` or `md`)
+        #[arg(long, value_enum, default_value_t = DocsFormat::Html)]
+        format: DocsFormat,
+
+        /// Output file or directory path (writes to stdout if omitted)
+        #[arg(short, long, value_name = "OUTPUT")]
+        output: Option<PathBuf>,
+
+        /// Optional documentation title (defaults to the input filename)
+        #[arg(long)]
+        title: Option<String>,
+
+        /// Overwrite an existing output file
+        #[arg(long, requires = "output")]
+        force: bool,
+    },
+    /// Compare two .dbml files structurally (tables, columns, indexes, enums, refs).
+    ///
+    /// Exit code: 0 when there are no differences, 1 when there are (like `diff`),
+    /// 2 on errors (unreadable file or DBML syntax error, which names the file).
+    Diff {
+        /// Baseline .dbml file
+        #[arg(value_name = "OLD")]
+        old: PathBuf,
+
+        /// .dbml file to compare against the baseline
+        #[arg(value_name = "NEW")]
+        new: PathBuf,
+
+        /// Output format (`text` or `json`)
+        #[arg(long, value_enum, default_value_t = DiffFormat::Text)]
+        format: DiffFormat,
+    },
+    /// Import a SQL DDL file, or the live catalog of a database (`--url`), into DBML
+    Import {
+        /// Path to the input .sql file
+        #[arg(
+            value_name = "FILE",
+            required_unless_present = "url",
+            conflicts_with = "url"
+        )]
+        file: Option<PathBuf>,
+
+        /// Source SQL dialect (required with FILE)
+        #[arg(long, value_enum, required_unless_present = "url")]
+        dialect: Option<ImportDialect>,
+
+        /// Read the schema from a live database (read-only): `postgres://`, `mysql://`,
+        /// `sqlserver://` (add `?trustServerCertificate=true` for self-signed certificates) or a
+        /// SQLite file path / `sqlite:` URL. Oracle is not available yet. The password is never
+        /// printed; keep it out of the URL with `--password-stdin` or `DBML_PASSWORD`.
+        #[arg(long, value_name = "URL")]
+        url: Option<String>,
+
+        /// With --url: only read this schema (repeatable). Default: every user schema.
+        #[arg(long = "schema", value_name = "SCHEMA", requires = "url")]
+        schemas: Vec<String>,
+
+        /// With --url: read the password from the first line of stdin
+        #[arg(long, requires = "url")]
+        password_stdin: bool,
+
+        /// With --url: TLS mode (`auto`, `verify`, `require`, `disable`)
+        #[arg(long, value_enum, default_value_t = CliTlsMode::Auto, requires = "url")]
+        tls: CliTlsMode,
+
+        /// With --url: only test the connection and print `{"server":..,"schemas":[..]}` as JSON
+        #[arg(long, requires = "url")]
+        test: bool,
+
+        /// Optional output .dbml file path (writes to stdout if omitted)
+        #[arg(short, long, value_name = "OUTPUT")]
+        output: Option<PathBuf>,
+
+        /// Overwrite the output file if it already exists
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+pub struct RunConfig {
+    pub file: PathBuf,
+    pub port: u16,
+    pub host: String,
+    pub no_open: bool,
+    pub no_watch: bool,
+    pub exposure: ExposureArgs,
+}
+
+/// Tamanho mínimo de um token fixo (`--token`/`DBML_TOKEN`).
+pub const MIN_FIXED_TOKEN_LEN: usize = 16;
+
+impl Cli {
+    /// Resolves CLI flags and fallback session target into a [`RunConfig`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no target file or folder was provided and no previous session exists.
+    pub fn resolve_config(self) -> anyhow::Result<RunConfig> {
+        let (file, port, host, no_open, no_watch, exposure) = match self.command {
+            Some(
+                Commands::Run {
+                    file,
+                    port,
+                    host,
+                    no_open,
+                    no_watch,
+                    exposure,
+                }
+                | Commands::Serve {
+                    file,
+                    port,
+                    host,
+                    no_open,
+                    no_watch,
+                    exposure,
+                },
+            ) => (file, port, host, no_open, no_watch, exposure),
+            Some(Commands::Export { .. }) => {
+                anyhow::bail!("export command should be handled before starting the web server")
+            }
+            Some(Commands::Docs { .. }) => {
+                anyhow::bail!("docs command should be handled before starting the web server")
+            }
+            Some(Commands::Diff { .. }) => {
+                anyhow::bail!("diff command should be handled before starting the web server")
+            }
+            Some(Commands::Import { .. }) => {
+                anyhow::bail!("import command should be handled before starting the web server")
+            }
+            None => (
+                self.file,
+                self.port,
+                self.host,
+                self.no_open,
+                self.no_watch,
+                self.exposure,
+            ),
+        };
+
+        let resolved_file = if let Some(f) = file {
+            f
+        } else {
+            let session = crate::session::load();
+            match session.last_target {
+                Some(prev) if prev.exists() => prev,
+                _ => anyhow::bail!(
+                    "No .dbml file or folder specified and no previous session found. Usage: dbml <file.dbml | folder>"
+                ),
+            }
+        };
+
+        anyhow::ensure!(
+            exposure.max_connections != Some(0),
+            "--max-connections/DBML_MAX_CONNECTIONS must be at least 1"
+        );
+        if let Some(token) = &exposure.token {
+            anyhow::ensure!(
+                token.len() >= MIN_FIXED_TOKEN_LEN,
+                "--token/DBML_TOKEN needs at least {MIN_FIXED_TOKEN_LEN} characters"
+            );
+            anyhow::ensure!(
+                token
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.~".contains(&b)),
+                "--token/DBML_TOKEN accepts only A-Z a-z 0-9 - _ . ~"
+            );
+        }
+
+        Ok(RunConfig {
+            file: resolved_file,
+            port,
+            host,
+            no_open,
+            no_watch,
+            exposure,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

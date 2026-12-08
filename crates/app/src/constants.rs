@@ -325,7 +325,7 @@ pub const KILL_BIN: &str = "kill";
 /// Argumento de `kill` que só testa a existência do processo.
 #[cfg(target_os = "macos")]
 pub const KILL_PROBE_SIGNAL: &str = "-0";
-/// Instalador do macOS (`install_macos.rs`, ticket 06): comandos, argumentos e marcadores da saída
+/// Instalador do macOS (`install_macos/`, ticket 06): comandos, argumentos e marcadores da saída
 /// de `hdiutil`/`codesign`. Compilado no macOS e nos testes (a lógica é pura e roda no Linux).
 #[cfg(any(target_os = "macos", test))]
 pub mod macos_update {
@@ -415,3 +415,51 @@ pub const UPDATE_PREF_HEADER_PB_PX: f32 = 4.0;
 pub const UPDATE_PREF_NOTE_FONT_PX: f32 = 11.5;
 pub const UPDATE_PREF_NOTE_PAD_X_PX: f32 = 8.0;
 pub const UPDATE_PREF_NOTE_GAP_PX: f32 = 4.0;
+
+/// Chaves de persistência e limites do agente ACP em `settings.txt`.
+pub const SETTING_ACP_COMMAND: &str = "acp_command";
+pub const SETTING_ACP_ARGS: &str = "acp_args";
+pub const SETTING_ACP_LABEL: &str = "acp_label";
+pub const ACP_MAX_SETTING_LEN: usize = 512;
+
+/// Runtime, cadência de poll e geometria do painel ACP no app Desktop.
+pub const ACP_RUNTIME_WORKER_THREADS: usize = 1;
+pub const ACP_POLL_MS: u64 = 50;
+pub const ACP_PANEL_W_PX: f32 = 340.0;
+pub const ACP_MAX_MESSAGES: usize = 200;
+pub const ACP_HEADER_H_PX: f32 = 38.0;
+pub const ACP_PAD_PX: f32 = 10.0;
+pub const ACP_GAP_PX: f32 = 8.0;
+pub const ACP_CARD_RADIUS_PX: f32 = 8.0;
+pub const ACP_PICKER_LIST_MAX_H_PX: f32 = 210.0;
+pub const ACP_PICKER_MODE_KEY: &str = "__mode__";
+
+/// IDs de UI do painel ACP.
+pub const ID_ACP_PANEL: &str = "acp-panel";
+pub const ID_ACP_RAIL_BTN: &str = "rail-acp-agent";
+pub const ID_ACP_NEW_THREAD: &str = "acp-new-thread";
+pub const ID_ACP_CLOSE: &str = "acp-close";
+pub const ID_ACP_DISCONNECT: &str = "acp-disconnect";
+pub const ID_ACP_SEND: &str = "acp-send";
+pub const ID_ACP_CANCEL: &str = "acp-cancel";
+pub const ID_ACP_SAVE_CONFIG: &str = "acp-save-config";
+pub const ID_ACP_ADD_CUSTOM: &str = "acp-add-custom";
+pub const ID_ACP_AGENT_ITEM_PREFIX: &str = "acp-agent-item-";
+pub const ID_ACP_MODE_BTN: &str = "acp-mode-btn";
+pub const ID_ACP_CFG_PREFIX: &str = "acp-cfg-";
+pub const ID_ACP_PICKER_CLOSE: &str = "acp-picker-close";
+pub const ID_ACP_PICKER_LIST: &str = "acp-picker-list";
+pub const ID_ACP_PICKER_OPT_PREFIX: &str = "acp-picker-opt-";
+pub const ID_ACP_SESSIONS_BTN: &str = "acp-sessions-btn";
+pub const ID_ACP_SESSION_ITEM_PREFIX: &str = "acp-session-item-";
+pub const ID_ACP_SESSION_DEL_PREFIX: &str = "acp-session-del-";
+pub const ID_ACP_QUICK_PROMPT_PREFIX: &str = "acp-quick-prompt-";
+pub const ID_ACP_PERM_OPT_PREFIX: &str = "acp-perm-opt-";
+pub const ID_ACP_PERM_DENY_PREFIX: &str = "acp-perm-deny-";
+
+/// Sugestões rápidas exibidas no estado vazio do painel ACP.
+pub const ACP_QUICK_PROMPTS: [&str; 3] = [
+    "Review this schema for missing indexes and foreign keys",
+    "Add created_at and updated_at timestamps to all tables",
+    "Suggest normalization improvements for this schema",
+];

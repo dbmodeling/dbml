@@ -2,6 +2,7 @@
 //! da coluna, configurações dentro de `[...]` e `tabela.coluna` em referências.
 
 use crate::analyze;
+use schema::Schema;
 
 /// Category of a DBML autocompletion suggestion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +72,46 @@ const SETTINGS: [(&str, &str, &str); 8] = [
     ("null", "null", "nullable"),
 ];
 
+/// Sugestões após `ref: >`: colunas de `tabela.` ou tabelas (opcionalmente filtradas por schema).
+fn ref_target_items(schema: &Schema, word: &str) -> Vec<Completion> {
+    match word.rsplit_once('.') {
+        Some((prefix, _)) => {
+            if let Some(t) = schema.table(prefix) {
+                let qn = t.qualified_name();
+                t.columns
+                    .iter()
+                    .map(|c| {
+                        item(
+                            &c.name,
+                            &format!("{qn}.{}", c.name),
+                            CompletionKind::Column,
+                            &c.ty,
+                        )
+                    })
+                    .collect()
+            } else {
+                schema
+                    .tables
+                    .iter()
+                    .filter(|t| t.schema.as_deref() == Some(prefix))
+                    .map(|t| {
+                        let qn = t.qualified_name();
+                        item(&qn, &format!("{qn}."), CompletionKind::Table, "table")
+                    })
+                    .collect()
+            }
+        }
+        None => schema
+            .tables
+            .iter()
+            .map(|t| {
+                let qn = t.qualified_name();
+                item(&qn, &format!("{qn}."), CompletionKind::Table, "table")
+            })
+            .collect(),
+    }
+}
+
 /// Retorna sugestões para o cursor em `offset` (bytes). O prefixo já digitado filtra a lista.
 #[must_use]
 pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
@@ -125,42 +166,7 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
         ctx.trim_end().ends_with(['>', '<', '-']) && (ctx.contains("ref") || ctx.contains("Ref"));
     let items: Vec<Completion> =
         if refs_target || (word.contains('.') && ctx.to_ascii_lowercase().contains("ref")) {
-            match word.rsplit_once('.') {
-                Some((prefix, _)) => {
-                    if let Some(t) = schema.table(prefix) {
-                        let qn = t.qualified_name();
-                        t.columns
-                            .iter()
-                            .map(|c| {
-                                item(
-                                    &c.name,
-                                    &format!("{qn}.{}", c.name),
-                                    CompletionKind::Column,
-                                    &c.ty,
-                                )
-                            })
-                            .collect()
-                    } else {
-                        schema
-                            .tables
-                            .iter()
-                            .filter(|t| t.schema.as_deref() == Some(prefix))
-                            .map(|t| {
-                                let qn = t.qualified_name();
-                                item(&qn, &format!("{qn}."), CompletionKind::Table, "table")
-                            })
-                            .collect()
-                    }
-                }
-                None => schema
-                    .tables
-                    .iter()
-                    .map(|t| {
-                        let qn = t.qualified_name();
-                        item(&qn, &format!("{qn}."), CompletionKind::Table, "table")
-                    })
-                    .collect(),
-            }
+            ref_target_items(&schema, word)
         } else if in_brackets {
             SETTINGS
                 .iter()

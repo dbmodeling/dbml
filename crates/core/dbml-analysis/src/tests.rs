@@ -1,0 +1,197 @@
+use crate::analyze;
+use crate::import_conflicts;
+use schema::{Endpoint, IndexType, Nullability, RefAction, RefKind};
+
+#[test]
+fn import_conflicts_use_qualified_names() {
+    assert_eq!(
+        import_conflicts(
+            "Table sales.users { id int }
+Enum sales.kind { a }",
+            "Table app.users { id int }
+Table sales.users { id int }
+Enum sales.kind { b }"
+        ),
+        ["sales.kind", "sales.users"],
+    );
+}
+
+const SRC: &str = "\
+Table users {
+  id int [pk]
+  email varchar(255) [unique, not null]
+}
+
+Table posts {
+  id int [pk]
+  author_id int [ref: > users.id]
+  // comentário
+  title text
+}
+
+Ref: posts.author_id > users.id
+";
+
+#[test]
+fn tables_and_columns() {
+    let s = analyze(SRC);
+    assert_eq!(s.tables.len(), 2);
+    let users = s.table("users").unwrap();
+    assert_eq!(users.columns[1].ty, "varchar(255)");
+    assert!(users.columns[0].pk);
+    assert!(users.columns[1].unique && users.columns[1].not_null);
+    assert_eq!(s.table("posts").unwrap().columns.len(), 3);
+}
+
+#[test]
+fn refs_inline_and_top_level() {
+    let s = analyze(SRC);
+    assert_eq!(s.refs.len(), 2);
+    for r in &s.refs {
+        assert_eq!(
+            r.from,
+            Endpoint {
+                schema: None,
+                table: "posts".into(),
+                column: "author_id".into(),
+                columns: vec!["author_id".into()],
+            }
+        );
+        assert_eq!(
+            r.to,
+            Endpoint {
+                schema: None,
+                table: "users".into(),
+                column: "id".into(),
+                columns: vec!["id".into()],
+            }
+        );
+        assert_eq!(r.kind, RefKind::ManyToOne);
+    }
+}
+
+#[test]
+fn groups_and_header_colors() {
+    let s = analyze(
+        "Table a [headercolor: #3498DB] {\n  id int\n}\nTable b {\n  id int\n}\nTableGroup core [color: #22c55e] {\n  a\n  b\n}\n",
+    );
+    assert_eq!(s.table("a").unwrap().color.as_deref(), Some("#3498DB"));
+    assert_eq!(s.table("b").unwrap().color, None);
+    assert_eq!(s.groups.len(), 1);
+    assert_eq!(s.groups[0].tables, vec!["a".to_string(), "b".to_string()]);
+    assert_eq!(s.groups[0].color.as_deref(), Some("#22c55e"));
+    assert_eq!(s.group_of("b").unwrap().name, "core");
+}
+
+#[test]
+fn coluna_note_e_notas_de_tabela() {
+    for nota in ["Note: 'x'", "Note { 'x' }"] {
+        let src = format!("Table t {{\n id int [pk]\n note text\n {nota}\n}}\n");
+        let schema = analyze(&src);
+        let tabela = schema.table("t").unwrap();
+        assert_eq!(tabela.columns.len(), 2);
+        assert_eq!(tabela.columns[1].name, "note");
+        assert_eq!(tabela.columns[1].ty, "text");
+        assert_eq!(tabela.note.as_deref(), Some("x"));
+    }
+}
+
+#[test]
+fn broken_input_does_not_panic() {
+    let _ = analyze("Table {\n Table x { id\n Ref: a. > \n");
+}
+
+#[test]
+fn parses_top_level_ref_with_delete_and_update_actions() {
+    let src = "Table users {\n  id int [pk]\n}\nTable posts {\n  id int [pk]\n  user_id int\n}\nRef: posts.user_id > users.id [delete: cascade, update: set null]\n";
+    let s = analyze(src);
+    assert_eq!(s.refs.len(), 1);
+    assert_eq!(s.refs[0].on_delete, Some(RefAction::Cascade));
+    assert_eq!(s.refs[0].on_update, Some(RefAction::SetNull));
+}
+
+#[test]
+fn parses_inline_ref_with_delete_and_update_actions() {
+    let src = "Table users {\n  id int [pk]\n}\nTable posts {\n  id int [pk]\n  user_id int [ref: > users.id, delete: restrict, update: no action]\n}\n";
+    let s = analyze(src);
+    assert_eq!(s.refs.len(), 1);
+    assert_eq!(s.refs[0].on_delete, Some(RefAction::Restrict));
+    assert_eq!(s.refs[0].on_update, Some(RefAction::NoAction));
+}
+
+#[test]
+fn parses_qualified_tables_aliases_composite_refs_enums_and_notes() {
+    let src = "\
+Project app {
+  Note: 'Core database'
+}
+Enum auth.role {
+  admin [note: 'Full access']
+  user
+}
+Table auth.users as u {
+  id int [pk, increment]
+  org_id int [not null]
+  bio text [null, note: 'User biography']
+  Note: 'Accounts'
+}
+Table public.orders {
+  id int [pk]
+  org_id int
+  user_id int
+  indexes {
+    (`lower(id)`) [type: hash, name: 'idx_orders_id']
+  }
+}
+Ref: public.orders.(org_id, user_id) > u.(org_id, id) [delete: cascade]
+";
+    let s = analyze(src);
+    assert_eq!(s.project_note.as_deref(), Some("Core database"));
+    assert_eq!(s.enums.len(), 1);
+    assert_eq!(s.enums[0].schema.as_deref(), Some("auth"));
+    assert_eq!(s.enums[0].name, "role");
+    assert_eq!(s.enums[0].values[0].note.as_deref(), Some("Full access"));
+
+    let u = s.table("users").unwrap();
+    assert_eq!(u.schema.as_deref(), Some("auth"));
+    assert_eq!(u.alias.as_deref(), Some("u"));
+    assert_eq!(u.note.as_deref(), Some("Accounts"));
+    assert!(u.columns[0].increment);
+    assert_eq!(u.columns[2].nullability, Nullability::Nullable);
+    assert_eq!(u.columns[2].note.as_deref(), Some("User biography"));
+
+    let orders = s.table("orders").unwrap();
+    assert_eq!(orders.indexes.len(), 1);
+    assert_eq!(orders.indexes[0].index_type, Some(IndexType::Hash));
+    assert!(orders.columns[1].fk && orders.columns[2].fk);
+
+    assert_eq!(s.refs.len(), 1);
+    assert_eq!(s.refs[0].from.cols(), vec!["org_id", "user_id"]);
+    assert_eq!(s.refs[0].to.schema.as_deref(), Some("auth"));
+    assert_eq!(s.refs[0].to.table, "users");
+    assert_eq!(s.refs[0].to.cols(), vec!["org_id", "id"]);
+}
+
+#[test]
+fn parses_column_check_and_default_without_lint_errors() {
+    let src = "\
+Table products {
+  id int [pk]
+  price decimal [not null, default: 0, check: `price >= 0`]
+  sku varchar(32) [unique]
+  indexes {
+    (sku, price) [unique, type: btree, name: 'idx_products_sku_price']
+  }
+}
+";
+    let s = analyze(src);
+    let diags = crate::lint::lint(src);
+    assert!(diags.is_empty(), "expected no lint diagnostics: {diags:?}");
+    let p = s.table("products").unwrap();
+    assert_eq!(p.columns[1].default_value.as_deref(), Some("0"));
+    assert_eq!(p.columns[1].check.as_deref(), Some("price >= 0"));
+    assert_eq!(p.indexes.len(), 1);
+    assert!(p.indexes[0].unique);
+    assert_eq!(p.indexes[0].index_type, Some(IndexType::BTree));
+    assert_eq!(p.indexes[0].name.as_deref(), Some("idx_products_sku_price"));
+}

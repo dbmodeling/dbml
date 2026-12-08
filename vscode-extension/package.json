@@ -36,7 +36,9 @@
       "supported": "limited",
       "description": "Em workspaces não confiáveis a conexão com o banco (execução da CLI dbml) fica desativada; o canvas e o editor DBML continuam disponíveis.",
       "restrictedConfigurations": [
-        "dbmodeling.cliPath"
+        "dbmodeling.cliPath",
+        "dbmodeling.acpCommand",
+        "dbmodeling.acpArgs"
       ]
     }
   },
@@ -63,6 +65,21 @@
           "default": "dbml",
           "scope": "machine",
           "markdownDescription": "Caminho da CLI `dbml` usada por \"Conectar ao banco\" (importação somente leitura do esquema). Só vale nas configurações do usuário; um workspace não pode defini-lo. Um caminho diferente de `dbml` pede confirmação antes do primeiro uso."
+        },
+        "dbmodeling.acpCommand": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Executável do agente ACP (Agent Client Protocol), ex.: `claude-code-acp` ou `gemini`. Só vale nas configurações do usuário."
+        },
+        "dbmodeling.acpArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine",
+          "markdownDescription": "Argumentos de linha de comando passados ao agente ACP configurado em `dbmodeling.acpCommand`."
         }
       }
     },
@@ -184,6 +201,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@agentclientprotocol/sdk": "2.12.1",
     "@types/node": "22.20.5",
     "@types/vscode": "1.145.0",
     "esbuild": "0.25.12",

@@ -1,0 +1,15 @@
+//! Serializable input and output DTO types for the WebAssembly API.
+
+mod analysis;
+mod command;
+mod scene;
+
+pub use analysis::{
+    AnalysisResult, ConnectionDialect, ConnectionTls, ConnectionUrlError, DiagnosticSeverity,
+    DiffResult, ImportResult, ImportWarningDto, ParsedConnectionUrl, WasmDiagnostic,
+};
+pub use command::{Command, TextPatch};
+pub use scene::{
+    EnumVisual, GroupBox, LayoutParams, LayoutResult, NodeCoordinate, RoutedEdge, SceneGeometry,
+    TableDimension, TableVisual,
+};

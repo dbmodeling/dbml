@@ -22,7 +22,7 @@ Workspace multi-crate integrado e funcional:
 - `updater`: núcleo puro do auto-update do Desktop (manifesto, política, estado, verificação minisign, trava, agendamento); `updater-net` (transporte `ureq` + `rustls`, política de URL, `ETag`, download verificado e rodada completa) e `auto-update-helper` (binário do Windows com Restart Manager e jobs reversíveis); spec em `.scratch/auto-update-desktop/` e guia em `docs/auto-update.md`.
 - `dbml-wasm`: compilação Wasm (`wasm32-unknown-unknown`) e ponte UTF-16 (`LineIndex`) para Web e VS Code.
 - `cli` (`dbml-cli`): utilitário CLI e servidor Axum/WebSocket local com assets embutidos e escrita atômica.
-- `app`: aplicação desktop GPUI modularizada (`shell/mod.rs`, `shell/panels.rs`, `canvas.rs`, `canvas_geom.rs`, `session.rs`, `settings.rs`).
+- `app`: aplicação desktop GPUI modularizada (`shell/mod.rs` + submódulos `shell/{documents,persistence,export,import_dialog,overlays,editing,view_actions,dialog_chrome}.rs`, `shell/panels/` (titlebar, rail, sidebar, `inspector/`, editor e statusbar), `canvas/`, `canvas_geom.rs`, `session/`, `settings.rs`).
 - `packages/canvas-web`: motor interativo de Canvas 2D, pan/zoom, edição inline e testes em Vitest.
 - `vscode-extension`: extensão oficial VS Code (`CustomTextEditor` + Wasm bundle embutido).
 - Instaladores / Wizards: Windows Inno Setup (`.exe`), macOS (`.dmg`/`.pkg`), Debian/Ubuntu (`.deb`), Fedora (`.rpm`) e `scripts/install.sh`.

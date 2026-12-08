@@ -351,6 +351,8 @@ export type GitBaseResult =
   | { ok: true; source: string }
   | { ok: false; code: GitBaseErrorCode; message: string };
 
+import type { AgentCommand, AgentEvent } from './acp-protocol';
+
 export interface HostTransport {
   checkDatabaseSupport?(): Promise<void>;
   /**
@@ -382,6 +384,8 @@ export interface HostTransport {
     callback: (files: WorkspaceFileEntry[], activeTitle?: string) => void
   ): void;
   onFileChangedExternally?(callback: (newSource: string, documentId?: string) => void): void;
+  sendAcpCommand?(command: AgentCommand): void;
+  onAcpEvent?(callback: (event: AgentEvent) => void): void;
   onError?(callback: (diagnostics: Diagnostic[]) => void): void;
   /** Estado do canal com o host; só transportes que podem cair (WebSocket) o emitem. */
   onConnectionChange?(callback: (state: ConnectionState) => void): void;

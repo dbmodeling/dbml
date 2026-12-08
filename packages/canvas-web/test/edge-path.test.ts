@@ -43,20 +43,23 @@ describe('estilo de relação', () => {
 
 import { vi } from 'vitest';
 import { Workbench } from '../src/workbench';
+import { WorkbenchParts } from '../src/workbench/index';
 
 it('arrasta, desfaz, alterna e restaura com persistência do sidecar', () => {
   vi.useFakeTimers();
   vi.stubGlobal('window', globalThis);
-  const wb = Object.create(Workbench.prototype) as any;
   const saved: any[] = [];
-  Object.assign(wb, {
+  const parts = new WorkbenchParts({
     source: '', positions: {}, selection: [], selectedEnum: null,
     selectedRef: { from_table: 'a', from_col: 'id', to_table: 'b', to_col: 'id' },
     edges: {}, extraLayout: { custom: { mantido: true } }, undoStack: [], redoStack: [],
     zoom: 1, pan: { x: 0, y: 0 }, saveTimer: null, fx: [],
     transport: { saveLayout: (layout: unknown) => { saved.push(layout); return Promise.resolve(); } },
-    scheduleRender: () => {}, reanalyze: () => {}, toWorld: (e: any) => ({ x: e.clientX, y: e.clientY }),
-  });
+  } as any);
+  Object.assign(parts.render, { scheduleRender: () => {} });
+  Object.assign(parts.doc, { reanalyze: () => {} });
+  Object.assign(parts.canvas, { toWorld: (e: any) => ({ x: e.clientX, y: e.clientY }) });
+  const wb = Object.assign(Object.create(Workbench.prototype), { ctx: parts }) as any;
   const snapshot = wb.captureSnapshot();
   wb.drag = { kind: 'edge', last: { x: 0, y: 0 }, snapshot, moved: false };
   wb.onMove({ clientX: 30, clientY: -15 });

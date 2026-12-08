@@ -1,5 +1,7 @@
 import * as vscode from 'vscode';
 import { base64ToBytes } from './base64.js';
+import type { AcpHost, AcpSessionBridge } from './acpHost.js';
+import { webAcpHost } from './acpHost.web.js';
 import type { CliHost } from './cliHost.js';
 import { getTrustedCliPath } from './cliPath.js';
 import {
@@ -47,7 +49,8 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
 
   constructor(
     private readonly context: vscode.ExtensionContext,
-    private readonly cli: CliHost
+    private readonly cli: CliHost,
+    private readonly acp: AcpHost = webAcpHost
   ) {}
 
   /** Caminho confiável da CLI, já verificado (presença + versão mínima) — a checagem é feita uma vez por caminho. */
@@ -64,9 +67,10 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
   public static register(
     context: vscode.ExtensionContext,
     diagnostics: vscode.DiagnosticCollection,
-    cli: CliHost
+    cli: CliHost,
+    acp: AcpHost = webAcpHost
   ): vscode.Disposable {
-    const provider = new DbmlCustomEditorProvider(context, cli);
+    const provider = new DbmlCustomEditorProvider(context, cli, acp);
     provider.diagnostics = diagnostics;
     context.subscriptions.push(vscode.workspace.onDidCloseTextDocument((document) => diagnostics.delete(document.uri)));
     return vscode.window.registerCustomEditorProvider(DbmlCustomEditorProvider.viewType, provider, {
@@ -92,6 +96,34 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     webview.html = this.getHtmlForWebview(webview);
 
     const sidecarUri = this.getSidecarUri(document.uri);
+    let acpSession: AcpSessionBridge | null = null;
+    const ensureAcpSession = (): AcpSessionBridge => {
+      if (acpSession) return acpSession;
+      const folder =
+        vscode.workspace.getWorkspaceFolder(document.uri)?.uri.fsPath ??
+        vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??
+        (document.uri.scheme === 'file' ? document.uri.fsPath.replace(/[/\\][^/\\]+$/, '') : '');
+      acpSession = this.acp.createSession(folder, {
+        emitEvent: (payload) => {
+          void webview.postMessage({ type: WEBVIEW_OUTBOUND_TYPE.ACP_EVENT, payload });
+        },
+        readActiveDocument: async (fsPath) => {
+          if (document.uri.scheme === 'file' && document.uri.fsPath === fsPath) {
+            return document.getText();
+          }
+          return undefined;
+        },
+        writeActiveDocument: async (fsPath, content) => {
+          if (document.uri.scheme !== 'file' || document.uri.fsPath !== fsPath) return false;
+          const edit = new vscode.WorkspaceEdit();
+          const lastLine = document.lineAt(Math.max(0, document.lineCount - 1));
+          const fullRange = new vscode.Range(new vscode.Position(0, 0), lastLine.range.end);
+          edit.replace(document.uri, fullRange, content);
+          return vscode.workspace.applyEdit(edit);
+        },
+      });
+      return acpSession;
+    };
     // Sidecar em `file:` e em workspaces virtuais (mesmo esquema de uma pasta aberta, via workspace.fs); `untitled:`, `git:` etc. ficam sem.
     const canSidecar =
       document.uri.scheme === 'file' ||
@@ -371,6 +403,20 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
             await this.context.globalState.update(GLOBAL_STATE_KEY.LAST_SEEN_VERSION, message.state.lastSeenVersion);
             break;
           }
+          case WEBVIEW_COMMAND.ACP_COMMAND: {
+            if (!vscode.workspace.isTrusted) {
+              void webview.postMessage({
+                type: WEBVIEW_OUTBOUND_TYPE.ACP_EVENT,
+                payload: {
+                  type: 'error',
+                  message: 'ACP agents are disabled in untrusted workspaces. Trust this workspace to use them.',
+                },
+              });
+              break;
+            }
+            await ensureAcpSession().handleCommand(message.payload);
+            break;
+          }
           case 'ready': {
             await sendUpdate(true);
             break;
@@ -408,6 +454,8 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
 
     webviewPanel.onDidDispose(() => {
       if (changeTimer) clearTimeout(changeTimer);
+      acpSession?.dispose();
+      acpSession = null;
       changeSub.dispose();
       saveSub.dispose();
       filesSub.forEach((s) => s.dispose());

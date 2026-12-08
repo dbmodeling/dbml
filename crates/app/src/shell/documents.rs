@@ -1,0 +1,516 @@
+//! Documentos abertos: abas, análise, layout, recuperação, sessão e projeto.
+
+use super::tabs::scan;
+use super::*;
+
+impl Shell {
+    pub(super) fn snapshot_of(doc: &Doc, cx: &App) -> crate::history::DocSnapshot {
+        let d = doc.diagram.read(cx);
+        let (selected, selected_enum, multi) = d.selection_state();
+        crate::history::DocSnapshot {
+            text: doc.last_text.clone(),
+            pos: doc.history.share_pos(d.positions()),
+            edges: d.edges().clone(),
+            selected,
+            selected_enum,
+            multi,
+        }
+    }
+
+    /// Grava `edges` no sidecar do arquivo (sem caminho = documento novo: nada a gravar).
+    pub(super) fn save_edges(doc: &Doc, cx: &App) {
+        if let Some(path) = &doc.path
+            && let Err(e) = crate::session::save_edges(path, doc.diagram.read(cx).edges())
+        {
+            eprintln!(
+                "{}",
+                crate::i18n::t("não foi possível gravar o layout de {}: {}")
+                    .replacen("{}", &path.display().to_string(), 1)
+                    .replacen("{}", &e.to_string(), 1)
+            );
+        }
+    }
+
+    fn on_editor_change(
+        &mut self,
+        ed: &Entity<EditorState>,
+        ev: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(ev, InputEvent::Change) {
+            return;
+        }
+        let val = ed.read(cx).value().to_string();
+        let suppress = self.suppress_history;
+        if let Some(doc) = self.docs.iter_mut().find(|d| &d.editor == ed) {
+            let now = std::time::Instant::now();
+            if !suppress
+                && val.as_str() != doc.last_text.as_ref()
+                && !doc.history.extend_text_run(now)
+            {
+                let snap = Self::snapshot_of(doc, cx);
+                doc.history.push_text_edit(snap, now);
+            }
+            doc.last_text = std::sync::Arc::from(val.as_str());
+            doc.dirty = doc.last_text.as_ref() != doc.saved_text.as_ref();
+        }
+        self.schedule_analysis(ed, !suppress, cx);
+        if !suppress && let Some(i) = self.doc_index(ed) {
+            self.schedule_autosave(i, window, cx);
+        }
+        self.publish_recovery(cx);
+        cx.notify();
+    }
+
+    fn on_diagram_observed(&mut self, d: &Entity<Diagram>, cx: &mut Context<Self>) {
+        if let Some(i) = self.docs.iter().position(|doc| &doc.diagram == d) {
+            self.save_layout(i, cx);
+        }
+        let sum = d.read(cx).summary();
+        if self.last_summary.as_ref() != Some(&sum) {
+            let had_selection = self
+                .last_summary
+                .as_ref()
+                .is_some_and(|s| s.0.is_some() || !s.1.is_empty());
+            let now_has_selection = sum.0.is_some() || !sum.1.is_empty();
+            if now_has_selection && !had_selection {
+                self.inspector_open = true;
+                self.save_prefs();
+            }
+            self.last_summary = Some(sum);
+            self.save_session(cx);
+            cx.notify();
+        }
+    }
+
+    fn on_diagram_event(
+        &mut self,
+        diag_entity: &Entity<Diagram>,
+        ev: &DiagramEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match ev {
+            DiagramEvent::CreateRef { from, to } => {
+                let (f, t) = (from.clone(), to.clone());
+                self.edit_text(false, window, cx, |text| {
+                    Some(dbml_edit::link_tables(text, &f.0, &t.0))
+                });
+            }
+            DiagramEvent::AddColumn(table) => self.add_column_to(table.clone(), window, cx),
+            DiagramEvent::Rename(table) => {
+                self.inspector_open = true;
+                self.start_edit(EditTarget::Table(table.clone()), table.clone(), window, cx);
+            }
+            DiagramEvent::Select(table) => {
+                let _ = table;
+                self.inspector_open = true;
+                self.save_prefs();
+                cx.notify();
+            }
+            DiagramEvent::SelectEnum(name) => {
+                let _ = name;
+                self.inspector_open = true;
+                self.save_prefs();
+                cx.notify();
+            }
+            DiagramEvent::PositionsChanged(old_pos) => {
+                if let Some(doc) = self.docs.iter_mut().find(|d| &d.diagram == diag_entity) {
+                    let (selected, selected_enum, multi) = doc.diagram.read(cx).selection_state();
+                    doc.history.push(crate::history::DocSnapshot {
+                        text: doc.last_text.clone(),
+                        pos: doc.history.share_pos(old_pos),
+                        edges: doc.diagram.read(cx).edges().clone(),
+                        selected,
+                        selected_enum,
+                        multi,
+                    });
+                }
+            }
+            DiagramEvent::EdgesChanged(old_edges) => {
+                if let Some(doc) = self.docs.iter_mut().find(|d| &d.diagram == diag_entity) {
+                    let mut before = Self::snapshot_of(doc, cx);
+                    before.edges.clone_from(old_edges);
+                    doc.history.push(before);
+                    Self::save_edges(doc, cx);
+                }
+            }
+        }
+    }
+
+    pub(super) fn add_doc(
+        &mut self,
+        text: String,
+        path: Option<PathBuf>,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let initial_arc: std::sync::Arc<str> = std::sync::Arc::from(text.as_str());
+        let edges = path
+            .as_deref()
+            .map(crate::session::load_edges)
+            .unwrap_or_default();
+        let saved_positions = path
+            .as_deref()
+            .map(crate::session::load_positions)
+            .unwrap_or_default();
+        let tour_bounds = self.tour_bounds.clone();
+        let diagram = cx.new(|cx| {
+            let mut d = Diagram::new(dbml_analysis::analyze(&text), cx);
+            d.set_edges(edges);
+            d.seed_positions(saved_positions);
+            d.tour_bounds = Some(tour_bounds);
+            d
+        });
+        let layout_saved = diagram.read(cx).positions().clone();
+        let mut marks = None;
+        let editor = cx.new(|cx| {
+            let mut st = EditorState::new(window, cx)
+                .default_value(text)
+                .line_number(true);
+            marks = Some(crate::ide::install(&mut st, cx));
+            st
+        });
+        let marks = marks.unwrap_or_default();
+        let diags = editor.update(cx, crate::ide::refresh_diagnostics);
+        *marks.borrow_mut() = crate::ide::diag_marks(&diags);
+        let table_hl = editor.update(cx, |e, cx| {
+            e.create_range_decorations_collection(Vec::new(), cx)
+        });
+        let sub = cx.subscribe_in(&editor, window, |this, ed, ev, window, cx| {
+            this.on_editor_change(ed, ev, window, cx);
+        });
+        let obs = cx.observe(&diagram, |this, d, cx| {
+            this.on_diagram_observed(&d, cx);
+        });
+        let events = cx.subscribe_in(&diagram, window, |this, diag, ev, window, cx| {
+            this.on_diagram_event(diag, ev, window, cx);
+        });
+        self.subs.extend([sub, obs, events]);
+        self.docs.push(Doc {
+            id: crate::recovery::next_id(),
+            marks,
+            parse_gen: 0,
+            parse_task: None,
+            layout_saved,
+            layout_task: None,
+            path,
+            title,
+            editor,
+            diagram,
+            saved_text: initial_arc.clone(),
+            last_text: initial_arc,
+            history: crate::history::UndoHistory::new(),
+            dirty: false,
+            autosave: None,
+            watch_warned: None,
+            save_armed: None,
+            diags,
+            table_hl,
+            hl_key: (None, std::sync::Arc::from("")),
+        });
+        self.active = self.docs.len() - 1;
+        // DBM_SELECT: tabela pré-selecionada (harness de screenshot)
+        if let Some(t) = self.preselect.take() {
+            self.with_diagram(cx, |d| d.select(&t));
+        }
+        cx.notify();
+    }
+
+    /// Abre `path` em uma aba. A leitura roda em segundo plano (pasta de rede lenta não congela
+    /// a janela); `finish_open` conclui na thread da UI.
+    /// Agenda `analyze` + `lint` do texto atual para 120 ms depois, em segundo plano. Cada edição
+    /// invalida a anterior (geração), então digitar rápido analisa só o texto final. O resultado
+    /// atualiza diagnósticos, sublinhados e, se `apply_schema`, o canvas.
+    pub(super) fn schedule_analysis(
+        &mut self,
+        editor: &Entity<EditorState>,
+        apply_schema: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(i) = self.doc_index(editor) else {
+            return;
+        };
+        let doc = &mut self.docs[i];
+        doc.parse_gen += 1;
+        let generation = doc.parse_gen;
+        let text = doc.last_text.clone();
+        let bg = cx.background_executor().clone();
+        let editor = editor.clone();
+        doc.parse_task = Some(cx.spawn(async move |this, cx| {
+            bg.timer(std::time::Duration::from_millis(120)).await;
+            let (schema, diags) = bg
+                .spawn(async move { (dbml_analysis::analyze(&text), dbml_analysis::lint(&text)) })
+                .await;
+            this.update(cx, |this, cx| {
+                let Some(i) = this.doc_index(&editor) else {
+                    return;
+                };
+                let doc = &mut this.docs[i];
+                if doc.parse_gen != generation {
+                    return;
+                }
+                *doc.marks.borrow_mut() = crate::ide::diag_marks(&diags);
+                doc.diags = diags;
+                if apply_schema {
+                    doc.diagram.update(cx, |d, cx| {
+                        d.set_schema(schema);
+                        cx.notify();
+                    });
+                }
+                editor.update(cx, |_, cx| cx.notify());
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// Grava as posições dos cartões no sidecar (`<arquivo>.dbml.layout.json`) quando mudam
+    /// (arrastar, desfazer/refazer, reorganizar, tabela nova), com debounce e em segundo plano.
+    pub(super) fn save_layout(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(doc) = self.docs.get_mut(i) else {
+            return;
+        };
+        let Some(path) = doc.path.clone() else { return };
+        let pos = doc.diagram.read(cx).positions().clone();
+        if pos == doc.layout_saved {
+            return;
+        }
+        doc.layout_saved.clone_from(&pos);
+        let bg = cx.background_executor().clone();
+        doc.layout_task = Some(cx.spawn(async move |_, _| {
+            bg.timer(std::time::Duration::from_millis(400)).await;
+            bg.spawn(async move {
+                if let Err(e) = crate::session::save_positions(&path, &pos) {
+                    eprintln!(
+                        "{}",
+                        crate::i18n::t("não foi possível gravar o layout de {}: {}")
+                            .replacen("{}", &path.display().to_string(), 1)
+                            .replacen("{}", &e.to_string(), 1)
+                    );
+                }
+            })
+            .await;
+        }));
+    }
+
+    /// Publica as abas com edições não salvas (para o panic hook) e agenda a gravação das cópias
+    /// de recuperação; salvar ou fechar a aba apaga a cópia na próxima gravação.
+    pub(super) fn publish_recovery(&mut self, cx: &mut Context<Self>) {
+        let live: Vec<crate::recovery::Live> = self
+            .docs
+            .iter()
+            .filter(|d| d.dirty)
+            .map(|d| crate::recovery::Live {
+                id: d.id,
+                title: d.title.clone(),
+                path: d.path.clone(),
+                text: d.last_text.clone(),
+            })
+            .collect();
+        crate::recovery::set_live(live.clone());
+        if live.is_empty() && !self.recovery_active {
+            return;
+        }
+        self.recovery_active = !live.is_empty();
+        let Some(dir) = crate::recovery::dir() else {
+            return;
+        };
+        let bg = cx.background_executor().clone();
+        self.recovery_task = Some(cx.spawn(async move |_, _| {
+            bg.timer(std::time::Duration::from_millis(1500)).await;
+            bg.spawn(async move {
+                if let Err(e) = crate::recovery::write_all(&dir, &live) {
+                    eprintln!("recovery: {e}");
+                }
+            })
+            .await;
+        }));
+    }
+
+    /// Devolve como abas não salvas o que uma execução anterior deixou em `recovery/`. A aba
+    /// herda o id da cópia, então ela continua sendo regravada/apagada normalmente. Abas de
+    /// arquivo voltam sem caminho: gravar exige "Salvar como", nada sobrescreve o disco calado.
+    pub(super) fn adopt_recovery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dir) = crate::recovery::dir() else {
+            return;
+        };
+        let entries = crate::recovery::read_all(&dir);
+        if entries.is_empty() {
+            return;
+        }
+        let count = entries.len();
+        for entry in entries {
+            let title = match &entry.path {
+                Some(p) => crate::i18n::t("{} (recuperado)").replace("{}", &file_title(p)),
+                None => crate::i18n::t("{} (recuperado)").replace("{}", &entry.title),
+            };
+            self.add_doc(entry.text, None, title, window, cx);
+            if let Some(doc) = self.docs.last_mut() {
+                doc.id = entry.id;
+                doc.saved_text = std::sync::Arc::from("");
+                doc.dirty = true;
+            }
+        }
+        self.recovery_active = true;
+        self.publish_recovery(cx);
+        window.defer(cx, move |window, cx| {
+            window.push_notification(
+                crate::i18n::t("{} aba(s) com edições não salvas foram recuperadas de uma sessão que terminou de forma inesperada.")
+                    .replace("{}", &count.to_string()),
+                cx,
+            );
+        });
+    }
+
+    pub(super) fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(i) = self
+            .docs
+            .iter()
+            .position(|d| d.path.as_ref() == Some(&path))
+        {
+            self.active = i;
+            self.save_session(cx);
+            cx.notify();
+            return;
+        }
+        let bg = cx.background_executor().clone();
+        let read_path = path.clone();
+        self.loading += 1;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = bg
+                .spawn(async move { std::fs::read_to_string(&read_path) })
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                this.loading = this.loading.saturating_sub(1);
+                this.finish_open(path, result, window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn finish_open(
+        &mut self,
+        path: PathBuf,
+        result: std::io::Result<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(i) = self
+            .docs
+            .iter()
+            .position(|d| d.path.as_ref() == Some(&path))
+        {
+            self.active = i;
+            self.save_session(cx);
+            cx.notify();
+            return;
+        }
+        match result {
+            Ok(text) => {
+                let title = file_title(&path);
+                self.add_doc(text, Some(path.clone()), title, window, cx);
+                if self.project.is_none()
+                    && let Some(dir) = path.parent()
+                {
+                    Self::rescan(dir.to_path_buf(), window, cx);
+                }
+                self.touch_recent(path, cx);
+                self.save_session(cx);
+            }
+            Err(e) => {
+                eprintln!("Could not open {}: {e}", path.display());
+                let hint = match e.kind() {
+                    std::io::ErrorKind::NotFound => {
+                        "O arquivo foi movido ou removido. Escolha o arquivo novamente."
+                    }
+                    std::io::ErrorKind::PermissionDenied => {
+                        "Sem acesso ao arquivo. Verifique as permissões ou abra uma cópia."
+                    }
+                    std::io::ErrorKind::InvalidData => {
+                        "O arquivo não está em UTF-8. Abra uma cópia salva em UTF-8."
+                    }
+                    _ => "Não foi possível abrir o arquivo. Selecione-o novamente.",
+                };
+                window.push_notification(crate::i18n::t(hint), cx);
+                cx.notify();
+            }
+        }
+    }
+
+    /// Varre `dir` em segundo plano e guarda a lista (projeto ou pasta do arquivo avulso).
+    pub(super) fn rescan(dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let bg = cx.background_executor().clone();
+        let scan_dir = dir.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let files = bg.spawn(async move { scan(&scan_dir) }).await;
+            this.update_in(cx, |this, _, cx| {
+                if this.project.as_ref() == Some(&dir) {
+                    this.files = files;
+                } else {
+                    this.loose_files = (dir, files);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Registra o arquivo no histórico de recentes (não na restauração da sessão).
+    pub(super) fn touch_recent(&mut self, path: PathBuf, cx: &App) {
+        if self.restoring_session {
+            return;
+        }
+        let Some(doc) = self.docs.iter().find(|d| d.path.as_ref() == Some(&path)) else {
+            return;
+        };
+        let tables = doc.diagram.read(cx).schema().tables.len();
+        crate::session::push_recent(
+            &mut self.recent,
+            crate::session::RecentFile {
+                path,
+                tables,
+                at: crate::session::now_secs(),
+            },
+        );
+    }
+
+    pub(super) fn set_project(
+        &mut self,
+        dir: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.files.clear();
+        self.project = Some(dir.clone());
+        if crate::harness::var("DBM_PANE").is_none() {
+            self.pane = Pane::Files;
+        }
+        self.save_session(cx);
+        let bg = cx.background_executor().clone();
+        self.loading += 1;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let scan_dir = dir.clone();
+            let files = bg.spawn(async move { scan(&scan_dir) }).await;
+            this.update_in(cx, |this, window, cx| {
+                this.loading = this.loading.saturating_sub(1);
+                if this.project.as_ref() != Some(&dir) {
+                    return;
+                }
+                this.files = files;
+                if let Some(first) = this.files.first().cloned() {
+                    this.open_path(first, window, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}

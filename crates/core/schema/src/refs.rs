@@ -1,0 +1,173 @@
+//! Relacionamentos (`Ref`) entre colunas: endpoints, cardinalidade e ações referenciais.
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::format_qualified;
+
+/// Directed relationship edge between two columns.
+///
+/// `kind` follows the DBML arrow operator (`>` many-to-one, `<` one-to-many, etc.).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ref {
+    /// Source endpoint of the relationship.
+    pub from: Endpoint,
+    /// Target endpoint of the relationship.
+    pub to: Endpoint,
+    /// Relationship cardinality.
+    pub kind: RefKind,
+    /// Optional `ON DELETE` referential action.
+    #[serde(default)]
+    pub on_delete: Option<RefAction>,
+    /// Optional `ON UPDATE` referential action.
+    #[serde(default)]
+    pub on_update: Option<RefAction>,
+}
+
+/// Referential integrity action for `ON DELETE` / `ON UPDATE` on a [`Ref`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefAction {
+    /// `no action`
+    NoAction,
+    /// `restrict`
+    Restrict,
+    /// `cascade`
+    Cascade,
+    /// `set null`
+    SetNull,
+    /// `set default`
+    SetDefault,
+}
+
+impl RefAction {
+    /// All supported referential actions in canonical UI order.
+    pub const ALL: &[Self] = &[
+        Self::NoAction,
+        Self::Restrict,
+        Self::Cascade,
+        Self::SetNull,
+        Self::SetDefault,
+    ];
+
+    /// Returns the canonical DBML keyword string for this action.
+    #[must_use]
+    pub const fn as_dbml_str(self) -> &'static str {
+        match self {
+            Self::NoAction => "no action",
+            Self::Restrict => "restrict",
+            Self::Cascade => "cascade",
+            Self::SetNull => "set null",
+            Self::SetDefault => "set default",
+        }
+    }
+
+    /// Parses a DBML referential action string (case-insensitive, trimmed).
+    #[must_use]
+    pub fn from_dbml_str(s: &str) -> Option<Self> {
+        let normalized = s.trim();
+        if normalized.eq_ignore_ascii_case("no action") {
+            Some(Self::NoAction)
+        } else if normalized.eq_ignore_ascii_case("restrict") {
+            Some(Self::Restrict)
+        } else if normalized.eq_ignore_ascii_case("cascade") {
+            Some(Self::Cascade)
+        } else if normalized.eq_ignore_ascii_case("set null") {
+            Some(Self::SetNull)
+        } else if normalized.eq_ignore_ascii_case("set default") {
+            Some(Self::SetDefault)
+        } else {
+            None
+        }
+    }
+}
+
+/// Column reference endpoint (`[schema.]table.column` or composite `table.(a, b)`) used in a [`Ref`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Endpoint {
+    /// Optional schema qualifier (`schema.table`).
+    #[serde(default)]
+    pub schema: Option<String>,
+    /// Referenced table name (canonicalized when resolved via alias).
+    pub table: String,
+    /// Primary referenced column name (for single-column refs and backwards compatibility).
+    pub column: String,
+    /// Full list of referenced columns (populated for both single and composite FKs).
+    #[serde(default)]
+    pub columns: Vec<String>,
+}
+
+impl Endpoint {
+    /// Returns all referenced column names, falling back to `column` when `columns` is empty.
+    #[must_use]
+    pub fn cols(&self) -> Vec<&str> {
+        if self.columns.is_empty() {
+            if self.column.is_empty() {
+                Vec::new()
+            } else {
+                vec![self.column.as_str()]
+            }
+        } else {
+            self.columns.iter().map(String::as_str).collect()
+        }
+    }
+
+    /// Returns the first referenced column name, or `""` if none.
+    #[must_use]
+    pub fn primary_column(&self) -> &str {
+        self.columns
+            .first()
+            .map_or(self.column.as_str(), String::as_str)
+    }
+
+    /// Returns `schema.table` when qualified, or `table` otherwise.
+    #[must_use]
+    pub fn qualified_table(&self) -> String {
+        format_qualified(self.schema.as_deref(), &self.table)
+    }
+}
+
+/// Cardinality of a DBML [`Ref`] relationship.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RefKind {
+    /// Many-to-one (`>`).
+    ManyToOne,
+    /// One-to-many (`<`).
+    OneToMany,
+    /// One-to-one (`-`).
+    OneToOne,
+    /// Many-to-many (`<>`).
+    ManyToMany,
+}
+
+impl RefKind {
+    /// All supported cardinalities in canonical UI order.
+    pub const ALL: &[Self] = &[
+        Self::ManyToOne,
+        Self::OneToMany,
+        Self::OneToOne,
+        Self::ManyToMany,
+    ];
+
+    /// Returns the canonical DBML operator string (`>`, `<`, `-`, `<>`).
+    #[must_use]
+    pub const fn as_dbml_op(self) -> &'static str {
+        match self {
+            Self::ManyToOne => ">",
+            Self::OneToMany => "<",
+            Self::OneToOne => "-",
+            Self::ManyToMany => "<>",
+        }
+    }
+
+    /// Parses a DBML cardinality operator string.
+    #[must_use]
+    pub fn from_dbml_op(s: &str) -> Option<Self> {
+        match s.trim() {
+            ">" => Some(Self::ManyToOne),
+            "<" => Some(Self::OneToMany),
+            "-" => Some(Self::OneToOne),
+            "<>" => Some(Self::ManyToMany),
+            _ => None,
+        }
+    }
+}

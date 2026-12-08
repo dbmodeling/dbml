@@ -21,6 +21,12 @@ pub struct Settings {
     pub last_seen_version: Option<String>,
     /// Atualização automática do app (`auto_update`); padrão ligada.
     pub auto_update: bool,
+    /// Executável do agente ACP (ex.: `claude-code-acp`, `gemini`).
+    pub acp_command: String,
+    /// Argumentos separados por espaço passados ao agente ACP.
+    pub acp_args: String,
+    /// Rótulo opcional exibido para o agente ACP configurado.
+    pub acp_label: String,
 }
 
 impl Default for Settings {
@@ -40,6 +46,9 @@ impl Default for Settings {
             onboarding_done: false,
             last_seen_version: None,
             auto_update: true,
+            acp_command: String::new(),
+            acp_args: String::new(),
+            acp_label: String::new(),
         }
     }
 }
@@ -126,6 +135,24 @@ fn parse(text: &str) -> Settings {
                 // tolerante: só "false" desliga; qualquer outro valor mantém o padrão (ligado)
                 s.auto_update = v.trim() != "false";
             }
+            Some((crate::constants::SETTING_ACP_COMMAND, v)) => {
+                let v = v.trim();
+                if v.len() <= crate::constants::ACP_MAX_SETTING_LEN {
+                    s.acp_command = v.to_string();
+                }
+            }
+            Some((crate::constants::SETTING_ACP_ARGS, v)) => {
+                let v = v.trim();
+                if v.len() <= crate::constants::ACP_MAX_SETTING_LEN {
+                    s.acp_args = v.to_string();
+                }
+            }
+            Some((crate::constants::SETTING_ACP_LABEL, v)) => {
+                let v = v.trim();
+                if v.len() <= crate::constants::ACP_MAX_SETTING_LEN {
+                    s.acp_label = v.to_string();
+                }
+            }
             _ => {}
         }
     }
@@ -148,8 +175,35 @@ fn serialize(s: &Settings) -> String {
         .map_or_else(String::new, |v| {
             format!("{}={v}\n", crate::constants::SETTING_LAST_SEEN_VERSION)
         });
+    let acp_cmd = if s.acp_command.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{}={}\n",
+            crate::constants::SETTING_ACP_COMMAND,
+            s.acp_command.trim()
+        )
+    };
+    let acp_args = if s.acp_args.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{}={}\n",
+            crate::constants::SETTING_ACP_ARGS,
+            s.acp_args.trim()
+        )
+    };
+    let acp_label = if s.acp_label.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{}={}\n",
+            crate::constants::SETTING_ACP_LABEL,
+            s.acp_label.trim()
+        )
+    };
     format!(
-        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{last_seen}",
+        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}",
         s.sidebar_w.round(),
         s.editor_w.round(),
         s.inspector_w.round(),
@@ -243,5 +297,24 @@ mod tests {
         let again = parse(&saved);
         assert!(again.onboarding_done);
         assert_eq!(again.last_seen_version.as_deref(), Some("0.2.0"));
+    }
+
+    #[test]
+    fn acp_profile_settings_roundtrip() {
+        let def = parse("");
+        assert_eq!(def.acp_command, "");
+        assert_eq!(def.acp_args, "");
+        assert_eq!(def.acp_label, "");
+
+        let saved = serialize(&Settings {
+            acp_command: "gemini".to_string(),
+            acp_args: "--experimental-acp".to_string(),
+            acp_label: "Gemini CLI".to_string(),
+            ..Settings::default()
+        });
+        let again = parse(&saved);
+        assert_eq!(again.acp_command, "gemini");
+        assert_eq!(again.acp_args, "--experimental-acp");
+        assert_eq!(again.acp_label, "Gemini CLI");
     }
 }

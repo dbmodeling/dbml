@@ -1,0 +1,221 @@
+use super::*;
+
+#[test]
+fn exposure_flags_parse_and_default_to_restricted() {
+    let cli = Cli::try_parse_from(["dbml", "run", "a.dbml"]).unwrap();
+    let cfg = cli.resolve_config().unwrap();
+    assert_eq!(cfg.exposure.allowed_hosts, Vec::<String>::new());
+    assert!(cfg.exposure.token.is_none() && !cfg.exposure.public_demo);
+
+    let cli = Cli::try_parse_from([
+        "dbml",
+        "run",
+        "a.dbml",
+        "--allowed-host",
+        "a.example.com,b.example.com",
+        "--allowed-host",
+        "c.example.com:8080",
+        "--token",
+        "0123456789abcdef",
+        "--public-demo",
+    ])
+    .unwrap();
+    let cfg = cli.resolve_config().unwrap();
+    assert_eq!(cfg.exposure.allowed_hosts.len(), 3);
+    assert_eq!(cfg.exposure.token.as_deref(), Some("0123456789abcdef"));
+    assert!(cfg.exposure.public_demo);
+}
+
+#[test]
+fn max_connections_parses_and_rejects_zero() {
+    let cli = Cli::try_parse_from(["dbml", "run", "a.dbml", "--max-connections", "500"]).unwrap();
+    assert_eq!(
+        cli.resolve_config().unwrap().exposure.max_connections,
+        Some(500)
+    );
+    let cli = Cli::try_parse_from(["dbml", "run", "a.dbml", "--max-connections", "0"]).unwrap();
+    assert!(cli.resolve_config().is_err());
+}
+
+#[test]
+fn short_or_odd_fixed_token_is_rejected() {
+    for bad in ["short", "has space 0123456789", "with?query=0123456789"] {
+        let cli = Cli::try_parse_from(["dbml", "run", "a.dbml", "--token", bad]).unwrap();
+        assert!(cli.resolve_config().is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn cli_parses_export_subcommand_with_all_dialects() {
+    for (flag, expected) in [
+        ("postgres", dbml_analysis::SqlDialect::Postgres),
+        ("mysql", dbml_analysis::SqlDialect::Mysql),
+        ("sqlite", dbml_analysis::SqlDialect::Sqlite),
+        ("sqlserver", dbml_analysis::SqlDialect::SqlServer),
+        ("mssql", dbml_analysis::SqlDialect::SqlServer),
+        ("oracle", dbml_analysis::SqlDialect::Oracle),
+    ] {
+        let cli = Cli::try_parse_from([
+            "dbml",
+            "export",
+            "schema.dbml",
+            "--format",
+            "sql",
+            "--dialect",
+            flag,
+            "-o",
+            "out.sql",
+        ])
+        .unwrap();
+        match cli.command {
+            Some(Commands::Export {
+                file,
+                format,
+                dialect,
+                output,
+                force,
+            }) => {
+                assert_eq!(file, PathBuf::from("schema.dbml"));
+                assert_eq!(format, ExportFormat::Sql);
+                assert_eq!(dialect.to_sql_dialect(), expected);
+                assert_eq!(output, Some(PathBuf::from("out.sql")));
+                assert!(!force);
+            }
+            other => panic!("expected Export command, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn cli_should_parse_import_from_url_without_file_or_dialect() {
+    let cli = Cli::try_parse_from(["dbml", "import", "--url", "app.sqlite"]).unwrap();
+    match cli.command {
+        Some(Commands::Import {
+            file, dialect, url, ..
+        }) => {
+            assert_eq!(file, None);
+            assert_eq!(dialect, None);
+            assert_eq!(url.as_deref(), Some("app.sqlite"));
+        }
+        other => panic!("expected Import command, got {other:?}"),
+    }
+    assert!(Cli::try_parse_from(["dbml", "import"]).is_err());
+    assert!(
+        Cli::try_parse_from(["dbml", "import", "a.sql", "--dialect", "pg", "--url", "x"]).is_err()
+    );
+}
+
+#[test]
+fn cli_should_parse_import_with_dialect_and_output() {
+    for (flag, expected) in [
+        ("postgres", sql_import::SqlDialect::Postgres),
+        ("pg", sql_import::SqlDialect::Postgres),
+        ("postgresql", sql_import::SqlDialect::Postgres),
+        ("mysql", sql_import::SqlDialect::Mysql),
+        ("mariadb", sql_import::SqlDialect::Mysql),
+        ("sqlite", sql_import::SqlDialect::Sqlite),
+        ("sqlite3", sql_import::SqlDialect::Sqlite),
+        ("sqlserver", sql_import::SqlDialect::SqlServer),
+        ("mssql", sql_import::SqlDialect::SqlServer),
+        ("tsql", sql_import::SqlDialect::SqlServer),
+        ("oracle", sql_import::SqlDialect::Oracle),
+        ("ora", sql_import::SqlDialect::Oracle),
+    ] {
+        let cli = Cli::try_parse_from([
+            "dbml",
+            "import",
+            "schema.sql",
+            "--dialect",
+            flag,
+            "-o",
+            "schema.dbml",
+            "--force",
+        ])
+        .unwrap();
+        match cli.command {
+            Some(Commands::Import {
+                file,
+                dialect,
+                url,
+                output,
+                force,
+                ..
+            }) => {
+                assert_eq!(file, Some(PathBuf::from("schema.sql")));
+                assert_eq!(dialect.unwrap().to_sql_dialect(), expected);
+                assert_eq!(url, None);
+                assert_eq!(output, Some(PathBuf::from("schema.dbml")));
+                assert!(force);
+            }
+            other => panic!("expected Import command, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn cli_should_require_dialect_for_import() {
+    let err = Cli::try_parse_from(["dbml", "import", "schema.sql"]);
+    assert!(err.is_err());
+}
+
+#[test]
+fn cli_parses_diff_subcommand() {
+    let cli = Cli::try_parse_from(["dbml", "diff", "a.dbml", "b.dbml"]).unwrap();
+    match cli.command {
+        Some(Commands::Diff { old, new, format }) => {
+            assert_eq!(old, PathBuf::from("a.dbml"));
+            assert_eq!(new, PathBuf::from("b.dbml"));
+            assert_eq!(format, DiffFormat::Text);
+        }
+        other => panic!("expected Diff command, got {other:?}"),
+    }
+    let cli =
+        Cli::try_parse_from(["dbml", "diff", "a.dbml", "b.dbml", "--format", "json"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Some(Commands::Diff {
+            format: DiffFormat::Json,
+            ..
+        })
+    ));
+    assert!(Cli::try_parse_from(["dbml", "diff", "a.dbml"]).is_err());
+}
+
+#[test]
+fn cli_parses_docs_subcommand() {
+    let cli = Cli::try_parse_from([
+        "dbml",
+        "docs",
+        "schema.dbml",
+        "--format",
+        "html",
+        "-o",
+        "docs/",
+    ])
+    .unwrap();
+    match cli.command {
+        Some(Commands::Docs {
+            file,
+            format,
+            output,
+            title,
+            force,
+        }) => {
+            assert_eq!(file, PathBuf::from("schema.dbml"));
+            assert_eq!(format, DocsFormat::Html);
+            assert_eq!(output, Some(PathBuf::from("docs/")));
+            assert_eq!(title, None);
+            assert!(!force);
+        }
+        other => panic!("expected Docs command, got {other:?}"),
+    }
+
+    let cli_md = Cli::try_parse_from(["dbml", "docs", "schema.dbml", "--format", "md"]).unwrap();
+    assert!(matches!(
+        cli_md.command,
+        Some(Commands::Docs {
+            format: DocsFormat::Md,
+            ..
+        })
+    ));
+}

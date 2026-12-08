@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { Dirty } from '../src/workbench';
-import { fakeTransport, frame, installDomStubs, mount } from './helpers/harness';
+import { fakeTransport, frame, installDomStubs, mount, partsOf } from './helpers/harness';
 
 beforeEach(() => {
   installDomStubs();
@@ -14,11 +14,11 @@ async function loaded() {
   const mounted = mount(transport);
   transport.update('Table users { id int }', undefined, { saved: true });
   await frame();
-  const internals = mounted.workbench as unknown as Record<string, () => void>;
+  const parts = partsOf(mounted.workbench);
   return {
     ...mounted,
-    chrome: vi.spyOn(internals, 'renderChrome'),
-    world: vi.spyOn(internals, 'renderWorld'),
+    chrome: vi.spyOn(parts.render as unknown as Record<string, () => void>, 'renderChrome'),
+    world: vi.spyOn(parts.world as unknown as Record<string, () => void>, 'renderWorld'),
     surface: mounted.root.querySelector('#surface') as HTMLElement,
     worldEl: mounted.root.querySelector('#world') as HTMLElement,
   };
@@ -59,11 +59,11 @@ describe('invalidação do render', () => {
 
   it('invalidate(Dirty.Status) reconstrói só a barra de status, sem tocar sidebar/inspector/world (#108)', async () => {
     const { workbench, world } = await loaded();
-    const internals = workbench as unknown as Record<string, () => void>;
-    const sidebar = vi.spyOn(internals, 'renderSidebar');
-    const inspector = vi.spyOn(internals, 'renderInspector');
-    const titlebar = vi.spyOn(internals, 'renderTitlebar');
-    const status = vi.spyOn(internals, 'renderStatus');
+    const parts = partsOf(workbench);
+    const sidebar = vi.spyOn(parts.sidebar as unknown as Record<string, () => void>, 'renderSidebar');
+    const inspector = vi.spyOn(parts.inspector as unknown as Record<string, () => void>, 'renderInspector');
+    const titlebar = vi.spyOn(parts.chrome as unknown as Record<string, () => void>, 'renderTitlebar');
+    const status = vi.spyOn(parts.chrome as unknown as Record<string, () => void>, 'renderStatus');
 
     workbench.invalidate(Dirty.Status);
     await frame();
