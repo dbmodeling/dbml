@@ -42,6 +42,11 @@ export class ScenePipeline {
     return this.lastAnalysis;
   }
 
+  /** Paleta canônica de cores das tabelas (`table_colors()` do núcleo Wasm). */
+  get colors(): readonly string[] {
+    return this.palette;
+  }
+
   /** Só as arestas para `positions`, sem reparse (a cada quadro do arrasto). */
   routeEdges(positions: Record<string, WorldPoint>): EdgeModel[] {
     return buildEdgeModels(this.session.route_edges(positions));

@@ -40,6 +40,7 @@ import { browserExportEnv, exportDiagramImage, type ExportEnv } from './export.j
 import { installThemeTokens, type ThemeDocument } from './theme-tokens.js';
 import { DiagramView } from './diagram-view.js';
 import { FocusMode } from './focus-mode.js';
+import { InspectorPanel } from './inspector.js';
 import { hitNode, InteractionController, type NodeMove } from './interaction-controller.js';
 import { KeyboardController } from './keyboard.js';
 import { readSidecarViewport, withPositions, withViewport } from './layout-sidecar.js';
@@ -56,6 +57,8 @@ import { unionRects } from './viewport.js';
 /** API devolvida por `acquireVsCodeApi()` (só o que o componente usa). */
 export interface VsCodeApi {
   postMessage(message: DiagramToHost): void;
+  getState?(): unknown;
+  setState?(state: unknown): void;
 }
 
 export const DIAGRAM_PHASE = {
@@ -97,6 +100,7 @@ export class DiagramApp {
   private view: DiagramView | undefined;
   private selection: SelectionController | undefined;
   private toolbar: Toolbar | undefined;
+  private inspector: InspectorPanel | undefined;
   private mounted = false;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private statusTimer: ReturnType<typeof setTimeout> | undefined;
@@ -220,7 +224,7 @@ export class DiagramApp {
       const view = this.ensureView();
       view.setScene(model, readSidecarViewport(this.layoutData));
       if (!this.mounted) {
-        this.root.replaceChildren(view.element as unknown as Node, this.toolbar!.element);
+        this.root.replaceChildren(view.element as unknown as Node, this.toolbar!.element, this.inspector!.element);
         this.mounted = true;
       }
       this.selection?.refresh();
@@ -228,6 +232,7 @@ export class DiagramApp {
       this.toolbar?.setZoom(view.viewport.zoom);
       this.publish();
       this.consumePendingReveal();
+      this.updateInspector();
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       if (this.mounted) console.error(ERROR_RENDER_PREFIX + reason);
@@ -258,6 +263,16 @@ export class DiagramApp {
     });
     this.toolbar = new Toolbar(this.root.ownerDocument, this.registry);
     this.toolbar.setPressed(ACTION_ID.SELECT_TOOL, true);
+    this.inspector = new InspectorPanel(
+      this.root.ownerDocument,
+      this.host,
+      {
+        onCommand: (command) => this.editFromInspector(command),
+        onNewTable: () => this.registry.run(ACTION_ID.NEW_TABLE),
+        onImportSql: () => this.host.postMessage({ command: DIAGRAM_COMMAND.IMPORT_SQL }),
+      },
+      () => this.view?.resize(this.measure())
+    );
     return view;
   }
 
@@ -348,6 +363,25 @@ export class DiagramApp {
       if (tables.length > 0) this.focus.reseed(tables);
       if (this.scene && this.view) this.focus.apply(this.scene, this.view.renderer);
     }
+    this.updateInspector();
+  }
+
+  private updateInspector(): void {
+    this.inspector?.render({
+      schema: this.pipeline?.analysis?.schema,
+      selection: this.toDiagramSelection(this.selection?.primary),
+      palette: this.pipeline?.colors ?? [],
+    });
+  }
+
+  private editFromInspector(command: EditCommand): void {
+    this.queue.submit({
+      command,
+      after: (patch) => {
+        if (patch.renamed_table) this.pendingReveal = { kind: NODE_KIND.TABLE, id: patch.renamed_table[1] };
+        else if (patch.renamed_enum) this.pendingReveal = { kind: NODE_KIND.ENUM, id: patch.renamed_enum[1] };
+      },
+    });
   }
 
   private selectedIds(kind: NodeKind): string[] {

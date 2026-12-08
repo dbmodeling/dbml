@@ -17,6 +17,7 @@ import {
   HEX_PAD_LEN,
   HEX_RADIX,
   OUTPUT_CHANNEL_NAME,
+  NATIVE_FLOW_COMMAND,
   NATIVE_FLOW_TEXT,
   SERIALIZED_COMMANDS,
   TEXT_CHANGE_DEBOUNCE_MS,
@@ -519,6 +520,10 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
           }
           case DIAGRAM_COMMAND.EXPORT_DATA: {
             if (message.id !== undefined) this.exportRequests.settle(message.id, message);
+            break;
+          }
+          case DIAGRAM_COMMAND.IMPORT_SQL: {
+            await vscode.commands.executeCommand(NATIVE_FLOW_COMMAND.IMPORT_SQL);
             break;
           }
           case DIAGRAM_COMMAND.READY: {

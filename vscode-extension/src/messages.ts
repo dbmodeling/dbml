@@ -28,7 +28,8 @@ export type NativeOnlyMessage = Extract<
       | typeof DIAGRAM_COMMAND.OUTLINE
       | typeof DIAGRAM_COMMAND.SELECTION_CHANGED
       | typeof DIAGRAM_COMMAND.STATUS
-      | typeof DIAGRAM_COMMAND.EXPORT_DATA;
+      | typeof DIAGRAM_COMMAND.EXPORT_DATA
+      | typeof DIAGRAM_COMMAND.IMPORT_SQL;
   }
 >;
 
@@ -191,6 +192,8 @@ export function parseDiagramMessage(raw: unknown): ParseResult {
       const body = parseExportData(raw);
       return body && typeof id === 'number' ? { ok: true, message: { command, id, ...body } } : invalid('invalid export data');
     }
+    case DIAGRAM_COMMAND.IMPORT_SQL:
+      return { ok: true, message: { command, id } };
     default:
       return parseWebviewMessage(raw);
   }

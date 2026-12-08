@@ -31,6 +31,8 @@ export const DIAGRAM_COMMAND = {
   EXPORT_FILE: 'export_file',
   /** Resposta a um `export_request` (ticket 11). */
   EXPORT_DATA: 'export_data',
+  /** Pede ao host para abrir o fluxo nativo "Importar SQL DDL" (link do estado vazio do inspector). */
+  IMPORT_SQL: 'import_sql',
 } as const;
 export type DiagramCommand = (typeof DIAGRAM_COMMAND)[keyof typeof DIAGRAM_COMMAND];
 
@@ -216,7 +218,8 @@ export type DiagramToHost =
   | ({ command: typeof DIAGRAM_COMMAND.SELECTION_CHANGED; selection: DiagramSelection | null } & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.STATUS } & DiagramStatus & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.EXPORT_FILE; filename: string; content: string; isBinary: boolean } & WithId)
-  | ({ command: typeof DIAGRAM_COMMAND.EXPORT_DATA } & ExportDataBody & WithId);
+  | ({ command: typeof DIAGRAM_COMMAND.EXPORT_DATA } & ExportDataBody & WithId)
+  | ({ command: typeof DIAGRAM_COMMAND.IMPORT_SQL } & WithId);
 
 // --- Host -> webview -------------------------------------------------------------------------
 

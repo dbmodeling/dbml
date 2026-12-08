@@ -36,11 +36,29 @@ export interface LayoutMetrics {
   corner_radius: number;
 }
 
+export interface SchemaIndexColumn {
+  kind: 'column' | 'expression';
+  value: string;
+}
+
+export interface SchemaIndex {
+  columns: SchemaIndexColumn[];
+  unique?: boolean;
+  pk?: boolean;
+  name?: string | null;
+  index_type?: string | null;
+}
+
 export interface SchemaColumn {
   name: string;
   ty: string;
   pk: boolean;
   fk?: boolean;
+  not_null?: boolean;
+  unique?: boolean;
+  default_value?: string | null;
+  check?: string | null;
+  note?: string | null;
 }
 
 export interface SchemaTable {
@@ -48,6 +66,8 @@ export interface SchemaTable {
   schema?: string | null;
   columns: SchemaColumn[];
   color?: string | null;
+  note?: string | null;
+  indexes?: SchemaIndex[];
 }
 
 export interface SchemaGroup {
@@ -68,6 +88,8 @@ export interface SchemaRef {
   from: SchemaEndpoint;
   to: SchemaEndpoint;
   kind: string;
+  on_delete?: string | null;
+  on_update?: string | null;
 }
 
 export interface SchemaEnum {
@@ -100,7 +122,10 @@ export interface TextPatch {
   new_text: string;
   updated_source?: string;
   created_table?: string;
+  created_column?: [string, string];
+  renamed_table?: [string, string];
   created_enum?: string;
+  renamed_enum?: [string, string];
   should_relayout?: boolean;
 }
 

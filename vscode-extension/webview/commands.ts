@@ -1,4 +1,5 @@
 import { EDIT_ACTION } from './constants.js';
+import type { SchemaIndex } from './scene-types.js';
 
 /**
  * Comando semântico entregue ao `apply_command` do `dbml-wasm` (serde adjacente: `action` + `payload`).
@@ -18,7 +19,102 @@ export const deleteTables = (names: readonly string[]): EditCommand => ({
   payload: { names: [...names] },
 });
 
+export const renameTable = (oldName: string, newName: string): EditCommand => ({
+  action: EDIT_ACTION.RENAME_TABLE,
+  payload: { old_name: oldName, new_name: newName },
+});
+
+export const setTableColor = (table: string, color: string | null): EditCommand => ({
+  action: EDIT_ACTION.SET_TABLE_COLOR,
+  payload: { table, color },
+});
+
+export const setTableNote = (table: string, note: string | null): EditCommand => ({
+  action: EDIT_ACTION.SET_TABLE_NOTE,
+  payload: { table, note },
+});
+
+export const addColumn = (table: string, name: string | null = null, ty: string | null = null): EditCommand => ({
+  action: EDIT_ACTION.ADD_COLUMN,
+  payload: { table, name, ty },
+});
+
+export const deleteColumn = (table: string, column: string): EditCommand => ({
+  action: EDIT_ACTION.DELETE_COLUMN,
+  payload: { table, column },
+});
+
+export const renameColumn = (table: string, oldName: string, newName: string): EditCommand => ({
+  action: EDIT_ACTION.RENAME_COLUMN,
+  payload: { table, old_name: oldName, new_name: newName },
+});
+
+export const setColumnType = (table: string, column: string, ty: string): EditCommand => ({
+  action: EDIT_ACTION.SET_COLUMN_TYPE,
+  payload: { table, column, ty },
+});
+
+export const setColumnFlag = (table: string, column: string, flag: string, value: boolean): EditCommand => ({
+  action: EDIT_ACTION.SET_COLUMN_FLAG,
+  payload: { table, column, flag, value },
+});
+
+export const setColumnDefault = (table: string, column: string, defaultValue: string | null): EditCommand => ({
+  action: EDIT_ACTION.SET_COLUMN_DEFAULT,
+  payload: { table, column, default_value: defaultValue },
+});
+
+export const setColumnCheck = (table: string, column: string, check: string | null): EditCommand => ({
+  action: EDIT_ACTION.SET_COLUMN_CHECK,
+  payload: { table, column, check },
+});
+
+export const setColumnNote = (table: string, column: string, note: string | null): EditCommand => ({
+  action: EDIT_ACTION.SET_COLUMN_NOTE,
+  payload: { table, column, note },
+});
+
+export const addIndex = (table: string, index: SchemaIndex): EditCommand => ({
+  action: EDIT_ACTION.ADD_INDEX,
+  payload: { table, index },
+});
+
+export const updateIndex = (table: string, indexIdx: number, index: SchemaIndex): EditCommand => ({
+  action: EDIT_ACTION.UPDATE_INDEX,
+  payload: { table, index_idx: indexIdx, index },
+});
+
+export const deleteIndex = (table: string, indexIdx: number): EditCommand => ({
+  action: EDIT_ACTION.DELETE_INDEX,
+  payload: { table, index_idx: indexIdx },
+});
+
 export const deleteEnum = (name: string): EditCommand => ({ action: EDIT_ACTION.DELETE_ENUM, payload: { name } });
+
+export const renameEnum = (oldName: string, newName: string): EditCommand => ({
+  action: EDIT_ACTION.RENAME_ENUM,
+  payload: { old_name: oldName, new_name: newName },
+});
+
+export const addEnumValue = (enumName: string, value: string | null = null): EditCommand => ({
+  action: EDIT_ACTION.ADD_ENUM_VALUE,
+  payload: { enum_name: enumName, value },
+});
+
+export const deleteEnumValue = (enumName: string, value: string): EditCommand => ({
+  action: EDIT_ACTION.DELETE_ENUM_VALUE,
+  payload: { enum_name: enumName, value },
+});
+
+export const renameEnumValue = (enumName: string, oldValue: string, newValue: string): EditCommand => ({
+  action: EDIT_ACTION.RENAME_ENUM_VALUE,
+  payload: { enum_name: enumName, old_value: oldValue, new_value: newValue },
+});
+
+export const reorderEnumValue = (enumName: string, value: string, up: boolean): EditCommand => ({
+  action: EDIT_ACTION.REORDER_ENUM_VALUE,
+  payload: { enum_name: enumName, value, up },
+});
 
 export interface RefEnds {
   fromTable: string;
@@ -32,9 +128,32 @@ export const deleteRef = (ends: RefEnds): EditCommand => ({
   payload: { from_table: ends.fromTable, from_col: ends.fromCol, to_table: ends.toTable, to_col: ends.toCol },
 });
 
-export const groupTables = (tables: readonly string[]): EditCommand => ({
+export const updateRef = (
+  ends: RefEnds,
+  kind: string,
+  onDelete: string | null,
+  onUpdate: string | null
+): EditCommand => ({
+  action: EDIT_ACTION.UPDATE_REF,
+  payload: {
+    from_table: ends.fromTable,
+    from_col: ends.fromCol,
+    to_table: ends.toTable,
+    to_col: ends.toCol,
+    kind,
+    on_delete: onDelete,
+    on_update: onUpdate,
+  },
+});
+
+export const groupTables = (tables: readonly string[], name: string | null = null): EditCommand => ({
   action: EDIT_ACTION.GROUP_TABLES,
-  payload: { name: null, tables: [...tables] },
+  payload: { name, tables: [...tables] },
+});
+
+export const ungroupTable = (table: string): EditCommand => ({
+  action: EDIT_ACTION.UNGROUP_TABLE,
+  payload: { table },
 });
 
 export const ungroupTables = (tables: readonly string[]): EditCommand => ({
