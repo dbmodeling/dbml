@@ -466,6 +466,8 @@ export const EDIT_ACTION = {
   SET_TABLE_COLOR: 'set_table_color',
   SET_TABLE_NOTE: 'set_table_note',
   ADD_COLUMN: 'add_column',
+  ADD_COLUMN_PRESET: 'add_column_preset',
+  CREATE_JUNCTION_TABLE: 'create_junction_table',
   DELETE_COLUMN: 'delete_column',
   RENAME_COLUMN: 'rename_column',
   SET_COLUMN_TYPE: 'set_column_type',

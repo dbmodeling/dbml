@@ -2,9 +2,11 @@ import { ELEMENT_KIND, type DiagramSelection } from '../shared/protocol.js';
 import { refElementName } from '../shared/outline.js';
 import {
   addColumn,
+  addColumnPreset,
   addEnumValue,
   addIndex,
   addRef,
+  createJunctionTable,
   deleteColumn,
   deleteEnum,
   deleteEnumValue,
@@ -32,21 +34,29 @@ import {
 import {
   COLUMN_FLAG,
   COLUMN_FLAGS,
+  COLUMN_PRESETS,
+  GROUP_NEW_VALUE,
   INDEX_TYPES,
   INPUT_TYPE,
   type InspectorText,
   INSPECTOR_ATTR as A,
   INSPECTOR_CLS as C,
   INSPECTOR_EVENT as E,
+  INSPECTOR_KEY as K,
   INSPECTOR_METRICS as M,
   INSPECTOR_ROLE as R,
   INSPECTOR_STATE_KEY as SK,
   INSPECTOR_TAG as TAG,
   INSPECTOR_TEXT,
   REF_ACTIONS,
+  REF_KIND_MANY_TO_MANY,
+  REF_KIND_SHORT,
   REF_KINDS,
 } from './inspector-constants.js';
+import { createTypeCombobox } from './inspector-combobox.js';
+import { createEl } from './inspector-dom.js';
 import { INSPECTOR_STYLESHEET } from './inspector-styles.js';
+import { isValidIdentifier, usedColumnTypes } from './inspector-types.js';
 import type {
   SceneAnalysis,
   SchemaColumn,
@@ -113,18 +123,6 @@ function clampWidth(width: number): number {
   return Math.max(M.MIN_WIDTH, Math.min(M.MAX_WIDTH, Math.round(width)));
 }
 
-function createEl<K extends keyof HTMLElementTagNameMap>(
-  doc: Document,
-  tag: K,
-  cls?: string,
-  text?: string
-): HTMLElementTagNameMap[K] {
-  const el = doc.createElement(tag);
-  if (cls) el.setAttribute('class', cls);
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
 /**
  * Corpo reutilizável do inspector (Properties): usado no painel embutido (fase 1) e
  * como entrada própria na Secondary Sidebar (fase 2, ticket 13).
@@ -133,8 +131,15 @@ export class InspectorView {
   readonly element: HTMLElement;
   private selectedColumnName: string | undefined;
   private lastSelectionKey = '';
+  private lastDraftSelection = '';
   private lastInput: InspectorInput | undefined;
   private fieldSeq = 0;
+  /** Esquema da última renderização (enums, tipos usados e relações para os campos). */
+  private schema: SceneAnalysis['schema'] | undefined;
+  /** "Adicionar coluna" foi clicado: a próxima renderização seleciona a coluna nova. */
+  private awaitingNewColumn: string[] | undefined;
+  /** Relação N:N cujo nome da tabela associativa está sendo digitado (formulário inline, sem modal). */
+  private junctionDraftKey: string | undefined;
 
   constructor(
     private readonly doc: Document,
@@ -152,10 +157,16 @@ export class InspectorView {
     const key = input.selection ? `${input.selection.kind}:${input.selection.name}` : '';
     if (key !== this.lastSelectionKey) {
       this.selectedColumnName = undefined;
+      this.awaitingNewColumn = undefined;
       this.lastSelectionKey = key;
     }
 
     const { schema, selection, palette } = input;
+    this.schema = schema;
+    if (key !== this.lastDraftSelection) {
+      this.junctionDraftKey = undefined;
+      this.lastDraftSelection = key;
+    }
     if (!schema || !selection) {
       this.renderEmpty();
       return;
@@ -216,20 +227,21 @@ export class InspectorView {
 
     const tableSection = createEl(this.doc, TAG.SECTION, C.SECTION);
     tableSection.append(
-      this.entityHeader(C.ICON_TABLE, 'table-name', this.t.TABLE_NAME_LABEL, table.name, this.t.TABLE_KIND, (next) => {
-        const trimmed = next.trim();
-        if (trimmed && trimmed !== table.name) this.callbacks.onCommand(renameTable(tableName, trimmed));
-      })
+      this.entityHeader(C.ICON_TABLE, 'table-name', this.t.TABLE_NAME_LABEL, table.name, this.t.TABLE_KIND, (next) =>
+        this.callbacks.onCommand(renameTable(tableName, next))
+      )
     );
 
     const groupOptions = [
       { value: '', label: this.t.TABLE_GROUP_NONE },
       ...schema.groups.map((g) => ({ value: g.name, label: g.name })),
+      ...(currentGroup ? [] : [{ value: GROUP_NEW_VALUE, label: this.t.GROUP_NEW }]),
     ];
     tableSection.append(
       this.selectField('table-group', this.t.TABLE_GROUP_LABEL, this.t.TABLE_GROUP_DESC, currentGroup, groupOptions, (next) => {
         if (next === currentGroup) return;
-        if (!next) this.callbacks.onCommand(ungroupTable(tableName));
+        if (next === GROUP_NEW_VALUE) this.callbacks.onCommand(groupTables([tableName], null));
+        else if (!next) this.callbacks.onCommand(ungroupTable(tableName));
         else this.callbacks.onCommand(groupTables([tableName], next));
       })
     );
@@ -245,6 +257,7 @@ export class InspectorView {
 
     const columnsSection = this.renderColumnsSection(tableName, table.columns);
     const indexesSection = this.renderIndexesSection(tableName, table.indexes ?? [], table.columns);
+    const relationsSection = this.renderRelationsSection(tableName, schema.refs ?? []);
 
     const actionsSection = createEl(this.doc, TAG.SECTION, C.SECTION);
     const otherTables = schema.tables.map((t) => qualified(t)).filter((n) => n !== tableName);
@@ -268,7 +281,7 @@ export class InspectorView {
     delTableBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteTables([tableName])));
     actionsSection.append(delTableBtn);
 
-    this.element.replaceChildren(tableSection, columnsSection, indexesSection, actionsSection);
+    this.element.replaceChildren(tableSection, columnsSection, indexesSection, relationsSection, actionsSection);
   }
 
   private colorField(tableName: string, current: string | null, palette: readonly string[]): HTMLElement {
@@ -307,6 +320,12 @@ export class InspectorView {
 
     const list = createEl(this.doc, TAG.DIV, C.LIST);
     list.setAttribute(A.ROLE, R.LIST);
+    if (this.awaitingNewColumn) {
+      const before = this.awaitingNewColumn;
+      this.awaitingNewColumn = undefined;
+      const added = columns.filter((c) => !before.includes(c.name));
+      if (added.length > 0) this.selectedColumnName = added[added.length - 1].name;
+    }
     if (!this.selectedColumnName || !columns.some((c) => c.name === this.selectedColumnName)) {
       this.selectedColumnName = columns[0]?.name;
     }
@@ -323,13 +342,18 @@ export class InspectorView {
       selectBtn.setAttribute(A.DATA_ACTION, 'select-column');
       selectBtn.setAttribute(A.DATA_ITEM, col.name);
       selectBtn.setAttribute(A.ARIA_PRESSED, String(active));
-      const pk = createEl(this.doc, TAG.SPAN, col.pk ? `${C.COLUMN_PK} ${C.CODICON} ${C.ICON_KEY}` : C.COLUMN_PK);
-      if (col.pk) pk.setAttribute(A.ARIA_LABEL, this.t.COLUMN_PK_LABEL);
-      selectBtn.append(
-        pk,
-        createEl(this.doc, TAG.SPAN, C.COLUMN_NAME, col.name),
-        createEl(this.doc, TAG.SPAN, C.COLUMN_TYPE, col.ty)
+      const fk = !col.pk && this.fkRefs(tableName, col).length > 0;
+      const pk = createEl(
+        this.doc,
+        TAG.SPAN,
+        col.pk ? `${C.COLUMN_PK} ${C.CODICON} ${C.ICON_KEY}` : fk ? `${C.COLUMN_PK} ${C.CODICON} ${C.ICON_LINK}` : C.COLUMN_PK
       );
+      if (col.pk) pk.setAttribute(A.ARIA_LABEL, this.t.COLUMN_PK_LABEL);
+      else if (fk) pk.setAttribute(A.ARIA_LABEL, this.t.COLUMN_FK_LABEL);
+      const marks = [col.not_null ? 'NN' : '', col.unique ? 'UQ' : ''].filter(Boolean).join(' ');
+      selectBtn.append(pk, createEl(this.doc, TAG.SPAN, C.COLUMN_NAME, col.name));
+      if (marks) selectBtn.append(createEl(this.doc, TAG.SPAN, C.COLUMN_MARKS, marks));
+      selectBtn.append(createEl(this.doc, TAG.SPAN, C.COLUMN_TYPE, col.ty));
       selectBtn.addEventListener(E.CLICK, () => {
         this.selectedColumnName = col.name;
         if (this.lastInput) this.render(this.lastInput);
@@ -350,8 +374,25 @@ export class InspectorView {
     const addBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_PRIMARY, this.t.ADD_COLUMN);
     addBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
     addBtn.setAttribute(A.DATA_ACTION, 'add-column');
-    addBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(addColumn(tableName)));
+    addBtn.addEventListener(E.CLICK, () => {
+      this.awaitingNewColumn = columns.map((c) => c.name);
+      this.callbacks.onCommand(addColumn(tableName));
+    });
     section.append(addBtn);
+
+    const presets = createEl(this.doc, TAG.DIV, C.CHIPS);
+    presets.setAttribute(A.ROLE, R.GROUP);
+    presets.setAttribute(A.ARIA_LABEL, this.t.COLUMN_PRESETS_LABEL);
+    for (const preset of COLUMN_PRESETS) {
+      const chip = createEl(this.doc, TAG.BUTTON, C.CHIP, `+ ${preset.label}`);
+      chip.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
+      chip.setAttribute(A.ARIA_LABEL, `${this.t.COLUMN_PRESET_ARIA}: ${preset.label}`);
+      chip.setAttribute(A.DATA_ACTION, 'add-preset');
+      chip.setAttribute(A.DATA_ITEM, preset.id);
+      chip.addEventListener(E.CLICK, () => this.callbacks.onCommand(addColumnPreset(tableName, preset.id)));
+      presets.append(chip);
+    }
+    section.append(presets);
 
     const selected = columns.find((c) => c.name === this.selectedColumnName);
     if (selected) section.append(this.renderColumnForm(tableName, selected));
@@ -363,28 +404,29 @@ export class InspectorView {
     form.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, this.t.COLUMN_SECTION));
 
     form.append(
-      this.textField('column-name', this.t.COLUMN_NAME_LABEL, undefined, col.name, (next) => {
-        const trimmed = next.trim();
-        if (trimmed && trimmed !== col.name) {
-          this.selectedColumnName = trimmed;
-          this.callbacks.onCommand(renameColumn(tableName, col.name, trimmed));
-        }
-      })
+      this.textField(
+        'column-name',
+        this.t.COLUMN_NAME_LABEL,
+        undefined,
+        col.name,
+        (next) => {
+          this.selectedColumnName = next;
+          this.callbacks.onCommand(renameColumn(tableName, col.name, next));
+        },
+        undefined,
+        true
+      )
     );
 
-    form.append(
-      this.textField('column-type', this.t.COLUMN_TYPE_LABEL, this.t.COLUMN_TYPE_DESC, col.ty, (next) => {
-        const trimmed = next.trim();
-        if (trimmed && trimmed !== col.ty) this.callbacks.onCommand(setColumnType(tableName, col.name, trimmed));
-      })
-    );
+    form.append(this.typeField(tableName, col));
 
+    const fkRefs = this.fkRefs(tableName, col);
     const flagsField = createEl(this.doc, TAG.DIV, C.FIELD);
     flagsField.append(createEl(this.doc, TAG.SPAN, C.LABEL, this.t.COLUMN_FLAGS_LABEL));
     const flagsRow = createEl(this.doc, TAG.DIV, C.FLAGS);
     const flagValues: Record<string, boolean> = {
       [COLUMN_FLAG.PK]: Boolean(col.pk),
-      [COLUMN_FLAG.FK]: Boolean(col.fk),
+      [COLUMN_FLAG.FK]: Boolean(col.fk) || fkRefs.length > 0,
       [COLUMN_FLAG.NOT_NULL]: Boolean(col.not_null),
       [COLUMN_FLAG.UNIQUE]: Boolean(col.unique),
     };
@@ -396,13 +438,24 @@ export class InspectorView {
       input.setAttribute(A.DATA_FIELD, `column-flag-${flag.id}`);
       input.checked = flagValues[flag.id];
       input.addEventListener(E.CHANGE, () => {
+        // Desligar a FK exclui a relação (e a coluna FK vinculada), como no Desktop.
+        if (flag.id === COLUMN_FLAG.FK && !input.checked && fkRefs.length > 0) {
+          this.callbacks.onCommand(deleteRef(this.refEnds(fkRefs[0])));
+          return;
+        }
         this.callbacks.onCommand(setColumnFlag(tableName, col.name, flag.id, input.checked));
       });
       label.append(input, createEl(this.doc, TAG.SPAN, undefined, flag.label));
       flagsRow.append(label);
     }
     flagsField.append(flagsRow);
+    if (fkRefs.length > 0) flagsField.append(createEl(this.doc, TAG.SPAN, C.HINT, this.t.COLUMN_FK_HINT));
     form.append(flagsField);
+
+    if (fkRefs.length > 0) {
+      const target = this.refEnds(fkRefs[0]);
+      form.append(this.readonlyField('column-references', this.t.COLUMN_REFERENCES_LABEL, `${target.toTable}.${target.toCol}`));
+    }
 
     form.append(
       this.textField(
@@ -457,6 +510,7 @@ export class InspectorView {
     });
     header.append(addBtn);
     section.append(header);
+    if (indexes.length === 0) section.append(createEl(this.doc, TAG.SPAN, C.DESC, this.t.INDEXES_EMPTY));
 
     indexes.forEach((idx, i) => {
       const box = createEl(this.doc, TAG.DIV, C.SUBFORM);
@@ -483,6 +537,30 @@ export class InspectorView {
       delBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteIndex(tableName, i)));
       topRow.append(delBtn);
       box.append(topRow);
+
+      const chipsField = createEl(this.doc, TAG.DIV, C.FIELD);
+      chipsField.append(createEl(this.doc, TAG.SPAN, C.LABEL, this.t.INDEX_CHIPS_LABEL));
+      const chips = createEl(this.doc, TAG.DIV, C.CHIPS);
+      chips.setAttribute(A.ROLE, R.GROUP);
+      chips.setAttribute(A.ARIA_LABEL, this.t.INDEX_CHIPS_LABEL);
+      for (const col of columns) {
+        const on = idx.columns.some((ic) => ic.kind === 'column' && ic.value === col.name);
+        const chip = createEl(this.doc, TAG.BUTTON, on ? `${C.CHIP} ${C.CHIP_ON}` : C.CHIP, col.name);
+        chip.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
+        chip.setAttribute(A.ARIA_PRESSED, String(on));
+        chip.setAttribute(A.DATA_ACTION, 'index-toggle-column');
+        chip.setAttribute(A.DATA_ITEM, col.name);
+        chip.addEventListener(E.CLICK, () => {
+          const next = on
+            ? idx.columns.filter((ic) => !(ic.kind === 'column' && ic.value === col.name))
+            : [...idx.columns, { kind: 'column' as const, value: col.name }];
+          // um índice sem colunas não existe: a última coluna fica
+          if (next.length > 0) emit({ columns: next });
+        });
+        chips.append(chip);
+      }
+      chipsField.append(chips);
+      box.append(chipsField);
 
       box.append(
         this.textField(`index-columns-${i}`, this.t.INDEX_COLUMNS_LABEL, this.t.INDEX_COLUMNS_DESC, formatIndexColumns(idx.columns), (next) => {
@@ -535,10 +613,15 @@ export class InspectorView {
     const enumSection = createEl(this.doc, TAG.SECTION, C.SECTION);
     enumSection.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, this.t.ENUM_SECTION));
     enumSection.append(
-      this.textField('enum-name', this.t.ENUM_NAME_LABEL, undefined, en.name, (next) => {
-        const trimmed = next.trim();
-        if (trimmed && trimmed !== en.name) this.callbacks.onCommand(renameEnum(enumName, trimmed));
-      })
+      this.textField(
+        'enum-name',
+        this.t.ENUM_NAME_LABEL,
+        undefined,
+        en.name,
+        (next) => this.callbacks.onCommand(renameEnum(enumName, next)),
+        undefined,
+        true
+      )
     );
 
     const valuesSection = createEl(this.doc, TAG.SECTION, C.SECTION);
@@ -559,10 +642,9 @@ export class InspectorView {
       input.setAttribute(A.ARIA_LABEL, `${this.t.ENUM_VALUES_SECTION} ${val.name}`);
       input.setAttribute(A.DATA_FIELD, `enum-value-${idx}`);
       input.value = val.name;
-      input.addEventListener(E.CHANGE, () => {
-        const trimmed = input.value.trim();
-        if (trimmed && trimmed !== val.name) this.callbacks.onCommand(renameEnumValue(enumName, val.name, trimmed));
-      });
+      input.addEventListener(E.CHANGE, () =>
+        this.commitName(input, row, val.name, (next) => this.callbacks.onCommand(renameEnumValue(enumName, val.name, next)))
+      );
 
       const upBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, this.t.UP_GLYPH);
       upBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
@@ -596,7 +678,18 @@ export class InspectorView {
     delEnumBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteEnum(enumName)));
     valuesSection.append(delEnumBtn);
 
-    this.element.replaceChildren(enumSection, valuesSection);
+    const usedBy = createEl(this.doc, TAG.SECTION, C.SECTION);
+    const usedHeader = createEl(this.doc, TAG.DIV, C.SECTION_HEADER);
+    usedHeader.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, this.t.ENUM_REFERENCED_BY));
+    const usages = (this.schema?.tables ?? []).flatMap((t) =>
+      t.columns.filter((c) => c.ty === en.name || c.ty === enumName || c.ty.endsWith(`.${en.name}`)).map((c) => `${qualified(t)}.${c.name}`)
+    );
+    usedHeader.append(createEl(this.doc, TAG.SPAN, C.COUNT, String(usages.length)));
+    usedBy.append(usedHeader);
+    if (usages.length === 0) usedBy.append(createEl(this.doc, TAG.SPAN, C.DESC, this.t.ENUM_NOT_REFERENCED));
+    for (const usage of usages) usedBy.append(createEl(this.doc, TAG.DIV, C.MULTI_ROW, usage));
+
+    this.element.replaceChildren(enumSection, valuesSection, usedBy);
   }
 
   // --- Ref -------------------------------------------------------------------------------------
@@ -634,6 +727,8 @@ export class InspectorView {
       })
     );
 
+    if (currentKind === REF_KIND_MANY_TO_MANY) section.append(this.junctionBlock(ends));
+
     const delRefBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, this.t.DELETE_REF);
     delRefBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
     delRefBtn.setAttribute(A.DATA_ACTION, 'delete-ref');
@@ -659,7 +754,7 @@ export class InspectorView {
     input.setAttribute(A.ARIA_LABEL, labelText);
     input.setAttribute(A.DATA_FIELD, fieldKey);
     input.value = name;
-    input.addEventListener(E.CHANGE, () => onRename(input.value));
+    input.addEventListener(E.CHANGE, () => this.commitName(input, header, name, onRename));
     header.append(input, createEl(this.doc, TAG.SPAN, C.ENTITY_KIND, kindText));
     return header;
   }
@@ -672,7 +767,8 @@ export class InspectorView {
     desc: string | undefined,
     value: string,
     onCommit: (next: string) => void,
-    placeholder?: string
+    placeholder?: string,
+    identifier = false
   ): HTMLElement {
     const id = this.nextId(fieldKey);
     const wrap = createEl(this.doc, TAG.DIV, C.FIELD);
@@ -687,9 +783,200 @@ export class InspectorView {
     input.setAttribute(A.DATA_FIELD, fieldKey);
     if (placeholder) input.setAttribute(A.PLACEHOLDER, placeholder);
     input.value = value;
-    input.addEventListener(E.CHANGE, () => onCommit(input.value));
+    input.addEventListener(E.CHANGE, () => (identifier ? this.commitName(input, wrap, value, onCommit) : onCommit(input.value)));
     wrap.append(input);
     return wrap;
+  }
+
+  /** Campo somente leitura (ex.: destino de uma FK). */
+  private readonlyField(fieldKey: string, labelText: string, value: string): HTMLElement {
+    const id = this.nextId(fieldKey);
+    const wrap = createEl(this.doc, TAG.DIV, C.FIELD);
+    const label = createEl(this.doc, TAG.LABEL, C.LABEL, labelText);
+    label.setAttribute(A.FOR, id);
+    const input = createEl(this.doc, TAG.INPUT, C.INPUT);
+    input.setAttribute(A.ID, id);
+    input.setAttribute(A.TYPE, INPUT_TYPE.TEXT);
+    input.setAttribute(A.DATA_FIELD, fieldKey);
+    input.setAttribute(A.READONLY, '');
+    input.value = value;
+    wrap.append(label, input);
+    return wrap;
+  }
+
+  private readonly errors = new WeakMap<object, HTMLElement>();
+
+  /**
+   * Confirma um campo de nome: só letras, números e `_` (como o Desktop). Nome inválido volta ao valor
+   * atual e mostra o erro no próprio campo (sem toast nem modal); vazio ou igual ao atual não faz nada.
+   */
+  private commitName(input: HTMLInputElement, host: HTMLElement, current: string, apply: (next: string) => void): void {
+    const previous = this.errors.get(input);
+    previous?.remove();
+    this.errors.delete(input);
+    input.removeAttribute(A.ARIA_INVALID);
+    input.removeAttribute(A.ARIA_DESCRIBEDBY);
+
+    const next = input.value.trim();
+    if (!next || next === current) {
+      input.value = current;
+      return;
+    }
+    if (!isValidIdentifier(next)) {
+      input.value = current;
+      const id = this.nextId('error');
+      const error = createEl(this.doc, TAG.DIV, C.ERROR, this.t.INVALID_NAME);
+      error.setAttribute(A.ID, id);
+      error.setAttribute(A.ROLE, R.ALERT);
+      input.setAttribute(A.ARIA_INVALID, String(true));
+      input.setAttribute(A.ARIA_DESCRIBEDBY, id);
+      host.append(error);
+      this.errors.set(input, error);
+      return;
+    }
+    apply(next);
+  }
+
+  /** Campo Tipo: combobox com busca de tipos SQL, enums do esquema e tipos já usados. */
+  private typeField(tableName: string, col: SchemaColumn): HTMLElement {
+    const id = this.nextId('column-type');
+    const wrap = createEl(this.doc, TAG.DIV, C.FIELD);
+    const label = createEl(this.doc, TAG.LABEL, C.LABEL, this.t.COLUMN_TYPE_LABEL);
+    label.setAttribute(A.FOR, id);
+    wrap.append(label, createEl(this.doc, TAG.SPAN, C.DESC, this.t.COLUMN_TYPE_DESC));
+    wrap.append(
+      createTypeCombobox({
+        doc: this.doc,
+        inputId: id,
+        fieldKey: 'column-type',
+        value: col.ty,
+        text: this.t,
+        enums: (this.schema?.enums ?? []).map((e) => qualified(e)),
+        used: usedColumnTypes(this.schema?.tables ?? []),
+        onCommit: (ty) => this.callbacks.onCommand(setColumnType(tableName, col.name, ty)),
+      })
+    );
+    return wrap;
+  }
+
+  private endpointTable(end: SchemaRef['from']): string {
+    return qualified({ name: end.table, schema: end.schema });
+  }
+
+  private refEnds(ref: SchemaRef): { fromTable: string; fromCol: string; toTable: string; toCol: string } {
+    return {
+      fromTable: this.endpointTable(ref.from),
+      fromCol: primaryCol(ref.from),
+      toTable: this.endpointTable(ref.to),
+      toCol: primaryCol(ref.to),
+    };
+  }
+
+  /** Relações que saem desta coluna (a coluna é a FK). */
+  private fkRefs(tableName: string, col: SchemaColumn): SchemaRef[] {
+    return (this.schema?.refs ?? []).filter((r) => this.endpointTable(r.from) === tableName && endpointCols(r.from).includes(col.name));
+  }
+
+  private renderRelationsSection(tableName: string, refs: readonly SchemaRef[]): HTMLElement {
+    const section = createEl(this.doc, TAG.SECTION, C.SECTION);
+    const mine = refs.filter((r) => this.endpointTable(r.from) === tableName || this.endpointTable(r.to) === tableName);
+    const header = createEl(this.doc, TAG.DIV, C.SECTION_HEADER);
+    header.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, this.t.RELATIONS_SECTION));
+    header.append(createEl(this.doc, TAG.SPAN, C.COUNT, String(mine.length)));
+    section.append(header);
+    if (mine.length === 0) section.append(createEl(this.doc, TAG.SPAN, C.DESC, this.t.RELATIONS_EMPTY));
+
+    for (const ref of mine) {
+      const ends = this.refEnds(ref);
+      const outgoing = ends.fromTable === tableName;
+      const row = createEl(this.doc, TAG.DIV, C.RELATION_ROW);
+      row.setAttribute(A.ROLE, R.LISTITEM);
+      const arrow = createEl(this.doc, TAG.SPAN, `${C.CODICON} ${outgoing ? C.ICON_ARROW_OUT : C.ICON_ARROW_IN}`);
+      arrow.setAttribute(A.ARIA_LABEL, outgoing ? this.t.RELATION_OUT : this.t.RELATION_IN);
+      const text = outgoing
+        ? `${ends.fromCol} → ${ends.toTable}.${ends.toCol}`
+        : `${ends.toCol} ← ${ends.fromTable}.${ends.fromCol}`;
+      const del = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, this.t.REMOVE_GLYPH);
+      del.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
+      del.setAttribute(A.ARIA_LABEL, `${this.t.DELETE_REF_AND_FK}: ${text}`);
+      del.setAttribute(A.DATA_ACTION, 'delete-relation');
+      del.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteRef(ends)));
+      row.append(
+        arrow,
+        createEl(this.doc, TAG.SPAN, C.RELATION_TEXT, text),
+        createEl(this.doc, TAG.SPAN, C.RELATION_KIND, REF_KIND_SHORT[ref.kind] ?? ref.kind),
+        del
+      );
+      section.append(row);
+    }
+    return section;
+  }
+
+  /** Tabela associativa de uma relação N:N: botão, nome opcional inline (sem modal) e confirmação. */
+  private junctionBlock(ends: { fromTable: string; toTable: string }): HTMLElement {
+    const key = `${ends.fromTable}|${ends.toTable}`;
+    const block = createEl(this.doc, TAG.DIV, C.FIELD);
+    block.append(createEl(this.doc, TAG.SPAN, C.LABEL, this.t.JUNCTION_SECTION));
+    const button = (label: string, action: string, cls: string, onClick: () => void): HTMLElement => {
+      const b = createEl(this.doc, TAG.BUTTON, cls, label);
+      b.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
+      b.setAttribute(A.DATA_ACTION, action);
+      b.addEventListener(E.CLICK, onClick);
+      return b;
+    };
+    const redraw = (): void => {
+      if (this.lastInput) this.render(this.lastInput);
+    };
+
+    if (this.junctionDraftKey !== key) {
+      block.append(
+        button(this.t.JUNCTION_CREATE, 'junction-start', C.BUTTON_SECONDARY, () => {
+          this.junctionDraftKey = key;
+          redraw();
+        })
+      );
+      return block;
+    }
+
+    const id = this.nextId('junction-name');
+    const label = createEl(this.doc, TAG.LABEL, C.DESC, this.t.JUNCTION_NAME_LABEL);
+    label.setAttribute(A.FOR, id);
+    const input = createEl(this.doc, TAG.INPUT, C.INPUT);
+    input.setAttribute(A.ID, id);
+    input.setAttribute(A.TYPE, INPUT_TYPE.TEXT);
+    input.setAttribute(A.DATA_FIELD, 'junction-name');
+    input.setAttribute(A.PLACEHOLDER, this.t.JUNCTION_NAME_PLACEHOLDER);
+    input.value = '';
+    const confirm = (): void => {
+      const raw = input.value.trim();
+      // nome opcional, com `schema.tabela`: cada trecho segue a regra de identificador
+      if (raw && !raw.split('.').every(isValidIdentifier)) {
+        this.commitName(input, block, '', () => undefined);
+        return;
+      }
+      this.junctionDraftKey = undefined;
+      this.callbacks.onCommand(createJunctionTable(ends.fromTable, ends.toTable, raw || null));
+    };
+    input.addEventListener(E.KEY_DOWN, (ev: KeyboardEvent) => {
+      if (ev.key === K.ENTER) {
+        ev.preventDefault();
+        confirm();
+      } else if (ev.key === K.ESCAPE) {
+        ev.preventDefault();
+        this.junctionDraftKey = undefined;
+        redraw();
+      }
+    });
+    const row = createEl(this.doc, TAG.DIV, C.INLINE_ROW);
+    row.append(
+      button(this.t.JUNCTION_CONFIRM, 'junction-confirm', C.BUTTON_PRIMARY, confirm),
+      button(this.t.JUNCTION_CANCEL, 'junction-cancel', C.BUTTON_SECONDARY, () => {
+        this.junctionDraftKey = undefined;
+        redraw();
+      })
+    );
+    block.append(label, input, row);
+    return block;
   }
 
   private textareaField(

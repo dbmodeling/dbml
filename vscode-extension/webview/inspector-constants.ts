@@ -26,6 +26,16 @@ export const INSPECTOR_METRICS = {
   FONT_SM: 11,
   TEXTAREA_ROWS: 3,
   Z_INDEX: 3,
+  /** Máximo de sugestões no combobox de Tipo. */
+  TYPE_OPTIONS_MAX: 40,
+  /** Altura máxima da lista de sugestões (px) antes de rolar. */
+  LISTBOX_MAX_H: 208,
+  LISTBOX_Z_INDEX: 5,
+  LISTBOX_OFFSET: 2,
+  OPTION_PAD_Y: 3,
+  CHIP_PAD_Y: 1,
+  CHIP_PAD_X: 6,
+  CHIP_RADIUS: 10,
 } as const;
 
 export const INSPECTOR_CLS = {
@@ -77,6 +87,27 @@ export const INSPECTOR_CLS = {
   CODICON: 'codicon',
   ICON_TABLE: 'codicon-table',
   ICON_KEY: 'codicon-key',
+  ICON_LINK: 'codicon-link',
+  ICON_ARROW_OUT: 'codicon-arrow-up',
+  ICON_ARROW_IN: 'codicon-arrow-down',
+  COMBOBOX: 'dbm-inspector-combobox',
+  LISTBOX: 'dbm-inspector-listbox',
+  OPTION: 'dbm-inspector-option',
+  OPTION_ACTIVE: 'is-active',
+  OPTION_VALUE: 'dbm-inspector-option-value',
+  OPTION_DESC: 'dbm-inspector-option-desc',
+  OPTION_EMPTY: 'dbm-inspector-option-empty',
+  CHIPS: 'dbm-inspector-chips',
+  CHIP: 'dbm-inspector-chip',
+  CHIP_ON: 'is-on',
+  ERROR: 'dbm-inspector-error',
+  HINT: 'dbm-inspector-hint',
+  INVALID: 'is-invalid',
+  COLUMN_MARKS: 'dbm-inspector-column-marks',
+  RELATION_ROW: 'dbm-inspector-relation-row',
+  RELATION_TEXT: 'dbm-inspector-relation-text',
+  RELATION_KIND: 'dbm-inspector-relation-kind',
+  MULTI_ROW: 'dbm-inspector-multi-row',
 } as const;
 
 export const INSPECTOR_ATTR = {
@@ -94,6 +125,16 @@ export const INSPECTOR_ATTR = {
   DATA_ITEM: 'data-item',
   DATA_ACTION: 'data-action',
   DATA_COLOR: 'data-color',
+  DATA_VALUE: 'data-value',
+  ARIA_CONTROLS: 'aria-controls',
+  ARIA_ACTIVEDESCENDANT: 'aria-activedescendant',
+  ARIA_AUTOCOMPLETE: 'aria-autocomplete',
+  ARIA_SELECTED: 'aria-selected',
+  ARIA_INVALID: 'aria-invalid',
+  ARIA_DESCRIBEDBY: 'aria-describedby',
+  AUTOCOMPLETE: 'autocomplete',
+  HIDDEN: 'hidden',
+  READONLY: 'readonly',
 } as const;
 
 export const INSPECTOR_ROLE = {
@@ -102,6 +143,11 @@ export const INSPECTOR_ROLE = {
   SEPARATOR: 'separator',
   LIST: 'list',
   LISTITEM: 'listitem',
+  COMBOBOX: 'combobox',
+  LISTBOX: 'listbox',
+  OPTION: 'option',
+  ALERT: 'alert',
+  GROUP: 'group',
 } as const;
 
 export const INSPECTOR_TAG = {
@@ -135,6 +181,27 @@ export const INSPECTOR_EVENT = {
   POINTER_DOWN: 'pointerdown',
   POINTER_MOVE: 'pointermove',
   POINTER_UP: 'pointerup',
+  INPUT: 'input',
+  FOCUS: 'focus',
+  BLUR: 'blur',
+  MOUSE_DOWN: 'mousedown',
+} as const;
+
+/** Teclas tratadas pelos campos do Properties (`KeyboardEvent.key`). */
+export const INSPECTOR_KEY = {
+  ARROW_DOWN: 'ArrowDown',
+  ARROW_UP: 'ArrowUp',
+  ENTER: 'Enter',
+  ESCAPE: 'Escape',
+  HOME: 'Home',
+  END: 'End',
+} as const;
+
+/** Valores de atributos fixos do combobox. */
+export const COMBOBOX_ATTR = {
+  AUTOCOMPLETE_LIST: 'list',
+  AUTOCOMPLETE_OFF: 'off',
+  OPTION_ID_PREFIX: 'opt',
 } as const;
 
 export const COLUMN_FLAG = {
@@ -175,6 +242,58 @@ export const INDEX_TYPES: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'gist', label: 'gist' },
 ];
 
+/** Origem de uma sugestão do combobox de Tipo. */
+export const TYPE_OPTION_KIND = {
+  SQL: 'sql',
+  ENUM: 'enum',
+  USED: 'used',
+} as const;
+export type TypeOptionKind = (typeof TYPE_OPTION_KIND)[keyof typeof TYPE_OPTION_KIND];
+
+/** Tipos SQL comuns sugeridos no Tipo (mesma lista do Desktop); `descKey` aponta para o texto localizado. */
+export const SQL_TYPES: ReadonlyArray<{ value: string; descKey: keyof typeof INSPECTOR_TEXT }> = [
+  { value: 'int', descKey: 'TYPE_DESC_INT' },
+  { value: 'bigint', descKey: 'TYPE_DESC_BIGINT' },
+  { value: 'smallint', descKey: 'TYPE_DESC_SMALLINT' },
+  { value: 'serial', descKey: 'TYPE_DESC_SERIAL' },
+  { value: 'varchar(255)', descKey: 'TYPE_DESC_VARCHAR' },
+  { value: 'text', descKey: 'TYPE_DESC_TEXT' },
+  { value: 'boolean', descKey: 'TYPE_DESC_BOOLEAN' },
+  { value: 'uuid', descKey: 'TYPE_DESC_UUID' },
+  { value: 'timestamp', descKey: 'TYPE_DESC_TIMESTAMP' },
+  { value: 'timestamptz', descKey: 'TYPE_DESC_TIMESTAMPTZ' },
+  { value: 'date', descKey: 'TYPE_DESC_DATE' },
+  { value: 'time', descKey: 'TYPE_DESC_TIME' },
+  { value: 'decimal(10,2)', descKey: 'TYPE_DESC_DECIMAL' },
+  { value: 'float', descKey: 'TYPE_DESC_FLOAT' },
+  { value: 'double', descKey: 'TYPE_DESC_DOUBLE' },
+  { value: 'json', descKey: 'TYPE_DESC_JSON' },
+  { value: 'jsonb', descKey: 'TYPE_DESC_JSONB' },
+  { value: 'bytea', descKey: 'TYPE_DESC_BYTEA' },
+];
+
+/** Predefinições de colunas do núcleo (`add_column_preset`); os rótulos são nomes próprios, iguais ao Desktop. */
+export const COLUMN_PRESETS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'uuid_pk', label: 'UUID PK' },
+  { id: 'bigint_pk', label: 'BigInt PK' },
+  { id: 'timestamps', label: 'Timestamps' },
+  { id: 'soft_delete', label: 'Soft Delete' },
+];
+
+/** Cardinalidade abreviada (`RefKind` do núcleo) para as linhas de relação. */
+export const REF_KIND_SHORT: Readonly<Record<string, string>> = {
+  ManyToOne: 'N:1',
+  OneToMany: '1:N',
+  OneToOne: '1:1',
+  ManyToMany: 'N:N',
+};
+
+/** `RefKind` que permite criar tabela associativa. */
+export const REF_KIND_MANY_TO_MANY = 'ManyToMany';
+
+/** Valor da opção "novo grupo" no select de Grupo (o núcleo escolhe o nome). */
+export const GROUP_NEW_VALUE = '__new_group__';
+
 export const INSPECTOR_TEXT = {
   PANEL_TITLE: 'Propriedades',
   TOGGLE_COLLAPSE: 'Recolher painel de propriedades',
@@ -201,7 +320,51 @@ export const INSPECTOR_TEXT = {
   COLUMN_SECTION: 'Coluna selecionada',
   COLUMN_NAME_LABEL: 'Nome da coluna',
   COLUMN_TYPE_LABEL: 'Tipo',
-  COLUMN_TYPE_DESC: 'Tipo SQL ou enum.',
+  COLUMN_TYPE_DESC: 'Busque um tipo SQL ou enum; texto livre também vale.',
+  TYPE_LISTBOX_LABEL: 'Sugestões de tipo',
+  TYPE_KIND_ENUM: 'enumeração',
+  TYPE_KIND_USED: 'usado no esquema',
+  TYPE_NO_MATCH: 'Sem sugestões · Enter aplica o texto digitado',
+  TYPE_DESC_INT: 'inteiro de 4 bytes',
+  TYPE_DESC_BIGINT: 'inteiro de 8 bytes',
+  TYPE_DESC_SMALLINT: 'inteiro de 2 bytes',
+  TYPE_DESC_SERIAL: 'autoincremento',
+  TYPE_DESC_VARCHAR: 'texto de tamanho variável',
+  TYPE_DESC_TEXT: 'texto longo',
+  TYPE_DESC_BOOLEAN: 'booleano',
+  TYPE_DESC_UUID: 'identificador único',
+  TYPE_DESC_TIMESTAMP: 'data e hora',
+  TYPE_DESC_TIMESTAMPTZ: 'data/hora com fuso',
+  TYPE_DESC_DATE: 'data',
+  TYPE_DESC_TIME: 'hora',
+  TYPE_DESC_DECIMAL: 'decimal exato',
+  TYPE_DESC_FLOAT: 'ponto flutuante',
+  TYPE_DESC_DOUBLE: 'precisão dupla',
+  TYPE_DESC_JSON: 'JSON',
+  TYPE_DESC_JSONB: 'JSON binário',
+  TYPE_DESC_BYTEA: 'binário',
+  COLUMN_FK_LABEL: 'Chave estrangeira',
+  COLUMN_PRESETS_LABEL: 'Predefinições de colunas',
+  COLUMN_PRESET_ARIA: 'Adicionar colunas da predefinição',
+  COLUMN_FK_HINT: 'Desligar a FK exclui a relação e a coluna FK (desfaça com Ctrl+Z).',
+  COLUMN_REFERENCES_LABEL: 'Referencia',
+  INVALID_NAME: 'Nome inválido: use letras, números e _.',
+  GROUP_NEW: '+ Novo grupo',
+  RELATIONS_SECTION: 'Relações',
+  RELATIONS_EMPTY: 'Sem relações · use a nova relação abaixo ou arraste entre colunas no diagrama.',
+  RELATION_OUT: 'Saída',
+  RELATION_IN: 'Entrada',
+  DELETE_REF_AND_FK: 'Excluir relação e coluna FK',
+  INDEXES_EMPTY: 'Sem índices · a chave primária é indexada automaticamente.',
+  INDEX_CHIPS_LABEL: 'Colunas do índice',
+  ENUM_REFERENCED_BY: 'Referenciado por',
+  ENUM_NOT_REFERENCED: 'Nenhuma coluna referencia este enum.',
+  JUNCTION_SECTION: 'Tabela associativa',
+  JUNCTION_NAME_LABEL: 'Nome da tabela associativa',
+  JUNCTION_NAME_PLACEHOLDER: 'Em branco: nome sugerido automaticamente',
+  JUNCTION_CREATE: 'Criar tabela associativa',
+  JUNCTION_CONFIRM: 'Criar',
+  JUNCTION_CANCEL: 'Cancelar',
   COLUMN_FLAGS_LABEL: 'Restrições',
   COLUMN_DEFAULT_LABEL: 'Valor padrão',
   COLUMN_DEFAULT_PLACEHOLDER: "Ex.: 'active' ou `now()`",

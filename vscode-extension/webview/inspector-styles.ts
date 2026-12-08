@@ -1,4 +1,4 @@
-import { INSPECTOR_CLS as C, INSPECTOR_METRICS as M } from './inspector-constants.js';
+import { INSPECTOR_ATTR as A, INSPECTOR_CLS as C, INSPECTOR_METRICS as M } from './inspector-constants.js';
 import { THEME_TOKEN as T } from './theme-tokens.js';
 
 const v = (token: string): string => `var(${token})`;
@@ -54,7 +54,7 @@ const INSPECTOR_RULES: readonly string[] = [
   `.${C.FLAG} { display: inline-flex; align-items: center; gap: ${px(M.GAP_XS)}; font-size: ${px(M.FONT_SM)}; cursor: pointer; }`,
   `.${C.SUBFORM} { display: flex; flex-direction: column; gap: ${px(M.GAP_SM)}; padding: ${px(M.GAP_SM)}; border: ${px(M.BORDER_W)} solid ${v(T.CARD_BORDER)}; border-radius: ${px(M.RADIUS)}; }`,
   `.${C.INLINE_ROW} { display: flex; align-items: center; gap: ${px(M.GAP_XS)}; }`,
-  `.${C.ENTITY_HEADER} { display: flex; align-items: center; gap: ${px(M.GAP_SM)}; }`,
+  `.${C.ENTITY_HEADER} { display: flex; flex-wrap: wrap; align-items: center; gap: ${px(M.GAP_SM)}; }`,
   `.${C.ENTITY_ICON} { flex: none; font-size: ${px(M.ICON_SIZE)}; color: ${v(T.FG_MUTED)}; }`,
   `.${C.ENTITY_NAME} { flex: 1; min-width: 0; width: auto; font-weight: 600; background: transparent; border-color: transparent; }`,
   `.${C.ENTITY_NAME}:hover { border-color: ${v(T.INPUT_BORDER)}; }`,
@@ -68,6 +68,29 @@ const INSPECTOR_RULES: readonly string[] = [
   `.${C.COLUMN_PK} { flex: none; width: ${px(M.ICON_SIZE)}; font-size: ${px(M.ICON_SIZE)}; color: ${v(T.PK_ICON)}; }`,
   `.${C.COLUMN_NAME} { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }`,
   `.${C.COLUMN_TYPE} { flex: none; font-family: ${v(T.FONT_CODE)}; font-size: ${px(M.FONT_SM)}; color: ${v(T.FG_MUTED)}; }`,
+  `.${C.COMBOBOX} { position: relative; }`,
+  `.${C.LISTBOX} { position: absolute; left: 0; right: 0; top: 100%; margin-top: ${px(M.LISTBOX_OFFSET)}; z-index: ${M.LISTBOX_Z_INDEX}; max-height: ${px(M.LISTBOX_MAX_H)}; overflow-y: auto;` +
+    ` box-sizing: border-box; background: ${v(T.WIDGET_BG)}; border: ${px(M.BORDER_W)} solid ${v(T.CARD_BORDER)}; border-radius: ${px(M.RADIUS)}; box-shadow: 0 2px 8px ${v(T.WIDGET_SHADOW)}; }`,
+  `.${C.LISTBOX}[${A.HIDDEN}] { display: none; }`,
+  `.${C.OPTION} { display: flex; align-items: baseline; justify-content: space-between; gap: ${px(M.GAP_SM)}; padding: ${px(M.OPTION_PAD_Y)} ${px(M.GAP_SM)}; cursor: pointer; }`,
+  `.${C.OPTION}:hover { background: ${v(T.HOVER_BG)}; }`,
+  `.${C.OPTION}.${C.OPTION_ACTIVE} { background: ${v(T.SELECTION_BG)}; }`,
+  `.${C.OPTION_VALUE} { font-family: ${v(T.FONT_CODE)}; color: ${v(T.FG)}; }`,
+  `.${C.OPTION_DESC} { font-size: ${px(M.FONT_SM)}; color: ${v(T.FG_MUTED)}; text-align: right; }`,
+  `.${C.OPTION_EMPTY} { padding: ${px(M.OPTION_PAD_Y)} ${px(M.GAP_SM)}; font-size: ${px(M.FONT_SM)}; color: ${v(T.FG_MUTED)}; }`,
+  `.${C.CHIPS} { display: flex; flex-wrap: wrap; gap: ${px(M.GAP_XS)}; }`,
+  `.${C.CHIP} { border: ${px(M.BORDER_W)} solid ${v(T.CARD_BORDER)}; border-radius: ${px(M.CHIP_RADIUS)}; padding: ${px(M.CHIP_PAD_Y)} ${px(M.CHIP_PAD_X)}; background: transparent; color: ${v(T.FG_MUTED)}; font: inherit; font-size: ${px(M.FONT_SM)}; cursor: pointer; }`,
+  `.${C.CHIP}:hover { background: ${v(T.HOVER_BG)}; color: ${v(T.FG)}; }`,
+  `.${C.CHIP}.${C.CHIP_ON} { background: ${v(T.SELECTION_BG)}; border-color: ${v(T.FOCUS)}; color: ${v(T.FG)}; }`,
+  `.${C.CHIP}:focus-visible { outline: ${px(M.BORDER_W)} solid ${v(T.FOCUS)}; outline-offset: ${px(M.BORDER_W)}; }`,
+  `.${C.ERROR} { flex-basis: 100%; font-size: ${px(M.FONT_SM)}; color: ${v(T.ERROR)}; }`,
+  `.${C.HINT} { font-size: ${px(M.FONT_SM)}; color: ${v(T.FG_MUTED)}; }`,
+  `.${C.INPUT}[aria-invalid="true"] { border-color: ${v(T.ERROR)}; }`,
+  `.${C.COLUMN_MARKS} { flex: none; font-family: ${v(T.FONT_CODE)}; font-size: ${px(M.FONT_SM)}; color: ${v(T.FG_MUTED)}; }`,
+  `.${C.RELATION_ROW} { display: flex; align-items: center; gap: ${px(M.GAP_SM)}; padding: ${px(M.GAP_XS)} ${px(M.GAP_SM)}; border: ${px(M.BORDER_W)} solid ${v(T.CARD_BORDER)}; border-radius: ${px(M.RADIUS)}; }`,
+  `.${C.RELATION_TEXT} { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ${v(T.FONT_CODE)}; font-size: ${px(M.FONT_SM)}; }`,
+  `.${C.RELATION_KIND} { flex: none; font-size: ${px(M.FONT_SM)}; color: ${v(T.FG_MUTED)}; }`,
+  `.${C.MULTI_ROW} { font-family: ${v(T.FONT_CODE)}; font-size: ${px(M.FONT_SM)}; color: ${v(T.FG_MUTED)}; padding: ${px(M.GAP_XS)} ${px(M.GAP_SM)}; }`,
   `.${C.SUMMARY} { font-family: ${v(T.FONT_CODE)}; font-size: ${px(M.FONT_SM)}; color: ${v(T.FG_MUTED)}; word-break: break-word; }`,
 ];
 

@@ -165,3 +165,13 @@ export const ungroupTables = (tables: readonly string[]): EditCommand => ({
   action: EDIT_ACTION.UNGROUP_TABLES,
   payload: { tables: [...tables] },
 });
+
+export const addColumnPreset = (table: string, preset: string): EditCommand => ({
+  action: EDIT_ACTION.ADD_COLUMN_PRESET,
+  payload: { table, preset },
+});
+
+export const createJunctionTable = (leftTable: string, rightTable: string, junctionName: string | null = null): EditCommand => ({
+  action: EDIT_ACTION.CREATE_JUNCTION_TABLE,
+  payload: { left_table: leftTable, right_table: rightTable, junction_name: junctionName },
+});
