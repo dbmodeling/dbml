@@ -236,3 +236,69 @@ export const SIDECAR = {
 export const WASM_GLOBAL = 'DbModelingParser';
 export const ERROR_NO_PARSER = 'O módulo Wasm (DbModelingParser) não foi carregado.';
 export const ERROR_RENDER_PREFIX = 'Não foi possível desenhar o diagrama: ';
+
+// --- Exportar imagem (ticket 11) --------------------------------------------------------------
+
+export const EXPORT_IMAGE = {
+  /** Margem em torno dos cartões, em px de mundo. */
+  PADDING_PX: 32,
+  /** Fator de escala da rasterização (2 = nítido em telas de alta densidade). */
+  RASTER_SCALE: 2,
+  /** Maior lado do bitmap em px; acima disso a escala diminui (limite dos canvas do navegador). */
+  MAX_RASTER_PX: 8192,
+  JPEG_QUALITY: 0.92,
+  MIME_PNG: 'image/png',
+  MIME_JPEG: 'image/jpeg',
+  /** `data:` URL do SVG que o `<img>` carrega antes de desenhar no canvas. */
+  SVG_DATA_URL_PREFIX: 'data:image/svg+xml;charset=utf-8,',
+  DATA_URL_BASE64_SEPARATOR: ',',
+  TAG_IMG: 'img',
+  TAG_CANVAS: 'canvas',
+  CONTEXT_2D: '2d',
+  XMLNS: 'xmlns',
+  VIEW_BOX: 'viewBox',
+  XML_PROLOG: '<?xml version="1.0" encoding="UTF-8"?>\n',
+  /** Caracteres que viram entidade ao serializar o SVG. */
+  XML_ESCAPE_PATTERN: /[&<>"]/g,
+} as const;
+
+export const XML_ESCAPES: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+};
+
+/** Regras do CSS do diagrama que só valem na tela (câmera, grade, foco, seleção) e não vão no arquivo. */
+export const EXPORT_OMITTED_RULE_MARKERS: readonly string[] = [
+  `.${CLS.SVG} `,
+  `.${CLS.SVG_HAND}`,
+  `.${CLS.SVG_PANNING}`,
+  `.${CLS.WORLD}`,
+  `.${CLS.GRID_DOT}`,
+  ':focus-visible',
+  `.${CLS.SELECTED}`,
+];
+
+export const EXPORT_ERROR = {
+  NO_SCENE: 'Não há diagrama pronto para exportar.',
+  IMAGE_LOAD: 'Não foi possível carregar o SVG para rasterizar.',
+  NO_CANVAS: 'O navegador do webview não criou o canvas de exportação.',
+  EMPTY_IMAGE: 'A rasterização devolveu uma imagem vazia.',
+} as const;
+
+/** Cores usadas só quando uma variável `--dbm-*` não resolve (ex.: fora do VS Code). */
+export const EXPORT_THEME_FALLBACK: Readonly<Record<string, string>> = {
+  '--dbm-canvas-bg': 'white',
+  '--dbm-grid': 'gainsboro',
+  '--dbm-card-bg': 'whitesmoke',
+  '--dbm-card-border': 'silver',
+  '--dbm-fg': 'black',
+  '--dbm-fg-muted': 'dimgray',
+  '--dbm-focus': 'dodgerblue',
+  '--dbm-selection-bg': 'lavender',
+  '--dbm-edge': 'gray',
+  '--dbm-error': 'crimson',
+  '--dbm-font-ui': 'sans-serif',
+  '--dbm-font-code': 'monospace',
+};

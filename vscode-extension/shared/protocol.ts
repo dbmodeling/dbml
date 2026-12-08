@@ -22,6 +22,8 @@ export const DIAGRAM_COMMAND = {
   SELECTION_CHANGED: 'selection_changed',
   STATUS: 'status',
   EXPORT_FILE: 'export_file',
+  /** Resposta a um `export_request` (ticket 11). */
+  EXPORT_DATA: 'export_data',
 } as const;
 export type DiagramCommand = (typeof DIAGRAM_COMMAND)[keyof typeof DIAGRAM_COMMAND];
 
@@ -34,6 +36,8 @@ export const DIAGRAM_EVENT = {
   REVEAL: 'reveal',
   SET_ZOOM: 'set_zoom',
   RESULT: 'result',
+  /** Pede ao diagrama a imagem do esquema (ticket 11). */
+  EXPORT_REQUEST: 'export_request',
 } as const;
 export type DiagramEvent = (typeof DIAGRAM_EVENT)[keyof typeof DIAGRAM_EVENT];
 
@@ -127,6 +131,45 @@ export interface DocumentSnapshot {
   layout?: unknown;
 }
 
+// --- Exportar imagem (ticket 11) ---------------------------------------------------------------
+
+/** Formatos de imagem que o diagrama sabe gerar. */
+export const EXPORT_IMAGE_FORMAT = {
+  SVG: 'svg',
+  PNG: 'png',
+  JPEG: 'jpeg',
+} as const;
+export type ExportImageFormat = (typeof EXPORT_IMAGE_FORMAT)[keyof typeof EXPORT_IMAGE_FORMAT];
+
+/** Como `data` está codificado: SVG segue como texto; PNG e JPEG como base64. */
+export const EXPORT_ENCODING = {
+  TEXT: 'text',
+  BASE64: 'base64',
+} as const;
+export type ExportEncoding = (typeof EXPORT_ENCODING)[keyof typeof EXPORT_ENCODING];
+
+/** Corpo do `export_data`: o conteúdo gerado ou o motivo da falha. */
+export type ExportDataBody =
+  | { format: ExportImageFormat; encoding: ExportEncoding; data: string; error?: undefined }
+  | { format: ExportImageFormat; error: string };
+
+const EXPORT_IMAGE_FORMATS: readonly string[] = Object.values(EXPORT_IMAGE_FORMAT);
+const EXPORT_ENCODINGS: readonly string[] = Object.values(EXPORT_ENCODING);
+
+export function isExportImageFormat(v: unknown): v is ExportImageFormat {
+  return typeof v === 'string' && EXPORT_IMAGE_FORMATS.includes(v);
+}
+
+/** Valida o corpo de um `export_data` (campos fora do contrato são descartados). */
+export function parseExportData(v: unknown): ExportDataBody | null {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
+  const raw = v as Record<string, unknown>;
+  if (!isExportImageFormat(raw.format)) return null;
+  if (typeof raw.error === 'string') return { format: raw.format, error: raw.error };
+  if (typeof raw.data !== 'string' || typeof raw.encoding !== 'string' || !EXPORT_ENCODINGS.includes(raw.encoding)) return null;
+  return { format: raw.format, encoding: raw.encoding as ExportEncoding, data: raw.data };
+}
+
 // --- Webview -> host -------------------------------------------------------------------------
 
 interface WithId {
@@ -142,7 +185,8 @@ export type DiagramToHost =
   | ({ command: typeof DIAGRAM_COMMAND.OUTLINE } & DiagramOutline & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.SELECTION_CHANGED; selection: DiagramSelection | null } & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.STATUS } & DiagramStatus & WithId)
-  | ({ command: typeof DIAGRAM_COMMAND.EXPORT_FILE; filename: string; content: string; isBinary: boolean } & WithId);
+  | ({ command: typeof DIAGRAM_COMMAND.EXPORT_FILE; filename: string; content: string; isBinary: boolean } & WithId)
+  | ({ command: typeof DIAGRAM_COMMAND.EXPORT_DATA } & ExportDataBody & WithId);
 
 // --- Host -> webview -------------------------------------------------------------------------
 
@@ -153,7 +197,8 @@ export type HostToDiagram =
   | { type: typeof DIAGRAM_EVENT.RUN_ACTION; id: string }
   | { type: typeof DIAGRAM_EVENT.REVEAL; kind: ElementKind; name: string }
   | { type: typeof DIAGRAM_EVENT.SET_ZOOM; value: ZoomValue }
-  | { type: typeof DIAGRAM_EVENT.RESULT; id: number; version?: number; error?: string };
+  | { type: typeof DIAGRAM_EVENT.RESULT; id: number; version?: number; error?: string }
+  | { type: typeof DIAGRAM_EVENT.EXPORT_REQUEST; id: number; format: ExportImageFormat };
 
 // --- Validação (o limite de confiança vale nos dois sentidos) ---------------------------------
 
@@ -238,6 +283,10 @@ export function parseHostMessage(raw: unknown): HostToDiagram | null {
       return raw.value === ZOOM_FIT || isCount(raw.value) ? { type: raw.type, value: raw.value as ZoomValue } : null;
     case DIAGRAM_EVENT.RESULT:
       return typeof raw.id === 'number' ? (raw as unknown as HostToDiagram) : null;
+    case DIAGRAM_EVENT.EXPORT_REQUEST:
+      return typeof raw.id === 'number' && isExportImageFormat(raw.format)
+        ? { type: raw.type, id: raw.id, format: raw.format }
+        : null;
     default:
       return null;
   }

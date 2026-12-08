@@ -211,19 +211,27 @@
         "title": "%command.filterSchema.title%",
         "icon": "$(filter)",
         "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.importSql",
+        "title": "%command.importSql.title%",
+        "icon": "$(file-code)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.connectDatabase",
+        "title": "%command.connectDatabase.title%",
+        "icon": "$(plug)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.export",
+        "title": "%command.export.title%",
+        "icon": "$(export)",
+        "category": "DB Modeling"
       }
     ],
     "menus": {
-      "commandPalette": [
-        {
-          "command": "dbmodeling.openTextBeside",
-          "when": "activeCustomEditorId == dbmodeling.editor"
-        },
-        {
-          "command": "dbmodeling.setZoom",
-          "when": "activeCustomEditorId == dbmodeling.editor"
-        }
-      ],
       "view/title": [
         {
           "command": "dbmodeling.openWorkbench",
@@ -261,6 +269,21 @@
           "command": "dbmodeling.openCanvas",
           "when": "resourceExtname == .dbml",
           "group": "navigation"
+        },
+        {
+          "command": "dbmodeling.export",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "navigation@90"
+        },
+        {
+          "command": "dbmodeling.importSql",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "1_dbmodeling_io@1"
+        },
+        {
+          "command": "dbmodeling.connectDatabase",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "1_dbmodeling_io@2"
         }
       ],
       "explorer/context": [
@@ -272,11 +295,23 @@
       ],
       "commandPalette": [
         {
+          "command": "dbmodeling.openTextBeside",
+          "when": "activeCustomEditorId == dbmodeling.editor"
+        },
+        {
+          "command": "dbmodeling.setZoom",
+          "when": "activeCustomEditorId == dbmodeling.editor"
+        },
+        {
           "command": "dbmodeling.newTable",
           "when": "dbmodeling.diagramActive"
         },
         {
           "command": "dbmodeling.filterSchema",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.export",
           "when": "dbmodeling.diagramActive"
         }
       ]

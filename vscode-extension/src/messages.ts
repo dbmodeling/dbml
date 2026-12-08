@@ -4,6 +4,7 @@
  */
 import {
   DIAGRAM_COMMAND,
+  parseExportData,
   parseOutline,
   parseSelection,
   parseStatus,
@@ -22,7 +23,13 @@ export type { DiagnosticMessage, PatchMessage, Position, Range };
 /** Mensagens que só existem no protocolo novo (`DiagramToHost`); o workbench antigo nunca as envia. */
 export type NativeOnlyMessage = Extract<
   DiagramToHost,
-  { command: typeof DIAGRAM_COMMAND.OUTLINE | typeof DIAGRAM_COMMAND.SELECTION_CHANGED | typeof DIAGRAM_COMMAND.STATUS }
+  {
+    command:
+      | typeof DIAGRAM_COMMAND.OUTLINE
+      | typeof DIAGRAM_COMMAND.SELECTION_CHANGED
+      | typeof DIAGRAM_COMMAND.STATUS
+      | typeof DIAGRAM_COMMAND.EXPORT_DATA;
+  }
 >;
 
 export type WebviewMessage =
@@ -179,6 +186,10 @@ export function parseDiagramMessage(raw: unknown): ParseResult {
     case DIAGRAM_COMMAND.STATUS: {
       const status = parseStatus(raw);
       return status ? { ok: true, message: { command, id, ...status } } : invalid('invalid status');
+    }
+    case DIAGRAM_COMMAND.EXPORT_DATA: {
+      const body = parseExportData(raw);
+      return body && typeof id === 'number' ? { ok: true, message: { command, id, ...body } } : invalid('invalid export data');
     }
     default:
       return parseWebviewMessage(raw);

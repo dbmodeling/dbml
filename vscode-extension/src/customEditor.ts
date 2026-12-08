@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { DIAGRAM_COMMAND, DIAGRAM_EVENT, type DocumentSnapshot, type HostToDiagram } from '../shared/protocol.js';
+import { DIAGRAM_COMMAND, DIAGRAM_EVENT, type DocumentSnapshot, type ExportImageFormat, type HostToDiagram } from '../shared/protocol.js';
 import { base64ToBytes } from './base64.js';
 import type { AcpHost, AcpSessionBridge } from './acpHost.js';
 import { webAcpHost } from './acpHost.web.js';
@@ -17,6 +17,7 @@ import {
   HEX_PAD_LEN,
   HEX_RADIX,
   OUTPUT_CHANNEL_NAME,
+  NATIVE_FLOW_TEXT,
   SERIALIZED_COMMANDS,
   TEXT_CHANGE_DEBOUNCE_MS,
   WEBVIEW_APP_ROOT_ID,
@@ -36,6 +37,7 @@ import {
 } from './constants.js';
 import { buildDiagramHtml } from './diagramHtml.js';
 import { DiagramEditorStore } from './diagramStore.js';
+import { ExportRequests, type ExportDataReply } from './exportRequests.js';
 import { gitHeadError, type GitHeadResult } from './gitBase.js';
 import { parseDiagramMessage, parseWebviewMessage, type WebviewMessage } from './messages.js';
 import { sanitizeSession } from './session.js';
@@ -130,6 +132,16 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
   /** Envia uma mensagem ao diagrama de um editor aberto; `false` se o editor já fechou. */
   public async postToEditor(editorId: string, message: HostToDiagram): Promise<boolean> {
     return (await this.webviews.get(editorId)?.postMessage(message)) ?? false;
+  }
+  private readonly exportRequests = new ExportRequests();
+
+  /** Pede ao diagrama de um editor aberto a imagem do esquema (ticket 11); rejeita se ele não responder. */
+  public async requestExport(editorId: string, format: ExportImageFormat): Promise<ExportDataReply> {
+    const { id, reply } = this.exportRequests.begin(format);
+    if (!(await this.postToEditor(editorId, { type: DIAGRAM_EVENT.EXPORT_REQUEST, id, format }))) {
+      this.exportRequests.fail(id, new Error(NATIVE_FLOW_TEXT.IMAGE_NOT_DELIVERED));
+    }
+    return reply;
   }
   private readonly edits = new WeakMap<vscode.TextDocument, Promise<void>>();
 
@@ -503,6 +515,10 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
           }
           case DIAGRAM_COMMAND.STATUS: {
             if (editorId) this.store.setStatus(editorId, { tables: message.tables, refs: message.refs, zoom: message.zoom });
+            break;
+          }
+          case DIAGRAM_COMMAND.EXPORT_DATA: {
+            if (message.id !== undefined) this.exportRequests.settle(message.id, message);
             break;
           }
           case DIAGRAM_COMMAND.READY: {

@@ -75,9 +75,19 @@ export class Range {
 
 export class WorkspaceEdit {
   readonly replacements: Array<{ uri: Uri; range: Range; text: string }> = [];
+  readonly insertions: Array<{ uri: Uri; position: Position; text: string }> = [];
   replace(uri: Uri, range: Range, text: string): void {
     this.replacements.push({ uri, range, text });
   }
+  insert(uri: Uri, position: Position, text: string): void {
+    this.insertions.push({ uri, position, text });
+  }
+}
+
+export enum ProgressLocation {
+  SourceControl = 1,
+  Window = 10,
+  Notification = 15,
 }
 
 export enum DiagnosticSeverity {
@@ -126,7 +136,7 @@ export interface MockState {
   saveDialogResult: Uri | undefined;
   writeError: Error | undefined;
   registeredEditors: Array<{ viewType: string; provider: unknown; options: any }>;
-  outputChannels: Array<{ name: string; lines: string[] }>;
+  outputChannels: Array<{ name: string; lines: string[]; shown?: number }>;
   closeListeners: Array<Listener<{ uri: Uri }>>;
   diagnosticListeners: Array<Listener<{ uris: Uri[] }>>;
   statusItems: MockStatusBarItem[];
@@ -135,6 +145,23 @@ export interface MockState {
   quickPickChoose: ((items: any[]) => unknown) | null;
   quickPickCalls: Array<{ items: any[]; options: unknown }>;
   treeViews: MockTreeView[];
+  /** Resultado de `showOpenDialog` (padrão: descartado) e as opções de cada chamada. */
+  openDialogResult: Uri[] | undefined;
+  openDialogCalls: unknown[];
+  saveDialogCalls: unknown[];
+  /** Respostas (em ordem) de `showInputBox`; `undefined` cancela. As opções de cada chamada ficam em `inputBoxCalls`. */
+  inputBoxAnswers: Array<string | undefined>;
+  inputBoxCalls: any[];
+  /** Respostas (em ordem) de `showErrorMessage` com botões. */
+  errorAnswers: Array<string | undefined>;
+  errorItems: string[][];
+  clipboardText: string;
+  /** Documentos criados por `openTextDocument({ language, content })` e os mostrados com `showTextDocument`. */
+  openedDocuments: Array<{ uri: Uri; language?: string; content: string }>;
+  shownDocuments: Uri[];
+  /** Documentos abertos que `openTextDocument(uri)` devolve, por URI. */
+  textDocuments: Map<string, { uri: Uri; getText(): string; lineCount: number; lineAt(n: number): { range: { end: Position } } }>;
+  progressCalls: Array<{ title?: string; location: unknown }>;
 }
 
 export interface MockStatusBarItem {
@@ -174,6 +201,18 @@ function fresh(): MockState {
     quickPickChoose: null,
     quickPickCalls: [],
     treeViews: [],
+    openDialogResult: undefined,
+    openDialogCalls: [],
+    saveDialogCalls: [],
+    inputBoxAnswers: [],
+    inputBoxCalls: [],
+    errorAnswers: [],
+    errorItems: [],
+    clipboardText: '',
+    openedDocuments: [],
+    shownDocuments: [],
+    textDocuments: new Map(),
+    progressCalls: [],
   };
 }
 
@@ -212,6 +251,17 @@ export const workspace = {
   asRelativePath(uri: Uri | string): string {
     const path = typeof uri === 'string' ? uri : uri.path;
     return path.replace(/^.*\//, '');
+  },
+  async openTextDocument(arg: Uri | { language?: string; content?: string }) {
+    if (arg instanceof Uri) {
+      const doc = mockState.textDocuments.get(arg.toString());
+      if (!doc) throw new Error(`ENOENT: ${arg.toString()}`);
+      return doc;
+    }
+    const uri = Uri.parse(`untitled:Untitled-${mockState.openedDocuments.length + 1}`);
+    const content = arg.content ?? '';
+    mockState.openedDocuments.push({ uri, language: arg.language, content });
+    return { uri, getText: () => content, lineCount: 1, lineAt: () => ({ range: { end: new Position(0, content.length) } }) };
   },
   async findFiles(include: unknown, exclude?: unknown, max?: unknown): Promise<Uri[]> {
     mockState.findFilesCalls.push({ include, exclude, max });
@@ -329,15 +379,32 @@ export const window = {
   },
   createOutputChannel(name: string) {
     const lines: string[] = [];
-    mockState.outputChannels.push({ name, lines });
-    return { appendLine: (line: string) => void lines.push(line), dispose() {} };
+    const channel = { name, lines, shown: 0 };
+    mockState.outputChannels.push(channel);
+    return { appendLine: (line: string) => void lines.push(line), show: () => void channel.shown++, dispose() {} };
   },
   registerCustomEditorProvider(viewType: string, provider: unknown, options: unknown) {
     mockState.registeredEditors.push({ viewType, provider, options });
     return { dispose() {} };
   },
-  async showSaveDialog(): Promise<Uri | undefined> {
+  async showSaveDialog(options?: unknown): Promise<Uri | undefined> {
+    mockState.saveDialogCalls.push(options);
     return mockState.saveDialogResult;
+  },
+  async showOpenDialog(options?: unknown): Promise<Uri[] | undefined> {
+    mockState.openDialogCalls.push(options);
+    return mockState.openDialogResult;
+  },
+  async showInputBox(options?: unknown): Promise<string | undefined> {
+    mockState.inputBoxCalls.push(options);
+    return mockState.inputBoxAnswers.shift();
+  },
+  async withProgress<T>(options: { title?: string; location: unknown }, task: () => Promise<T>): Promise<T> {
+    mockState.progressCalls.push(options);
+    return task();
+  },
+  async showTextDocument(doc: { uri: Uri }): Promise<void> {
+    mockState.shownDocuments.push(doc.uri);
   },
   async showInformationMessage(message: string): Promise<undefined> {
     mockState.messages.infos.push(message);
@@ -348,9 +415,18 @@ export const window = {
     mockState.messages.warnings.push({ message, items });
     return mockState.warningAnswers.shift();
   },
-  async showErrorMessage(message: string): Promise<undefined> {
+  async showErrorMessage(message: string, ...rest: unknown[]): Promise<string | undefined> {
     mockState.messages.errors.push(message);
-    return undefined;
+    mockState.errorItems.push(rest.filter((r): r is string => typeof r === 'string'));
+    return mockState.errorAnswers.shift();
+  },
+};
+
+export const env = {
+  clipboard: {
+    async readText(): Promise<string> {
+      return mockState.clipboardText;
+    },
   },
 };
 

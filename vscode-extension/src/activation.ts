@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { DbmlCustomEditorProvider } from './customEditor.js';
 import { DIAGNOSTIC_COLLECTION_NAME } from './constants.js';
 import { DiagramEditorStore } from './diagramStore.js';
+import { registerNativeFlows } from './nativeFlows.js';
 import { registerStatusAndDiagnostics } from './statusAndDiagnostics.js';
 import { syncDefaultEditor } from './editorAssociation.js';
 import { VIEW_ID } from './constants.js';
@@ -135,4 +136,7 @@ export function activateExtension(
 
   // Texto ao lado, Problems e status bar (atalho "DB Modeling" quando não há diagrama ativo)
   registerStatusAndDiagnostics(context, diagramStore, provider);
+
+  // Importar SQL, conectar ao banco e exportar pela UI nativa (QuickPick, InputBox, diálogos de arquivo)
+  registerNativeFlows(context, diagramStore, provider, { cli });
 }

@@ -3,7 +3,7 @@
  */
 
 import { DIAGRAM_COMMAND, DIAGRAM_EVENT, DIAGRAM_PLACEHOLDER_CLASS, DIAGRAM_ROOT_ID, ZOOM_FIT, type ZoomValue } from '../shared/protocol.js';
-import type { TlsMode } from './introspect.js';
+import type { IntrospectRequest, TlsMode } from './introspect.js';
 
 export const CSP_NONCE_BYTES = 16;
 export const HEX_RADIX = 16;
@@ -263,3 +263,184 @@ export const TLS_QUERY_PARAM = {
   SQLSERVER_DISABLE: 'encrypt=false',
   SQLSERVER_TRUST_CERT: 'trustServerCertificate=true',
 } as const;
+
+// --- Fluxos nativos: importar SQL, conectar ao banco e exportar (ticket 11) -------------------------
+
+export const NATIVE_FLOW_COMMAND = {
+  IMPORT_SQL: 'dbmodeling.importSql',
+  CONNECT_DATABASE: 'dbmodeling.connectDatabase',
+  EXPORT: 'dbmodeling.export',
+} as const;
+
+/** `viewType` do editor de diagrama (igual ao `customEditors` do `package.json`). */
+export const DIAGRAM_EDITOR_VIEW_TYPE = 'dbmodeling.editor';
+/** Meio do nome do arquivo temporário usado na gravação atômica. */
+export const TEMP_FILE_INFIX = '.tmp-';
+
+/** Comandos internos do VS Code e ids que os fluxos usam. */
+export const NATIVE_FLOW_BUILTIN = {
+  MANAGE_TRUST: 'workbench.trust.manage',
+  /** Linguagem do documento novo criado pelos fluxos. */
+  DBML_LANGUAGE_ID: 'dbml',
+} as const;
+
+/** Dialetos SQL (importar DDL e exportar DDL): os mesmos do núcleo Wasm. */
+export const SQL_DIALECT = {
+  POSTGRES: 'postgres',
+  MYSQL: 'mysql',
+  SQLITE: 'sqlite',
+  SQLSERVER: 'sqlserver',
+  ORACLE: 'oracle',
+} as const;
+export type SqlDialect = (typeof SQL_DIALECT)[keyof typeof SQL_DIALECT];
+export const SQL_DIALECT_LABEL: Readonly<Record<SqlDialect, string>> = {
+  [SQL_DIALECT.POSTGRES]: 'PostgreSQL',
+  [SQL_DIALECT.MYSQL]: 'MySQL',
+  [SQL_DIALECT.SQLITE]: 'SQLite',
+  [SQL_DIALECT.SQLSERVER]: 'SQL Server',
+  [SQL_DIALECT.ORACLE]: 'Oracle',
+};
+export const SQL_DIALECTS: readonly SqlDialect[] = Object.values(SQL_DIALECT);
+
+/** Bancos que a CLI sabe introspectar (`IntrospectRequest.dialect`). */
+export const DB_DIALECTS: readonly IntrospectRequest['dialect'][] = [
+  SQL_DIALECT.POSTGRES,
+  SQL_DIALECT.MYSQL,
+  SQL_DIALECT.SQLSERVER,
+  SQL_DIALECT.SQLITE,
+];
+
+/** Esquemas de URL aceitos na string de conexão, por banco. */
+export const CONNECTION_URL_SCHEMES: Readonly<Record<IntrospectRequest['dialect'], readonly string[]>> = {
+  [SQL_DIALECT.POSTGRES]: ['postgres:', 'postgresql:'],
+  [SQL_DIALECT.MYSQL]: ['mysql:'],
+  [SQL_DIALECT.SQLSERVER]: ['sqlserver:', 'mssql:'],
+  [SQL_DIALECT.SQLITE]: [],
+};
+export const CONNECTION_STRING_EXAMPLE: Readonly<Record<IntrospectRequest['dialect'], string>> = {
+  [SQL_DIALECT.POSTGRES]: 'postgres://usuario:senha@localhost:5432/banco',
+  [SQL_DIALECT.MYSQL]: 'mysql://usuario:senha@localhost:3306/banco',
+  [SQL_DIALECT.SQLSERVER]: 'sqlserver://usuario:senha@localhost:1433/banco',
+  [SQL_DIALECT.SQLITE]: '',
+};
+/** Chave do `SecretStorage` da última string de conexão lembrada, por banco. */
+export const CONNECTION_SECRET_KEY_PREFIX = 'dbmodeling.connection.';
+/** Texto que substitui segredos em mensagens de erro e no canal de saída. */
+export const REDACTED = '***';
+
+/** Formatos do comando Exportar. */
+export const EXPORT_FORMAT = {
+  DBML: 'dbml',
+  SQL: 'sql',
+  MERMAID: 'mermaid',
+  PNG: 'png',
+  JPEG: 'jpeg',
+  SVG: 'svg',
+} as const;
+export type ExportFormat = (typeof EXPORT_FORMAT)[keyof typeof EXPORT_FORMAT];
+
+export interface ExportFormatInfo {
+  id: ExportFormat;
+  label: string;
+  description: string;
+  /** Extensão do arquivo, sem ponto. */
+  extension: string;
+  /** Nome do filtro do `showSaveDialog`. */
+  filterName: string;
+}
+export const EXPORT_FORMAT_INFO: readonly ExportFormatInfo[] = [
+  { id: EXPORT_FORMAT.DBML, label: 'DBML', description: 'Texto do esquema', extension: 'dbml', filterName: 'DBML' },
+  { id: EXPORT_FORMAT.SQL, label: 'SQL', description: 'DDL no dialeto escolhido', extension: 'sql', filterName: 'SQL' },
+  { id: EXPORT_FORMAT.MERMAID, label: 'Mermaid', description: 'Diagrama erDiagram', extension: 'mmd', filterName: 'Mermaid' },
+  { id: EXPORT_FORMAT.PNG, label: 'PNG', description: 'Imagem do diagrama', extension: 'png', filterName: 'PNG' },
+  { id: EXPORT_FORMAT.JPEG, label: 'JPEG', description: 'Imagem do diagrama', extension: 'jpg', filterName: 'JPEG' },
+  { id: EXPORT_FORMAT.SVG, label: 'SVG', description: 'Imagem vetorial do diagrama', extension: 'svg', filterName: 'SVG' },
+];
+/** Nome-base do arquivo exportado quando o documento não tem nome. */
+export const EXPORT_DEFAULT_BASENAME = 'schema';
+/** Prazo para o diagrama devolver a imagem. */
+export const EXPORT_IMAGE_TIMEOUT_MS = 30_000;
+/** Bloco cercado do Mermaid na documentação em Markdown do núcleo. */
+export const MERMAID_FENCE = { OPEN: '```mermaid', CLOSE: '```' } as const;
+export const MERMAID_DOC_TITLE = 'schema';
+
+/** De onde vem o SQL a importar. */
+export const IMPORT_SOURCE = {
+  FILE: 'file',
+  CLIPBOARD: 'clipboard',
+} as const;
+export type ImportSource = (typeof IMPORT_SOURCE)[keyof typeof IMPORT_SOURCE];
+export const IMPORT_SQL_FILE_FILTER = { NAME: 'SQL', EXTENSIONS: ['sql'] } as const;
+
+/** O que fazer com o DBML gerado por importar/conectar. */
+export const RESULT_TARGET = {
+  NEW_DOCUMENT: 'new',
+  SAVE_FILE: 'save',
+  INSERT_ACTIVE: 'insert',
+} as const;
+export type ResultTarget = (typeof RESULT_TARGET)[keyof typeof RESULT_TARGET];
+export const DBML_FILE_FILTER = { NAME: 'DBML', EXTENSIONS: ['dbml'] } as const;
+export const SQLITE_FILE_FILTER = { NAME: 'SQLite', EXTENSIONS: ['db', 'sqlite', 'sqlite3'] } as const;
+/** Quebra de linha entre o texto do esquema e o DBML anexado. */
+export const APPEND_SEPARATOR = '\n';
+
+/** Escolhas do "guardar conexão". */
+export const REMEMBER_CHOICE = { YES: 'yes', NO: 'no' } as const;
+export const CONNECT_CHOICE = { SAVED: 'saved', NEW: 'new' } as const;
+
+export const NATIVE_FLOW_TEXT = {
+  IMPORT_SOURCE_PLACEHOLDER: 'Importar SQL DDL: de onde vem o SQL?',
+  IMPORT_SOURCE_FILE: 'Arquivo .sql',
+  IMPORT_SOURCE_FILE_DETAIL: 'Escolher um arquivo no disco',
+  IMPORT_SOURCE_CLIPBOARD: 'Área de transferência',
+  IMPORT_SOURCE_CLIPBOARD_DETAIL: 'Usar o SQL copiado',
+  IMPORT_OPEN_LABEL: 'Importar',
+  IMPORT_DIALECT_PLACEHOLDER: 'Em que dialeto o SQL foi escrito?',
+  IMPORT_EMPTY: 'Não há SQL para importar.',
+  IMPORT_NO_TABLES: 'O SQL não gerou nenhuma tabela.',
+  importWarnings: (count: number) => `Importação concluída com ${count} aviso(s). Veja o canal "${OUTPUT_CHANNEL_NAME}".`,
+  RESULT_PLACEHOLDER: 'O que fazer com o DBML gerado?',
+  RESULT_NEW: 'Abrir como novo esquema',
+  RESULT_NEW_DETAIL: 'Documento sem título, ainda não salvo',
+  RESULT_SAVE: 'Salvar em um arquivo .dbml',
+  RESULT_SAVE_DETAIL: 'Escolher o destino e abrir no diagrama',
+  RESULT_INSERT: 'Inserir no esquema ativo',
+  RESULT_INSERT_DETAIL: 'Acrescenta ao fim do diagrama aberto',
+  SAVE_LABEL: 'Salvar DBML',
+  insertConflicts: (names: string) => `Já existem no esquema ativo: ${names}. Nada foi inserido; renomeie ou remova antes.`,
+  INSERT_NO_ACTIVE: 'Nenhum diagrama ativo para receber o DBML.',
+  INSERT_REJECTED: 'O editor recusou a edição (o arquivo é somente leitura?).',
+  CONNECT_DIALECT_PLACEHOLDER: 'Conectar ao banco: qual o banco de dados?',
+  CONNECT_SAVED_PLACEHOLDER: 'Há uma conexão guardada para este banco',
+  CONNECT_USE_SAVED: 'Usar a conexão guardada',
+  CONNECT_USE_SAVED_DETAIL: 'A string de conexão fica no armazenamento seguro do VS Code',
+  CONNECT_NEW: 'Informar uma nova conexão',
+  connectPrompt: (label: string) => `String de conexão ${label}`,
+  connectPlaceholder: (example: string) => `Ex.: ${example}`,
+  CONNECT_INVALID: 'String de conexão inválida.',
+  CONNECT_SQLITE_OPEN_LABEL: 'Conectar',
+  CONNECT_REMEMBER_PLACEHOLDER: 'Guardar esta conexão no armazenamento seguro do VS Code?',
+  CONNECT_REMEMBER_YES: 'Guardar',
+  CONNECT_REMEMBER_NO: 'Não guardar',
+  CONNECT_PROGRESS: 'Lendo o esquema do banco…',
+  connectWarnings: (count: number) => `A leitura gerou ${count} aviso(s). Veja o canal "${OUTPUT_CHANNEL_NAME}".`,
+  UNTRUSTED: 'A conexão com o banco fica desativada em workspaces não confiáveis.',
+  MANAGE_TRUST: 'Gerenciar confiança',
+  UNAVAILABLE_PREFIX: 'A conexão com o banco não está disponível aqui: ',
+  FAILED_PREFIX: 'Falha na operação: ',
+  SHOW_LOG: 'Mostrar log',
+  EXPORT_FORMAT_PLACEHOLDER: 'Exportar o esquema como…',
+  EXPORT_DIALECT_PLACEHOLDER: 'Dialeto do SQL exportado',
+  EXPORT_SAVE_LABEL: 'Exportar',
+  EXPORT_NO_ACTIVE: 'Abra um diagrama DBML para exportar.',
+  exportDone: (name: string) => `Arquivo exportado: ${name}`,
+  IMAGE_NOT_DELIVERED: 'O diagrama não recebeu o pedido de exportação.',
+} as const;
+
+export const NATIVE_FLOW_MESSAGE = {
+  EXPORT_TIMEOUT: 'O diagrama não devolveu a imagem a tempo.',
+  EXPORT_EMPTY: 'O diagrama devolveu uma imagem vazia.',
+} as const;
+
+/** Arquivo do núcleo Wasm que o esbuild copia para `dist/` (o host o lê via `workspace.fs`). */
+export const HOST_WASM_FILE = 'dbml_wasm_bg.wasm';

@@ -6,6 +6,7 @@ import {
   parseHostMessage,
   type DiagramToHost,
   type DocumentSnapshot,
+  type ExportImageFormat,
   type HostToDiagram,
   type ZoomValue,
 } from '../shared/protocol.js';
@@ -22,6 +23,7 @@ import {
   WINDOW_MESSAGE_EVENT,
   WINDOW_RESIZE_EVENT,
 } from './constants.js';
+import { browserExportEnv, exportDiagramImage, type ExportEnv } from './export.js';
 import { installThemeTokens, type ThemeDocument } from './theme-tokens.js';
 import { DiagramView } from './diagram-view.js';
 import { readSidecarViewport, withViewport } from './layout-sidecar.js';
@@ -72,7 +74,9 @@ export class DiagramApp {
     private readonly root: HTMLElement,
     private readonly host: VsCodeApi,
     private readonly win: DiagramWindow,
-    private readonly parser?: DbmParser
+    private readonly parser?: DbmParser,
+    /** Ambiente da exportação de imagem (cores do tema e rasterização); padrão: o do navegador do webview. */
+    private readonly exportEnv?: ExportEnv
   ) {}
 
   get phase(): DiagramPhase {
@@ -131,6 +135,9 @@ export class DiagramApp {
       case DIAGRAM_EVENT.RUN_ACTION:
         this.actions = [...this.actions, message.id];
         break;
+      case DIAGRAM_EVENT.EXPORT_REQUEST:
+        void this.exportImage(message.id, message.format);
+        break;
       case DIAGRAM_EVENT.REVEAL:
       case DIAGRAM_EVENT.RESULT:
         // Tratados com a seleção (reveal) e com as edições (result).
@@ -160,6 +167,15 @@ export class DiagramApp {
       if (this.mounted) console.error(ERROR_RENDER_PREFIX + reason);
       else this.showPlaceholder(ERROR_RENDER_PREFIX + reason, ROLE_ALERT);
     }
+  }
+
+  /** Responde ao `export_request` do host com a imagem (ou o motivo da falha). */
+  private async exportImage(id: number, format: ExportImageFormat): Promise<void> {
+    const source = this.snapshot?.source;
+    const model = source === undefined ? undefined : this.pipeline?.compute(source, this.layoutData);
+    const env = this.exportEnv ?? browserExportEnv(this.root.ownerDocument);
+    const body = await exportDiagramImage(format, model, env);
+    this.host.postMessage({ command: DIAGRAM_COMMAND.EXPORT_DATA, id, ...body });
   }
 
   private measure(): Size {

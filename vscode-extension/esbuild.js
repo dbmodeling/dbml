@@ -74,6 +74,8 @@ async function main() {
     };
   })();`;
   fs.writeFileSync('dist/dbml-wasm.bundle.js', wasmBundle);
+  // O host (importar SQL, exportar texto) instancia o mesmo Wasm; lê este arquivo via workspace.fs.
+  fs.copyFileSync(wasmSrc, 'dist/dbml_wasm_bg.wasm');
   console.log('✓ Bundle Wasm embutido gerado em dist/dbml-wasm.bundle.js');
   copyCodicons();
   const common = {
@@ -85,10 +87,16 @@ async function main() {
     external: ['vscode'],
     logLevel: 'info',
   };
+  // Hosts (Node e web): o JS gerado pelo wasm-bindgen entra no bundle; o `.wasm` fica em dist/.
+  // `import.meta.url` só serve ao caminho `init()` assíncrono, que o host não usa (usa `initSync`).
+  const hostCore = {
+    alias: { 'dbml-wasm-glue': wasmJsSrc },
+    define: { 'import.meta.url': '"file:///"' },
+  };
   // Extension host Node (desktop/remoto) e extension host web (vscode.dev); o web não inclui child_process.
   const contexts = await Promise.all([
-    esbuild.context({ ...common, entryPoints: ['src/extension.ts'], platform: 'node', outfile: 'dist/extension.cjs' }),
-    esbuild.context({ ...common, entryPoints: ['src/extension.web.ts'], platform: 'browser', outfile: 'dist/extension.web.js' }),
+    esbuild.context({ ...common, ...hostCore, entryPoints: ['src/extension.ts'], platform: 'node', outfile: 'dist/extension.cjs' }),
+    esbuild.context({ ...common, ...hostCore, entryPoints: ['src/extension.web.ts'], platform: 'browser', outfile: 'dist/extension.web.js' }),
     // Componente de webview próprio (ADR 0012): script clássico (IIFE) no navegador do webview.
     esbuild.context({
       ...common,

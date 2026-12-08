@@ -48,5 +48,8 @@ const RULES: readonly string[] = [
   `.${CLS.ROW_TYPE} { fill: ${v(THEME_VAR.FG_MUTED)}; font-family: ${v(THEME_VAR.FONT_CODE)}; font-size: ${px(DRAW.FONT_CODE)}; dominant-baseline: central; }`,
 ];
 
+/** Uma regra CSS por item (a exportação de imagem filtra as que só valem na tela). */
+export const DIAGRAM_STYLE_RULES: readonly string[] = RULES;
+
 /** CSS embutido no `<svg>` do diagrama. */
 export const DIAGRAM_STYLESHEET: string = RULES.join('\n');

@@ -7,6 +7,8 @@ import { openEditor } from './test/harness.js';
 import { mockState, resetMock, Uri } from './test/vscode-mock.js';
 
 const entry = fileURLToPath(new URL('./extension.web.ts', import.meta.url));
+/** Mesmo apelido e `define` do `esbuild.js` para o JS do wasm-bindgen que o host usa. */
+const glue = fileURLToPath(new URL('../../packages/canvas-web/src/wasm/dbml_wasm.js', import.meta.url));
 
 describe('build web', () => {
   it('compila para o navegador sem puxar child_process nem módulos node:', async () => {
@@ -17,6 +19,8 @@ describe('build web', () => {
       format: 'cjs',
       platform: 'browser',
       external: ['vscode'],
+      alias: { 'dbml-wasm-glue': glue },
+      define: { 'import.meta.url': '"file:///"' },
       logLevel: 'silent',
       metafile: true,
     });

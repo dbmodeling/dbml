@@ -14,5 +14,8 @@
   "command.refresh.title": "Atualizar lista",
   "command.openCanvas.title": "Abrir no canvas visual",
   "command.newTable.title": "Nova tabela",
-  "command.filterSchema.title": "Filtrar"
+  "command.filterSchema.title": "Filtrar",
+  "command.importSql.title": "Importar SQL DDL...",
+  "command.connectDatabase.title": "Conectar ao banco...",
+  "command.export.title": "Exportar..."
 }

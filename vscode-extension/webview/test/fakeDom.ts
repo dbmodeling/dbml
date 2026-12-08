@@ -21,6 +21,13 @@ export class FakeElement {
     readonly ownerDocument: FakeDocument
   ) {}
 
+  /** Como `Element.tagName`/`attributes`: o serializador do export lê por aqui. */
+  get tagName(): string {
+    return this.tag;
+  }
+  get attributes(): Array<{ name: string; value: string }> {
+    return Object.entries(this.attrs).map(([name, value]) => ({ name, value }));
+  }
   setAttribute(name: string, value: string | number): void {
     this.attrs[name] = String(value);
   }
