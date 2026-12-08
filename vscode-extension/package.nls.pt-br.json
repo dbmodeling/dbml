@@ -4,6 +4,7 @@
   "view.schema.name": "Esquema",
   "view.relationships.name": "Relações",
   "view.files.name": "Arquivos",
+  "view.properties.name": "Propriedades",
   "viewsWelcome.schema.noDiagram": "Nenhum diagrama aberto.\n[Abrir um arquivo .dbml](command:dbmodeling.openWorkbench)\n[Novo esquema](command:dbmodeling.newFile)",
   "viewsWelcome.schema.empty": "Este esquema ainda não tem tabelas.\n[Nova tabela](command:dbmodeling.newTable)",
   "viewsWelcome.relationships.noDiagram": "Abra um diagrama para ver as relações.\n[Abrir um arquivo .dbml](command:dbmodeling.openWorkbench)",

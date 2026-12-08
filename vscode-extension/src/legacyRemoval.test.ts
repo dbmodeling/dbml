@@ -13,7 +13,7 @@ describe('remoção do componente antigo (ticket 12)', () => {
   });
 
   it('bundles gerados em dist/ não contêm símbolos do workbench antigo', () => {
-    for (const file of ['extension.cjs', 'extension.web.js', 'diagram.js']) {
+    for (const file of ['extension.cjs', 'extension.web.js', 'diagram.js', 'properties.js']) {
       const full = join(DIST_DIR, file);
       if (!existsSync(full)) continue;
       const content = readFileSync(full, 'utf8');

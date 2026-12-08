@@ -136,6 +136,7 @@ export interface MockState {
   saveDialogResult: Uri | undefined;
   writeError: Error | undefined;
   registeredEditors: Array<{ viewType: string; provider: unknown; options: any }>;
+  registeredWebviewViews: Array<{ viewId: string; provider: unknown }>;
   outputChannels: Array<{ name: string; lines: string[]; shown?: number }>;
   closeListeners: Array<Listener<{ uri: Uri }>>;
   diagnosticListeners: Array<Listener<{ uris: Uri[] }>>;
@@ -193,6 +194,7 @@ function fresh(): MockState {
     saveDialogResult: undefined,
     writeError: undefined,
     registeredEditors: [],
+    registeredWebviewViews: [],
     outputChannels: [],
     closeListeners: [],
     diagnosticListeners: [],
@@ -385,6 +387,10 @@ export const window = {
   },
   registerCustomEditorProvider(viewType: string, provider: unknown, options: unknown) {
     mockState.registeredEditors.push({ viewType, provider, options });
+    return { dispose() {} };
+  },
+  registerWebviewViewProvider(viewId: string, provider: unknown) {
+    mockState.registeredWebviewViews.push({ viewId, provider });
     return { dispose() {} };
   },
   async showSaveDialog(options?: unknown): Promise<Uri | undefined> {

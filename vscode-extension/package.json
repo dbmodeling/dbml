@@ -102,6 +102,13 @@
           "title": "DB Modeling",
           "icon": "media/mark.svg"
         }
+      ],
+      "panel": [
+        {
+          "id": "dbmodeling-properties",
+          "title": "%view.properties.name%",
+          "icon": "media/mark.svg"
+        }
       ]
     },
     "views": {
@@ -122,6 +129,15 @@
           "id": "dbmodeling.workspaceView",
           "name": "%view.files.name%",
           "icon": "$(files)",
+          "contextualTitle": "DB Modeling"
+        }
+      ],
+      "dbmodeling-properties": [
+        {
+          "id": "dbmodeling.propertiesView",
+          "name": "%view.properties.name%",
+          "type": "webview",
+          "icon": "$(settings-gear)",
           "contextualTitle": "DB Modeling"
         }
       ]

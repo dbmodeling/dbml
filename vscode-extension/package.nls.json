@@ -4,6 +4,7 @@
   "view.schema.name": "Schema",
   "view.relationships.name": "Relationships",
   "view.files.name": "Files",
+  "view.properties.name": "Properties",
   "viewsWelcome.schema.noDiagram": "No diagram is open.\n[Open a .dbml file](command:dbmodeling.openWorkbench)\n[New schema](command:dbmodeling.newFile)",
   "viewsWelcome.schema.empty": "This schema has no tables yet.\n[New table](command:dbmodeling.newTable)",
   "viewsWelcome.relationships.noDiagram": "Open a diagram to see its relationships.\n[Open a .dbml file](command:dbmodeling.openWorkbench)",

@@ -96,7 +96,7 @@ describe('DiagramApp: desenho', () => {
 
     expect(app.phase).toBe(DIAGRAM_PHASE.INITIALIZED);
     expect(app.document).toEqual(snapshot);
-    expect(root.children).toHaveLength(3); // diagrama + barra de ferramentas + inspector
+    expect(root.children).toHaveLength(2); // diagrama + barra de ferramentas
     expect(svgOf(root).tag).toBe('svg');
     expect(root.textContent).not.toContain(LOADING_TEXT);
     expect(cards(root).map((c) => c.attrs['data-name'])).toEqual(['a', 'b']);

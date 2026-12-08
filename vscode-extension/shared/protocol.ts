@@ -33,6 +33,8 @@ export const DIAGRAM_COMMAND = {
   EXPORT_DATA: 'export_data',
   /** Pede ao host para abrir o fluxo nativo "Importar SQL DDL" (link do estado vazio do inspector). */
   IMPORT_SQL: 'import_sql',
+  /** Pede ao host para criar uma nova tabela no diagrama ativo (botão do estado vazio do Properties). */
+  NEW_TABLE: 'new_table',
 } as const;
 export type DiagramCommand = (typeof DIAGRAM_COMMAND)[keyof typeof DIAGRAM_COMMAND];
 
@@ -47,6 +49,8 @@ export const DIAGRAM_EVENT = {
   RESULT: 'result',
   /** Pede ao diagrama a imagem do esquema (ticket 11). */
   EXPORT_REQUEST: 'export_request',
+  /** Estado do documento ativo e seleção enviado à view Properties (ticket 13). */
+  PROPERTIES_STATE: 'properties_state',
 } as const;
 export type DiagramEvent = (typeof DIAGRAM_EVENT)[keyof typeof DIAGRAM_EVENT];
 
@@ -219,7 +223,8 @@ export type DiagramToHost =
   | ({ command: typeof DIAGRAM_COMMAND.STATUS } & DiagramStatus & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.EXPORT_FILE; filename: string; content: string; isBinary: boolean } & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.EXPORT_DATA } & ExportDataBody & WithId)
-  | ({ command: typeof DIAGRAM_COMMAND.IMPORT_SQL } & WithId);
+  | ({ command: typeof DIAGRAM_COMMAND.IMPORT_SQL } & WithId)
+  | ({ command: typeof DIAGRAM_COMMAND.NEW_TABLE } & WithId);
 
 // --- Host -> webview -------------------------------------------------------------------------
 
@@ -232,6 +237,19 @@ export type HostToDiagram =
   | { type: typeof DIAGRAM_EVENT.SET_ZOOM; value: ZoomValue }
   | { type: typeof DIAGRAM_EVENT.RESULT; id: number; version?: number; error?: string }
   | { type: typeof DIAGRAM_EVENT.EXPORT_REQUEST; id: number; format: ExportImageFormat };
+
+/** Estado enviado pelo host à view Properties na Secondary Sidebar / painel (ticket 13). */
+export interface PropertiesStateMessage {
+  type: typeof DIAGRAM_EVENT.PROPERTIES_STATE;
+  documentId: string | null;
+  version: number;
+  source: string;
+  selection: DiagramSelection | null;
+}
+
+export type HostToProperties =
+  | PropertiesStateMessage
+  | { type: typeof DIAGRAM_EVENT.RESULT; id: number; version?: number; error?: string };
 
 // --- Validação (o limite de confiança vale nos dois sentidos) ---------------------------------
 

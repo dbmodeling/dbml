@@ -4,6 +4,7 @@ import { registerDiagramCommands } from './commands.js';
 import { DIAGNOSTIC_COLLECTION_NAME } from './constants.js';
 import { DiagramEditorStore } from './diagramStore.js';
 import { registerNativeFlows } from './nativeFlows.js';
+import { registerPropertiesView } from './propertiesView.js';
 import { registerStatusAndDiagnostics } from './statusAndDiagnostics.js';
 import { syncDefaultEditor } from './editorAssociation.js';
 import { VIEW_ID } from './constants.js';
@@ -143,4 +144,7 @@ export function activateExtension(
 
   // Comandos de ação do diagrama, "Ir para tabela…" e atalhos (ticket 08)
   registerDiagramCommands(context, diagramStore, provider);
+
+  // View Properties (WebviewViewProvider, ticket 13)
+  registerPropertiesView(context, diagramStore);
 }

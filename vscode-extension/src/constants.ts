@@ -16,6 +16,7 @@ export const WEBVIEW_APP_ROOT_ID = DIAGRAM_ROOT_ID;
 export const WEBVIEW_DIST_DIR = 'dist';
 export const WEBVIEW_WASM_BUNDLE = 'dbml-wasm.bundle.js';
 export const WEBVIEW_DIAGRAM_BUNDLE = 'diagram.js';
+export const WEBVIEW_PROPERTIES_BUNDLE = 'properties.js';
 /** Codicons locais (CSP `font-src` com `cspSource`); o esbuild copia `codicon.css` + `codicon.ttf` para `dist/`. */
 export const WEBVIEW_CODICON_STYLE = 'codicon.css';
 /** Enquanto `false`, o HTML não referencia um CSS que não existe em `dist/`; definido em `shared/protocol.ts`. */
@@ -141,12 +142,14 @@ export const GIT_BASE_ERROR = {
 
 export type GitBaseErrorCode = (typeof GIT_BASE_ERROR)[keyof typeof GIT_BASE_ERROR];
 
-/** Ids das views do container `dbmodeling-sidebar` (iguais aos de `package.json`). */
+/** Ids das views da extensão (iguais aos de `package.json`). */
 export const VIEW_ID = {
   SCHEMA: 'dbmodeling.schemaView',
   RELATIONSHIPS: 'dbmodeling.relationshipsView',
   /** Antiga "Esquemas DBML": o id foi mantido para preservar o estado salvo pelo VS Code. */
   FILES: 'dbmodeling.workspaceView',
+  /** View Properties (fase 2, ticket 13). */
+  PROPERTIES: 'dbmodeling.propertiesView',
 } as const;
 
 /** Comandos das views nativas. */

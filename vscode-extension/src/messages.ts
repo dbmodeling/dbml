@@ -70,6 +70,7 @@ export function parseDiagramMessage(raw: unknown): ParseResult {
   switch (command) {
     case DIAGRAM_COMMAND.READY:
     case DIAGRAM_COMMAND.IMPORT_SQL:
+    case DIAGRAM_COMMAND.NEW_TABLE:
       return { ok: true, message: { command, id } };
     case DIAGRAM_COMMAND.APPLY_PATCH:
       if (!isIndex(raw.base_version)) return invalid('invalid base_version');

@@ -104,6 +104,15 @@ async function main() {
       target: 'es2022',
       outfile: 'dist/diagram.js',
     }),
+    // View Properties (ticket 13): entrada própria reutilizando o InspectorView.
+    esbuild.context({
+      ...common,
+      format: 'iife',
+      entryPoints: ['webview/properties.ts'],
+      platform: 'browser',
+      target: 'es2022',
+      outfile: 'dist/properties.js',
+    }),
   ]);
 
   if (isWatch) {
