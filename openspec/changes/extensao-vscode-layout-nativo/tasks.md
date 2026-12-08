@@ -10,15 +10,15 @@ Os tickets ficam em `openspec/changes/extensao-vscode-layout-nativo/issues/`. As
 
 ## 2. Diagrama (onda 2)
 
-- [ ] 2.1 `04`: renderer SVG (grupos, cartões, enums, arestas), pan/zoom, ajustar, culling + benchmark 300 tabelas
-- [ ] 2.2 `05`: ponte de tema `--vscode-*`, fontes, codicons e alto contraste
+- [x] 2.1 `04`: renderer SVG (grupos, cartões, enums, arestas), pan/zoom, ajustar, culling + benchmark 300 tabelas
+- [x] 2.2 `05`: ponte de tema `--vscode-*`, fontes, codicons e alto contraste
 
 ## 3. Interação e UI nativa (onda 3)
 
 - [ ] 3.1 `06`: seleção, arrastar (sidecar), barra compacta e edições básicas por patch (nova tabela/enum, agrupar, excluir, auto-layout, foco)
-- [ ] 3.2 `07`: views Schema, Relationships e Files + welcome view + sincronia de seleção
+- [x] 3.2 `07`: views Schema, Relationships e Files + welcome view + sincronia de seleção
 - [ ] 3.3 `08`: comandos, `editor/title`, keybindings com `when`, QuickPick "Ir para tabela"
-- [ ] 3.4 `09`: "Abrir DBML ao lado", `DiagnosticCollection` e itens da status bar
+- [x] 3.4 `09`: "Abrir DBML ao lado", `DiagnosticCollection` e itens da status bar
 
 ## 4. Edição completa e fluxos (onda 4)
 
