@@ -39,6 +39,8 @@ function generateNonce(): string {
 export class PropertiesViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   private view: vscode.WebviewView | undefined;
   private readonly revealSub: { dispose(): void };
+  /** Diagramas (por `editorId`) em que a view já foi revelada: só a primeira seleção revela. */
+  private readonly revealedEditors = new Set<string>();
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -46,13 +48,29 @@ export class PropertiesViewProvider implements vscode.WebviewViewProvider, vscod
   ) {
     // Fora do `resolveWebviewView`: com o container fechado a view nem foi criada, e é justo aí que ela precisa abrir.
     this.revealSub = this.store.onDidChange((change) => {
+      if (change.kind === STORE_CHANGE.CLOSED && change.editorId) this.revealedEditors.delete(change.editorId);
       if (change.kind !== STORE_CHANGE.SELECTION || change.editorId !== this.store.active?.editorId) return;
-      if (change.state?.selection) void this.reveal();
+      if (!change.state || !this.shouldReveal(change)) return;
+      this.revealedEditors.add(change.state.editorId);
+      void this.reveal();
     });
   }
 
   dispose(): void {
     this.revealSub.dispose();
+  }
+
+  /**
+   * Revela a view só quando faz sentido, para não brigar com o Chat (ou outra view) na Secondary Sidebar:
+   * - há seleção e é a primeira revelação deste diagrama (depois disso o usuário decide se a view fica aberta);
+   * - a seleção veio do canvas, não do `reveal` da árvore (`fromHost`);
+   * - o painel do diagrama tem o foco: sem ele `focusView` tiraria o foco de onde o usuário está e
+   *   não haveria para onde devolvê-lo.
+   */
+  private shouldReveal(change: StoreChange): boolean {
+    const state = change.state;
+    if (!state?.selection || change.fromHost || !state.focused) return false;
+    return !this.revealedEditors.has(state.editorId);
   }
 
   /**

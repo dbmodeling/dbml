@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode';
-import { DIAGRAM_COMMAND, DIAGRAM_EVENT, ELEMENT_KIND, type HostToProperties } from '../shared/protocol.js';
+import { DIAGRAM_COMMAND, DIAGRAM_EVENT, ELEMENT_KIND, type ElementKind, type HostToProperties } from '../shared/protocol.js';
 import { BUILTIN_COMMAND, NATIVE_FLOW_COMMAND, TREE_COMMAND, VIEW_ID, WEBVIEW_PROPERTIES_BUNDLE } from './constants.js';
 import { DiagramEditorStore } from './diagramStore.js';
 import { registerPropertiesView } from './propertiesView.js';
@@ -196,11 +196,12 @@ describe('PropertiesViewProvider (ticket 13)', () => {
   });
 
   describe('revelar a view ao selecionar (sem roubar o foco)', () => {
-    const select = (store: DiagramEditorStore, kind = ELEMENT_KIND.TABLE) => {
+    const select = (store: DiagramEditorStore, kind: ElementKind = ELEMENT_KIND.TABLE, name = 'users') => {
       registerDoc('file:///ws/a.dbml', 'Table users { id int }', 1);
       const editorId = store.register('file:///ws/a.dbml');
       store.setActive(editorId);
-      store.setSelection(editorId, { kind, name: 'users' });
+      store.setFocused(editorId, true);
+      store.setSelection(editorId, { kind, name });
     };
 
     it('com a view já criada, mostra com preserveFocus', () => {
@@ -239,6 +240,58 @@ describe('PropertiesViewProvider (ticket 13)', () => {
         BUILTIN_COMMAND.focusView(VIEW_ID.PROPERTIES),
         BUILTIN_COMMAND.FOCUS_ACTIVE_EDITOR_GROUP,
       ]);
+    });
+
+    it('só revela na primeira seleção de cada diagrama (não briga com o Chat na Secondary Sidebar)', () => {
+      const { context } = fakeContext();
+      const store = new DiagramEditorStore();
+      const provider = registerPropertiesView(context, store);
+      const wv = createFakeWebviewView();
+      provider.resolveWebviewView(wv.view);
+
+      select(store);
+      const first = store.active!.editorId;
+      store.setSelection(first, { kind: ELEMENT_KIND.TABLE, name: 'orders' });
+      store.setSelection(first, { kind: ELEMENT_KIND.TABLE, name: 'items' });
+      expect(wv.shown).toEqual([true]);
+
+      const second = store.register('file:///ws/b.dbml');
+      store.setActive(second);
+      store.setFocused(second, true);
+      store.setSelection(second, { kind: ELEMENT_KIND.TABLE, name: 'x' });
+      expect(wv.shown).toEqual([true, true]);
+    });
+
+    it('seleção que veio do reveal da árvore (eco do host) não revela e não gasta a "primeira vez"', () => {
+      const { context } = fakeContext();
+      const store = new DiagramEditorStore();
+      const provider = registerPropertiesView(context, store);
+      const wv = createFakeWebviewView();
+      provider.resolveWebviewView(wv.view);
+
+      registerDoc('file:///ws/a.dbml', 'Table users { id int }', 1);
+      const id = store.register('file:///ws/a.dbml');
+      store.setActive(id);
+      store.setFocused(id, true);
+      store.expectSelectionEcho(id, { kind: ELEMENT_KIND.TABLE, name: 'users' });
+      store.setSelection(id, { kind: ELEMENT_KIND.TABLE, name: 'users' });
+      expect(wv.shown).toEqual([]);
+
+      store.setSelection(id, { kind: ELEMENT_KIND.TABLE, name: 'orders' });
+      expect(wv.shown).toEqual([true]);
+    });
+
+    it('com o editor sem foco (ex.: o usuário está no Chat) não revela nem mexe no foco', async () => {
+      const { context } = fakeContext();
+      const store = new DiagramEditorStore();
+      registerPropertiesView(context, store);
+
+      registerDoc('file:///ws/a.dbml', 'Table users { id int }', 1);
+      const id = store.register('file:///ws/a.dbml');
+      store.setActive(id);
+      store.setSelection(id, { kind: ELEMENT_KIND.TABLE, name: 'users' });
+      await new Promise((r) => setImmediate(r));
+      expect(mockState.executed).toEqual([]);
     });
 
     it('mudar a seleção de outro editor que não é o ativo não revela', () => {

@@ -195,6 +195,8 @@ export function registerTreeViews(
     const active = store.active;
     const element = nodes[0]?.element;
     if (!active || !element || sameElement(active.selection, element)) return;
+    // O diagrama devolve `selection_changed` para o `reveal`; o store marca esse retorno como eco do host.
+    store.expectSelectionEcho(active.editorId, element);
     void poster.postToEditor(active.editorId, { type: DIAGRAM_EVENT.REVEAL, kind: element.kind, name: element.name });
   };
 

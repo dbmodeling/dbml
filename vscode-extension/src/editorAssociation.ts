@@ -24,7 +24,14 @@ export function associationsFor(current: unknown, mode: DefaultEditor): Record<s
   return map;
 }
 
-/** Modo escolhido pelo usuário (nível do usuário, senão o padrão do manifesto; valor desconhecido cai em "text"). */
+/**
+ * Modo escolhido pelo usuário (nível do usuário, senão o padrão do manifesto; valor desconhecido cai em "text").
+ *
+ * Não lê `workspaceValue` de propósito: a configuração é `scope: application` (ver `package.json`, guardado
+ * em `manifest.test.ts`), então o VS Code nem aceita o valor de workspace. Trocar para `window` faria um
+ * workspace em "canvas" vazar para o `workbench.editorAssociations` do usuário, que o `syncDefaultEditor`
+ * grava no escopo global.
+ */
 export function readDefaultEditor(): DefaultEditor {
   const info = vscode.workspace.getConfiguration(DEFAULT_EDITOR_CONFIG.SECTION).inspect<string>(DEFAULT_EDITOR_CONFIG.KEY);
   const value = info?.globalValue ?? info?.defaultValue;

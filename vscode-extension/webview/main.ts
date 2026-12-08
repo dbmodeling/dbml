@@ -127,6 +127,8 @@ export class DiagramApp {
   private selection: SelectionController | undefined;
   private interaction: InteractionController | undefined;
   private renameInput: RenameInput | undefined;
+  /** Encerra o campo de renomear aberto (`false` descarta o texto digitado). */
+  private renameFinish: ((commit: boolean) => void) | undefined;
   private toolbar: Toolbar | undefined;
   private mounted = false;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -252,6 +254,7 @@ export class DiagramApp {
       return;
     }
     try {
+      this.cancelRename();
       this.pipeline ??= new ScenePipeline(parser);
       const model = this.pipeline.compute(source, this.layoutData);
       const view = this.ensureView();
@@ -359,6 +362,7 @@ export class DiagramApp {
   }
 
   private onViewportChange(): void {
+    this.cancelRename();
     this.toolbar?.setZoom(this.view?.viewport.zoom ?? 1);
     this.scheduleLayoutSave();
     clearTimeout(this.statusTimer);
@@ -568,6 +572,7 @@ export class DiagramApp {
     input.addEventListener(EVENT.BLUR, () => finish(true));
     this.root.appendChild(input as unknown as Node);
     this.renameInput = input;
+    this.renameFinish = finish;
     input.focus();
     input.select?.();
   }
@@ -575,7 +580,16 @@ export class DiagramApp {
   private closeRename(): void {
     const input = this.renameInput;
     this.renameInput = undefined;
+    this.renameFinish = undefined;
     input?.remove();
+  }
+
+  /**
+   * Campo de renomear aberto e a câmera ou a cena mudaram (zoom/pan, documento redesenhado): o campo
+   * ficaria solto no lugar antigo (ou apontando para um cartão que pode nem existir mais). Descarta, sem gravar.
+   */
+  private cancelRename(): void {
+    this.renameFinish?.(false);
   }
 
   // --- ações -----------------------------------------------------------------------------------

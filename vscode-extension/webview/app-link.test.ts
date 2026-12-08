@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DIAGRAM_COMMAND, ELEMENT_KIND } from '../shared/protocol.js';
+import { ACTION_ID, DIAGRAM_COMMAND, DIAGRAM_EVENT, ELEMENT_KIND } from '../shared/protocol.js';
 import { CLS, DATA, EVENT, EXPORT_OMITTED_RULE_MARKERS, HTML_TAG, KEY, VIEW } from './constants.js';
 import { DIAGRAM_STYLE_RULES, THEME_VAR } from './styles.js';
 import { THEME_TOKEN, THEME_TOKEN_MAP } from './theme-tokens.js';
@@ -186,6 +186,24 @@ describe('cartão: adicionar coluna, renomear e borda de foco', () => {
     s.svg().dispatch(EVENT.DBLCLICK, { target: s.card('a').children[0] });
     (editor(s) as any).value = '  ';
     editor(s).dispatch(EVENT.BLUR);
+    expect(s.sent(DIAGRAM_COMMAND.APPLY_PATCH)).toHaveLength(0);
+  });
+
+  it('mudar o viewport (zoom) fecha o campo de nome sem editar, mesmo com texto digitado', () => {
+    const s = setupApp();
+    s.svg().dispatch(EVENT.DBLCLICK, { target: s.card('a').children[0] });
+    (editor(s) as any).value = 'clientes';
+    s.app.runAction(ACTION_ID.ZOOM_IN);
+    expect(editor(s)).toBeUndefined();
+    expect(s.sent(DIAGRAM_COMMAND.APPLY_PATCH)).toHaveLength(0);
+  });
+
+  it('redesenhar a cena (documento atualizado) fecha o campo de nome sem editar', () => {
+    const s = setupApp();
+    s.svg().dispatch(EVENT.DBLCLICK, { target: s.card('a').children[0] });
+    (editor(s) as any).value = 'clientes';
+    s.dispatch({ type: DIAGRAM_EVENT.UPDATE, documentId: 'file:///a.dbml', version: 9, saved: true, title: 'a.dbml', source: HARNESS_SOURCE, layout: null });
+    expect(editor(s)).toBeUndefined();
     expect(s.sent(DIAGRAM_COMMAND.APPLY_PATCH)).toHaveLength(0);
   });
 

@@ -15,7 +15,7 @@ import {
   TREE_TEXT,
   VIEW_ID,
 } from './constants.js';
-import { DiagramEditorStore } from './diagramStore.js';
+import { DiagramEditorStore, STORE_CHANGE } from './diagramStore.js';
 import {
   Diagnostic,
   DiagnosticSeverity,
@@ -234,6 +234,17 @@ describe('registerTreeViews', () => {
       s.schema.select(users);
       expect(s.posts).toEqual([]);
       expect(id).toBeTruthy();
+    });
+
+    it('a seleção que volta do diagrama depois do reveal é marcada como vinda do host (eco)', () => {
+      const s = setup();
+      const id = openActive(s);
+      const changes: Array<boolean | undefined> = [];
+      s.store.onDidChange((c) => c.kind === STORE_CHANGE.SELECTION && changes.push(c.fromHost));
+      s.schema.select(provider(s.schema).getChildren()[1]);
+      s.store.setSelection(id, { kind: ELEMENT_KIND.TABLE, name: 'users' });
+      s.store.setSelection(id, { kind: ELEMENT_KIND.TABLE, name: 'orders' });
+      expect(changes).toEqual([true, undefined]);
     });
 
     it('não devolve o eco quando a seleção já é a do diagrama', () => {

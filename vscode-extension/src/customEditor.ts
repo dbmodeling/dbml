@@ -121,8 +121,10 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     // aqui deixava o Properties sem documento. Quem limpa é `registerActiveDiagramTracking` (outra aba ativa)
     // e o `unregister` (painel fechado).
     const viewStateSub = webviewPanel.onDidChangeViewState(() => {
+      this.store.setFocused(editorId, webviewPanel.active);
       if (webviewPanel.active) this.store.setActive(editorId);
     });
+    this.store.setFocused(editorId, webviewPanel.active);
     if (webviewPanel.active) this.store.setActive(editorId);
 
     webview.options = {

@@ -12,7 +12,20 @@ function setMode(mode: string): void {
   mockState.config['dbmodeling.defaultEditor'] = { defaultValue: DEFAULT_EDITOR_MODE.TEXT, globalValue: mode };
 }
 
+/** Simula o VS Code: `openWith` para o diagrama cria a aba do diagrama e a torna a ativa do grupo. */
+function diagramOpensOnCommand(): void {
+  mockState.onExecute = (command, args) => {
+    if (command !== COMMAND_ID.OPEN_WITH) return;
+    const tab = { input: new TabInputCustom(args[0] as Uri, DIAGRAM_EDITOR_VIEW_TYPE) };
+    mockState.tabGroups[0].tabs.push(tab);
+    mockState.tabGroups[0].activeTab = tab;
+  };
+}
+
+const fireTabChange = (): Promise<unknown> => Promise.all(mockState.tabListeners.map((l) => l()));
+
 function start() {
+  diagramOpensOnCommand();
   const context = { subscriptions: [] as Array<{ dispose(): void }> } as any;
   registerOpenTextAndDiagram(context);
   return context;
@@ -72,13 +85,78 @@ describe('abrir .dbml como duas abas (texto + diagrama)', () => {
     expect(openWithCalls()).toHaveLength(1);
   });
 
-  it('depois de fechar o documento, um novo "abrir" mostra o diagrama de novo', async () => {
+  it('depois de fechar todas as abas do documento, um novo "abrir" mostra o diagrama de novo', async () => {
     setMode(DEFAULT_EDITOR_MODE.BOTH);
     start();
     await openText();
-    mockState.closeListeners.forEach((l) => l({ uri: DBML }));
+    mockState.tabGroups = [];
+    mockState.activeTextEditor = undefined;
+    await fireTabChange();
     await openText();
     expect(openWithCalls()).toHaveLength(2);
+  });
+
+  it('fechar só o diagrama (o texto continua aberto) não libera uma nova abertura', async () => {
+    setMode(DEFAULT_EDITOR_MODE.BOTH);
+    start();
+    await openText();
+    const text = { input: new TabInputText(DBML) };
+    mockState.tabGroups = [{ tabs: [text], activeTab: text }];
+    await fireTabChange();
+    await openText();
+    expect(openWithCalls()).toHaveLength(1);
+  });
+
+  it('fechar a aba de texto, com o diagrama ainda aberto, não libera uma nova abertura', async () => {
+    setMode(DEFAULT_EDITOR_MODE.BOTH);
+    start();
+    await openText();
+    const diagram = { input: new TabInputCustom(DBML, DIAGRAM_EDITOR_VIEW_TYPE) };
+    mockState.tabGroups = [{ tabs: [diagram], activeTab: diagram }];
+    await fireTabChange();
+    await openText();
+    expect(openWithCalls()).toHaveLength(1);
+  });
+
+  it('o controle "uma vez por documento" não depende de onDidCloseTextDocument (documento fechado com abas abertas não o reinicia)', async () => {
+    setMode(DEFAULT_EDITOR_MODE.BOTH);
+    start();
+    expect(mockState.closeListeners).toEqual([]);
+  });
+
+  it('aba de texto em preview: não abre o diagrama (substituiria o preview) e abre quando a aba é fixada', async () => {
+    setMode(DEFAULT_EDITOR_MODE.BOTH);
+    start();
+    const preview = { input: new TabInputText(DBML), isPreview: true };
+    mockState.tabGroups = [{ tabs: [preview], activeTab: preview }];
+    mockState.activeTextEditor = editorFor(DBML);
+    await Promise.all(mockState.activeEditorListeners.map((l) => l(mockState.activeTextEditor)));
+    expect(openWithCalls()).toEqual([]);
+
+    preview.isPreview = false;
+    await fireTabChange();
+    expect(openWithCalls()).toHaveLength(1);
+  });
+
+  it('se o usuário já trocou de aba enquanto o diagrama abria, não devolve o foco ao texto', async () => {
+    setMode(DEFAULT_EDITOR_MODE.BOTH);
+    start();
+    mockState.onExecute = (command) => {
+      if (command !== COMMAND_ID.OPEN_WITH) return;
+      const other = { input: new TabInputText(Uri.parse('file:///work/outro.ts')) };
+      mockState.tabGroups[0].tabs.push(other);
+      mockState.tabGroups[0].activeTab = other;
+    };
+    await openText();
+    expect(openWithCalls()).toHaveLength(1);
+    expect(mockState.textDocumentShows).toEqual([]);
+  });
+
+  it('se o diagrama é a aba ativa, devolve o foco ao texto', async () => {
+    setMode(DEFAULT_EDITOR_MODE.BOTH);
+    start();
+    await openText();
+    expect(mockState.textDocumentShows).toHaveLength(1);
   });
 
   it('se o diagrama do documento já está aberto em alguma aba, não abre outro', async () => {
@@ -114,5 +192,6 @@ describe('abrir .dbml como duas abas (texto + diagrama)', () => {
     const context = start();
     context.subscriptions.forEach((d: { dispose(): void }) => d.dispose());
     expect(mockState.activeEditorListeners).toEqual([]);
+    expect(mockState.tabListeners).toEqual([]);
   });
 });

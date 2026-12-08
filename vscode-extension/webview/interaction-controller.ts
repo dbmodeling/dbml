@@ -158,8 +158,20 @@ export class InteractionController {
     else this.finish(gesture);
   }
 
+  /**
+   * Um novo `pointerdown` com um gesto ainda aberto (segundo dedo, `pointerup` perdido) encerra o anterior
+   * como um cancelamento do navegador: arrasto de cartões grava o que já moveu, o resto é descartado.
+   */
+  private abandonGesture(): void {
+    const gesture = this.gesture;
+    if (!gesture) return;
+    if (gesture.kind === 'cards' && gesture.started) this.host.onDragEnd(gesture.moves);
+    this.finish(gesture);
+  }
+
   private onDown(e: PointerEvent): void {
     if (e.button !== POINTER_BUTTON.PRIMARY || this.host.handActive()) return;
+    this.abandonGesture();
     const addColumn = closestAttr(e.target, DATA.ADD_COLUMN);
     if (addColumn !== undefined) {
       this.host.onAddColumn(addColumn);
@@ -275,6 +287,8 @@ export class InteractionController {
 
   private onDoubleClick(e: MouseEvent): void {
     if (this.host.handActive()) return;
+    // O "+" e a alça de coluna têm gesto próprio (adicionar coluna, criar relação), não renomeiam o cartão.
+    if (closestAttr(e.target, DATA.ADD_COLUMN) !== undefined || closestAttr(e.target, DATA.PORT) !== undefined) return;
     const hit = hitNode(e.target);
     if (hit && MOVABLE.includes(hit.kind)) this.host.onRename(hit);
   }

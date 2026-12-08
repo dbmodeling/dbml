@@ -126,6 +126,8 @@ export interface MockState {
   configUpdates: Array<{ key: string; value: unknown; target: unknown }>;
   findFilesCalls: Array<{ include: unknown; exclude: unknown; max: unknown }>;
   executed: Array<{ command: string; args: unknown[] }>;
+  /** Gancho chamado por `executeCommand` (ex.: simular a aba que o comando abriria). */
+  onExecute: ((command: string, args: unknown[]) => void) | null;
   applyEditResult: boolean;
   /** Chamado quando `applyEdit` tem sucesso (o harness usa para subir `document.version`). */
   afterApplyEdit: ((edit: WorkspaceEdit) => void) | null;
@@ -180,6 +182,8 @@ export interface MockTextEditor {
 }
 export interface MockTab {
   input: unknown;
+  /** Aba em modo preview (itálico); padrão `false`. */
+  isPreview?: boolean;
 }
 export interface MockTabGroup {
   tabs: MockTab[];
@@ -207,6 +211,7 @@ function fresh(): MockState {
     configUpdates: [],
     findFilesCalls: [],
     executed: [],
+    onExecute: null,
     applyEditResult: true,
     afterApplyEdit: null,
     textListeners: [],
@@ -254,7 +259,7 @@ function emitter<T>() {
   const listeners: Array<Listener<T>> = [];
   const event = (l: Listener<T>) => {
     listeners.push(l);
-    return { dispose: () => listeners.splice(listeners.indexOf(l), 1) };
+    return { dispose: () => removeItem(listeners, l) };
   };
   return { event, fire: (e: T) => listeners.forEach((l) => l(e)), listeners };
 }
@@ -340,12 +345,12 @@ export const workspace = {
   },
   onDidChangeTextDocument(l: Listener<{ document: { uri: Uri } }>) {
     mockState.textListeners.push(l);
-    return { dispose: () => mockState.textListeners.splice(mockState.textListeners.indexOf(l), 1) };
+    return { dispose: () => removeItem(mockState.textListeners, l) };
   },
   onDidSaveTextDocument: noopEvent(),
   onDidCloseTextDocument(l: Listener<{ uri: Uri }>) {
     mockState.closeListeners.push(l);
-    return { dispose: () => mockState.closeListeners.splice(mockState.closeListeners.indexOf(l), 1) };
+    return { dispose: () => removeItem(mockState.closeListeners, l) };
   },
   onDidCreateFiles: noopEvent(),
   onDidDeleteFiles: noopEvent(),
@@ -376,9 +381,15 @@ export const languages = {
   },
   onDidChangeDiagnostics(l: Listener<{ uris: Uri[] }>) {
     mockState.diagnosticListeners.push(l);
-    return { dispose: () => mockState.diagnosticListeners.splice(mockState.diagnosticListeners.indexOf(l), 1) };
+    return { dispose: () => removeItem(mockState.diagnosticListeners, l) };
   },
 };
+
+/** Remove `item` da lista se estiver nela (dispose repetido não pode apagar outro item com `splice(-1, 1)`). */
+function removeItem<T>(list: T[], item: T): void {
+  const index = list.indexOf(item);
+  if (index >= 0) list.splice(index, 1);
+}
 
 export class TabInputText {
   constructor(readonly uri: Uri) {}
@@ -400,7 +411,7 @@ export function setActiveTab(input: unknown): void {
 
 const tabEvent = (l: () => void) => {
   mockState.tabListeners.push(l);
-  return { dispose: () => void mockState.tabListeners.splice(mockState.tabListeners.indexOf(l), 1) };
+  return { dispose: () => void removeItem(mockState.tabListeners, l) };
 };
 
 export const window = {
@@ -409,7 +420,7 @@ export const window = {
   },
   onDidChangeActiveTextEditor(l: Listener<MockTextEditor | undefined>) {
     mockState.activeEditorListeners.push(l);
-    return { dispose: () => mockState.activeEditorListeners.splice(mockState.activeEditorListeners.indexOf(l), 1) };
+    return { dispose: () => removeItem(mockState.activeEditorListeners, l) };
   },
   tabGroups: {
     get all() {
@@ -512,6 +523,7 @@ export const commands = {
   },
   async executeCommand(command: string, ...args: unknown[]): Promise<undefined> {
     mockState.executed.push({ command, args });
+    mockState.onExecute?.(command, args);
     return undefined;
   },
 };
@@ -547,7 +559,7 @@ export class MockTreeView {
   constructor(readonly id: string, readonly options: any) {}
   readonly onDidChangeSelection = (l: Listener<{ selection: readonly unknown[] }>) => {
     this.selectionListeners.push(l);
-    return { dispose: () => this.selectionListeners.splice(this.selectionListeners.indexOf(l), 1) };
+    return { dispose: () => removeItem(this.selectionListeners, l) };
   };
   async reveal(element: unknown, options?: unknown): Promise<void> {
     this.revealed.push({ element, options });

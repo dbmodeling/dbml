@@ -368,11 +368,11 @@ export const DEFAULT_EDITOR_CONFIG = {
   FULL_KEY: 'dbmodeling.defaultEditor',
 } as const;
 export const DEFAULT_EDITOR_MODE = {
-  /** Só o texto (padrão): o diagrama é aberto pelo botão da barra de título. */
+  /** Só o texto: o diagrama é aberto pelo botão da barra de título. */
   TEXT: 'text',
   /** Só o diagrama (grava `workbench.editorAssociations`). */
   CANVAS: 'canvas',
-  /** Texto e diagrama em duas abas do mesmo grupo (o texto fica ativo). */
+  /** Texto e diagrama em duas abas do mesmo grupo, o texto fica ativo (padrão do manifesto). */
   BOTH: 'both',
 } as const;
 export type DefaultEditorMode = (typeof DEFAULT_EDITOR_MODE)[keyof typeof DEFAULT_EDITOR_MODE];
