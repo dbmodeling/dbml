@@ -335,6 +335,23 @@ export function install_panic_hook() {
 }
 
 /**
+ * Métricas de geometria: `{card_w, header_h, row_h, group_pad, card_footer_h, row_top_offset,
+ * enum_columns, enum_gap_x, enum_base_gap, route_gap, corner_radius}` (px de mundo).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if JSON serialization fails.
+ * @returns {any}
+ */
+export function layout_metrics() {
+    const ret = wasm.layout_metrics();
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Analisa o código-fonte DBML e devolve a projeção semântica (`Schema`), diagnósticos e `Enum`s.
  *
  * # Errors
@@ -374,6 +391,28 @@ export function parse_connection_url(url) {
     const ptr0 = passStringToWasm0(url, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.parse_connection_url(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Arestas roteadas (`RoutedEdge[]`: `points`, `svg_path`, `auto_path`, rótulos) para o `source`
+ * e as posições `{nome: {x, y}}`. Tabelas ausentes usam o auto-layout.
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if `positions_js` is not a `{name: {x, y}}` object or
+ * serialization fails.
+ * @param {string} source
+ * @param {any} positions_js
+ * @returns {any}
+ */
+export function route_edges(source, positions_js) {
+    const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.route_edges(ptr0, len0, positions_js);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -447,6 +486,17 @@ export function swap_dbml_lines(source, line, up) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Paleta canônica de cores de tabelas/grupos como `string[]` de hex (`#rrggbb`).
+ * @returns {string[]}
+ */
+export function table_colors() {
+    const ret = wasm.table_colors();
+    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]);
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
 }
 function __wbg_get_imports() {
     const import0 = {

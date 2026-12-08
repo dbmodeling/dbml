@@ -33,7 +33,7 @@ pub(crate) use interop::{
 pub use interop::{diff_dbml_impl, extract_enums_from_dbml, parse_connection_url_impl};
 pub use scene::{
     auto_layout_schema, build_rounded_svg_path, compute_scene_internal, group_color,
-    route_edges_internal,
+    layout_metrics_data, route_edges_for_source, route_edges_internal, table_colors,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -217,6 +217,43 @@ pub fn compute_scene(source: &str, positions_js: JsValue) -> Result<JsValue, JsV
 
     let scene = compute_scene_internal(&schema, provided.as_ref());
     to_js_json(&scene)
+}
+
+/// Métricas de geometria: `{card_w, header_h, row_h, group_pad, card_footer_h, row_top_offset,
+/// enum_columns, enum_gap_x, enum_base_gap, route_gap, corner_radius}` (px de mundo).
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if JSON serialization fails.
+#[wasm_bindgen]
+pub fn layout_metrics() -> Result<JsValue, JsValue> {
+    to_js_json(&layout_metrics_data())
+}
+
+/// Paleta canônica de cores de tabelas/grupos como `string[]` de hex (`#rrggbb`).
+#[wasm_bindgen(js_name = table_colors)]
+#[must_use]
+pub fn table_colors_js() -> Vec<String> {
+    table_colors()
+}
+
+/// Arestas roteadas (`RoutedEdge[]`: `points`, `svg_path`, `auto_path`, rótulos) para o `source`
+/// e as posições `{nome: {x, y}}`. Tabelas ausentes usam o auto-layout.
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if `positions_js` is not a `{name: {x, y}}` object or
+/// serialization fails.
+#[wasm_bindgen]
+pub fn route_edges(source: &str, positions_js: JsValue) -> Result<JsValue, JsValue> {
+    let positions: HashMap<String, NodeCoordinate> =
+        if positions_js.is_undefined() || positions_js.is_null() {
+            HashMap::new()
+        } else {
+            serde_wasm_bindgen::from_value(positions_js)
+                .map_err(|e| WasmError::Deserialize(e.to_string()))?
+        };
+    to_js_json(&route_edges_for_source(source, &positions))
 }
 
 /// Exports DBML `source` to SQL DDL for the requested `dialect`
