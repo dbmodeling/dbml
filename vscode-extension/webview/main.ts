@@ -17,10 +17,30 @@ import {
   type ZoomValue,
 } from '../shared/protocol.js';
 import { ActionRegistry } from './actions.js';
-import { addEnum, addTable, deleteEnum, deleteRef, deleteTables, groupTables, ungroupTables, type EditCommand } from './commands.js';
 import {
+  addColumn,
+  addEnum,
+  addRef,
+  addTable,
+  deleteEnum,
+  deleteRef,
+  deleteTables,
+  groupTables,
+  renameEnum,
+  renameTable,
+  ungroupTables,
+  type EditCommand,
+} from './commands.js';
+import {
+  ATTR,
   ATTR_CLASS,
   ATTR_ROLE,
+  CLS,
+  DRAW,
+  EVENT,
+  HTML_TAG,
+  KEY,
+  LABEL,
   ERROR_EDIT_PREFIX,
   ERROR_NO_PARSER,
   ERROR_RENDER_PREFIX,
@@ -40,7 +60,7 @@ import { browserExportEnv, exportDiagramImage, type ExportEnv } from './export.j
 import { installThemeTokens, type ThemeDocument } from './theme-tokens.js';
 import { DiagramView } from './diagram-view.js';
 import { FocusMode } from './focus-mode.js';
-import { hitNode, InteractionController, type NodeMove } from './interaction-controller.js';
+import { hitNode, InteractionController, type ColumnRef, type NodeMove } from './interaction-controller.js';
 import { KeyboardController } from './keyboard.js';
 import { readSidecarViewport, withPositions, withViewport } from './layout-sidecar.js';
 import { nextNode, type NavNode } from './navigation.js';
@@ -48,10 +68,11 @@ import { buildDiagnostics, buildOutline, edgeSelectionName, findEdgeByName } fro
 import { PatchQueue } from './patch-queue.js';
 import { boundsOfNode, cardPositions, enumPositionKey, type SceneModel } from './scene-model.js';
 import { ScenePipeline } from './scene-pipeline.js';
+import type { LinkTarget } from './scene-renderer.js';
 import type { DbmParser, Rect, Size, TextPatch, WorldPoint } from './scene-types.js';
 import { SelectionController, type SelectedNode } from './selection.js';
 import { Toolbar } from './toolbar.js';
-import { unionRects } from './viewport.js';
+import { rectsIntersect, unionRects } from './viewport.js';
 
 /** API devolvida por `acquireVsCodeApi()` (só o que o componente usa). */
 export interface VsCodeApi {
@@ -82,6 +103,12 @@ function withoutType<T extends { type: string }>(message: T): Omit<T, 'type'> {
 type Channel = 'outline' | 'diagnostics' | 'status' | 'selection';
 const positionKey = (move: NodeMove): string => (move.kind === NODE_KIND.ENUM ? enumPositionKey(move.id) : move.id);
 const selectionKey = (s: DiagramSelection | null): string => (s ? `${s.kind}\u0000${s.name}` : '');
+const contains = (r: Rect, p: WorldPoint): boolean => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const px = (n: number): string => `${n}px`;
+
+/** Campo de texto do renomear no cartão (o que o componente usa do `<input>`). */
+type RenameInput = Pick<HTMLInputElement, 'value' | 'setAttribute' | 'addEventListener' | 'focus' | 'remove' | 'style'> &
+  Partial<Pick<HTMLInputElement, 'select'>>;
 
 /**
  * Raiz do diagrama no webview: fala o protocolo com o host, interpreta o DBML com o `dbml-wasm`, entrega a
@@ -98,6 +125,8 @@ export class DiagramApp {
   private pipeline: ScenePipeline | undefined;
   private view: DiagramView | undefined;
   private selection: SelectionController | undefined;
+  private interaction: InteractionController | undefined;
+  private renameInput: RenameInput | undefined;
   private toolbar: Toolbar | undefined;
   private mounted = false;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -158,7 +187,13 @@ export class DiagramApp {
     this.win.addEventListener(WINDOW_RESIZE_EVENT, () => this.view?.resize(this.measure()));
     new KeyboardController(this.win, {
       run: (id) => this.registry.run(id),
-      clearSelection: () => this.selection?.clear(),
+      clearSelection: () => {
+        if (!this.interaction?.cancel()) this.selection?.clear();
+      },
+      rename: () => {
+        const node = this.selection?.primary;
+        if (node) this.startRename(node);
+      },
       navigate: (direction) => this.navigate(direction),
     });
     this.showPlaceholder(LOADING_TEXT, ROLE_STATUS);
@@ -251,12 +286,32 @@ export class DiagramApp {
     const view = new DiagramView(this.root.ownerDocument, this.win, this.measure(), () => this.onViewportChange());
     this.view = view;
     this.selection = new SelectionController(view.renderer, () => this.onSelectionChange());
-    new InteractionController(view.element, this.selection, {
+    const selection = this.selection;
+    this.interaction = new InteractionController(view.element, selection, {
       zoom: () => view.viewport.zoom,
       handActive: () => view.handActive,
       position: (node) => this.positionOf(node),
       onDragMove: (moves) => this.dragMove(moves),
       onDragEnd: (moves) => this.dragEnd(moves),
+      toWorld: (clientX, clientY) => {
+        const box = view.element.getBoundingClientRect();
+        return view.viewport.screenToWorld({ x: clientX - box.left, y: clientY - box.top });
+      },
+      linkTarget: (from, at) => this.linkTarget(from, at),
+      onLinkMove: (from, at, target) => {
+        const start = this.portPosition(from);
+        if (start) view.renderer.showLinkGhost(start, at, target !== undefined);
+        view.renderer.setLinkTarget(target);
+      },
+      onLink: (from, target) => this.edit(addRef(from.table, target.table)),
+      onMarquee: (rect) => view.renderer.showMarquee(rect),
+      marqueeHits: (rect) => this.marqueeHits(rect),
+      clearOverlay: () => view.renderer.clearOverlay(),
+      onAddColumn: (table) => {
+        selection.set([{ kind: NODE_KIND.TABLE, id: table }]);
+        this.edit(addColumn(table));
+      },
+      onRename: (node) => this.startRename(node),
     });
     this.toolbar = new Toolbar(this.root.ownerDocument, this.registry);
     this.toolbar.setPressed(ACTION_ID.SELECT_TOOL, true);
@@ -441,6 +496,86 @@ export class DiagramApp {
     this.layoutData = withPositions(this.layoutData, positions);
     this.draw();
     this.scheduleLayoutSave();
+  }
+
+  // --- relação, retângulo e renomear no cartão ----------------------------------------------------
+
+  /** Como o Desktop (`link_target`): coluna (ou cartão) de outra tabela sob o cursor. */
+  private linkTarget(from: ColumnRef, at: WorldPoint): LinkTarget | undefined {
+    const scene = this.scene;
+    if (!scene) return undefined;
+    const table = [...scene.tables].reverse().find((t) => contains(t, at));
+    if (!table || table.id === from.table) return undefined;
+    const index = Math.floor((at.y - table.y - scene.rowTop) / scene.metrics.row_h);
+    const row = index >= 0 ? table.rows[index] : undefined;
+    return row ? { table: table.id, column: row.name } : { table: table.id };
+  }
+
+  /** Centro da alça (borda direita da linha) de onde a linha-fantasma sai. */
+  private portPosition(from: ColumnRef): WorldPoint | undefined {
+    const scene = this.scene;
+    const table = scene?.tables.find((t) => t.id === from.table);
+    const index = table?.rows.findIndex((r) => r.name === from.column) ?? -1;
+    if (!scene || !table || index < 0) return undefined;
+    const { row_h } = scene.metrics;
+    return { x: table.x + table.w, y: table.y + scene.rowTop + row_h * index + row_h / 2 };
+  }
+
+  private marqueeHits(rect: Rect): SelectedNode[] {
+    const scene = this.scene;
+    if (!scene) return [];
+    return [
+      ...scene.tables.filter((t) => rectsIntersect(t, rect)).map((t) => ({ kind: NODE_KIND.TABLE, id: t.id })),
+      ...scene.enums.filter((e) => rectsIntersect(e, rect)).map((e) => ({ kind: NODE_KIND.ENUM, id: e.id })),
+    ];
+  }
+
+  /** Campo de texto sobre o cabeçalho do cartão. Enter/sair grava (`rename_*`); Esc desiste. */
+  private startRename(node: SelectedNode): void {
+    const scene = this.scene;
+    const view = this.view;
+    if (!scene || !view || (node.kind !== NODE_KIND.TABLE && node.kind !== NODE_KIND.ENUM)) return;
+    const bounds = boundsOfNode(scene, node.kind, node.id);
+    if (!bounds) return;
+    this.closeRename();
+    const input = this.root.ownerDocument.createElement(HTML_TAG.INPUT) as unknown as RenameInput;
+    input.setAttribute(ATTR_CLASS, CLS.RENAME_INPUT);
+    input.setAttribute(ATTR.ARIA_LABEL, `${LABEL.RENAME} ${node.id}`);
+    input.value = node.id;
+    const { zoom } = view.viewport;
+    const topLeft = view.viewport.worldToScreen(bounds);
+    Object.assign(input.style, {
+      left: px(topLeft.x + DRAW.RENAME_PAD_PX),
+      top: px(topLeft.y + DRAW.RENAME_PAD_PX),
+      width: px(bounds.w * zoom - 2 * DRAW.RENAME_PAD_PX),
+      height: px(scene.metrics.header_h * zoom - 2 * DRAW.RENAME_PAD_PX),
+    });
+    let done = false;
+    const finish = (commit: boolean): void => {
+      if (done) return;
+      done = true;
+      const name = input.value.trim();
+      this.closeRename();
+      if (!commit || name === '' || name === node.id) return;
+      const command = node.kind === NODE_KIND.TABLE ? renameTable(node.id, name) : renameEnum(node.id, name);
+      this.edit(command, () => name, node.kind);
+    };
+    input.addEventListener(EVENT.KEY_DOWN, (e) => {
+      const key = (e as KeyboardEvent).key;
+      if (key === KEY.ENTER) finish(true);
+      else if (key === KEY.ESCAPE) finish(false);
+    });
+    input.addEventListener(EVENT.BLUR, () => finish(true));
+    this.root.appendChild(input as unknown as Node);
+    this.renameInput = input;
+    input.focus();
+    input.select?.();
+  }
+
+  private closeRename(): void {
+    const input = this.renameInput;
+    this.renameInput = undefined;
+    input?.remove();
   }
 
   // --- ações -----------------------------------------------------------------------------------

@@ -63,6 +63,17 @@ function applyFakeCommand(source: string, command: unknown): TextPatch {
       return replacePatch(source, source.replace(/\n?Ref: .*/, ''));
     case 'group_tables':
       return appendPatch(source, `\nTableGroup g { ${(payload.tables as string[]).join(' ')} }`, { should_relayout: true });
+    case 'add_ref': {
+      // como `link_tables`: FK `id_<origem>` na tabela-alvo apontando para a PK da origem
+      const from = payload.from_table as string;
+      return appendPatch(source, `\nRef: ${payload.to_table as string}.id_${from} > ${from}.id`);
+    }
+    case 'add_column':
+      return appendPatch(source, `\n// add_column ${payload.table as string}`);
+    case 'rename_table':
+      return replacePatch(source, source.replace(`Table ${payload.old_name as string} `, `Table ${payload.new_name as string} `));
+    case 'rename_enum':
+      return replacePatch(source, source.replace(`Enum ${payload.old_name as string} `, `Enum ${payload.new_name as string} `));
     case 'ungroup_tables':
       return replacePatch(source, source.replace(/\n?TableGroup .*/, ''));
     default:

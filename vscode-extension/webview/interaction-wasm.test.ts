@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACTION_ID, DIAGRAM_COMMAND, DIAGRAM_EVENT, ELEMENT_KIND } from '../shared/protocol.js';
-import { addEnum, addTable, deleteEnum, deleteRef, deleteTables, groupTables, ungroupTables } from './commands.js';
+import { addEnum, addRef, addTable, deleteEnum, deleteRef, deleteTables, groupTables, ungroupTables } from './commands.js';
 import { CLS, DATA, EVENT, NODE_KIND, POINTER_BUTTON } from './constants.js';
 import { DiagramApp } from './main.js';
 import { buildOutline } from './outline.js';
@@ -70,6 +70,17 @@ describe.skipIf(!parser)('núcleo Wasm real: cada ação vira patch textual mín
     expect(noRef.updated_source).toContain('Table orders');
   });
 
+  it('arrastar relação (add_ref): FK id_<origem> na tabela-alvo + Ref, como o Desktop', () => {
+    const p = pipeline();
+    const linked = p.applyCommand(SOURCE, addRef('orders', 'users'));
+    expect(applyPatch(SOURCE, linked)).toBe(linked.updated_source);
+    expect(linked.updated_source).toContain('id_orders int');
+    expect(linked.updated_source).toContain('Ref: users.id_orders > orders.id');
+    // relação que já existe (orders.user_id > users.id) não é duplicada
+    expect(p.applyCommand(SOURCE, addRef('users', 'orders')).updated_source ?? SOURCE).toBe(SOURCE);
+    expect(linked.updated_source).toContain('// comentário que precisa sobreviver');
+  });
+
   it('GroupSelection cria o grupo e Delete do grupo o desfaz', () => {
     const p = pipeline();
     const grouped = p.applyCommand(SOURCE, groupTables(['users', 'orders']));
@@ -126,6 +137,24 @@ describe.skipIf(!parser)('DiagramApp com o núcleo Wasm real', () => {
     const cards = root.children[0].byClass(CLS.CARD).filter((c) => c.attrs[DATA.KIND] === NODE_KIND.TABLE);
     expect(cards).toHaveLength(3);
     expect(sent(DIAGRAM_COMMAND.SELECTION_CHANGED).at(-1).selection.kind).toBe(ELEMENT_KIND.TABLE);
+  });
+
+  it('arrastar da alça orders.id até o cartão users manda o patch de relação do núcleo', () => {
+    const { root, sent } = boot();
+    const svg = root.children[0];
+    const users = svg.byClass(CLS.CARD).find((c) => c.attrs[DATA.NAME] === 'users')!;
+    const orders = svg.byClass(CLS.CARD).find((c) => c.attrs[DATA.NAME] === 'orders')!;
+    const port = orders.byClass(CLS.PORT)[0];
+    const m = /translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([-\d.e]+)\)/.exec(svg.byClass(CLS.WORLD)[0].style.transform)!;
+    const [panX, panY, zoom] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const at = /translate\(([-\d.e]+), ([-\d.e]+)\)/.exec(users.attrs.transform)!;
+    const over = { clientX: (Number(at[1]) + 20) * zoom + panX, clientY: (Number(at[2]) + 10) * zoom + panY };
+    const base = { pointerId: 1, button: POINTER_BUTTON.PRIMARY, clientX: 0, clientY: 0 };
+    svg.dispatch(EVENT.POINTER_DOWN, { ...base, target: port });
+    svg.dispatch(EVENT.POINTER_MOVE, { ...base, ...over, target: svg });
+    svg.dispatch(EVENT.POINTER_UP, { ...base, ...over, target: svg });
+    const [patch] = sent(DIAGRAM_COMMAND.APPLY_PATCH);
+    expect(applyPatch(SOURCE, patch.patch)).toContain('Ref: users.id_orders > orders.id');
   });
 
   it('clicar numa aresta publica a relação como "orders.user_id → users.id"', () => {

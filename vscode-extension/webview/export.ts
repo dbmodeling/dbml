@@ -64,7 +64,7 @@ export interface ExportSvg {
  * `--dbm-*` viram as cores resolvidas do tema atual: o arquivo fica igual fora do VS Code.
  */
 export function buildExportSvg(model: SceneModel, env: ExportEnv): ExportSvg {
-  const renderer = new SceneRenderer(env.doc);
+  const renderer = new SceneRenderer(env.doc, { interactive: false });
   renderer.render(model);
   const world = Array.from(renderer.svg.children as unknown as ArrayLike<XmlNode & Element>).find(
     (child) => child.getAttribute(ATTR.CLASS) === CLS.WORLD

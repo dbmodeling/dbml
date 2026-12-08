@@ -35,6 +35,7 @@ export const SVG_TAG = {
   DEFS: 'defs',
   PATTERN: 'pattern',
   CIRCLE: 'circle',
+  LINE: 'line',
   STYLE: 'style',
   TITLE: 'title',
 } as const;
@@ -59,6 +60,10 @@ export const ATTR = {
   CX: 'cx',
   CY: 'cy',
   R: 'r',
+  X1: 'x1',
+  Y1: 'y1',
+  X2: 'x2',
+  Y2: 'y2',
   ID: 'id',
   PATTERN_UNITS: 'patternUnits',
   TEXT_ANCHOR: 'text-anchor',
@@ -67,6 +72,7 @@ export const ATTR = {
 export const ROLE = {
   GROUP: 'group',
   IMG: 'img',
+  BUTTON: 'button',
 } as const;
 
 /** Atributos `data-*` que identificam cada elemento do diagrama (ticket 06 usa para seleção/drag). */
@@ -74,6 +80,12 @@ export const DATA = {
   KIND: 'data-kind',
   NAME: 'data-name',
   EDGE: 'data-edge',
+  /** Linha de coluna (`<g>` da linha) dentro do cartão de tabela. */
+  COLUMN: 'data-column',
+  /** Alça da coluna que inicia o arraste de relação. */
+  PORT: 'data-port',
+  /** Botão "+" do cartão: valor = tabela que ganha a coluna. */
+  ADD_COLUMN: 'data-add-column',
 } as const;
 
 export const PATTERN_UNITS_USER_SPACE = 'userSpaceOnUse';
@@ -89,6 +101,7 @@ export const CLS = {
   SVG: 'dbm-diagram',
   SVG_PANNING: 'dbm-panning',
   SVG_HAND: 'dbm-hand',
+  SVG_LINKING: 'dbm-linking',
   GRID: 'dbm-grid',
   GRID_DOT: 'dbm-grid-dot',
   WORLD: 'dbm-world',
@@ -113,6 +126,16 @@ export const CLS = {
   SELECTED: 'dbm-selected',
   DIMMED: 'dbm-dimmed',
   EDGE_HIT: 'dbm-edge-hit',
+  OVERLAY: 'dbm-overlay',
+  PORT: 'dbm-port',
+  ROW_HIT: 'dbm-row-hit',
+  ADD_COLUMN: 'dbm-add-column',
+  ADD_COLUMN_ICON: 'dbm-add-column-icon',
+  LINK_GHOST: 'dbm-link-ghost',
+  LINK_VALID: 'is-valid',
+  LINK_TARGET: 'dbm-link-target',
+  MARQUEE: 'dbm-marquee',
+  RENAME_INPUT: 'dbm-rename-input',
   TOOLBAR: 'dbm-toolbar',
   TOOLBAR_GROUP: 'dbm-toolbar-group',
   TOOLBAR_BUTTON: 'dbm-toolbar-button',
@@ -150,6 +173,9 @@ export const LABEL = {
   VALUE_ONE: 'valor',
   VALUE_MANY: 'valores',
   TO: 'para',
+  ADD_COLUMN: 'Adicionar coluna',
+  LINK_PORT: 'Arraste para criar relação',
+  RENAME: 'Renomear',
 } as const;
 
 export const ENUM_KEY_PREFIX = 'enum:';
@@ -201,6 +227,17 @@ export const DRAW = {
   /** Opacidade dos elementos fora da vizinhança no modo foco. */
   DIMMED_OPACITY: 0.25,
   TITLE_WEIGHT: 600,
+  /** Alça de coluna (raio, px de mundo) para criar relação. */
+  PORT_R: 4.5,
+  /** Botão "+" no pé do cartão (raio e meia-haste do sinal). */
+  ADD_COLUMN_R: 10,
+  ADD_COLUMN_ARM: 4,
+  /** Traço da linha-fantasma enquanto o alvo é inválido. */
+  LINK_DASH: '6 4',
+  /** Preenchimento do retângulo de seleção. */
+  MARQUEE_FILL_OPACITY: 0.15,
+  /** Campo de renomear sobre o cabeçalho do cartão (px de tela). */
+  RENAME_PAD_PX: 4,
   /** Sombra sutil dos cartões. */
   CARD_SHADOW_Y: 4,
   CARD_SHADOW_BLUR: 12,
@@ -256,6 +293,7 @@ export const EVENT = {
   KEY_UP: 'keyup',
   BLUR: 'blur',
   CLICK: 'click',
+  DBLCLICK: 'dblclick',
 } as const;
 
 /** Campos do viewport no sidecar (`<schema>.dbml.layout.json`), iguais aos do Desktop e do canvas-web. */
@@ -314,6 +352,13 @@ export const EXPORT_OMITTED_RULE_MARKERS: readonly string[] = [
   `.${CLS.GRID_DOT}`,
   ':focus-visible',
   `.${CLS.SELECTED}`,
+  `.${CLS.OVERLAY}`,
+  `.${CLS.PORT}`,
+  `.${CLS.ROW_HIT}`,
+  `.${CLS.ADD_COLUMN}`,
+  `.${CLS.LINK_GHOST}`,
+  `.${CLS.LINK_TARGET}`,
+  `.${CLS.MARQUEE}`,
 ];
 
 export const EXPORT_ERROR = {
@@ -355,6 +400,8 @@ export const INTERACTION = {
 /** `KeyboardEvent.key` / `.code` que o canvas trata. */
 export const KEY = {
   ESCAPE: 'Escape',
+  ENTER: 'Enter',
+  F2: 'F2',
   DELETE: 'Delete',
   BACKSPACE: 'Backspace',
   ARROW_UP: 'ArrowUp',
@@ -380,6 +427,7 @@ export const NAV_CROSS_AXIS_WEIGHT = 2;
 
 export const HTML_TAG = {
   DIV: 'div',
+  INPUT: 'input',
   BUTTON: 'button',
   SPAN: 'span',
   STYLE: 'style',

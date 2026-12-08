@@ -1,4 +1,5 @@
 import {
+  ARIA_TRUE,
   ATTR,
   CLS,
   COLUMN_ICON_PATH,
@@ -22,7 +23,7 @@ import {
   type NodeKind,
 } from './constants.js';
 import type { EdgeModel, EnumModel, GroupModel, SceneModel, TableModel } from './scene-model.js';
-import type { Rect, Size } from './scene-types.js';
+import type { Rect, Size, WorldPoint } from './scene-types.js';
 import { DIAGRAM_STYLESHEET } from './styles.js';
 import { rectsIntersect, type Viewport } from './viewport.js';
 
@@ -38,6 +39,17 @@ interface Item {
 export interface VisibilityCount {
   total: number;
   visible: number;
+}
+
+/** Alvo destacado de uma relação em arraste: a linha da coluna ou, sem coluna, o cartão inteiro. */
+export interface LinkTarget {
+  table: string;
+  column?: string;
+}
+
+export interface RendererOptions {
+  /** Alças de coluna e botão "+" (só na tela; a exportação de imagem desenha sem eles). */
+  interactive?: boolean;
 }
 
 export interface RenderStats {
@@ -60,6 +72,11 @@ export class SceneRenderer {
   private readonly groupLayer: SVGGElement;
   private readonly edgeLayer: SVGGElement;
   private readonly nodeLayer: SVGGElement;
+  /** Linha-fantasma e retângulo de seleção (por cima de tudo, sem eventos de ponteiro). */
+  private readonly overlayLayer: SVGGElement;
+  private readonly interactive: boolean;
+  private rows = new Map<string, SVGElement>();
+  private linkTarget: SVGElement | undefined;
   private readonly gridPattern: SVGElement;
   private readonly gridDot: SVGElement;
 
@@ -71,7 +88,11 @@ export class SceneRenderer {
   private items = new Map<SVGElement, Item>();
   private lastView: { viewport: Viewport; size: Size } | undefined;
 
-  constructor(private readonly doc: Document) {
+  constructor(
+    private readonly doc: Document,
+    { interactive = true }: RendererOptions = {}
+  ) {
+    this.interactive = interactive;
     this.svg = this.make(SVG_TAG.SVG, {
       [ATTR.CLASS]: CLS.SVG,
       [ATTR.ROLE]: ROLE.GROUP,
@@ -102,8 +123,9 @@ export class SceneRenderer {
     this.groupLayer = this.make(SVG_TAG.G) as SVGGElement;
     this.edgeLayer = this.make(SVG_TAG.G) as SVGGElement;
     this.nodeLayer = this.make(SVG_TAG.G) as SVGGElement;
+    this.overlayLayer = this.make(SVG_TAG.G, { [ATTR.CLASS]: CLS.OVERLAY }) as SVGGElement;
     this.world = this.make(SVG_TAG.G, { [ATTR.CLASS]: CLS.WORLD }) as SVGGElement;
-    this.world.append(this.groupLayer, this.edgeLayer, this.nodeLayer);
+    this.world.append(this.groupLayer, this.edgeLayer, this.nodeLayer, this.overlayLayer);
 
     this.svg.append(style, defs, gridFill, this.world);
   }
@@ -125,6 +147,54 @@ export class SceneRenderer {
   /** Liga/desliga uma classe CSS num elemento já desenhado (seleção, modo foco). */
   toggleClass(kind: NodeKind, id: string, cls: string, on: boolean): void {
     this.elementFor(kind, id)?.classList.toggle(cls, on);
+  }
+
+  /** Linha da coluna `column` no cartão da tabela `table`. */
+  rowFor(table: string, column: string): SVGElement | undefined {
+    return this.rows.get(this.key(NODE_KIND.TABLE, `${table}\u0000${column}`));
+  }
+
+  /** Linha-fantasma da relação em arraste: contínua sobre alvo válido, tracejada fora dele. */
+  showLinkGhost(from: WorldPoint, to: WorldPoint, valid: boolean): void {
+    const line = this.make(SVG_TAG.LINE, {
+      [ATTR.CLASS]: valid ? `${CLS.LINK_GHOST} ${CLS.LINK_VALID}` : CLS.LINK_GHOST,
+      [ATTR.X1]: from.x,
+      [ATTR.Y1]: from.y,
+      [ATTR.X2]: to.x,
+      [ATTR.Y2]: to.y,
+    });
+    this.overlayLayer.replaceChildren(line);
+  }
+
+  /** Retângulo de seleção (mundo). */
+  showMarquee(rect: Rect): void {
+    const box = this.make(SVG_TAG.RECT, {
+      [ATTR.CLASS]: CLS.MARQUEE,
+      [ATTR.X]: rect.x,
+      [ATTR.Y]: rect.y,
+      [ATTR.WIDTH]: rect.w,
+      [ATTR.HEIGHT]: rect.h,
+    });
+    this.overlayLayer.replaceChildren(box);
+  }
+
+  /** Some com a linha-fantasma, o retângulo e o destaque do alvo. */
+  clearOverlay(): void {
+    this.overlayLayer.replaceChildren();
+    this.setLinkTarget(undefined);
+  }
+
+  /** Destaca a coluna (ou o cartão) sob o cursor durante o arraste de relação. */
+  setLinkTarget(target: LinkTarget | undefined): void {
+    const el = target
+      ? target.column !== undefined
+        ? this.rowFor(target.table, target.column)
+        : this.elementFor(NODE_KIND.TABLE, target.table)
+      : undefined;
+    if (el === this.linkTarget) return;
+    this.linkTarget?.classList.remove(CLS.LINK_TARGET);
+    el?.classList.add(CLS.LINK_TARGET);
+    this.linkTarget = el;
   }
 
   /**
@@ -162,6 +232,8 @@ export class SceneRenderer {
     this.enums = [];
     this.index.clear();
     this.items.clear();
+    this.rows.clear();
+    this.linkTarget = undefined;
 
     const groupEls = model.groups.map((g) => this.drawGroup(g));
     const edgeEls = model.edges.map((e) => this.drawEdge(e));
@@ -269,10 +341,19 @@ export class SceneRenderer {
   private drawTable(t: TableModel, model: SceneModel): SVGElement {
     const { metrics } = model;
     const el = this.card(CLS.CARD, NODE_KIND.TABLE, t, t.label);
-    el.append(
-      ...this.cardChrome(t, t.name, String(t.count), t.color, metrics.header_h),
-      ...t.rows.map((r, i) => this.drawRow(i, model, r.name, r.type, r.pk ? MARK.PK : r.fk ? MARK.FK : '', t.w))
-    );
+    const rows = t.rows.map((r, i) => {
+      const row = this.drawRow(i, model, r.name, r.type, r.pk ? MARK.PK : r.fk ? MARK.FK : '', t.w);
+      row.setAttribute(DATA.COLUMN, r.name);
+      this.rows.set(this.key(NODE_KIND.TABLE, `${t.id}\u0000${r.name}`), row);
+      if (this.interactive) {
+        // fundo transparente: o `:hover` da linha (que mostra a alça) vale na linha toda, não só no texto
+        row.prepend(this.make(SVG_TAG.RECT, { [ATTR.CLASS]: CLS.ROW_HIT, [ATTR.WIDTH]: t.w, [ATTR.HEIGHT]: metrics.row_h }));
+        row.append(this.drawPort(t.w, metrics.row_h / 2));
+      }
+      return row;
+    });
+    el.append(...this.cardChrome(t, t.name, String(t.count), t.color, metrics.header_h), ...rows);
+    if (this.interactive) el.append(this.drawAddColumn(t));
     return this.track(this.tables, el, t, NODE_KIND.TABLE, t.id);
   }
 
@@ -342,6 +423,35 @@ export class SceneRenderer {
       this.text(CLS.ROW_TYPE, type, width - DRAW.CARD_PAD_X, mid, TEXT_ANCHOR_END)
     );
     return row;
+  }
+
+  /** Alça na borda direita da linha: arrastar dela cria uma relação (Desktop: `Drag::Link`). */
+  private drawPort(x: number, y: number): SVGElement {
+    return this.make(SVG_TAG.CIRCLE, {
+      [ATTR.CLASS]: CLS.PORT,
+      [ATTR.CX]: x,
+      [ATTR.CY]: y,
+      [ATTR.R]: DRAW.PORT_R,
+      [ATTR.ARIA_HIDDEN]: ARIA_TRUE,
+      [DATA.PORT]: ARIA_TRUE,
+    });
+  }
+
+  /** Botão "+" no pé do cartão (visível no hover/seleção): acrescenta uma coluna. */
+  private drawAddColumn(t: TableModel): SVGElement {
+    const arm = DRAW.ADD_COLUMN_ARM;
+    const g = this.make(SVG_TAG.G, {
+      [ATTR.CLASS]: CLS.ADD_COLUMN,
+      [ATTR.TRANSFORM]: translate(t.w / 2, t.h),
+      [ATTR.ROLE]: ROLE.BUTTON,
+      [ATTR.ARIA_LABEL]: LABEL.ADD_COLUMN,
+      [DATA.ADD_COLUMN]: t.id,
+    });
+    g.append(
+      this.make(SVG_TAG.CIRCLE, { [ATTR.R]: DRAW.ADD_COLUMN_R }),
+      this.make(SVG_TAG.PATH, { [ATTR.CLASS]: CLS.ADD_COLUMN_ICON, [ATTR.D]: `M ${-arm} 0 H ${arm} M 0 ${-arm} V ${arm}` })
+    );
+    return g;
   }
 
   /** Ícone vetorial 12×12 de PK (chave) ou FK (elo), fiel ao protótipo Figma. */

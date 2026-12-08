@@ -48,6 +48,14 @@ export class FakeElement {
   append(...nodes: FakeElement[]): void {
     nodes.forEach((n) => this.appendChild(n));
   }
+  prepend(child: FakeElement): void {
+    child.parent = this;
+    this.children.unshift(child);
+  }
+  remove(): void {
+    if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
+    this.parent = undefined;
+  }
   replaceChildren(...nodes: FakeElement[]): void {
     this.children = [];
     this.append(...nodes);

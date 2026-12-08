@@ -41,7 +41,10 @@ const ARROWS: Readonly<Record<string, Direction>> = {
 
 export interface KeyboardHost {
   run(id: ActionId): void;
+  /** Esc: cancela o gesto em curso (relação/retângulo) ou, sem gesto, limpa a seleção. */
   clearSelection(): void;
+  /** F2: renomear o elemento selecionado no próprio cartão. */
+  rename(): void;
   /** Setas: foco e seleção passam ao cartão vizinho. */
   navigate(direction: Direction): void;
 }
@@ -66,6 +69,11 @@ export class KeyboardController {
     if (isTypingTarget(e.target)) return;
     if (e.key === KEY.ESCAPE) {
       this.host.clearSelection();
+      return;
+    }
+    if (e.key === KEY.F2 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      this.host.rename();
       return;
     }
     const arrow = ARROWS[e.key];
