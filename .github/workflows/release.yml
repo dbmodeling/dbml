@@ -642,3 +642,47 @@ jobs:
           fi
           gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
             -F draft=false -f make_latest="${make_latest}"
+
+  # ============================================================
+  # 5. PUBLICAÇÃO DA EXTENSÃO NO VS CODE MARKETPLACE
+  #    Mesmo .vsix anexado à Release (sem reempacotar). Só tags estáveis, e só depois de a
+  #    Release estar pública. Sem o segredo VSCE_PAT o passo é pulado com aviso, e a extensão
+  #    continua disponível como download da Release.
+  # ============================================================
+  publish-vscode:
+    name: Publicar extensão no VS Code Marketplace
+    needs: [publish]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar a extensão VS Code (.vsix)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: artifacts-vscode
+          path: vsix-dist
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      # O token entra só por `env:` (nunca interpolado no script). `--skip-duplicate` deixa o job
+      # ser reexecutado sem falhar quando a versão já está publicada.
+      - name: Publicar no Marketplace
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::notice::Tag '${tag}' é pré-release: a extensão não vai para o Marketplace."
+            exit 0
+          fi
+          if [ -z "${VSCE_PAT}" ]; then
+            echo "::warning::Segredo VSCE_PAT ausente: extensão não publicada no Marketplace (só na Release)."
+            exit 0
+          fi
+          vsix="$(ls vsix-dist/*.vsix)"
+          npx -y "@vscode/vsce@${VSCE_VERSION}" publish --packagePath "${vsix}" --skip-duplicate
