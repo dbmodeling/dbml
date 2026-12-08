@@ -24,19 +24,19 @@ Fontes da verdade:
 | 08 | Comandos, `editor/title`, keybindings, QuickPick "Ir para tabela" | ⏳ depende de 06 | — |
 | 09 | DBML ao lado, Problems, itens da status bar, zoom por QuickPick | ✅ | `4bc9083` |
 | 10 | Inspector fase 1 dentro do webview | ⏳ depende de 06 | — |
-| 11 | Importar SQL, conectar ao banco (SecretStorage), exportar | 🔄 em andamento (agente Sonnet em worktree) | — |
+| 11 | Importar SQL, conectar ao banco (SecretStorage), exportar | ✅ | `aef419b` |
 | 12 | Remover o componente antigo (LEGACY, `canvas-web.js`, `VsCodeTransport`...) | ⏳ depende de 06, 08, 10, 11 | — |
 | 13 | Properties na Secondary Sidebar (fase 2) | ⏳ depende de 10 e 12 | — |
 | — | Code review acumulado (`revisor`) + `openspec validate --strict` | ⏳ no fim | — |
 
-Os tickets 06 e 11 foram disparados de `b3a2719`. Se a sessão caiu antes do merge, os worktrees ficam em `.claude/worktrees/agent-*`. Antes de redisparar, confira com `git worktree list` e veja se há commit neles com `git -C <worktree> log --oneline -2`.
+O ticket 06 foi disparado de `b3a2719`. Se a sessão caiu antes do merge, os worktrees ficam em `.claude/worktrees/agent-*`. Antes de redisparar, confira com `git worktree list` e veja se há commit neles com `git -C <worktree> log --oneline -2`.
 
 Verificação no HEAD atual:
-- `vscode-extension`: `tsc` limpo nos dois projetos, `npm run build` ok e `vitest` com 347/347.
+- `vscode-extension`: `tsc` limpo nos dois projetos, `npm run build` ok e `vitest` com 424/424.
 - `cargo test -p dbml-wasm -p layout`: verde.
 
 ## O que falta, em ordem
-1. **06 e 11:** quando terminarem, fazer cherry-pick em `feat/vscode-native-layout`. Os dois mexem em `webview/main.ts`, `webview/constants.ts`, `shared/protocol.ts` e `package.json`, então espere conflitos de união: mantenha os dois lados. Depois, rodar a verificação completa e remover os worktrees.
+1. **06:** quando terminar, fazer cherry-pick em `feat/vscode-native-layout`. Ele e o 11 (já mergeado) mexem em `webview/main.ts`, `webview/constants.ts`, `shared/protocol.ts` e `package.json`, então espere conflitos de união: mantenha os dois lados. Depois, rodar a verificação completa e remover os worktrees.
 2. **Onda seguinte, em paralelo:** 08 (comandos e keybindings ligados ao registro de ações do 06, `webview/actions.ts`) e 10 (inspector fase 1).
 3. **12:** remover o componente antigo. O ajuste da regra de sincronia no `CLAUDE.md` só entra com o OK do mantenedor.
 4. **13:** Properties na Secondary Sidebar.
@@ -53,6 +53,12 @@ Verificação no HEAD atual:
 - **Comandos do 07:** `dbmodeling.newTable` e `dbmodeling.filterSchema` já existem. O ticket 08 deve reutilizá-los, não duplicar.
 - **Tokens de cor:** o CSS do webview usa só os tokens `--dbm-*`, definidos em `webview/theme-tokens.ts`. Um teste (`src/webviewColors.test.ts`) barra cor literal em `webview/`, exceto na pasta `webview/test/`.
 - **Mapeamento i18n:** há dois estilos de chave em `package.nls*.json`, `command.x.title` (07) e `dbmodeling.x.title` (09). Padronizar no review final.
+- **Ticket 11:**
+  - O host carrega o mesmo Wasm: o esbuild copia `dist/dbml_wasm_bg.wasm` e cria o alias `dbml-wasm-glue`.
+  - O Mermaid vem do bloco extraído de `export_docs_markdown`, porque o Wasm não tem export Mermaid próprio.
+  - A resposta de imagem do webview é `export_data`, porque `export_file` já existia com outro formato.
+  - O dialeto é escolhido por QuickPick e a string de conexão é digitada com `password: true`. O ticket pedia campos em etapas.
+  - Os blocos `commandPalette` duplicados do `package.json` foram unidos, e `openTextBeside` e `setZoom` ficaram ocultos fora do editor.
 - **Interação de pan:** a roda do mouse faz pan; Ctrl/Meta + roda e a pinça fazem zoom no cursor. O botão primário só faz pan com a ferramenta Mão ou com espaço.
 - **Benchmark com 300 tabelas** (wasm dev, DOM falso): abertura em ~400 ms (meta 2000) e passo de pan em ~0,02 ms (meta 16).
 

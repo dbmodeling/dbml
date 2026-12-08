@@ -23,7 +23,7 @@ Os tickets ficam em `openspec/changes/extensao-vscode-layout-nativo/issues/`. As
 ## 4. Edição completa e fluxos (onda 4)
 
 - [ ] 4.1 `10`: inspector fase 1 no webview (tabela, coluna, índice, enum, nota, cor, estado vazio)
-- [ ] 4.2 `11`: importar SQL, conectar ao banco (SecretStorage) e exportar (DBML, SQL, Mermaid, PNG/JPEG/SVG) por UI nativa
+- [x] 4.2 `11`: importar SQL, conectar ao banco (SecretStorage) e exportar (DBML, SQL, Mermaid, PNG/JPEG/SVG) por UI nativa
 
 ## 5. Corte e entrega (onda 5)
 
