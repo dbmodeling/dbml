@@ -117,9 +117,11 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     const webview = webviewPanel.webview;
     const editorId = this.store.register(document.uri.toString());
     this.webviews.set(editorId, webview);
+    // `active` vira false assim que outra webview/view (ex.: Properties) ganha o foco; limpar o diagrama ativo
+    // aqui deixava o Properties sem documento. Quem limpa é `registerActiveDiagramTracking` (outra aba ativa)
+    // e o `unregister` (painel fechado).
     const viewStateSub = webviewPanel.onDidChangeViewState(() => {
       if (webviewPanel.active) this.store.setActive(editorId);
-      else if (this.store.active?.editorId === editorId) this.store.setActive(undefined);
     });
     if (webviewPanel.active) this.store.setActive(editorId);
 

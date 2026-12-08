@@ -88,8 +88,9 @@ describe('host NATIVE: estado por editor', () => {
     await h.send({ command: DIAGRAM_COMMAND.OUTLINE, ...outline });
     expect(changes.map((c) => c.kind)).toContain(STORE_CHANGE.OUTLINE);
 
+    // Perder o foco (ex.: clicar na view Properties) não larga o diagrama ativo: o Properties precisa dele.
     h.setPanelActive(false);
-    expect(store.active).toBeUndefined();
+    expect(store.active?.documentId).toBe('file:///ws/schema.dbml');
     h.setPanelActive(true);
     expect(store.active).toBeDefined();
 

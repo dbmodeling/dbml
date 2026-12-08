@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { registerActiveDiagramTracking } from './activeDiagram.js';
 import { DbmlCustomEditorProvider } from './customEditor.js';
 import { registerDiagramCommands } from './commands.js';
 import { DIAGNOSTIC_COLLECTION_NAME } from './constants.js';
@@ -101,6 +102,8 @@ export function activateExtension(
   const diagramStore = new DiagramEditorStore();
   const { provider, disposable } = DbmlCustomEditorProvider.registerWithProvider(context, diagnostics, cli, acp, diagramStore);
   context.subscriptions.push(disposable);
+  // O diagrama continua ativo quando o foco vai para o Properties; só outro editor ativo o limpa.
+  registerActiveDiagramTracking(context, diagramStore);
   registerTreeViews(context, diagramStore, provider);
 
   // `dbmodeling.defaultEditor` → workbench.editorAssociations (o editor customizado tem priority "option")

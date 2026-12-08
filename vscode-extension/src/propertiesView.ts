@@ -6,6 +6,7 @@ import {
   type HostToProperties,
 } from '../shared/protocol.js';
 import {
+  BUILTIN_COMMAND,
   CSP_NONCE_BYTES,
   HEX_PAD_CHAR,
   HEX_PAD_LEN,
@@ -35,13 +36,37 @@ function generateNonce(): string {
  * e a seleção atuais, e aplica edições (`apply_patch`) diretamente no `TextDocument` ativo.
  * Nunca se comunica diretamente com o webview do diagrama.
  */
-export class PropertiesViewProvider implements vscode.WebviewViewProvider {
+export class PropertiesViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   private view: vscode.WebviewView | undefined;
+  private readonly revealSub: { dispose(): void };
 
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly store: DiagramEditorStore
-  ) {}
+  ) {
+    // Fora do `resolveWebviewView`: com o container fechado a view nem foi criada, e é justo aí que ela precisa abrir.
+    this.revealSub = this.store.onDidChange((change) => {
+      if (change.kind !== STORE_CHANGE.SELECTION || change.editorId !== this.store.active?.editorId) return;
+      if (change.state?.selection) void this.reveal();
+    });
+  }
+
+  dispose(): void {
+    this.revealSub.dispose();
+  }
+
+  /**
+   * Mostra a view Properties sem roubar o foco do diagrama. View já criada: `show(true)`. Container fechado
+   * (a view ainda não existe): só o comando `focus` a abre, então o foco volta ao editor logo em seguida.
+   */
+  private async reveal(): Promise<void> {
+    if (this.view) {
+      this.view.show(true);
+      return;
+    }
+    await vscode.commands.executeCommand(BUILTIN_COMMAND.focusView(VIEW_ID.PROPERTIES));
+    await vscode.commands.executeCommand(BUILTIN_COMMAND.FOCUS_ACTIVE_EDITOR_GROUP);
+  }
 
   resolveWebviewView(webviewView: vscode.WebviewView): void {
     this.view = webviewView;
@@ -199,6 +224,6 @@ export class PropertiesViewProvider implements vscode.WebviewViewProvider {
 /** Registra a view Properties (`WebviewViewProvider`, ticket 13). */
 export function registerPropertiesView(context: vscode.ExtensionContext, store: DiagramEditorStore): PropertiesViewProvider {
   const provider = new PropertiesViewProvider(context, store);
-  context.subscriptions.push(vscode.window.registerWebviewViewProvider(VIEW_ID.PROPERTIES, provider));
+  context.subscriptions.push(vscode.window.registerWebviewViewProvider(VIEW_ID.PROPERTIES, provider), provider);
   return provider;
 }

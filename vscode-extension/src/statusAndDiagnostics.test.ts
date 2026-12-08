@@ -81,8 +81,8 @@ describe('texto ao lado', () => {
   });
 
   it('sem diagrama ativo não faz nada', async () => {
-    const { store, h } = await setup();
-    h.setPanelActive(false);
+    const { store } = await setup();
+    store.setActive(undefined);
     expect(store.active).toBeUndefined();
     await mockState.commandHandlers.get(COMMAND_ID.OPEN_TEXT_BESIDE)!();
     expect(mockState.executed).toHaveLength(0);
@@ -148,7 +148,7 @@ describe('status bar com diagrama ativo', () => {
     const { h, store } = await setup();
     await h.send(statusMessage);
 
-    h.setPanelActive(false);
+    store.setActive(undefined);
     expect(store.active).toBeUndefined();
     expect(visibleTexts()).toEqual([STATUS_BAR_TEXT.LAUNCHER]);
 
@@ -219,8 +219,8 @@ describe('zoom pela status bar', () => {
   });
 
   it('sem diagrama ativo não abre a QuickPick', async () => {
-    const { h } = await setup();
-    h.setPanelActive(false);
+    const { store } = await setup();
+    store.setActive(undefined);
     await mockState.commandHandlers.get(COMMAND_ID.SET_ZOOM)!();
     expect(mockState.quickPickCalls).toHaveLength(0);
   });

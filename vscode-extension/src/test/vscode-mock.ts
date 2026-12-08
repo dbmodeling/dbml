@@ -163,6 +163,9 @@ export interface MockState {
   /** Documentos abertos que `openTextDocument(uri)` devolve, por URI. */
   textDocuments: Map<string, { uri: Uri; getText(): string; lineCount: number; lineAt(n: number): { range: { end: Position } } }>;
   progressCalls: Array<{ title?: string; location: unknown }>;
+  /** Entrada da aba ativa do grupo ativo (`window.tabGroups`) e os assinantes de mudanças de abas. */
+  activeTabInput: unknown;
+  tabListeners: Array<() => void>;
 }
 
 export interface MockStatusBarItem {
@@ -215,6 +218,8 @@ function fresh(): MockState {
     shownDocuments: [],
     textDocuments: new Map(),
     progressCalls: [],
+    activeTabInput: undefined,
+    tabListeners: [],
   };
 }
 
@@ -354,7 +359,35 @@ export const languages = {
   },
 };
 
+/** Entrada de aba de um editor customizado (`TabInputCustom`). */
+export class TabInputCustom {
+  constructor(readonly uri: Uri, readonly viewType: string) {}
+}
+
+/** Entrada de aba de um editor de texto (`TabInputText`). */
+export class TabInputText {
+  constructor(readonly uri: Uri) {}
+}
+
+/** Simula o usuário ativando outra aba (ou outro grupo): atualiza `tabGroups` e notifica os assinantes. */
+export function setActiveTab(input: unknown): void {
+  mockState.activeTabInput = input;
+  [...mockState.tabListeners].forEach((l) => l());
+}
+
+const tabEvent = (l: () => void) => {
+  mockState.tabListeners.push(l);
+  return { dispose: () => void mockState.tabListeners.splice(mockState.tabListeners.indexOf(l), 1) };
+};
+
 export const window = {
+  tabGroups: {
+    get activeTabGroup() {
+      return { activeTab: mockState.activeTabInput === undefined ? undefined : { input: mockState.activeTabInput } };
+    },
+    onDidChangeTabs: tabEvent,
+    onDidChangeTabGroups: tabEvent,
+  },
   createStatusBarItem(alignment: StatusBarAlignment, priority?: number): MockStatusBarItem {
     const item: MockStatusBarItem = {
       alignment,
