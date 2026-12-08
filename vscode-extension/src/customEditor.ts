@@ -5,6 +5,7 @@ import { webAcpHost } from './acpHost.web.js';
 import type { CliHost } from './cliHost.js';
 import { getTrustedCliPath } from './cliPath.js';
 import {
+  ACTIVE_WEBVIEW_HTML_MODE,
   CSP_NONCE_BYTES,
   DELTA_OVERHEAD_BYTES,
   DELTA_SIZE_RATIO,
@@ -18,12 +19,16 @@ import {
   WEBVIEW_BG_COLOR,
   WEBVIEW_CANVAS_BUNDLE,
   WEBVIEW_COMMAND,
+  WEBVIEW_DIAGRAM_BUNDLE,
   WEBVIEW_DIST_DIR,
   WEBVIEW_HTML_LANG,
+  WEBVIEW_HTML_MODE,
   WEBVIEW_OUTBOUND_TYPE,
   WEBVIEW_TITLE,
   WEBVIEW_WASM_BUNDLE,
+  type WebviewHtmlMode,
 } from './constants.js';
+import { buildDiagramHtml } from './diagramHtml.js';
 import { gitHeadError, type GitHeadResult } from './gitBase.js';
 import { parseWebviewMessage, type WebviewMessage } from './messages.js';
 import { sanitizeSession } from './session.js';
@@ -50,7 +55,8 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly cli: CliHost,
-    private readonly acp: AcpHost = webAcpHost
+    private readonly acp: AcpHost = webAcpHost,
+    private readonly htmlMode: WebviewHtmlMode = ACTIVE_WEBVIEW_HTML_MODE
   ) {}
 
   /** Caminho confiável da CLI, já verificado (presença + versão mínima) — a checagem é feita uma vez por caminho. */
@@ -467,6 +473,24 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
   }
 
   private getHtmlForWebview(webview: vscode.Webview): string {
+    if (this.htmlMode === WEBVIEW_HTML_MODE.NATIVE) return this.getNativeHtml(webview);
+    return this.getLegacyHtml(webview);
+  }
+
+  /** Componente próprio (ADR 0012): só o dbml-wasm e o `diagram.js`. */
+  private getNativeHtml(webview: vscode.Webview): string {
+    const distUri = (file: string) =>
+      webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, WEBVIEW_DIST_DIR, file)).toString();
+    return buildDiagramHtml({
+      nonce: generateNonce(),
+      cspSource: webview.cspSource,
+      wasmScriptUri: distUri(WEBVIEW_WASM_BUNDLE),
+      diagramScriptUri: distUri(WEBVIEW_DIAGRAM_BUNDLE),
+    });
+  }
+
+  /** Workbench antigo do canvas-web; sai no ticket 12 (design D9). */
+  private getLegacyHtml(webview: vscode.Webview): string {
     const wasmScriptUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, WEBVIEW_DIST_DIR, WEBVIEW_WASM_BUNDLE)
     );

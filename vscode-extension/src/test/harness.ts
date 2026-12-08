@@ -1,5 +1,6 @@
 import type * as vscode from 'vscode';
 import type { CliHost } from '../cliHost.js';
+import type { WebviewHtmlMode } from '../constants.js';
 import { nodeCliHost } from '../cliHost.node.js';
 import { mockState, Uri } from './vscode-mock.js';
 
@@ -14,6 +15,8 @@ export interface Harness {
   send(message: unknown): Promise<void>;
   disposePanel(): void;
   panel: { visible: boolean };
+  /** HTML atribuído ao webview pela extensão. */
+  html(): string;
   /** Chamadas a `DiagnosticCollection.set` feitas pela extensão. */
   diagnosticSets: Array<{ uri: Uri; list: unknown[] }>;
 }
@@ -28,6 +31,9 @@ export interface FakeDocument {
   getText(): string;
   save(): Promise<boolean>;
 }
+
+/** Valor simulado de `webview.cspSource` usado nos testes de CSP. */
+export const WEBVIEW_CSP_SOURCE = 'vscode-webview://test-csp';
 
 export function fakeDocument(uri: Uri, text: string): FakeDocument {
   return {
@@ -70,7 +76,7 @@ export function fakeContext(shared?: { workspaceState?: Map<string, unknown>; gl
 /** Monta provider + documento + painel falsos e já resolve o editor (equivale a abrir o `.dbml`). */
 export async function openEditor(
   Provider: typeof import('../customEditor.js').DbmlCustomEditorProvider,
-  opts: { text?: string; uri?: Uri; cli?: CliHost; reuse?: Harness } = {}
+  opts: { text?: string; uri?: Uri; cli?: CliHost; reuse?: Harness; htmlMode?: WebviewHtmlMode } = {}
 ): Promise<Harness> {
   // `reuse` simula recarregar a janela: o estado do workspace sobrevive, o resto é novo.
   const { context, workspaceState, globalState } = fakeContext(opts.reuse);
@@ -84,6 +90,7 @@ export async function openEditor(
     webview: {
       options: {} as unknown,
       html: '',
+      cspSource: WEBVIEW_CSP_SOURCE,
       postMessage: async (m: unknown) => {
         posted.push(m);
         return true;
@@ -99,7 +106,7 @@ export async function openEditor(
       return { dispose() {} };
     },
   };
-  const provider = new (Provider as any)(context, opts.cli ?? nodeCliHost);
+  const provider = new (Provider as any)(context, opts.cli ?? nodeCliHost, undefined, opts.htmlMode);
   const diagnosticSets: Array<{ uri: Uri; list: unknown[] }> = [];
   provider.diagnostics = { set: (uri: Uri, list: unknown[]) => diagnosticSets.push({ uri, list }), delete() {} };
   await provider.resolveCustomTextEditor(document, panel, {} as vscode.CancellationToken);
@@ -116,6 +123,7 @@ export async function openEditor(
       // deixa a cadeia de promises do handler (inclui a fila de edições) esvaziar
       for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
     },
+    html: () => panel.webview.html,
     disposePanel: () => onDispose(),
   };
 }

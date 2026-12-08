@@ -196,7 +196,7 @@
     "vscode:prepublish": "npm run build",
     "build": "node esbuild.js --production",
     "watch": "node esbuild.js --watch",
-    "compile": "tsc -p ./ --noEmit",
+    "compile": "tsc -p ./ --noEmit && tsc -p webview --noEmit",
     "package": "npx -y @vscode/vsce package --no-dependencies",
     "test": "vitest run"
   },

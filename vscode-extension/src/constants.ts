@@ -2,6 +2,7 @@
  * Constantes compartilhadas da extensão VS Code (sem strings/números mágicos em TS ou HTML).
  */
 
+import { DIAGRAM_PLACEHOLDER_CLASS, DIAGRAM_ROOT_ID } from '../shared/protocol.js';
 import type { TlsMode } from './introspect.js';
 
 export const CSP_NONCE_BYTES = 16;
@@ -11,11 +12,31 @@ export const HEX_PAD_CHAR = '0';
 
 export const WEBVIEW_HTML_LANG = 'pt-BR';
 export const WEBVIEW_TITLE = 'DB Modeling';
-export const WEBVIEW_APP_ROOT_ID = 'app';
+export const WEBVIEW_APP_ROOT_ID = DIAGRAM_ROOT_ID;
 export const WEBVIEW_BG_COLOR = '#0a0b0c';
 export const WEBVIEW_DIST_DIR = 'dist';
 export const WEBVIEW_WASM_BUNDLE = 'dbml-wasm.bundle.js';
 export const WEBVIEW_CANVAS_BUNDLE = 'canvas-web.js';
+export const WEBVIEW_DIAGRAM_BUNDLE = 'diagram.js';
+/** CSS base do webview novo: só variáveis `--vscode-*` (ADR 0012, D4). */
+export const WEBVIEW_PLACEHOLDER_PADDING_PX = 16;
+export const WEBVIEW_DIAGRAM_BASE_CSS = [
+  `html, body, #${WEBVIEW_APP_ROOT_ID} { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }`,
+  'body { background: var(--vscode-editor-background); color: var(--vscode-foreground);',
+  'font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); }',
+  `.${DIAGRAM_PLACEHOLDER_CLASS} { padding: ${WEBVIEW_PLACEHOLDER_PADDING_PX}px; color: var(--vscode-descriptionForeground); }`,
+].join(' ');
+
+/**
+ * Transição (design D9): qual HTML o editor customizado usa. O ticket 12 remove o modo `LEGACY`
+ * e esta constante. Interna de propósito: não existe setting público para o workbench antigo.
+ */
+export const WEBVIEW_HTML_MODE = {
+  LEGACY: 'legacy',
+  NATIVE: 'native',
+} as const;
+export type WebviewHtmlMode = (typeof WEBVIEW_HTML_MODE)[keyof typeof WEBVIEW_HTML_MODE];
+export const ACTIVE_WEBVIEW_HTML_MODE: WebviewHtmlMode = WEBVIEW_HTML_MODE.LEGACY;
 
 export const DELTA_OVERHEAD_BYTES = 24;
 export const DELTA_SIZE_RATIO = 0.5;

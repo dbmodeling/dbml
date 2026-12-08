@@ -70,6 +70,15 @@ async function main() {
   const contexts = await Promise.all([
     esbuild.context({ ...common, entryPoints: ['src/extension.ts'], platform: 'node', outfile: 'dist/extension.cjs' }),
     esbuild.context({ ...common, entryPoints: ['src/extension.web.ts'], platform: 'browser', outfile: 'dist/extension.web.js' }),
+    // Componente de webview próprio (ADR 0012): script clássico (IIFE) no navegador do webview.
+    esbuild.context({
+      ...common,
+      format: 'iife',
+      entryPoints: ['webview/main.ts'],
+      platform: 'browser',
+      target: 'es2022',
+      outfile: 'dist/diagram.js',
+    }),
   ]);
 
   if (isWatch) {

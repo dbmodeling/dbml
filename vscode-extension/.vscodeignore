@@ -1,4 +1,6 @@
 src/**
+webview/**
+shared/**
 node_modules/**
 **/*.map
 tsconfig.json
