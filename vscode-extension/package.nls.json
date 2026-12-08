@@ -1,4 +1,18 @@
 {
   "dbmodeling.openTextBeside.title": "Open DBML Beside",
-  "dbmodeling.setZoom.title": "Set Diagram Zoom..."
+  "dbmodeling.setZoom.title": "Set Diagram Zoom...",
+  "view.schema.name": "Schema",
+  "view.relationships.name": "Relationships",
+  "view.files.name": "Files",
+  "viewsWelcome.schema.noDiagram": "No diagram is open.\n[Open a .dbml file](command:dbmodeling.openWorkbench)\n[New schema](command:dbmodeling.newFile)",
+  "viewsWelcome.schema.empty": "This schema has no tables yet.\n[New table](command:dbmodeling.newTable)",
+  "viewsWelcome.relationships.noDiagram": "Open a diagram to see its relationships.\n[Open a .dbml file](command:dbmodeling.openWorkbench)",
+  "viewsWelcome.relationships.empty": "This schema has no relationships yet.",
+  "viewsWelcome.files": "Model your database visually, with the same workbench as the desktop app.\n[Open DB Modeling](command:dbmodeling.openWorkbench)\n[New DBML schema](command:dbmodeling.newFile)\nNo .dbml file found in this workspace.",
+  "command.openWorkbench.title": "Open DB Modeling",
+  "command.newFile.title": "New DBML schema",
+  "command.refresh.title": "Refresh list",
+  "command.openCanvas.title": "Open in visual canvas",
+  "command.newTable.title": "New table",
+  "command.filterSchema.title": "Filter"
 }

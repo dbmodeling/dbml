@@ -107,17 +107,49 @@
     "views": {
       "dbmodeling-sidebar": [
         {
+          "id": "dbmodeling.schemaView",
+          "name": "%view.schema.name%",
+          "icon": "$(symbol-namespace)",
+          "contextualTitle": "DB Modeling"
+        },
+        {
+          "id": "dbmodeling.relationshipsView",
+          "name": "%view.relationships.name%",
+          "icon": "$(references)",
+          "contextualTitle": "DB Modeling"
+        },
+        {
           "id": "dbmodeling.workspaceView",
-          "name": "Esquemas DBML",
-          "icon": "media/mark.svg",
+          "name": "%view.files.name%",
+          "icon": "$(files)",
           "contextualTitle": "DB Modeling"
         }
       ]
     },
     "viewsWelcome": [
       {
+        "view": "dbmodeling.schemaView",
+        "contents": "%viewsWelcome.schema.noDiagram%",
+        "when": "!dbmodeling.diagramActive"
+      },
+      {
+        "view": "dbmodeling.schemaView",
+        "contents": "%viewsWelcome.schema.empty%",
+        "when": "dbmodeling.diagramActive"
+      },
+      {
+        "view": "dbmodeling.relationshipsView",
+        "contents": "%viewsWelcome.relationships.noDiagram%",
+        "when": "!dbmodeling.diagramActive"
+      },
+      {
+        "view": "dbmodeling.relationshipsView",
+        "contents": "%viewsWelcome.relationships.empty%",
+        "when": "dbmodeling.diagramActive"
+      },
+      {
         "view": "dbmodeling.workspaceView",
-        "contents": "Modele seu banco de dados visualmente, com a mesma bancada do app desktop.\n[Abrir DB Modeling](command:dbmodeling.openWorkbench)\n[Novo esquema DBML](command:dbmodeling.newFile)\nNenhum arquivo .dbml encontrado neste workspace."
+        "contents": "%viewsWelcome.files%"
       }
     ],
     "customEditors": [
@@ -135,25 +167,25 @@
     "commands": [
       {
         "command": "dbmodeling.openWorkbench",
-        "title": "Abrir DB Modeling",
+        "title": "%command.openWorkbench.title%",
         "icon": "$(database)",
         "category": "DB Modeling"
       },
       {
         "command": "dbmodeling.newFile",
-        "title": "Novo esquema DBML",
+        "title": "%command.newFile.title%",
         "icon": "$(add)",
         "category": "DB Modeling"
       },
       {
         "command": "dbmodeling.refresh",
-        "title": "Atualizar lista",
+        "title": "%command.refresh.title%",
         "icon": "$(refresh)",
         "category": "DB Modeling"
       },
       {
         "command": "dbmodeling.openCanvas",
-        "title": "Abrir no canvas visual",
+        "title": "%command.openCanvas.title%",
         "icon": "$(graph)",
         "category": "DB Modeling"
       },
@@ -166,6 +198,18 @@
       {
         "command": "dbmodeling.setZoom",
         "title": "%dbmodeling.setZoom.title%",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.newTable",
+        "title": "%command.newTable.title%",
+        "icon": "$(add)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.filterSchema",
+        "title": "%command.filterSchema.title%",
+        "icon": "$(filter)",
         "category": "DB Modeling"
       }
     ],
@@ -195,6 +239,16 @@
           "command": "dbmodeling.refresh",
           "when": "view == dbmodeling.workspaceView",
           "group": "navigation@3"
+        },
+        {
+          "command": "dbmodeling.newTable",
+          "when": "view == dbmodeling.schemaView && dbmodeling.diagramActive",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dbmodeling.filterSchema",
+          "when": "view == dbmodeling.schemaView && dbmodeling.diagramActive",
+          "group": "navigation@2"
         }
       ],
       "editor/title": [
@@ -214,6 +268,16 @@
           "command": "dbmodeling.openCanvas",
           "when": "resourceExtname == .dbml",
           "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "dbmodeling.newTable",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.filterSchema",
+          "when": "dbmodeling.diagramActive"
         }
       ]
     }

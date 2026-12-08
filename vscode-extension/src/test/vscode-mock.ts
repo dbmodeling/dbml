@@ -134,6 +134,7 @@ export interface MockState {
   /** Escolhe o item devolvido por `showQuickPick` (padrão: descartado). */
   quickPickChoose: ((items: any[]) => unknown) | null;
   quickPickCalls: Array<{ items: any[]; options: unknown }>;
+  treeViews: MockTreeView[];
 }
 
 export interface MockStatusBarItem {
@@ -172,6 +173,7 @@ function fresh(): MockState {
     commandHandlers: new Map(),
     quickPickChoose: null,
     quickPickCalls: [],
+    treeViews: [],
   };
 }
 
@@ -320,6 +322,11 @@ export const window = {
     mockState.quickPickCalls.push({ items, options });
     return mockState.quickPickChoose?.(items);
   },
+  createTreeView(id: string, options: any) {
+    const view = new MockTreeView(id, options);
+    mockState.treeViews.push(view);
+    return view;
+  },
   createOutputChannel(name: string) {
     const lines: string[] = [];
     mockState.outputChannels.push({ name, lines });
@@ -357,3 +364,46 @@ export const commands = {
     return undefined;
   },
 };
+
+// --- Tree views ------------------------------------------------------------------------------
+
+export class ThemeIcon {
+  constructor(readonly id: string) {}
+}
+
+export enum TreeItemCollapsibleState {
+  None = 0,
+  Collapsed = 1,
+  Expanded = 2,
+}
+
+export class TreeItem {
+  id?: string;
+  description?: string | boolean;
+  iconPath?: unknown;
+  tooltip?: unknown;
+  contextValue?: string;
+  command?: unknown;
+  resourceUri?: Uri;
+  constructor(readonly label: string, readonly collapsibleState: TreeItemCollapsibleState = TreeItemCollapsibleState.None) {}
+}
+
+/** `TreeView` falso: guarda os `reveal` pedidos e deixa o teste disparar a seleção do usuário. */
+export class MockTreeView {
+  visible = true;
+  readonly revealed: Array<{ element: unknown; options: unknown }> = [];
+  private readonly selectionListeners: Array<Listener<{ selection: readonly unknown[] }>> = [];
+  constructor(readonly id: string, readonly options: any) {}
+  readonly onDidChangeSelection = (l: Listener<{ selection: readonly unknown[] }>) => {
+    this.selectionListeners.push(l);
+    return { dispose: () => this.selectionListeners.splice(this.selectionListeners.indexOf(l), 1) };
+  };
+  async reveal(element: unknown, options?: unknown): Promise<void> {
+    this.revealed.push({ element, options });
+  }
+  /** Simula o usuário selecionando itens na árvore. */
+  select(...elements: unknown[]): void {
+    this.selectionListeners.forEach((l) => l({ selection: elements }));
+  }
+  dispose(): void {}
+}

@@ -4,6 +4,8 @@ import { DIAGNOSTIC_COLLECTION_NAME } from './constants.js';
 import { DiagramEditorStore } from './diagramStore.js';
 import { registerStatusAndDiagnostics } from './statusAndDiagnostics.js';
 import { syncDefaultEditor } from './editorAssociation.js';
+import { VIEW_ID } from './constants.js';
+import { registerTreeViews } from './treeViews.js';
 import { byPath, displayPath, findDbmlFiles } from './workspaceFiles.js';
 import type { AcpHost } from './acpHost.js';
 import { webAcpHost } from './acpHost.web.js';
@@ -96,6 +98,7 @@ export function activateExtension(
   const diagramStore = new DiagramEditorStore();
   const { provider, disposable } = DbmlCustomEditorProvider.registerWithProvider(context, diagnostics, cli, acp, diagramStore);
   context.subscriptions.push(disposable);
+  registerTreeViews(context, diagramStore, provider);
 
   // `dbmodeling.defaultEditor` → workbench.editorAssociations (o editor customizado tem priority "option")
   void syncDefaultEditor();
@@ -107,7 +110,7 @@ export function activateExtension(
 
   // Árvore na Activity Bar (ícone do DB Modeling na barra lateral esquerda)
   const tree = new DbmlWorkspaceTreeProvider();
-  context.subscriptions.push(vscode.window.registerTreeDataProvider('dbmodeling.workspaceView', tree));
+  context.subscriptions.push(vscode.window.registerTreeDataProvider(VIEW_ID.FILES, tree));
   const watcher = vscode.workspace.createFileSystemWatcher('**/*.dbml');
   watcher.onDidCreate(() => tree.refresh());
   watcher.onDidDelete(() => tree.refresh());

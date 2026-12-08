@@ -1,4 +1,18 @@
 {
   "dbmodeling.openTextBeside.title": "Abrir DBML ao lado",
-  "dbmodeling.setZoom.title": "Definir zoom do diagrama..."
+  "dbmodeling.setZoom.title": "Definir zoom do diagrama...",
+  "view.schema.name": "Esquema",
+  "view.relationships.name": "Relações",
+  "view.files.name": "Arquivos",
+  "viewsWelcome.schema.noDiagram": "Nenhum diagrama aberto.\n[Abrir um arquivo .dbml](command:dbmodeling.openWorkbench)\n[Novo esquema](command:dbmodeling.newFile)",
+  "viewsWelcome.schema.empty": "Este esquema ainda não tem tabelas.\n[Nova tabela](command:dbmodeling.newTable)",
+  "viewsWelcome.relationships.noDiagram": "Abra um diagrama para ver as relações.\n[Abrir um arquivo .dbml](command:dbmodeling.openWorkbench)",
+  "viewsWelcome.relationships.empty": "Este esquema ainda não tem relações.",
+  "viewsWelcome.files": "Modele seu banco de dados visualmente, com a mesma bancada do app desktop.\n[Abrir DB Modeling](command:dbmodeling.openWorkbench)\n[Novo esquema DBML](command:dbmodeling.newFile)\nNenhum arquivo .dbml encontrado neste workspace.",
+  "command.openWorkbench.title": "Abrir DB Modeling",
+  "command.newFile.title": "Novo esquema DBML",
+  "command.refresh.title": "Atualizar lista",
+  "command.openCanvas.title": "Abrir no canvas visual",
+  "command.newTable.title": "Nova tabela",
+  "command.filterSchema.title": "Filtrar"
 }

@@ -179,6 +179,64 @@ export const GIT_BASE_ERROR = {
 
 export type GitBaseErrorCode = (typeof GIT_BASE_ERROR)[keyof typeof GIT_BASE_ERROR];
 
+/** Ids das views do container `dbmodeling-sidebar` (iguais aos de `package.json`). */
+export const VIEW_ID = {
+  SCHEMA: 'dbmodeling.schemaView',
+  RELATIONSHIPS: 'dbmodeling.relationshipsView',
+  /** Antiga "Esquemas DBML": o id foi mantido para preservar o estado salvo pelo VS Code. */
+  FILES: 'dbmodeling.workspaceView',
+} as const;
+
+/** Comandos das views nativas. */
+export const TREE_COMMAND = {
+  NEW_TABLE: 'dbmodeling.newTable',
+  FILTER_SCHEMA: 'dbmodeling.filterSchema',
+} as const;
+
+/** Comandos internos do VS Code usados pelas views. */
+export const BUILTIN_COMMAND = {
+  SET_CONTEXT: 'setContext',
+  /** Abre o filtro (find widget) da árvore que está com o foco. */
+  LIST_FIND: 'list.find',
+  focusView: (viewId: string) => `${viewId}.focus`,
+} as const;
+
+/** Context keys do workbench (usadas em `when` do `package.json`). */
+export const CONTEXT_KEY = {
+  DIAGRAM_ACTIVE: 'dbmodeling.diagramActive',
+} as const;
+
+/** Id da ação do canvas disparada por "Nova tabela" (`run_action`). */
+export const ACTION_ID = {
+  NEW_TABLE: 'NewTable',
+} as const;
+
+/** Nós das árvores Schema e Relationships. */
+export const TREE_NODE_KIND = {
+  GROUP: 'group',
+  TABLE: 'table',
+  ENUMS_FOLDER: 'enums',
+  ENUM: 'enum',
+  REF: 'ref',
+} as const;
+export type TreeNodeKind = (typeof TREE_NODE_KIND)[keyof typeof TREE_NODE_KIND];
+
+/** Separador dos ids de nó (`<tipo>:<nome>`); o id estável mantém o estado expandido entre atualizações. */
+export const TREE_NODE_ID_SEPARATOR = ':';
+export const ENUMS_FOLDER_LABEL = 'Enums';
+export const REF_ARROW = '→';
+export const REF_END_SEPARATOR = '.';
+export const REF_COLUMNS_JOIN = ', ';
+
+/** Ícones (codicons) dos nós das árvores. */
+export const TREE_ICON = {
+  [TREE_NODE_KIND.GROUP]: 'symbol-namespace',
+  [TREE_NODE_KIND.TABLE]: 'table',
+  [TREE_NODE_KIND.ENUMS_FOLDER]: 'symbol-enum',
+  [TREE_NODE_KIND.ENUM]: 'symbol-enum-member',
+  [TREE_NODE_KIND.REF]: 'references',
+} as const;
+
 export const TLS_MODE = {
   AUTO: 'auto',
   VERIFY: 'verify',
