@@ -17,6 +17,7 @@ import {
   ROLE_STATUS,
   WINDOW_MESSAGE_EVENT,
 } from './constants.js';
+import { installThemeTokens, type ThemeDocument } from './theme-tokens.js';
 
 /** API devolvida por `acquireVsCodeApi()` (só o que o componente usa). */
 export interface VsCodeApi {
@@ -123,5 +124,8 @@ export class DiagramApp {
 
 if (typeof document !== 'undefined' && typeof acquireVsCodeApi === 'function') {
   const root = document.getElementById(DIAGRAM_ROOT_ID);
-  if (root) new DiagramApp(root, acquireVsCodeApi(), window).start();
+  if (root) {
+    installThemeTokens(document as unknown as ThemeDocument);
+    new DiagramApp(root, acquireVsCodeApi(), window).start();
+  }
 }

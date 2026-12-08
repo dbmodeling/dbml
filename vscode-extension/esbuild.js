@@ -5,6 +5,21 @@ import * as path from 'path';
 const isProduction = process.argv.includes('--production');
 const isWatch = process.argv.includes('--watch');
 
+// Codicons locais (ticket 05): o CSS referencia a fonte por caminho relativo, então os dois ficam lado a lado em dist/.
+const CODICONS_DIST = 'node_modules/@vscode/codicons/dist';
+const CODICON_FILES = ['codicon.css', 'codicon.ttf'];
+
+function copyCodicons() {
+  const missing = CODICON_FILES.filter((file) => !fs.existsSync(path.join(CODICONS_DIST, file)));
+  if (missing.length) {
+    // TODO(ticket 05): adicionar `@vscode/codicons` (versão exata) às devDependencies e ligar WEBVIEW_CODICONS_BUNDLED.
+    console.warn(`! @vscode/codicons ausente (${CODICONS_DIST}); ícones não empacotados.`);
+    return;
+  }
+  for (const file of CODICON_FILES) fs.copyFileSync(path.join(CODICONS_DIST, file), path.join('dist', file));
+  console.log('✓ Codicons copiados para dist/');
+}
+
 async function main() {
   const canvasWebSrc = path.resolve('../packages/canvas-web/dist/index.js');
   const wasmSrc = path.resolve('../packages/canvas-web/src/wasm/dbml_wasm_bg.wasm');
@@ -57,6 +72,7 @@ async function main() {
   })();`;
   fs.writeFileSync('dist/dbml-wasm.bundle.js', wasmBundle);
   console.log('✓ Bundle Wasm embutido gerado em dist/dbml-wasm.bundle.js');
+  copyCodicons();
   const common = {
     bundle: true,
     format: 'cjs',

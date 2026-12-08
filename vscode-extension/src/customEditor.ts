@@ -29,6 +29,8 @@ import {
   WEBVIEW_HTML_MODE,
   WEBVIEW_OUTBOUND_TYPE,
   WEBVIEW_TITLE,
+  WEBVIEW_CODICON_STYLE,
+  WEBVIEW_CODICONS_BUNDLED,
   WEBVIEW_WASM_BUNDLE,
   type WebviewHtmlMode,
 } from './constants.js';
@@ -551,6 +553,7 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
       cspSource: webview.cspSource,
       wasmScriptUri: distUri(WEBVIEW_WASM_BUNDLE),
       diagramScriptUri: distUri(WEBVIEW_DIAGRAM_BUNDLE),
+      codiconStyleUri: WEBVIEW_CODICONS_BUNDLED ? distUri(WEBVIEW_CODICON_STYLE) : undefined,
     });
   }
 

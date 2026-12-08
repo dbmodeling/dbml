@@ -18,6 +18,13 @@ export const WEBVIEW_DIST_DIR = 'dist';
 export const WEBVIEW_WASM_BUNDLE = 'dbml-wasm.bundle.js';
 export const WEBVIEW_CANVAS_BUNDLE = 'canvas-web.js';
 export const WEBVIEW_DIAGRAM_BUNDLE = 'diagram.js';
+/** Codicons locais (CSP `font-src` com `cspSource`); o esbuild copia `codicon.css` + `codicon.ttf` para `dist/`. */
+export const WEBVIEW_CODICON_STYLE = 'codicon.css';
+/**
+ * TODO(ticket 05): ligar (`true`) quando `@vscode/codicons` estiver em `devDependencies` e o esbuild
+ * conseguir copiá-lo. Enquanto `false`, o HTML não referencia um CSS que não existe em `dist/`.
+ */
+export const WEBVIEW_CODICONS_BUNDLED = false;
 /** CSS base do webview novo: só variáveis `--vscode-*` (ADR 0012, D4). */
 export const WEBVIEW_PLACEHOLDER_PADDING_PX = 16;
 export const WEBVIEW_DIAGRAM_BASE_CSS = [

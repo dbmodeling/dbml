@@ -36,6 +36,16 @@ describe('buildDiagramHtml', () => {
     expect(csp).toContain(`style-src ${input.cspSource}`);
   });
 
+  it('sem codiconStyleUri não referencia CSS de codicons', () => {
+    expect(html).not.toContain('<link');
+  });
+
+  it('com codiconStyleUri carrega o CSS local dos codicons antes do estilo base', () => {
+    const withCodicons = buildDiagramHtml({ ...input, codiconStyleUri: 'vscode-webview://x/dist/codicon.css' });
+    expect(withCodicons).toContain('<link rel="stylesheet" href="vscode-webview://x/dist/codicon.css">');
+    expect(withCodicons.indexOf('<link')).toBeLessThan(withCodicons.indexOf('<style>'));
+  });
+
   it('expõe o elemento raiz do app', () => {
     expect(html).toContain('<div id="app"></div>');
   });

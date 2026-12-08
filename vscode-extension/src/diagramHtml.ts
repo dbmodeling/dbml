@@ -10,9 +10,17 @@ export interface DiagramHtmlInput {
   cspSource: string;
   wasmScriptUri: string;
   diagramScriptUri: string;
+  /** CSS dos codicons empacotado localmente; omitido enquanto o pacote não está no `dist/`. */
+  codiconStyleUri?: string;
 }
 
-export function buildDiagramHtml({ nonce, cspSource, wasmScriptUri, diagramScriptUri }: DiagramHtmlInput): string {
+export function buildDiagramHtml({
+  nonce,
+  cspSource,
+  wasmScriptUri,
+  diagramScriptUri,
+  codiconStyleUri,
+}: DiagramHtmlInput): string {
   const csp = [
     "default-src 'none'",
     `img-src ${cspSource} data: blob:`,
@@ -29,7 +37,7 @@ export function buildDiagramHtml({ nonce, cspSource, wasmScriptUri, diagramScrip
   <meta http-equiv="Content-Security-Policy" content="${csp}">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${WEBVIEW_TITLE}</title>
-  <style>${WEBVIEW_DIAGRAM_BASE_CSS}</style>
+${codiconStyleUri ? `  <link rel="stylesheet" href="${codiconStyleUri}">\n` : ''}  <style>${WEBVIEW_DIAGRAM_BASE_CSS}</style>
 </head>
 <body>
   <div id="${WEBVIEW_APP_ROOT_ID}"></div>
