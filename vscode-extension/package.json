@@ -376,8 +376,8 @@
       },
       {
         "command": "dbmodeling.openTextBeside",
-        "key": "ctrl+alt+b",
-        "mac": "cmd+alt+b",
+        "key": "ctrl+alt+d",
+        "mac": "cmd+alt+d",
         "when": "activeCustomEditorId == dbmodeling.editor"
       },
       {
@@ -455,6 +455,11 @@
           "command": "dbmodeling.openProperties",
           "when": "activeCustomEditorId == dbmodeling.editor",
           "group": "navigation@40"
+        },
+        {
+          "command": "dbmodeling.openProperties",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "4_dbmodeling_help@0"
         },
         {
           "command": "dbmodeling.openCanvas",
