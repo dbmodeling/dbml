@@ -1,10 +1,61 @@
 //! Geometria da cena: auto-layout, roteamento ortogonal de arestas e caixas de grupos.
 
-use crate::types::{EnumVisual, GroupBox, NodeCoordinate, RoutedEdge, SceneGeometry, TableVisual};
+use crate::constants;
+use crate::types::{
+    EnumVisual, GroupBox, LayoutMetrics, NodeCoordinate, RoutedEdge, SceneGeometry, TableVisual,
+};
 use layout::{CARD_W, GROUP_PAD, HEADER_H, ROW_H, TABLE_COLORS, card_h};
 use schema::Schema;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
+
+/// Métricas canônicas de geometria (a fonte única para qualquer renderer).
+#[must_use]
+pub fn layout_metrics_data() -> LayoutMetrics {
+    LayoutMetrics {
+        card_w: CARD_W,
+        header_h: HEADER_H,
+        row_h: ROW_H,
+        group_pad: GROUP_PAD,
+        card_footer_h: card_h(0) - HEADER_H,
+        row_top_offset: constants::ROW_TOP_OFFSET,
+        enum_columns: constants::ENUM_GRID_COLUMNS,
+        enum_gap_x: constants::ENUM_GAP_X,
+        enum_base_gap: constants::ENUM_BASE_GAP,
+        route_gap: constants::ROUTE_GAP,
+        corner_radius: constants::EDGE_CORNER_RADIUS,
+    }
+}
+
+/// Paleta canônica de cores de tabelas e grupos (`#rrggbb`).
+#[must_use]
+pub fn table_colors() -> Vec<String> {
+    TABLE_COLORS.iter().map(|c| (*c).to_string()).collect()
+}
+
+/// Roteia as `Ref`s de `source` para as `positions` dadas. Tabelas sem posição usam o slot do
+/// auto-layout (como `Session::route_edges`); texto sem tabelas válidas devolve lista vazia.
+#[must_use]
+#[expect(
+    clippy::implicit_hasher,
+    reason = "Concrete HashMap<String, NodeCoordinate> keeps callers ergonomic without turbofish"
+)]
+pub fn route_edges_for_source(
+    source: &str,
+    positions: &HashMap<String, NodeCoordinate>,
+) -> Vec<RoutedEdge> {
+    let schema = dbml_analysis::analyze(source);
+    let complete = schema
+        .tables
+        .iter()
+        .all(|t| positions.contains_key(&t.qualified_name()));
+    if complete {
+        return route_edges_internal(&schema, positions);
+    }
+    let mut merged = auto_layout_schema(&schema);
+    merged.extend(positions.iter().map(|(k, v)| (k.clone(), *v)));
+    route_edges_internal(&schema, &merged)
+}
 
 /// Cor padrão de um grupo sem `color`: paleta fixa pela posição do grupo (idêntico a `canvas.rs`).
 #[must_use]
@@ -99,7 +150,7 @@ pub fn build_rounded_svg_path(pts: &[layout::Pos]) -> String {
             (c.x - p.x).abs() + (c.y - p.y).abs(),
             (n.x - c.x).abs() + (n.y - c.y).abs(),
         );
-        let r = 8.0_f32.min(l1 / 2.0).min(l2 / 2.0);
+        let r = constants::EDGE_CORNER_RADIUS.min(l1 / 2.0).min(l2 / 2.0);
         if r < 0.5 {
             let _ = write!(d, " L {:.2} {:.2}", c.x, c.y);
             continue;
@@ -172,8 +223,8 @@ pub fn route_edges_internal(
         let target_key = tt.qualified_name();
         let p_a = pos.get(&source_key).copied().unwrap_or(origin);
         let p_b = pos.get(&target_key).copied().unwrap_or(origin);
-        let ay = p_a.y + HEADER_H + 4.0 + ROW_H * (fc as f32 + 0.5);
-        let by = p_b.y + HEADER_H + 4.0 + ROW_H * (tc as f32 + 0.5);
+        let ay = p_a.y + HEADER_H + constants::ROW_TOP_OFFSET + ROW_H * (fc as f32 + 0.5);
+        let by = p_b.y + HEADER_H + constants::ROW_TOP_OFFSET + ROW_H * (tc as f32 + 0.5);
 
         // Lado de saída/entrada: +1 borda direita, -1 esquerda
         let (sa, sb) = if p_a.x + CARD_W < p_b.x {
@@ -198,7 +249,7 @@ pub fn route_edges_internal(
             layout::Pos { x: bx, y: by },
             sb,
             &obstacles,
-            24.0,
+            constants::ROUTE_GAP,
         );
         let svg_path = build_rounded_svg_path(&route_pts);
         let segs = layout::relation_segments(p_a.x, ay, p_b.x, by, &obstacles);
@@ -338,7 +389,7 @@ fn place_enums(
     let enum_base_y = if schema.tables.is_empty() {
         0.0
     } else {
-        max_table_bottom + 72.0
+        max_table_bottom + constants::ENUM_BASE_GAP
     };
     // Enums: os com posição informada ficam fixos; os demais vão para uma grade de 4 colunas
     // abaixo das tabelas e são afastados de qualquer cartão que já ocupe o lugar.
@@ -349,7 +400,7 @@ fn place_enums(
     let mut row_h = 0.0_f32;
     for (idx, e) in schema.enums.iter().enumerate() {
         let key = format!("enum:{}", e.qualified_name());
-        if idx > 0 && idx % 4 == 0 {
+        if idx > 0 && idx % constants::ENUM_GRID_COLUMNS == 0 {
             row_y += row_h + PLACE_GAP;
             row_h = 0.0;
         }
@@ -365,7 +416,7 @@ fn place_enums(
         } else {
             pending.push(idx);
             pending_rects.push(layout::Rect {
-                x: (idx % 4) as f32 * (CARD_W + 48.0),
+                x: (idx % constants::ENUM_GRID_COLUMNS) as f32 * (CARD_W + constants::ENUM_GAP_X),
                 y: row_y,
                 w: CARD_W,
                 h: enum_h(e),

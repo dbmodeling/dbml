@@ -172,3 +172,33 @@ pub struct SceneGeometry {
     /// Orthogonally routed relationship edges.
     pub edges: Vec<RoutedEdge>,
 }
+
+/// Canonical geometry metrics (world pixels) shared by every renderer.
+///
+/// A card with `n` columns is `header_h + row_h * n + card_footer_h` tall; the anchor of the
+/// `i`-th column on an edge is `y + header_h + row_top_offset + row_h * (i + 0.5)`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct LayoutMetrics {
+    /// Table/enum card width.
+    pub card_w: f32,
+    /// Card header height.
+    pub header_h: f32,
+    /// Height of one column (or enum value) row.
+    pub row_h: f32,
+    /// Inner padding around grouped cards.
+    pub group_pad: f32,
+    /// Space below the last row of a card.
+    pub card_footer_h: f32,
+    /// Gap between the header and the first row, used to anchor edges to a column.
+    pub row_top_offset: f32,
+    /// Number of columns of the grid holding `Enum` cards.
+    pub enum_columns: usize,
+    /// Horizontal gap between neighbouring `Enum` cards.
+    pub enum_gap_x: f32,
+    /// Vertical gap between the last table and the first row of `Enum` cards.
+    pub enum_base_gap: f32,
+    /// Clearance kept between a routed edge and the cards it avoids.
+    pub route_gap: f32,
+    /// Maximum radius of the rounded corners of an edge path.
+    pub corner_radius: f32,
+}

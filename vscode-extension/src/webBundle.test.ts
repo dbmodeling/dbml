@@ -7,6 +7,8 @@ import { openEditor } from './test/harness.js';
 import { mockState, resetMock, Uri } from './test/vscode-mock.js';
 
 const entry = fileURLToPath(new URL('./extension.web.ts', import.meta.url));
+/** Mesmo apelido e `define` do `esbuild.js` para o JS do wasm-bindgen que o host usa. */
+const glue = fileURLToPath(new URL('../../packages/canvas-web/src/wasm/dbml_wasm.js', import.meta.url));
 
 describe('build web', () => {
   it('compila para o navegador sem puxar child_process nem módulos node:', async () => {
@@ -17,6 +19,8 @@ describe('build web', () => {
       format: 'cjs',
       platform: 'browser',
       external: ['vscode'],
+      alias: { 'dbml-wasm-glue': glue },
+      define: { 'import.meta.url': '"file:///"' },
       logLevel: 'silent',
       metafile: true,
     });
@@ -29,13 +33,8 @@ describe('build web', () => {
 });
 
 describe('host web', () => {
-  it('conexão com banco responde que não está disponível, sem pedir confirmação', async () => {
-    resetMock();
-    mockState.config['dbmodeling.cliPath'] = { defaultValue: 'dbml', globalValue: '/opt/dbml' };
-    const h = await openEditor(DbmlCustomEditorProvider, { cli: webCliHost });
-    await h.send({ command: 'check_cli', id: 1 });
-    expect(h.posted.find((m) => m.type === 'result' && m.id === 1).error).toMatch(/Web/);
-    expect(mockState.messages.warnings).toHaveLength(0);
+  it('webCliHost declara indisponibilidade em workspaces web', () => {
+    expect(webCliHost.unavailableReason).toMatch(/Web/i);
   });
 });
 
@@ -50,7 +49,7 @@ describe('workspace virtual', () => {
     );
     const h = await openEditor(DbmlCustomEditorProvider, { uri });
     await h.send({ command: 'ready' });
-    expect(h.posted.find((m) => m.type === 'update').layout).toEqual({ positions: { a: { x: 1, y: 1 } } });
+    expect(h.posted.find((m) => m.type === 'init').layout).toEqual({ positions: { a: { x: 1, y: 1 } } });
     await h.send({ command: 'save_layout', id: 1, layout: { positions: {} } });
     expect(h.posted).toContainEqual({ type: 'result', id: 1 });
     expect(new TextDecoder().decode(mockState.files.get('vscode-vfs://github/o/r/schema.dbml.layout.json'))).toContain('positions');

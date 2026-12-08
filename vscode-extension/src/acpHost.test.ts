@@ -4,7 +4,6 @@ import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { formatSchemaContextPrefix, isProtectedSidecarPath } from './acpHost.js';
 import { resolveGuardedWorkspacePath } from './acpHost.node.js';
-import { parseWebviewMessage } from './messages.js';
 
 describe('VS Code ACP host guardrails & message validation', () => {
   it('allows valid dbml files inside workspace and blocks traversal and layout sidecars', async () => {
@@ -24,20 +23,6 @@ describe('VS Code ACP host guardrails & message validation', () => {
     } finally {
       await fs.rm(dir, { recursive: true, force: true });
     }
-  });
-
-  it('validates acp_command messages from webview', () => {
-    const valid = parseWebviewMessage({
-      command: 'acp_command',
-      payload: { type: 'disconnect' },
-    });
-    expect(valid.ok).toBe(true);
-
-    const invalid = parseWebviewMessage({
-      command: 'acp_command',
-      payload: { missingType: true },
-    });
-    expect(invalid.ok).toBe(false);
   });
 
   it('formats schema context prefix', () => {

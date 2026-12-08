@@ -2,7 +2,7 @@
   "name": "dbmodeling-vscode",
   "displayName": "DB Modeling",
   "description": "Visual and bidirectional relational database modeling with DBML in VS Code",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "type": "module",
   "publisher": "dbmodeling",
   "license": "Apache-2.0",
@@ -17,7 +17,7 @@
   },
   "homepage": "https://github.com/dbmodeling/dbml#readme",
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.106.0"
   },
   "categories": [
     "Programming Languages",
@@ -50,13 +50,15 @@
           "type": "string",
           "enum": [
             "text",
-            "canvas"
+            "canvas",
+            "both"
           ],
           "enumDescriptions": [
             "Abre .dbml no editor de texto (diffs e conflitos do Source Control continuam em texto). Use o botão da barra de título para abrir o canvas.",
-            "Abre .dbml no canvas visual por padrão (grava workbench.editorAssociations nas configurações do usuário)."
+            "Abre .dbml no canvas visual por padrão (grava workbench.editorAssociations nas configurações do usuário).",
+            "Abre .dbml como duas abas: o texto e, ao lado dele no mesmo grupo, o diagrama (diffs e conflitos do Source Control continuam só em texto)."
           ],
-          "default": "text",
+          "default": "both",
           "scope": "application",
           "description": "Editor padrão para arquivos .dbml."
         },
@@ -102,22 +104,86 @@
           "title": "DB Modeling",
           "icon": "media/mark.svg"
         }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "dbmodeling-properties",
+          "title": "%view.properties.name%",
+          "icon": "media/mark.svg"
+        }
       ]
     },
     "views": {
       "dbmodeling-sidebar": [
         {
-          "id": "dbmodeling.workspaceView",
-          "name": "Esquemas DBML",
-          "icon": "media/mark.svg",
+          "id": "dbmodeling.schemaView",
+          "name": "%view.schema.name%",
+          "icon": "$(symbol-namespace)",
+          "contextualTitle": "DB Modeling"
+        },
+        {
+          "id": "dbmodeling.relationshipsView",
+          "name": "%view.relationships.name%",
+          "icon": "$(references)",
+          "contextualTitle": "DB Modeling"
+        },
+        {
+          "id": "dbmodeling.problemsView",
+          "name": "%view.problems.name%",
+          "icon": "$(warning)",
+          "contextualTitle": "DB Modeling"
+        },
+        {
+          "id": "dbmodeling.connectionsView",
+          "name": "%view.connections.name%",
+          "icon": "$(database)",
+          "contextualTitle": "DB Modeling"
+        }
+      ],
+      "dbmodeling-properties": [
+        {
+          "id": "dbmodeling.propertiesView",
+          "name": "%view.properties.name%",
+          "type": "webview",
+          "icon": "$(settings-gear)",
           "contextualTitle": "DB Modeling"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "dbmodeling.workspaceView",
-        "contents": "Modele seu banco de dados visualmente, com a mesma bancada do app desktop.\n[Abrir DB Modeling](command:dbmodeling.openWorkbench)\n[Novo esquema DBML](command:dbmodeling.newFile)\nNenhum arquivo .dbml encontrado neste workspace."
+        "view": "dbmodeling.schemaView",
+        "contents": "%viewsWelcome.schema.noDiagram%",
+        "when": "!dbmodeling.diagramActive"
+      },
+      {
+        "view": "dbmodeling.schemaView",
+        "contents": "%viewsWelcome.schema.empty%",
+        "when": "dbmodeling.diagramActive"
+      },
+      {
+        "view": "dbmodeling.relationshipsView",
+        "contents": "%viewsWelcome.relationships.noDiagram%",
+        "when": "!dbmodeling.diagramActive"
+      },
+      {
+        "view": "dbmodeling.relationshipsView",
+        "contents": "%viewsWelcome.relationships.empty%",
+        "when": "dbmodeling.diagramActive"
+      },
+      {
+        "view": "dbmodeling.problemsView",
+        "contents": "%viewsWelcome.problems.noDiagram%",
+        "when": "!dbmodeling.diagramActive"
+      },
+      {
+        "view": "dbmodeling.problemsView",
+        "contents": "%viewsWelcome.problems.empty%",
+        "when": "dbmodeling.diagramActive"
+      },
+      {
+        "view": "dbmodeling.connectionsView",
+        "contents": "%viewsWelcome.connections%"
       }
     ],
     "customEditors": [
@@ -135,52 +201,300 @@
     "commands": [
       {
         "command": "dbmodeling.openWorkbench",
-        "title": "Abrir DB Modeling",
+        "title": "%command.openWorkbench.title%",
         "icon": "$(database)",
         "category": "DB Modeling"
       },
       {
         "command": "dbmodeling.newFile",
-        "title": "Novo esquema DBML",
+        "title": "%command.newFile.title%",
         "icon": "$(add)",
         "category": "DB Modeling"
       },
       {
-        "command": "dbmodeling.refresh",
-        "title": "Atualizar lista",
-        "icon": "$(refresh)",
+        "command": "dbmodeling.openCanvas",
+        "title": "%command.openCanvas.title%",
+        "icon": "$(graph)",
         "category": "DB Modeling"
       },
       {
-        "command": "dbmodeling.openCanvas",
-        "title": "Abrir no canvas visual",
-        "icon": "$(graph)",
+        "command": "dbmodeling.openTextBeside",
+        "title": "%command.openTextBeside.title%",
+        "icon": "$(json)",
         "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.setZoom",
+        "title": "%command.setZoom.title%",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.goToTable",
+        "title": "%command.goToTable.title%",
+        "icon": "$(search)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.showShortcuts",
+        "title": "%command.showShortcuts.title%",
+        "icon": "$(keyboard)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.openProperties",
+        "title": "%command.openProperties.title%",
+        "icon": "$(layout-sidebar-right)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.selectTool",
+        "title": "%command.selectTool.title%",
+        "icon": "$(symbol-event)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.handTool",
+        "title": "%command.handTool.title%",
+        "icon": "$(move)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.newTable",
+        "title": "%command.newTable.title%",
+        "icon": "$(add)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.newEnum",
+        "title": "%command.newEnum.title%",
+        "icon": "$(symbol-enum)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.groupSelection",
+        "title": "%command.groupSelection.title%",
+        "icon": "$(group-by-ref-type)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.deleteSelection",
+        "title": "%command.deleteSelection.title%",
+        "icon": "$(trash)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.relayout",
+        "title": "%command.relayout.title%",
+        "icon": "$(layout)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.focusMode",
+        "title": "%command.focusMode.title%",
+        "icon": "$(eye)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.zoomOut",
+        "title": "%command.zoomOut.title%",
+        "icon": "$(zoom-out)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.zoomIn",
+        "title": "%command.zoomIn.title%",
+        "icon": "$(zoom-in)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.zoomFit",
+        "title": "%command.zoomFit.title%",
+        "icon": "$(screen-full)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.zoomToSelection",
+        "title": "%command.zoomToSelection.title%",
+        "icon": "$(target)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.filterSchema",
+        "title": "%command.filterSchema.title%",
+        "icon": "$(filter)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.forgetConnection",
+        "title": "%command.forgetConnection.title%",
+        "icon": "$(trash)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.importSql",
+        "title": "%command.importSql.title%",
+        "icon": "$(file-code)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.connectDatabase",
+        "title": "%command.connectDatabase.title%",
+        "icon": "$(plug)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.export",
+        "title": "%command.export.title%",
+        "icon": "$(export)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.exportImage",
+        "title": "%command.exportImage.title%",
+        "icon": "$(device-camera)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.exportDbml",
+        "title": "%command.exportDbml.title%",
+        "icon": "$(file-text)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.exportCode",
+        "title": "%command.exportCode.title%",
+        "icon": "$(code)",
+        "category": "DB Modeling"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "dbmodeling.goToTable",
+        "key": "ctrl+shift+o",
+        "mac": "cmd+shift+o",
+        "when": "activeCustomEditorId == dbmodeling.editor"
+      },
+      {
+        "command": "dbmodeling.openTextBeside",
+        "key": "ctrl+alt+b",
+        "mac": "cmd+alt+b",
+        "when": "activeCustomEditorId == dbmodeling.editor"
+      },
+      {
+        "command": "dbmodeling.zoomFit",
+        "key": "ctrl+alt+0",
+        "mac": "cmd+alt+0",
+        "when": "activeCustomEditorId == dbmodeling.editor"
+      },
+      {
+        "command": "dbmodeling.relayout",
+        "key": "ctrl+alt+l",
+        "mac": "cmd+alt+l",
+        "when": "activeCustomEditorId == dbmodeling.editor"
+      },
+      {
+        "command": "dbmodeling.newTable",
+        "key": "ctrl+alt+t",
+        "mac": "cmd+alt+t",
+        "when": "activeCustomEditorId == dbmodeling.editor"
+      },
+      {
+        "command": "dbmodeling.exportImage",
+        "key": "ctrl+alt+e",
+        "mac": "cmd+alt+e",
+        "when": "activeCustomEditorId == dbmodeling.editor"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "dbmodeling.openWorkbench",
-          "when": "view == dbmodeling.workspaceView",
+          "command": "dbmodeling.newTable",
+          "when": "view == dbmodeling.schemaView && dbmodeling.diagramActive",
           "group": "navigation@1"
         },
         {
-          "command": "dbmodeling.newFile",
-          "when": "view == dbmodeling.workspaceView",
+          "command": "dbmodeling.filterSchema",
+          "when": "view == dbmodeling.schemaView && dbmodeling.diagramActive",
           "group": "navigation@2"
         },
         {
-          "command": "dbmodeling.refresh",
-          "when": "view == dbmodeling.workspaceView",
-          "group": "navigation@3"
+          "command": "dbmodeling.connectDatabase",
+          "when": "view == dbmodeling.connectionsView",
+          "group": "navigation@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "dbmodeling.connectDatabase",
+          "when": "view == dbmodeling.connectionsView && viewItem == savedConnection",
+          "group": "inline@1"
+        },
+        {
+          "command": "dbmodeling.forgetConnection",
+          "when": "view == dbmodeling.connectionsView && viewItem == savedConnection",
+          "group": "inline@2"
         }
       ],
       "editor/title": [
         {
+          "command": "dbmodeling.openTextBeside",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "navigation@10"
+        },
+        {
+          "command": "dbmodeling.zoomFit",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "navigation@20"
+        },
+        {
+          "command": "dbmodeling.exportImage",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "navigation@30"
+        },
+        {
+          "command": "dbmodeling.openProperties",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "navigation@40"
+        },
+        {
           "command": "dbmodeling.openCanvas",
-          "when": "resourceExtname == .dbml",
-          "group": "navigation"
+          "when": "resourceExtname == .dbml && activeCustomEditorId != dbmodeling.editor",
+          "group": "navigation@50"
+        },
+        {
+          "command": "dbmodeling.exportDbml",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "1_dbmodeling_export@1"
+        },
+        {
+          "command": "dbmodeling.exportCode",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "1_dbmodeling_export@2"
+        },
+        {
+          "command": "dbmodeling.relayout",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "2_dbmodeling_layout@1"
+        },
+        {
+          "command": "dbmodeling.focusMode",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "2_dbmodeling_layout@2"
+        },
+        {
+          "command": "dbmodeling.importSql",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "3_dbmodeling_io@1"
+        },
+        {
+          "command": "dbmodeling.connectDatabase",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "3_dbmodeling_io@2"
+        },
+        {
+          "command": "dbmodeling.showShortcuts",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "4_dbmodeling_help@1"
         }
       ],
       "explorer/context": [
@@ -189,21 +503,144 @@
           "when": "resourceExtname == .dbml",
           "group": "navigation"
         }
+      ],
+      "commandPalette": [
+        {
+          "command": "dbmodeling.forgetConnection",
+          "when": "false"
+        },
+        {
+          "command": "dbmodeling.openTextBeside",
+          "when": "activeCustomEditorId == dbmodeling.editor"
+        },
+        {
+          "command": "dbmodeling.setZoom",
+          "when": "activeCustomEditorId == dbmodeling.editor"
+        },
+        {
+          "command": "dbmodeling.goToTable",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.selectTool",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.handTool",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.newTable",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.newEnum",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.groupSelection",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.deleteSelection",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.relayout",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.focusMode",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.zoomOut",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.zoomIn",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.zoomFit",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.zoomToSelection",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.filterSchema",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.export",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.exportImage",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.exportDbml",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.exportCode",
+          "when": "dbmodeling.diagramActive"
+        }
       ]
-    }
+    },
+    "walkthroughs": [
+      {
+        "id": "dbmodeling.gettingStarted",
+        "title": "%walkthrough.title%",
+        "description": "%walkthrough.description%",
+        "steps": [
+          {
+            "id": "openOrCreate",
+            "title": "%walkthrough.step.openOrCreate.title%",
+            "description": "%walkthrough.step.openOrCreate.description%",
+            "media": {
+              "image": "media/icon.png",
+              "altText": "DB Modeling"
+            }
+          },
+          {
+            "id": "editBeside",
+            "title": "%walkthrough.step.editBeside.title%",
+            "description": "%walkthrough.step.editBeside.description%",
+            "media": {
+              "image": "media/icon.png",
+              "altText": "DB Modeling"
+            }
+          },
+          {
+            "id": "importOrExport",
+            "title": "%walkthrough.step.importOrExport.title%",
+            "description": "%walkthrough.step.importOrExport.description%",
+            "media": {
+              "image": "media/icon.png",
+              "altText": "DB Modeling"
+            }
+          }
+        ]
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run build",
     "build": "node esbuild.js --production",
     "watch": "node esbuild.js --watch",
-    "compile": "tsc -p ./ --noEmit",
+    "compile": "tsc -p ./ --noEmit && tsc -p webview --noEmit",
     "package": "npx -y @vscode/vsce package --no-dependencies",
     "test": "vitest run"
   },
   "devDependencies": {
     "@agentclientprotocol/sdk": "2.12.1",
     "@types/node": "22.20.5",
-    "@types/vscode": "1.145.0",
+    "@types/vscode": "1.85.0",
+    "@vscode/codicons": "0.0.46-24",
     "esbuild": "0.25.12",
     "typescript": "5.9.3",
     "vite": "6.4.6",

@@ -11,6 +11,7 @@ The release pipeline ([`.github/workflows/release.yml`](.github/workflows/releas
 | Windows installer | SignPath (`signpath/github-action-submit-signing-request`) | secret `SIGNPATH_API_TOKEN`; variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_SIGNING_POLICY_SLUG` |
 | macOS `.app`, `.pkg`, `.dmg` | `codesign` (Hardened Runtime), `pkgbuild --sign`, `notarytool` + `stapler` | secrets `MACOS_APP_CERT_P12`, `MACOS_INSTALLER_CERT_P12`, `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`; variables `MACOS_CODESIGN_IDENTITY`, `MACOS_INSTALLER_IDENTITY` |
 | Linux `.deb` / `.rpm` | Not signed; verify with the published checksums | n/a |
+| VS Code extension (`.vsix`) | Attached to every Release; stable tags are also published to the VS Code Marketplace (`vsce publish --packagePath`, same file) | secret `VSCE_PAT` (Azure DevOps PAT, scope *Marketplace → Manage*, all accessible organizations); without it, Marketplace publishing is skipped with a warning |
 
 Set the repository variable `SIGNING_REQUIRED=true` for official releases: the Windows and macOS jobs then **fail** when the credentials above are missing instead of publishing unsigned installers. Without it, a missing credential only produces a log warning and the artifact is published unsigned, so treat a release built without `SIGNING_REQUIRED=true` as unsigned.
 

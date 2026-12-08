@@ -138,6 +138,16 @@ export function import_sql_ddl(sql: string, dialect: string): any;
 export function install_panic_hook(): void;
 
 /**
+ * Métricas de geometria: `{card_w, header_h, row_h, group_pad, card_footer_h, row_top_offset,
+ * enum_columns, enum_gap_x, enum_base_gap, route_gap, corner_radius}` (px de mundo).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if JSON serialization fails.
+ */
+export function layout_metrics(): any;
+
+/**
  * Analisa o código-fonte DBML e devolve a projeção semântica (`Schema`), diagnósticos e `Enum`s.
  *
  * # Errors
@@ -164,6 +174,17 @@ export function parse_and_analyze(source: string): any;
 export function parse_connection_url(url: string): any;
 
 /**
+ * Arestas roteadas (`RoutedEdge[]`: `points`, `svg_path`, `auto_path`, rótulos) para o `source`
+ * e as posições `{nome: {x, y}}`. Tabelas ausentes usam o auto-layout.
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if `positions_js` is not a `{name: {x, y}}` object or
+ * serialization fails.
+ */
+export function route_edges(source: string, positions_js: any): any;
+
+/**
  * Searches tables, columns (names and types), and enums in `source`.
  *
  * # Errors
@@ -186,6 +207,11 @@ export function suggest_junction_name(source: string, left_table: string, right_
  */
 export function swap_dbml_lines(source: string, line: number, up: boolean): any;
 
+/**
+ * Paleta canônica de cores de tabelas/grupos como `string[]` de hex (`#rrggbb`).
+ */
+export function table_colors(): string[];
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -202,8 +228,10 @@ export interface InitOutput {
     readonly import_conflicts: (a: number, b: number, c: number, d: number) => [number, number];
     readonly import_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly install_panic_hook: () => void;
+    readonly layout_metrics: () => [number, number, number];
     readonly parse_and_analyze: (a: number, b: number) => [number, number, number];
     readonly parse_connection_url: (a: number, b: number) => [number, number, number];
+    readonly route_edges: (a: number, b: number, c: any) => [number, number, number];
     readonly search_schema: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly session_analysis_count: (a: number) => number;
     readonly session_analyze: (a: number, b: number, c: number) => [number, number, number];
@@ -212,6 +240,7 @@ export interface InitOutput {
     readonly session_route_edges: (a: number, b: any) => [number, number, number];
     readonly suggest_junction_name: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly swap_dbml_lines: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly table_colors: () => [number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_exn_store: (a: number) => void;
