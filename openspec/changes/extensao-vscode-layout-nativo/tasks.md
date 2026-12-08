@@ -4,9 +4,9 @@ Os tickets ficam em `openspec/changes/extensao-vscode-layout-nativo/issues/`. As
 
 ## 1. Fundação (onda 1)
 
-- [ ] 1.1 `01`: esqueleto do componente `vscode-extension/webview/` + build + CSP + guarda contra import do canvas-web
-- [ ] 1.2 `02`: `dbml-wasm` expõe métricas do cartão, `TABLE_COLORS` e rotas de arestas para o webview
-- [ ] 1.3 `03`: protocolo tipado `vscode-extension/src/protocol.ts` (host ↔ diagrama)
+- [x] 1.1 `01`: esqueleto do componente `vscode-extension/webview/` + build + CSP + guarda contra import do canvas-web
+- [x] 1.2 `02`: `dbml-wasm` expõe métricas do cartão, `TABLE_COLORS` e rotas de arestas para o webview
+- [x] 1.3 `03`: protocolo tipado `vscode-extension/src/protocol.ts` (host ↔ diagrama)
 
 ## 2. Diagrama (onda 2)
 
