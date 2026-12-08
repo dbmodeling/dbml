@@ -29,6 +29,7 @@ import {
   OUTPUT_CHANNEL_NAME,
   REMEMBER_CHOICE,
   RESULT_TARGET,
+  SAVEABLE_DIALECTS,
   type ResultTarget,
   SQL_DIALECT,
   SQL_DIALECT_LABEL,
@@ -149,7 +150,8 @@ class NativeFlows {
 
   // --- Conectar ao banco ----------------------------------------------------------------------
 
-  async connectDatabase(): Promise<void> {
+  /** `preset`: banco escolhido na view Connections; usa a conexão guardada dele sem perguntar de novo. */
+  async connectDatabase(preset?: IntrospectRequest['dialect']): Promise<void> {
     const cli = this.deps.cli;
     if (!cli || cli.unavailableReason) {
       void vscode.window.showErrorMessage(NATIVE_FLOW_TEXT.UNAVAILABLE_PREFIX + (cli?.unavailableReason ?? ''));
@@ -160,12 +162,14 @@ class NativeFlows {
       if (answer === NATIVE_FLOW_TEXT.MANAGE_TRUST) await vscode.commands.executeCommand(NATIVE_FLOW_BUILTIN.MANAGE_TRUST);
       return;
     }
-    const dialect = await this.pick<IntrospectRequest['dialect']>(
-      DB_DIALECTS.map((id) => ({ id, label: SQL_DIALECT_LABEL[id] })),
-      NATIVE_FLOW_TEXT.CONNECT_DIALECT_PLACEHOLDER
-    );
+    const dialect =
+      preset ??
+      (await this.pick<IntrospectRequest['dialect']>(
+        DB_DIALECTS.map((id) => ({ id, label: SQL_DIALECT_LABEL[id] })),
+        NATIVE_FLOW_TEXT.CONNECT_DIALECT_PLACEHOLDER
+      ));
     if (!dialect) return;
-    const choice = await this.chooseConnection(dialect);
+    const choice = await this.chooseConnection(dialect, preset !== undefined);
     if (!choice) return;
 
     const secrets = [choice.connectionString ?? '', choice.request.password];
@@ -189,7 +193,7 @@ class NativeFlows {
   }
 
   /** Guardada (se o usuário quiser reaproveitar), nova digitada ou, no SQLite, um arquivo. */
-  private async chooseConnection(dialect: IntrospectRequest['dialect']): Promise<ConnectionChoice | undefined> {
+  private async chooseConnection(dialect: IntrospectRequest['dialect'], preferSaved = false): Promise<ConnectionChoice | undefined> {
     if (dialect === SQL_DIALECT.SQLITE) {
       const picked = await vscode.window.showOpenDialog({
         canSelectMany: false,
@@ -202,13 +206,7 @@ class NativeFlows {
 
     const saved = await this.context.secrets.get(CONNECTION_SECRET_KEY_PREFIX + dialect);
     if (saved) {
-      const use = await this.pick<(typeof CONNECT_CHOICE)[keyof typeof CONNECT_CHOICE]>(
-        [
-          { id: CONNECT_CHOICE.SAVED, label: NATIVE_FLOW_TEXT.CONNECT_USE_SAVED, detail: NATIVE_FLOW_TEXT.CONNECT_USE_SAVED_DETAIL },
-          { id: CONNECT_CHOICE.NEW, label: NATIVE_FLOW_TEXT.CONNECT_NEW },
-        ],
-        NATIVE_FLOW_TEXT.CONNECT_SAVED_PLACEHOLDER
-      );
+      const use = preferSaved ? CONNECT_CHOICE.SAVED : await this.askUseSaved();
       if (!use) return undefined;
       if (use === CONNECT_CHOICE.SAVED) {
         try {
@@ -236,6 +234,16 @@ class NativeFlows {
     });
     if (typed === undefined) return undefined;
     return { request: parseConnectionString(dialect, typed), connectionString: typed.trim(), fresh: true };
+  }
+
+  private askUseSaved(): Promise<(typeof CONNECT_CHOICE)[keyof typeof CONNECT_CHOICE] | undefined> {
+    return this.pick(
+      [
+        { id: CONNECT_CHOICE.SAVED, label: NATIVE_FLOW_TEXT.CONNECT_USE_SAVED, detail: NATIVE_FLOW_TEXT.CONNECT_USE_SAVED_DETAIL },
+        { id: CONNECT_CHOICE.NEW, label: NATIVE_FLOW_TEXT.CONNECT_NEW },
+      ],
+      NATIVE_FLOW_TEXT.CONNECT_SAVED_PLACEHOLDER
+    );
   }
 
   private async offerToRemember(dialect: IntrospectRequest['dialect'], connectionString: string): Promise<void> {
@@ -429,6 +437,12 @@ class NativeFlows {
   }
 }
 
+/** Banco guardável vindo do argumento do comando: o próprio id (menu) ou o nó da view Connections (ação inline). */
+function savedDialectFrom(arg: unknown): IntrospectRequest['dialect'] | undefined {
+  const candidate = typeof arg === 'string' ? arg : (arg as { connection?: { dialect?: unknown } } | undefined)?.connection?.dialect;
+  return SAVEABLE_DIALECTS.find((dialect) => dialect === candidate);
+}
+
 const EXPORT_IMAGE_FORMATS: readonly ExportFormat[] = [EXPORT_FORMAT.PNG, EXPORT_FORMAT.JPEG, EXPORT_FORMAT.SVG];
 const EXPORT_DBML_FORMATS: readonly ExportFormat[] = [EXPORT_FORMAT.DBML];
 const EXPORT_CODE_FORMATS: readonly ExportFormat[] = [EXPORT_FORMAT.SQL, EXPORT_FORMAT.MERMAID];
@@ -446,7 +460,9 @@ export function registerNativeFlows(
   const flows = new NativeFlows(context, store, provider, deps);
   context.subscriptions.push(
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.IMPORT_SQL, () => flows.run(() => flows.importSql())),
-    vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.CONNECT_DATABASE, () => flows.run(() => flows.connectDatabase())),
+    vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.CONNECT_DATABASE, (arg?: unknown) =>
+      flows.run(() => flows.connectDatabase(savedDialectFrom(arg)))
+    ),
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.EXPORT, () => flows.run(() => flows.exportSchema())),
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.EXPORT_IMAGE, () => flows.run(() => flows.exportSchema(EXPORT_IMAGE_FORMATS))),
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.EXPORT_DBML, () => flows.run(() => flows.exportSchema(EXPORT_DBML_FORMATS))),

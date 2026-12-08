@@ -50,11 +50,13 @@
           "type": "string",
           "enum": [
             "text",
-            "canvas"
+            "canvas",
+            "both"
           ],
           "enumDescriptions": [
             "Abre .dbml no editor de texto (diffs e conflitos do Source Control continuam em texto). Use o botão da barra de título para abrir o canvas.",
-            "Abre .dbml no canvas visual por padrão (grava workbench.editorAssociations nas configurações do usuário)."
+            "Abre .dbml no canvas visual por padrão (grava workbench.editorAssociations nas configurações do usuário).",
+            "Abre .dbml como duas abas: o texto e, ao lado dele no mesmo grupo, o diagrama (diffs e conflitos do Source Control continuam só em texto)."
           ],
           "default": "text",
           "scope": "application",
@@ -126,9 +128,15 @@
           "contextualTitle": "DB Modeling"
         },
         {
-          "id": "dbmodeling.workspaceView",
-          "name": "%view.files.name%",
-          "icon": "$(files)",
+          "id": "dbmodeling.problemsView",
+          "name": "%view.problems.name%",
+          "icon": "$(warning)",
+          "contextualTitle": "DB Modeling"
+        },
+        {
+          "id": "dbmodeling.connectionsView",
+          "name": "%view.connections.name%",
+          "icon": "$(database)",
           "contextualTitle": "DB Modeling"
         }
       ],
@@ -164,8 +172,18 @@
         "when": "dbmodeling.diagramActive"
       },
       {
-        "view": "dbmodeling.workspaceView",
-        "contents": "%viewsWelcome.files%"
+        "view": "dbmodeling.problemsView",
+        "contents": "%viewsWelcome.problems.noDiagram%",
+        "when": "!dbmodeling.diagramActive"
+      },
+      {
+        "view": "dbmodeling.problemsView",
+        "contents": "%viewsWelcome.problems.empty%",
+        "when": "dbmodeling.diagramActive"
+      },
+      {
+        "view": "dbmodeling.connectionsView",
+        "contents": "%viewsWelcome.connections%"
       }
     ],
     "customEditors": [
@@ -194,12 +212,6 @@
         "category": "DB Modeling"
       },
       {
-        "command": "dbmodeling.refresh",
-        "title": "%command.refresh.title%",
-        "icon": "$(refresh)",
-        "category": "DB Modeling"
-      },
-      {
         "command": "dbmodeling.openCanvas",
         "title": "%command.openCanvas.title%",
         "icon": "$(graph)",
@@ -208,7 +220,7 @@
       {
         "command": "dbmodeling.openTextBeside",
         "title": "%command.openTextBeside.title%",
-        "icon": "$(code)",
+        "icon": "$(json)",
         "category": "DB Modeling"
       },
       {
@@ -313,6 +325,12 @@
         "category": "DB Modeling"
       },
       {
+        "command": "dbmodeling.forgetConnection",
+        "title": "%command.forgetConnection.title%",
+        "icon": "$(trash)",
+        "category": "DB Modeling"
+      },
+      {
         "command": "dbmodeling.importSql",
         "title": "%command.importSql.title%",
         "icon": "$(file-code)",
@@ -390,21 +408,6 @@
     "menus": {
       "view/title": [
         {
-          "command": "dbmodeling.openWorkbench",
-          "when": "view == dbmodeling.workspaceView",
-          "group": "navigation@1"
-        },
-        {
-          "command": "dbmodeling.newFile",
-          "when": "view == dbmodeling.workspaceView",
-          "group": "navigation@2"
-        },
-        {
-          "command": "dbmodeling.refresh",
-          "when": "view == dbmodeling.workspaceView",
-          "group": "navigation@3"
-        },
-        {
           "command": "dbmodeling.newTable",
           "when": "view == dbmodeling.schemaView && dbmodeling.diagramActive",
           "group": "navigation@1"
@@ -413,6 +416,23 @@
           "command": "dbmodeling.filterSchema",
           "when": "view == dbmodeling.schemaView && dbmodeling.diagramActive",
           "group": "navigation@2"
+        },
+        {
+          "command": "dbmodeling.connectDatabase",
+          "when": "view == dbmodeling.connectionsView",
+          "group": "navigation@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "dbmodeling.connectDatabase",
+          "when": "view == dbmodeling.connectionsView && viewItem == savedConnection",
+          "group": "inline@1"
+        },
+        {
+          "command": "dbmodeling.forgetConnection",
+          "when": "view == dbmodeling.connectionsView && viewItem == savedConnection",
+          "group": "inline@2"
         }
       ],
       "editor/title": [
@@ -438,8 +458,8 @@
         },
         {
           "command": "dbmodeling.openCanvas",
-          "when": "resourceExtname == .dbml",
-          "group": "navigation"
+          "when": "resourceExtname == .dbml && activeCustomEditorId != dbmodeling.editor",
+          "group": "navigation@50"
         },
         {
           "command": "dbmodeling.exportDbml",
@@ -485,6 +505,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "dbmodeling.forgetConnection",
+          "when": "false"
+        },
         {
           "command": "dbmodeling.openTextBeside",
           "when": "activeCustomEditorId == dbmodeling.editor"

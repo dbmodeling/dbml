@@ -163,9 +163,27 @@ export interface MockState {
   /** Documentos abertos que `openTextDocument(uri)` devolve, por URI. */
   textDocuments: Map<string, { uri: Uri; getText(): string; lineCount: number; lineAt(n: number): { range: { end: Position } } }>;
   progressCalls: Array<{ title?: string; location: unknown }>;
-  /** Entrada da aba ativa do grupo ativo (`window.tabGroups`) e os assinantes de mudanças de abas. */
-  activeTabInput: unknown;
+  /** Assinantes de mudanças de abas (`onDidChangeTabs` / `onDidChangeTabGroups`). */
   tabListeners: Array<() => void>;
+  /** Editor de texto ativo (`window.activeTextEditor`) e os ouvintes de `onDidChangeActiveTextEditor`. */
+  activeTextEditor: MockTextEditor | undefined;
+  activeEditorListeners: Array<Listener<MockTextEditor | undefined>>;
+  /** Grupos de abas (`window.tabGroups`): cada aba tem `input` (`TabInputText`, `TabInputCustom`, ...). */
+  tabGroups: MockTabGroup[];
+  /** Chamadas a `showTextDocument(doc, options)`. */
+  textDocumentShows: Array<{ uri: Uri; options: unknown }>;
+}
+
+export interface MockTextEditor {
+  document: { uri: Uri };
+  viewColumn?: number;
+}
+export interface MockTab {
+  input: unknown;
+}
+export interface MockTabGroup {
+  tabs: MockTab[];
+  activeTab: MockTab | undefined;
 }
 
 export interface MockStatusBarItem {
@@ -218,8 +236,11 @@ function fresh(): MockState {
     shownDocuments: [],
     textDocuments: new Map(),
     progressCalls: [],
-    activeTabInput: undefined,
     tabListeners: [],
+    activeTextEditor: undefined,
+    activeEditorListeners: [],
+    tabGroups: [],
+    textDocumentShows: [],
   };
 }
 
@@ -359,19 +380,21 @@ export const languages = {
   },
 };
 
-/** Entrada de aba de um editor customizado (`TabInputCustom`). */
-export class TabInputCustom {
-  constructor(readonly uri: Uri, readonly viewType: string) {}
-}
-
-/** Entrada de aba de um editor de texto (`TabInputText`). */
 export class TabInputText {
   constructor(readonly uri: Uri) {}
 }
+export class TabInputCustom {
+  constructor(readonly uri: Uri, readonly viewType: string) {}
+}
+export class TabInputTextDiff {
+  constructor(readonly original: Uri, readonly modified: Uri) {}
+}
 
-/** Simula o usuário ativando outra aba (ou outro grupo): atualiza `tabGroups` e notifica os assinantes. */
+/** Simula o usuário ativando outra aba no grupo ativo: atualiza `tabGroups` e notifica os assinantes. */
 export function setActiveTab(input: unknown): void {
-  mockState.activeTabInput = input;
+  const tab = input === undefined ? undefined : { input };
+  if (mockState.tabGroups.length === 0) mockState.tabGroups.push({ tabs: [], activeTab: undefined });
+  mockState.tabGroups[0].activeTab = tab;
   [...mockState.tabListeners].forEach((l) => l());
 }
 
@@ -381,9 +404,19 @@ const tabEvent = (l: () => void) => {
 };
 
 export const window = {
+  get activeTextEditor() {
+    return mockState.activeTextEditor;
+  },
+  onDidChangeActiveTextEditor(l: Listener<MockTextEditor | undefined>) {
+    mockState.activeEditorListeners.push(l);
+    return { dispose: () => mockState.activeEditorListeners.splice(mockState.activeEditorListeners.indexOf(l), 1) };
+  },
   tabGroups: {
+    get all() {
+      return mockState.tabGroups;
+    },
     get activeTabGroup() {
-      return { activeTab: mockState.activeTabInput === undefined ? undefined : { input: mockState.activeTabInput } };
+      return mockState.tabGroups[0] ?? { tabs: [], activeTab: undefined };
     },
     onDidChangeTabs: tabEvent,
     onDidChangeTabGroups: tabEvent,
@@ -442,8 +475,9 @@ export const window = {
     mockState.progressCalls.push(options);
     return task();
   },
-  async showTextDocument(doc: { uri: Uri }): Promise<void> {
+  async showTextDocument(doc: { uri: Uri }, options?: unknown): Promise<void> {
     mockState.shownDocuments.push(doc.uri);
+    mockState.textDocumentShows.push({ uri: doc.uri, options });
   },
   async showInformationMessage(message: string): Promise<undefined> {
     mockState.messages.infos.push(message);
