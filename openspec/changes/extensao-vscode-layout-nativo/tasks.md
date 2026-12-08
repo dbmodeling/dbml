@@ -15,7 +15,7 @@ Os tickets ficam em `openspec/changes/extensao-vscode-layout-nativo/issues/`. As
 
 ## 3. Interação e UI nativa (onda 3)
 
-- [ ] 3.1 `06`: seleção, arrastar (sidecar), barra compacta e edições básicas por patch (nova tabela/enum, agrupar, excluir, auto-layout, foco)
+- [x] 3.1 `06`: seleção, arrastar (sidecar), barra compacta e edições básicas por patch (nova tabela/enum, agrupar, excluir, auto-layout, foco)
 - [x] 3.2 `07`: views Schema, Relationships e Files + welcome view + sincronia de seleção
 - [ ] 3.3 `08`: comandos, `editor/title`, keybindings com `when`, QuickPick "Ir para tabela"
 - [x] 3.4 `09`: "Abrir DBML ao lado", `DiagnosticCollection` e itens da status bar

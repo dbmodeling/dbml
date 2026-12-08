@@ -1,6 +1,6 @@
 # Handoff: extensão VS Code com layout nativo
 
-Checkpoint de 2026-12-07, 21:37. Branch `feat/vscode-native-layout`, HEAD `b3a2719`, sem push.
+Checkpoint de 2026-12-07, 21:50. Branch `feat/vscode-native-layout`, HEAD `8052d2b` + commit de docs, sem push.
 
 ## Contexto em uma frase
 A extensão VS Code ganha um componente de webview próprio, `vscode-extension/webview/`, com renderer SVG e UI nativa do VS Code: tree views, comandos, status bar, Problems e tema `--vscode-*`. Ela deixa de ser um clone do `canvas-web`, e só o núcleo `dbml-wasm` continua compartilhado (ADR `openspec/adr/0012-extensao-vscode-ui-nativa.md`). A CLI Web e o Desktop não mudam.
@@ -19,29 +19,28 @@ Fontes da verdade:
 | 03 | Protocolo tipado (`shared/protocol.ts`) + `DiagramEditorStore` | ✅ | `bfb9b1a` |
 | 04 | Renderer SVG, pan/zoom, ajustar, culling, benchmark 300 tabelas | ✅ | `75a0e05` |
 | 05 | Ponte de tema `--dbm-*` ↔ `--vscode-*`, alto contraste, plumbing de codicons | ✅ | `bb38ced` |
-| 06 | Seleção, arrastar, teclado, barra compacta, edições por patch | 🔄 em andamento (agente Sonnet em worktree) | — |
+| 06 | Seleção, arrastar, teclado, barra compacta, edições por patch | ✅ | `8052d2b` |
 | 07 | Views Schema / Relationships / Files + sincronia de seleção | ✅ | `06bc049` |
-| 08 | Comandos, `editor/title`, keybindings, QuickPick "Ir para tabela" | ⏳ depende de 06 | — |
+| 08 | Comandos, `editor/title`, keybindings, QuickPick "Ir para tabela" | ⏳ pronto para começar | — |
 | 09 | DBML ao lado, Problems, itens da status bar, zoom por QuickPick | ✅ | `4bc9083` |
-| 10 | Inspector fase 1 dentro do webview | ⏳ depende de 06 | — |
+| 10 | Inspector fase 1 dentro do webview | ⏳ pronto para começar | — |
 | 11 | Importar SQL, conectar ao banco (SecretStorage), exportar | ✅ | `aef419b` |
-| 12 | Remover o componente antigo (LEGACY, `canvas-web.js`, `VsCodeTransport`...) | ⏳ depende de 06, 08, 10, 11 | — |
+| 12 | Remover o componente antigo (LEGACY, `canvas-web.js`, `VsCodeTransport`...) | ⏳ depende de 08 e 10 | — |
 | 13 | Properties na Secondary Sidebar (fase 2) | ⏳ depende de 10 e 12 | — |
 | — | Code review acumulado (`revisor`) + `openspec validate --strict` | ⏳ no fim | — |
 
-O ticket 06 foi disparado de `b3a2719`. Se a sessão caiu antes do merge, os worktrees ficam em `.claude/worktrees/agent-*`. Antes de redisparar, confira com `git worktree list` e veja se há commit neles com `git -C <worktree> log --oneline -2`.
+Nenhum agente está rodando. Não há worktrees de agente pendentes; confira com `git worktree list`.
 
 Verificação no HEAD atual:
-- `vscode-extension`: `tsc` limpo nos dois projetos, `npm run build` ok e `vitest` com 424/424.
+- `vscode-extension`: `tsc` limpo nos dois projetos, `npm run build` ok e `vitest` com 493/493 (42 arquivos, incluindo os testes com o Wasm real).
 - `cargo test -p dbml-wasm -p layout`: verde.
 
 ## O que falta, em ordem
-1. **06:** quando terminar, fazer cherry-pick em `feat/vscode-native-layout`. Ele e o 11 (já mergeado) mexem em `webview/main.ts`, `webview/constants.ts`, `shared/protocol.ts` e `package.json`, então espere conflitos de união: mantenha os dois lados. Depois, rodar a verificação completa e remover os worktrees.
-2. **Onda seguinte, em paralelo:** 08 (comandos e keybindings ligados ao registro de ações do 06, `webview/actions.ts`) e 10 (inspector fase 1).
-3. **12:** remover o componente antigo. O ajuste da regra de sincronia no `CLAUDE.md` só entra com o OK do mantenedor.
-4. **13:** Properties na Secondary Sidebar.
-5. Code review acumulado (um agente `revisor`, Opus `medium`), aplicar as correções e rodar `openspec validate extensao-vscode-layout-nativo --strict`.
-6. Teste manual no VS Code de verdade, nos 4 temas (claro, escuro e os dois de alto contraste). Confirmar a performance do SVG com 300 tabelas no paint real; se ficar ruim, usar o plano B (Canvas 2D, D3).
+1. **Onda seguinte, em paralelo:** 08 (comandos e keybindings ligados ao registro de ações do 06, `webview/actions.ts`) e 10 (inspector fase 1).
+2. **12:** remover o componente antigo. O ajuste da regra de sincronia no `CLAUDE.md` só entra com o OK do mantenedor.
+3. **13:** Properties na Secondary Sidebar.
+4. Code review acumulado (um agente `revisor`, Opus `medium`), aplicar as correções e rodar `openspec validate extensao-vscode-layout-nativo --strict`.
+5. Teste manual no VS Code de verdade, nos 4 temas (claro, escuro e os dois de alto contraste). Confirmar a performance do SVG com 300 tabelas no paint real; se ficar ruim, usar o plano B (Canvas 2D, D3).
 
 ## Decisões tomadas durante a implementação
 - **Discriminante das mensagens:** o webview manda `command` e o host manda `type`. A spec fala só em `type`, mas trocar quebraria o LEGACY. Reavaliar no ticket 12, quando o LEGACY sair.
@@ -59,6 +58,18 @@ Verificação no HEAD atual:
   - A resposta de imagem do webview é `export_data`, porque `export_file` já existia com outro formato.
   - O dialeto é escolhido por QuickPick e a string de conexão é digitada com `password: true`. O ticket pedia campos em etapas.
   - Os blocos `commandPalette` duplicados do `package.json` foram unidos, e `openTextBeside` e `setZoom` ficaram ocultos fora do editor.
+- **Ticket 06:**
+  - **Ids de ação** (em `shared/protocol.ts`, re-exportados por `src/constants.ts`): `SelectTool`, `HandTool`, `NewTable`, `NewEnum`, `GroupSelection`, `DeleteSelection`, `Relayout`, `FocusMode`, `ZoomOut`, `ZoomIn`, `ZoomFit`, `ZoomToSelection`. O ticket 08 liga comandos e keybindings a eles.
+  - **Registro único:** `ActionRegistry.run(id)` em `webview/actions.ts`; `DiagramApp.runAction(id)` atende a barra, os atalhos e o `run_action`.
+  - **Atalhos de canvas:** V, H, T, E, F, Ctrl+L, Delete/Backspace, setas, Esc e Shift+1. Os outros Ctrl passam para o VS Code. Agrupar e Modo foco não têm atalho.
+  - **Edição:** `apply_command` do `dbml-wasm` e `apply_patch`, numa fila de um patch por vez (`webview/patch-queue.ts`). Seleção mista gera um patch por tipo, então o undo é por tipo.
+  - **Arrastar e auto-layout:** gravam só o sidecar (`save_layout` com debounce).
+  - **Mensagens ao host:** o webview envia `outline`, `diagnostics`, `status` (só quando muda) e `selection_changed`. O `reveal` vindo do host não volta como eco.
+  - **Grupo:** a seleção é só visual; o host recebe `null`, porque `ElementKind` não tem grupo.
+  - **Refs:** uma ref sem nome é publicada pelo rótulo `a.id → b.id`. `refLabel` e `refElementName` estão em `shared/outline.ts`.
+  - **Barra:** fica no canto superior esquerdo e mostra texto curto enquanto `WEBVIEW_CODICONS_BUNDLED` for false (constante agora em `shared/protocol.ts`).
+  - **Não feito:** seleção por retângulo.
+  - **Testes de export do 11:** agora filtram só as respostas `export_data`, porque o diagrama também posta `outline` e `status`.
 - **Interação de pan:** a roda do mouse faz pan; Ctrl/Meta + roda e a pinça fazem zoom no cursor. O botão primário só faz pan com a ferramenta Mão ou com espaço.
 - **Benchmark com 300 tabelas** (wasm dev, DOM falso): abertura em ~400 ms (meta 2000) e passo de pan em ~0,02 ms (meta 16).
 
