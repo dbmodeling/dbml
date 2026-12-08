@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-08
 
 ### Added
 - Native VS Code UI layout for the DB Modeling extension (ADR 0012):

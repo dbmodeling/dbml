@@ -118,7 +118,7 @@ export const ACP_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1
 export const ACP_REGISTRY_FALLBACK_URL =
   'https://github.com/agentclientprotocol/registry/releases/latest/download/registry.json';
 /** Versão anunciada em `clientInfo` no `initialize` do ACP. */
-export const ACP_CLIENT_VERSION = '0.4.3';
+export const ACP_CLIENT_VERSION = '0.5.0';
 export const ACP_PERMISSION_ID_PREFIX = 'perm-';
 export const ACP_DEFAULT_STOP_REASON = 'end_turn';
 export const ACP_REGISTRY_SOURCE = 'registry';
