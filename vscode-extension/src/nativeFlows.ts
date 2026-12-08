@@ -317,13 +317,13 @@ class NativeFlows {
 
   // --- Exportar -------------------------------------------------------------------------------
 
-  async exportSchema(): Promise<void> {
+  async exportSchema(formats?: readonly ExportFormat[]): Promise<void> {
     const active = this.store.active;
     if (!active) {
       void vscode.window.showInformationMessage(NATIVE_FLOW_TEXT.EXPORT_NO_ACTIVE);
       return;
     }
-    const info = await this.pickExportFormat();
+    const info = await this.pickExportFormat(formats);
     if (!info) return;
     const dialect = info.id === EXPORT_FORMAT.SQL ? await this.pickSqlDialect(NATIVE_FLOW_TEXT.EXPORT_DIALECT_PLACEHOLDER) : undefined;
     if (info.id === EXPORT_FORMAT.SQL && !dialect) return;
@@ -361,9 +361,13 @@ class NativeFlows {
     return encode(format === EXPORT_FORMAT.SQL ? core.exportSql(source, dialect ?? SQL_DIALECT.POSTGRES) : core.exportMermaid(source));
   }
 
-  private async pickExportFormat(): Promise<ExportFormatInfo | undefined> {
+  private async pickExportFormat(formats?: readonly ExportFormat[]): Promise<ExportFormatInfo | undefined> {
+    const allowed = formats
+      ? EXPORT_FORMAT_INFO.filter((info) => formats.includes(info.id))
+      : EXPORT_FORMAT_INFO;
+    if (allowed.length === 1) return allowed[0];
     const picked = await vscode.window.showQuickPick(
-      EXPORT_FORMAT_INFO.map((info) => ({ label: info.label, description: info.description, info })),
+      allowed.map((info) => ({ label: info.label, description: info.description, info })),
       { placeHolder: NATIVE_FLOW_TEXT.EXPORT_FORMAT_PLACEHOLDER }
     );
     return picked?.info;
@@ -425,6 +429,10 @@ class NativeFlows {
   }
 }
 
+const EXPORT_IMAGE_FORMATS: readonly ExportFormat[] = [EXPORT_FORMAT.PNG, EXPORT_FORMAT.JPEG, EXPORT_FORMAT.SVG];
+const EXPORT_DBML_FORMATS: readonly ExportFormat[] = [EXPORT_FORMAT.DBML];
+const EXPORT_CODE_FORMATS: readonly ExportFormat[] = [EXPORT_FORMAT.SQL, EXPORT_FORMAT.MERMAID];
+
 /**
  * Importar SQL, conectar ao banco e exportar pela UI nativa (ticket 11): QuickPick, InputBox,
  * `showOpenDialog` e `showSaveDialog`, sem diálogos dentro do webview. Senhas só no `SecretStorage`.
@@ -439,6 +447,9 @@ export function registerNativeFlows(
   context.subscriptions.push(
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.IMPORT_SQL, () => flows.run(() => flows.importSql())),
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.CONNECT_DATABASE, () => flows.run(() => flows.connectDatabase())),
-    vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.EXPORT, () => flows.run(() => flows.exportSchema()))
+    vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.EXPORT, () => flows.run(() => flows.exportSchema())),
+    vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.EXPORT_IMAGE, () => flows.run(() => flows.exportSchema(EXPORT_IMAGE_FORMATS))),
+    vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.EXPORT_DBML, () => flows.run(() => flows.exportSchema(EXPORT_DBML_FORMATS))),
+    vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.EXPORT_CODE, () => flows.run(() => flows.exportSchema(EXPORT_CODE_FORMATS)))
   );
 }

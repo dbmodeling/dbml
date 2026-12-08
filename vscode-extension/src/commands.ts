@@ -1,0 +1,95 @@
+import * as vscode from 'vscode';
+import { ACTION_ID, DIAGRAM_EVENT, ELEMENT_KIND, type ActionId } from '../shared/protocol.js';
+import {
+  BUILTIN_COMMAND,
+  COMMAND_ID,
+  DIAGRAM_ACTION_COMMAND,
+  GO_TO_TABLE_TEXT,
+  SHORTCUTS_FILTER,
+} from './constants.js';
+import type { DiagramEditorStore } from './diagramStore.js';
+import type { DiagramPoster } from './treeViews.js';
+
+/**
+ * Mapa completo de `ActionId` → comando `dbmodeling.<acao>`.
+ * `NEW_TABLE` já é registrado em `treeViews.ts` e fica fora do registro duplicado abaixo.
+ */
+export const ACTION_COMMAND_MAP: Readonly<Record<ActionId, string>> = {
+  [ACTION_ID.SELECT_TOOL]: DIAGRAM_ACTION_COMMAND.SELECT_TOOL,
+  [ACTION_ID.HAND_TOOL]: DIAGRAM_ACTION_COMMAND.HAND_TOOL,
+  [ACTION_ID.NEW_TABLE]: DIAGRAM_ACTION_COMMAND.NEW_TABLE,
+  [ACTION_ID.NEW_ENUM]: DIAGRAM_ACTION_COMMAND.NEW_ENUM,
+  [ACTION_ID.GROUP_SELECTION]: DIAGRAM_ACTION_COMMAND.GROUP_SELECTION,
+  [ACTION_ID.DELETE_SELECTION]: DIAGRAM_ACTION_COMMAND.DELETE_SELECTION,
+  [ACTION_ID.RELAYOUT]: DIAGRAM_ACTION_COMMAND.RELAYOUT,
+  [ACTION_ID.FOCUS_MODE]: DIAGRAM_ACTION_COMMAND.FOCUS_MODE,
+  [ACTION_ID.ZOOM_OUT]: DIAGRAM_ACTION_COMMAND.ZOOM_OUT,
+  [ACTION_ID.ZOOM_IN]: DIAGRAM_ACTION_COMMAND.ZOOM_IN,
+  [ACTION_ID.ZOOM_FIT]: DIAGRAM_ACTION_COMMAND.ZOOM_FIT,
+  [ACTION_ID.ZOOM_TO_SELECTION]: DIAGRAM_ACTION_COMMAND.ZOOM_TO_SELECTION,
+};
+
+/** Comandos de ação registrados por este módulo (`NEW_TABLE` já vem de `registerTreeViews`). */
+const OWNED_ACTION_ENTRIES: ReadonlyArray<readonly [ActionId, string]> = (
+  Object.entries(ACTION_COMMAND_MAP) as Array<[ActionId, string]>
+).filter(([actionId]) => actionId !== ACTION_ID.NEW_TABLE);
+
+interface TablePickItem extends vscode.QuickPickItem {
+  tableName: string;
+}
+
+/** QuickPick "Ir para tabela…": lista as tabelas do `outline` ativo e envia `reveal`. */
+async function goToTable(store: DiagramEditorStore, poster: DiagramPoster): Promise<void> {
+  const active = store.active;
+  if (!active) {
+    void vscode.window.showInformationMessage(GO_TO_TABLE_TEXT.NO_ACTIVE_DIAGRAM);
+    return;
+  }
+  const tables = active.outline?.tables ?? [];
+  if (tables.length === 0) {
+    void vscode.window.showInformationMessage(GO_TO_TABLE_TEXT.NO_TABLES);
+    return;
+  }
+  const items: TablePickItem[] = tables.map((table) => ({
+    label: table.name,
+    description: table.group,
+    detail: GO_TO_TABLE_TEXT.columnsCount(table.columns.length),
+    tableName: table.name,
+  }));
+  const picked = await vscode.window.showQuickPick(items, {
+    placeHolder: GO_TO_TABLE_TEXT.PLACEHOLDER,
+  });
+  if (!picked) return;
+  await poster.postToEditor(active.editorId, {
+    type: DIAGRAM_EVENT.REVEAL,
+    kind: ELEMENT_KIND.TABLE,
+    name: picked.tableName,
+  });
+}
+
+/**
+ * Registra os comandos de ação do diagrama (`run_action`), o QuickPick "Ir para tabela…"
+ * e o atalho "Atalhos de teclado" (ticket 08).
+ */
+export function registerDiagramCommands(
+  context: vscode.ExtensionContext,
+  store: DiagramEditorStore,
+  poster: DiagramPoster
+): void {
+  const sendAction = async (actionId: ActionId): Promise<void> => {
+    const active = store.active;
+    if (!active) return;
+    await poster.postToEditor(active.editorId, { type: DIAGRAM_EVENT.RUN_ACTION, id: actionId });
+  };
+
+  for (const [actionId, commandId] of OWNED_ACTION_ENTRIES) {
+    context.subscriptions.push(vscode.commands.registerCommand(commandId, () => sendAction(actionId)));
+  }
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand(COMMAND_ID.GO_TO_TABLE, () => goToTable(store, poster)),
+    vscode.commands.registerCommand(COMMAND_ID.SHOW_SHORTCUTS, () =>
+      vscode.commands.executeCommand(BUILTIN_COMMAND.OPEN_KEYBINDINGS, SHORTCUTS_FILTER)
+    )
+  );
+}

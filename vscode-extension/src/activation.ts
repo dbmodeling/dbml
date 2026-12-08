@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { DbmlCustomEditorProvider } from './customEditor.js';
+import { registerDiagramCommands } from './commands.js';
 import { DIAGNOSTIC_COLLECTION_NAME } from './constants.js';
 import { DiagramEditorStore } from './diagramStore.js';
 import { registerNativeFlows } from './nativeFlows.js';
@@ -139,4 +140,7 @@ export function activateExtension(
 
   // Importar SQL, conectar ao banco e exportar pela UI nativa (QuickPick, InputBox, diálogos de arquivo)
   registerNativeFlows(context, diagramStore, provider, { cli });
+
+  // Comandos de ação do diagrama, "Ir para tabela…" e atalhos (ticket 08)
+  registerDiagramCommands(context, diagramStore, provider);
 }

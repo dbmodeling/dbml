@@ -48,8 +48,13 @@ export const DIAGNOSTIC_COLLECTION_NAME = 'dbmodeling';
 /** Comandos da extensão e do VS Code usados pelo texto lado a lado e pela status bar. */
 export const COMMAND_ID = {
   OPEN_WORKBENCH: 'dbmodeling.openWorkbench',
+  NEW_FILE: 'dbmodeling.newFile',
+  REFRESH: 'dbmodeling.refresh',
+  OPEN_CANVAS: 'dbmodeling.openCanvas',
   OPEN_TEXT_BESIDE: 'dbmodeling.openTextBeside',
   SET_ZOOM: 'dbmodeling.setZoom',
+  GO_TO_TABLE: 'dbmodeling.goToTable',
+  SHOW_SHORTCUTS: 'dbmodeling.showShortcuts',
   /** Comando nativo do VS Code que abre o painel Problems. */
   SHOW_PROBLEMS: 'workbench.actions.view.problems',
   OPEN_WITH: 'vscode.openWith',
@@ -190,17 +195,55 @@ export const TREE_COMMAND = {
   FILTER_SCHEMA: 'dbmodeling.filterSchema',
 } as const;
 
-/** Comandos internos do VS Code usados pelas views. */
+/** Comandos internos do VS Code usados pelas views e menus. */
 export const BUILTIN_COMMAND = {
   SET_CONTEXT: 'setContext',
   /** Abre o filtro (find widget) da árvore que está com o foco. */
   LIST_FIND: 'list.find',
+  /** Abre o editor de atalhos do VS Code já filtrado. */
+  OPEN_KEYBINDINGS: 'workbench.action.openGlobalKeybindings',
   focusView: (viewId: string) => `${viewId}.focus`,
 } as const;
+
+/** Filtro aplicado ao abrir os atalhos de teclado da extensão. */
+export const SHORTCUTS_FILTER = 'DB Modeling';
 
 /** Context keys do workbench (usadas em `when` do `package.json`). */
 export const CONTEXT_KEY = {
   DIAGRAM_ACTIVE: 'dbmodeling.diagramActive',
+} as const;
+
+/** Cláusulas `when` espelhadas no `package.json` (menus e keybindings). */
+export const WHEN_CLAUSE = {
+  ACTIVE_DIAGRAM_EDITOR: 'activeCustomEditorId == dbmodeling.editor',
+  DIAGRAM_ACTIVE: 'dbmodeling.diagramActive',
+  DBML_RESOURCE: 'resourceExtname == .dbml',
+  VIEW_FILES: 'view == dbmodeling.workspaceView',
+  VIEW_SCHEMA_ACTIVE: 'view == dbmodeling.schemaView && dbmodeling.diagramActive',
+} as const;
+
+/** Comandos de ação do diagrama (`dbmodeling.<acao>` → `run_action` no webview). */
+export const DIAGRAM_ACTION_COMMAND = {
+  SELECT_TOOL: 'dbmodeling.selectTool',
+  HAND_TOOL: 'dbmodeling.handTool',
+  NEW_TABLE: TREE_COMMAND.NEW_TABLE,
+  NEW_ENUM: 'dbmodeling.newEnum',
+  GROUP_SELECTION: 'dbmodeling.groupSelection',
+  DELETE_SELECTION: 'dbmodeling.deleteSelection',
+  RELAYOUT: 'dbmodeling.relayout',
+  FOCUS_MODE: 'dbmodeling.focusMode',
+  ZOOM_OUT: 'dbmodeling.zoomOut',
+  ZOOM_IN: 'dbmodeling.zoomIn',
+  ZOOM_FIT: 'dbmodeling.zoomFit',
+  ZOOM_TO_SELECTION: 'dbmodeling.zoomToSelection',
+} as const;
+
+/** Textos do QuickPick "Ir para tabela…" (pt-BR). */
+export const GO_TO_TABLE_TEXT = {
+  PLACEHOLDER: 'Ir para tabela…',
+  NO_ACTIVE_DIAGRAM: 'Abra um diagrama DBML para navegar entre tabelas.',
+  NO_TABLES: 'Este diagrama ainda não tem tabelas.',
+  columnsCount: (count: number) => `${count} ${count === 1 ? 'coluna' : 'colunas'}`,
 } as const;
 
 /** Ids das ações do canvas (`run_action`); definidos em `shared/protocol.ts`, fonte única com o webview. */
@@ -263,7 +306,41 @@ export const NATIVE_FLOW_COMMAND = {
   IMPORT_SQL: 'dbmodeling.importSql',
   CONNECT_DATABASE: 'dbmodeling.connectDatabase',
   EXPORT: 'dbmodeling.export',
+  EXPORT_IMAGE: 'dbmodeling.exportImage',
+  EXPORT_DBML: 'dbmodeling.exportDbml',
+  EXPORT_CODE: 'dbmodeling.exportCode',
 } as const;
+
+/** Todos os comandos `dbmodeling.*` contribuídos em `package.json` (fonte única para teste de consistência). */
+export const MANIFEST_COMMAND_IDS: readonly string[] = [
+  COMMAND_ID.OPEN_WORKBENCH,
+  COMMAND_ID.NEW_FILE,
+  COMMAND_ID.REFRESH,
+  COMMAND_ID.OPEN_CANVAS,
+  COMMAND_ID.OPEN_TEXT_BESIDE,
+  COMMAND_ID.SET_ZOOM,
+  COMMAND_ID.GO_TO_TABLE,
+  COMMAND_ID.SHOW_SHORTCUTS,
+  TREE_COMMAND.FILTER_SCHEMA,
+  DIAGRAM_ACTION_COMMAND.SELECT_TOOL,
+  DIAGRAM_ACTION_COMMAND.HAND_TOOL,
+  DIAGRAM_ACTION_COMMAND.NEW_TABLE,
+  DIAGRAM_ACTION_COMMAND.NEW_ENUM,
+  DIAGRAM_ACTION_COMMAND.GROUP_SELECTION,
+  DIAGRAM_ACTION_COMMAND.DELETE_SELECTION,
+  DIAGRAM_ACTION_COMMAND.RELAYOUT,
+  DIAGRAM_ACTION_COMMAND.FOCUS_MODE,
+  DIAGRAM_ACTION_COMMAND.ZOOM_OUT,
+  DIAGRAM_ACTION_COMMAND.ZOOM_IN,
+  DIAGRAM_ACTION_COMMAND.ZOOM_FIT,
+  DIAGRAM_ACTION_COMMAND.ZOOM_TO_SELECTION,
+  NATIVE_FLOW_COMMAND.IMPORT_SQL,
+  NATIVE_FLOW_COMMAND.CONNECT_DATABASE,
+  NATIVE_FLOW_COMMAND.EXPORT,
+  NATIVE_FLOW_COMMAND.EXPORT_IMAGE,
+  NATIVE_FLOW_COMMAND.EXPORT_DBML,
+  NATIVE_FLOW_COMMAND.EXPORT_CODE,
+];
 
 /** `viewType` do editor de diagrama (igual ao `customEditors` do `package.json`). */
 export const DIAGRAM_EDITOR_VIEW_TYPE = 'dbmodeling.editor';

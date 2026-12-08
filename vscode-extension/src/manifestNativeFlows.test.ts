@@ -26,14 +26,27 @@ describe('manifesto: importar, conectar e exportar (ticket 11)', () => {
     expect(nlsPt[key], key).toBeTruthy();
   });
 
-  it('o editor/title mostra Exportar em navigation e o resto no menu "…", só no editor de diagrama', () => {
+  it('o editor/title mostra Exportar imagem em navigation e o resto no menu "…", só no editor de diagrama', () => {
     const items: Array<{ command: string; when: string; group: string }> = manifest.contributes.menus['editor/title'];
     const byCommand = (id: string) => items.find((m) => m.command === id)!;
-    expect(byCommand(NATIVE_FLOW_COMMAND.EXPORT).group).toMatch(/^navigation@\d+$/);
-    for (const id of [NATIVE_FLOW_COMMAND.IMPORT_SQL, NATIVE_FLOW_COMMAND.CONNECT_DATABASE]) {
+    expect(byCommand(NATIVE_FLOW_COMMAND.EXPORT_IMAGE).group).toMatch(/^navigation@\d+$/);
+    for (const id of [
+      NATIVE_FLOW_COMMAND.EXPORT_DBML,
+      NATIVE_FLOW_COMMAND.EXPORT_CODE,
+      NATIVE_FLOW_COMMAND.IMPORT_SQL,
+      NATIVE_FLOW_COMMAND.CONNECT_DATABASE,
+    ]) {
       expect(byCommand(id).group.startsWith('navigation'), id).toBe(false);
     }
-    for (const id of COMMANDS) expect(byCommand(id).when, id).toBe(IN_DIAGRAM_EDITOR);
+    for (const id of [
+      NATIVE_FLOW_COMMAND.EXPORT_IMAGE,
+      NATIVE_FLOW_COMMAND.EXPORT_DBML,
+      NATIVE_FLOW_COMMAND.EXPORT_CODE,
+      NATIVE_FLOW_COMMAND.IMPORT_SQL,
+      NATIVE_FLOW_COMMAND.CONNECT_DATABASE,
+    ]) {
+      expect(byCommand(id).when, id).toBe(IN_DIAGRAM_EDITOR);
+    }
   });
 
   it('Exportar só aparece na command palette com um diagrama ativo; importar e conectar sempre', () => {

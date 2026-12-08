@@ -192,7 +192,7 @@
       {
         "command": "dbmodeling.openTextBeside",
         "title": "%dbmodeling.openTextBeside.title%",
-        "icon": "$(open-preview)",
+        "icon": "$(code)",
         "category": "DB Modeling"
       },
       {
@@ -201,9 +201,87 @@
         "category": "DB Modeling"
       },
       {
+        "command": "dbmodeling.goToTable",
+        "title": "%command.goToTable.title%",
+        "icon": "$(search)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.showShortcuts",
+        "title": "%command.showShortcuts.title%",
+        "icon": "$(keyboard)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.selectTool",
+        "title": "%command.selectTool.title%",
+        "icon": "$(symbol-event)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.handTool",
+        "title": "%command.handTool.title%",
+        "icon": "$(move)",
+        "category": "DB Modeling"
+      },
+      {
         "command": "dbmodeling.newTable",
         "title": "%command.newTable.title%",
         "icon": "$(add)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.newEnum",
+        "title": "%command.newEnum.title%",
+        "icon": "$(symbol-enum)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.groupSelection",
+        "title": "%command.groupSelection.title%",
+        "icon": "$(group-by-ref-type)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.deleteSelection",
+        "title": "%command.deleteSelection.title%",
+        "icon": "$(trash)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.relayout",
+        "title": "%command.relayout.title%",
+        "icon": "$(layout)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.focusMode",
+        "title": "%command.focusMode.title%",
+        "icon": "$(eye)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.zoomOut",
+        "title": "%command.zoomOut.title%",
+        "icon": "$(zoom-out)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.zoomIn",
+        "title": "%command.zoomIn.title%",
+        "icon": "$(zoom-in)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.zoomFit",
+        "title": "%command.zoomFit.title%",
+        "icon": "$(screen-full)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.zoomToSelection",
+        "title": "%command.zoomToSelection.title%",
+        "icon": "$(target)",
         "category": "DB Modeling"
       },
       {
@@ -229,6 +307,62 @@
         "title": "%command.export.title%",
         "icon": "$(export)",
         "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.exportImage",
+        "title": "%command.exportImage.title%",
+        "icon": "$(device-camera)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.exportDbml",
+        "title": "%command.exportDbml.title%",
+        "icon": "$(file-text)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.exportCode",
+        "title": "%command.exportCode.title%",
+        "icon": "$(code)",
+        "category": "DB Modeling"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "dbmodeling.goToTable",
+        "key": "ctrl+shift+o",
+        "mac": "cmd+shift+o",
+        "when": "activeCustomEditorId == dbmodeling.editor"
+      },
+      {
+        "command": "dbmodeling.openTextBeside",
+        "key": "ctrl+alt+b",
+        "mac": "cmd+alt+b",
+        "when": "activeCustomEditorId == dbmodeling.editor"
+      },
+      {
+        "command": "dbmodeling.zoomFit",
+        "key": "ctrl+alt+0",
+        "mac": "cmd+alt+0",
+        "when": "activeCustomEditorId == dbmodeling.editor"
+      },
+      {
+        "command": "dbmodeling.relayout",
+        "key": "ctrl+alt+l",
+        "mac": "cmd+alt+l",
+        "when": "activeCustomEditorId == dbmodeling.editor"
+      },
+      {
+        "command": "dbmodeling.newTable",
+        "key": "ctrl+alt+t",
+        "mac": "cmd+alt+t",
+        "when": "activeCustomEditorId == dbmodeling.editor"
+      },
+      {
+        "command": "dbmodeling.exportImage",
+        "key": "ctrl+alt+e",
+        "mac": "cmd+alt+e",
+        "when": "activeCustomEditorId == dbmodeling.editor"
       }
     ],
     "menus": {
@@ -263,7 +397,17 @@
         {
           "command": "dbmodeling.openTextBeside",
           "when": "activeCustomEditorId == dbmodeling.editor",
-          "group": "navigation"
+          "group": "navigation@10"
+        },
+        {
+          "command": "dbmodeling.zoomFit",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "navigation@20"
+        },
+        {
+          "command": "dbmodeling.exportImage",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "navigation@30"
         },
         {
           "command": "dbmodeling.openCanvas",
@@ -271,19 +415,39 @@
           "group": "navigation"
         },
         {
-          "command": "dbmodeling.export",
+          "command": "dbmodeling.exportDbml",
           "when": "activeCustomEditorId == dbmodeling.editor",
-          "group": "navigation@90"
+          "group": "1_dbmodeling_export@1"
+        },
+        {
+          "command": "dbmodeling.exportCode",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "1_dbmodeling_export@2"
+        },
+        {
+          "command": "dbmodeling.relayout",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "2_dbmodeling_layout@1"
+        },
+        {
+          "command": "dbmodeling.focusMode",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "2_dbmodeling_layout@2"
         },
         {
           "command": "dbmodeling.importSql",
           "when": "activeCustomEditorId == dbmodeling.editor",
-          "group": "1_dbmodeling_io@1"
+          "group": "3_dbmodeling_io@1"
         },
         {
           "command": "dbmodeling.connectDatabase",
           "when": "activeCustomEditorId == dbmodeling.editor",
-          "group": "1_dbmodeling_io@2"
+          "group": "3_dbmodeling_io@2"
+        },
+        {
+          "command": "dbmodeling.showShortcuts",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "4_dbmodeling_help@1"
         }
       ],
       "explorer/context": [
@@ -303,7 +467,55 @@
           "when": "activeCustomEditorId == dbmodeling.editor"
         },
         {
+          "command": "dbmodeling.goToTable",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.selectTool",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.handTool",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
           "command": "dbmodeling.newTable",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.newEnum",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.groupSelection",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.deleteSelection",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.relayout",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.focusMode",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.zoomOut",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.zoomIn",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.zoomFit",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.zoomToSelection",
           "when": "dbmodeling.diagramActive"
         },
         {
@@ -312,6 +524,18 @@
         },
         {
           "command": "dbmodeling.export",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.exportImage",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.exportDbml",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.exportCode",
           "when": "dbmodeling.diagramActive"
         }
       ]

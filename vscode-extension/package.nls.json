@@ -17,5 +17,21 @@
   "command.filterSchema.title": "Filter",
   "command.importSql.title": "Import SQL DDL...",
   "command.connectDatabase.title": "Connect to Database...",
-  "command.export.title": "Export..."
+  "command.export.title": "Export...",
+  "command.exportImage.title": "Export Image...",
+  "command.exportDbml.title": "Export DBML...",
+  "command.exportCode.title": "Export Code...",
+  "command.goToTable.title": "Go to Table...",
+  "command.showShortcuts.title": "Keyboard Shortcuts",
+  "command.selectTool.title": "Select Tool",
+  "command.handTool.title": "Hand Tool",
+  "command.newEnum.title": "New Enum",
+  "command.groupSelection.title": "Group Selection",
+  "command.deleteSelection.title": "Delete Selection",
+  "command.relayout.title": "Auto-layout",
+  "command.focusMode.title": "Focus Mode",
+  "command.zoomOut.title": "Zoom Out",
+  "command.zoomIn.title": "Zoom In",
+  "command.zoomFit.title": "Fit to Screen",
+  "command.zoomToSelection.title": "Zoom to Selection"
 }

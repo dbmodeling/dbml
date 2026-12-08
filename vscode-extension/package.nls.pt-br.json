@@ -17,5 +17,21 @@
   "command.filterSchema.title": "Filtrar",
   "command.importSql.title": "Importar SQL DDL...",
   "command.connectDatabase.title": "Conectar ao banco...",
-  "command.export.title": "Exportar..."
+  "command.export.title": "Exportar...",
+  "command.exportImage.title": "Exportar imagem...",
+  "command.exportDbml.title": "Exportar DBML...",
+  "command.exportCode.title": "Exportar código...",
+  "command.goToTable.title": "Ir para tabela...",
+  "command.showShortcuts.title": "Atalhos de teclado",
+  "command.selectTool.title": "Ferramenta Selecionar",
+  "command.handTool.title": "Ferramenta Mão",
+  "command.newEnum.title": "Novo enum",
+  "command.groupSelection.title": "Agrupar seleção",
+  "command.deleteSelection.title": "Excluir seleção",
+  "command.relayout.title": "Auto-layout",
+  "command.focusMode.title": "Modo foco",
+  "command.zoomOut.title": "Diminuir zoom",
+  "command.zoomIn.title": "Aumentar zoom",
+  "command.zoomFit.title": "Ajustar à tela",
+  "command.zoomToSelection.title": "Zoom na seleção"
 }
