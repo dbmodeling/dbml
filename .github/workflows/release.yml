@@ -21,6 +21,8 @@ env:
   RUST_TOOLCHAIN: "1.99.1"
   # Versão exata do rsign2 (minisign) que assina o manifesto de auto-update (job `publish`).
   RSIGN2_VERSION: "0.6.7"
+  # Versão exata do @vscode/vsce que empacota a extensão VS Code (.vsix) no job `web-bundle`.
+  VSCE_VERSION: "4.1.1"
 
 # Assinatura (veja SECURITY.md):
 #   Repository variable  SIGNING_REQUIRED=true  => o build FALHA se os segredos de assinatura
@@ -75,7 +77,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: packages/canvas-web/package-lock.json
+          cache-dependency-path: |
+            packages/canvas-web/package-lock.json
+            vscode-extension/package-lock.json
 
       - name: Testes do canvas-web
         run: |
@@ -88,6 +92,49 @@ jobs:
 
       - name: Verificar saídas de build sem referência
         run: ./scripts/check-web-assets.sh
+
+      # --- Extensão VS Code (.vsix) como download da Release --------------------------------------
+      # Enquanto a extensão não está no Marketplace, o .vsix sai como ativo da Release. Ele usa o
+      # Wasm recém-construído acima (packages/canvas-web/src/wasm), nunca um bundle commitado.
+      - name: Conferir a versão da extensão com a tag
+        id: vsix_version
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          tag="${INPUT_TAG:-$REF_NAME}"
+          version="$(jq -r .version vscode-extension/package.json)"
+          if [ "v${version}" != "${tag}" ]; then
+            if printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "::error::vscode-extension/package.json está em ${version}, mas a tag é ${tag}."
+              exit 1
+            fi
+            echo "::notice::Pré-release ${tag}: o .vsix sai com a versão ${version} do package.json."
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Testar e empacotar a extensão VS Code (.vsix)
+        env:
+          VSIX_VERSION: ${{ steps.vsix_version.outputs.version }}
+        run: |
+          npm ci
+          npx tsc --noEmit -p .
+          npx tsc --noEmit -p webview
+          # Os testes com Wasm real leem dist/: construir antes de testar.
+          npm run build
+          npx vitest run
+          mkdir -p ../vsix-dist
+          npx -y "@vscode/vsce@${VSCE_VERSION}" package --no-dependencies \
+            --out "../vsix-dist/dbmodeling-vscode-${VSIX_VERSION}.vsix"
+        working-directory: vscode-extension
+
+      - name: Upload da extensão VS Code
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: artifacts-vscode
+          path: vsix-dist/*.vsix
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Upload do bundle web
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -417,7 +464,7 @@ jobs:
   # ============================================================
   publish:
     name: Publicar Release Oficial
-    needs: [build-linux, build-windows, build-macos]
+    needs: [web-bundle, build-linux, build-windows, build-macos]
     runs-on: ubuntu-latest
     # Único job com permissão de escrita.
     permissions:
@@ -446,6 +493,12 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: artifacts-macos
+          path: release-dist
+
+      - name: Baixar a extensão VS Code (.vsix)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: artifacts-vscode
           path: release-dist
 
       # O install.sh baixa este arquivo da mesma tag e confere o SHA-256 antes de instalar.
