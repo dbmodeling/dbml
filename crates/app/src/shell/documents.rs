@@ -118,6 +118,17 @@ impl Shell {
             DiagramEvent::PositionsChanged(old_pos) => {
                 if let Some(doc) = self.docs.iter_mut().find(|d| &d.diagram == diag_entity) {
                     let (selected, selected_enum, multi) = doc.diagram.read(cx).selection_state();
+                    if self.collab_bridge.can_publish() {
+                        for (name, (x, y)) in doc.diagram.read(cx).positions_snapshot() {
+                            if old_pos.get(&name) != Some(&(x, y)) {
+                                self.collab_bridge.push_local_table_pos(
+                                    name,
+                                    f64::from(x),
+                                    f64::from(y),
+                                );
+                            }
+                        }
+                    }
                     doc.history.push(crate::history::DocSnapshot {
                         text: doc.last_text.clone(),
                         pos: doc.history.share_pos(old_pos),
@@ -233,6 +244,10 @@ impl Shell {
         let Some(i) = self.doc_index(editor) else {
             return;
         };
+        if self.collab_bridge.can_publish() && i == self.active {
+            let text = editor.read(cx).value().to_string();
+            self.collab_bridge.push_local_source(&text);
+        }
         let doc = &mut self.docs[i];
         doc.parse_gen += 1;
         let generation = doc.parse_gen;

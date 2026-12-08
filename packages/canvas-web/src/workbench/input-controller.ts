@@ -142,6 +142,10 @@ export class InputController extends WorkbenchPart {
     const ta = this.s.els['code'] as HTMLTextAreaElement;
     ta.addEventListener('input', () => {
       if (ta.value === this.s.source) return;
+      if (this.ctx.collab.blockViewerEdit()) {
+        ta.value = this.s.source;
+        return;
+      }
       this.ctx.history.pushHistory();
       this.ctx.doc.applyPatch(this.ctx.doc.fullReplace(ta.value));
       this.ctx.render.scheduleRender();

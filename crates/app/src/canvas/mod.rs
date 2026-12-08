@@ -97,6 +97,21 @@ enum Drag {
     },
 }
 
+impl Drag {
+    /// `true` para arrastos que alteram o diagrama (posições, relações, alças); pan, minimapa e
+    /// seleção por retângulo só mudam a vista/seleção e continuam liberados para o Viewer.
+    const fn mutates(&self) -> bool {
+        matches!(
+            self,
+            Self::Link { .. }
+                | Self::Cards { .. }
+                | Self::Group { .. }
+                | Self::Enum { .. }
+                | Self::Edge { .. }
+        )
+    }
+}
+
 /// Alvo do último clique direito (escolhe os itens do menu de contexto).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CtxOn {
@@ -181,6 +196,12 @@ pub struct Diagram {
     diff: Option<DiffSession>,
     /// Ticket do último pedido de base do modo Comparar (descarta resultados obsoletos).
     diff_ticket: u64,
+    /// Estado de colaboração ao vivo (Live Room Bar, cursors, halos, Follow Mode, Viewer lock).
+    collab_active: bool,
+    collab_viewer: bool,
+    collab_host_disconnected: bool,
+    collab_peers: Vec<crate::collab_bridge::RemotePeerView>,
+    following_peer_id: Option<String>,
 }
 
 impl Diagram {
@@ -225,9 +246,79 @@ impl Diagram {
             tour_bounds: None,
             diff: None,
             diff_ticket: 0,
+            collab_active: false,
+            collab_viewer: false,
+            collab_host_disconnected: false,
+            collab_peers: Vec::new(),
+            following_peer_id: None,
         };
         d.set_schema(schema);
         d
+    }
+
+    /// Updates live collaborative room state displayed on the canvas grid.
+    pub fn set_collab_state(
+        &mut self,
+        active: bool,
+        viewer: bool,
+        host_disconnected: bool,
+        peers: Vec<crate::collab_bridge::RemotePeerView>,
+        cx: &mut Context<Self>,
+    ) {
+        self.collab_active = active;
+        self.collab_viewer = viewer;
+        self.collab_host_disconnected = host_disconnected;
+        self.collab_peers = peers;
+        if !active {
+            self.following_peer_id = None;
+        }
+        if let Some(ref follow_id) = self.following_peer_id
+            && let Some(peer) = self
+                .collab_peers
+                .iter()
+                .find(|p| p.info.peer_id == *follow_id)
+            && let Some(vp) = peer.awareness.as_ref().and_then(|a| a.viewport)
+        {
+            self.pan = (vp.pan_x as f32, vp.pan_y as f32);
+            self.zoom = (vp.zoom as f32).clamp(MIN_ZOOM, MAX_ZOOM);
+        }
+        cx.notify();
+    }
+
+    /// `true` quando o participante é Viewer na sala ao vivo: o canvas não move nem liga nada.
+    #[must_use]
+    pub fn layout_locked(&self) -> bool {
+        self.collab_viewer
+    }
+
+    /// Gate dos arrastos do canvas: recusa os que mutam o diagrama quando o Viewer está ativo.
+    /// Devolve `true` se o arrasto começou.
+    fn begin_drag(&mut self, drag: Drag) -> bool {
+        if self.layout_locked() && drag.mutates() {
+            return false;
+        }
+        self.drag = Some(drag);
+        true
+    }
+
+    /// Returns a snapshot of current world-space table positions for room seeding.
+    #[must_use]
+    pub fn positions_snapshot(&self) -> HashMap<String, (f32, f32)> {
+        self.pos.clone()
+    }
+
+    /// Merges remote table positions received from a collaborative room.
+    pub fn merge_remote_positions(
+        &mut self,
+        positions: &HashMap<String, (f32, f32)>,
+        cx: &mut Context<Self>,
+    ) {
+        for (name, &(x, y)) in positions {
+            if x.is_finite() && y.is_finite() {
+                self.pos.insert(name.clone(), (x, y));
+            }
+        }
+        cx.notify();
     }
 
     /// Troca o esquema mantendo a posição dos cartões que já existiam. Os novos partem do slot

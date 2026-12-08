@@ -34,6 +34,7 @@ actions!(
         ToggleSidebar,
         ToggleInspector,
         ToggleAgentPanel,
+        ToggleCollabPopover,
         ToggleLegend,
         ToggleMinimap,
         FitView,

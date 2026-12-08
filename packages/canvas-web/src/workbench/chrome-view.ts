@@ -3,6 +3,7 @@
  */
 
 import { WHITE, WHITE_30, WHITE_20, WHITE_75, BLACK_20, BLACK_30, getGlass, UI_BASE } from '../glass';
+import { ID_TOOL_COLLAB } from '../constants';
 import { IconName } from '../icons';
 import { t, t as translate } from '../i18n';
 import { MOTION, noMotion } from '../motion';
@@ -125,7 +126,9 @@ export class ChromeView extends WorkbenchPart {
       ${tb('Relayout', 'LayoutGrid', 'Auto-layout · Ctrl+L')}
       ${tb('ToggleFocusMode', 'Scan', 'Modo Foco (vizinhança FK) · F', this.s.focusMode && this.s.selection.length > 0 ? 'acc' : '')}
       <button class="tb ${this.s.diff.status !== 'off' ? 'acc' : ''}" data-act="ToggleDiff" aria-pressed="${this.s.diff.status !== 'off'}" aria-label="${esc(t('Comparar com o git HEAD'))}" title="${esc(t('Comparar com o git HEAD · D'))}">${ICON('GitCompare', 16)}</button>
-      ${tb('ToggleEditor', 'Braces', 'Editor DBML · Ctrl+E', this.s.editorOpen ? 'acc' : '')}`;
+      ${tb('ToggleEditor', 'Braces', 'Editor DBML · Ctrl+E', this.s.editorOpen ? 'acc' : '')}
+      <div class="sep"></div>
+      <button id="${ID_TOOL_COLLAB}" class="tb ${this.ctx.collab.isActive() || this.ctx.collab.isPopoverOpen() ? 'acc' : ''}" data-act="ToggleCollabPopover" aria-pressed="${this.ctx.collab.isActive()}" title="${esc(t('Modo Ao Vivo (E2EE)'))}">${ICON('Radio', 16)}</button>`;
     const existingFocusBar = this.s.wb.querySelector('#focus-mode-bar');
     if (this.s.focusMode && this.s.selection.length > 0) {
       const barHtml = `<span style="font-size:11.5px;font-weight:600;color:var(--accent)">${t('Modo Foco')}</span>

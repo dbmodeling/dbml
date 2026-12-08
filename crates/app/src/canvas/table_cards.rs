@@ -31,6 +31,8 @@ impl Diagram {
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
         let (z, pan_x, pan_y, in_diff, now) = (f.z, f.pan_x, f.pan_y, f.in_diff, f.now);
+        // Viewer da sala ao vivo: sem alça de ligação, sem "+ coluna" e sem cursor de mover
+        let locked = self.layout_locked();
         let (dv, focus_sub) = (&f.dv, &f.focus_sub);
         let diff_dim = |status: Option<DiffStatus>| f.diff_dim(status);
         let schema = &self.schema;
@@ -222,7 +224,7 @@ impl Diagram {
                                 .border_color(g.accent)
                                 .bg(g.card)
                                 .invisible()
-                                .when(!in_diff, |d| {
+                                .when(!in_diff && !locked, |d| {
                                     d.group_hover("col", gpui_kit::Styled::visible)
                                         .cursor_crosshair()
                                 })
@@ -235,7 +237,7 @@ impl Diagram {
                                         this.interrupt_motion();
                                         window.focus(&this.focus, cx);
                                         let now = this.to_world(e.position);
-                                        this.drag = Some(Drag::Link {
+                                        this.begin_drag(Drag::Link {
                                             from: from.clone(),
                                             now,
                                         });
@@ -309,7 +311,7 @@ impl Diagram {
                     })
                     .bg(g.card)
                     .when(
-                        self.tool == Tool::Select && !in_diff,
+                        self.tool == Tool::Select && !in_diff && !locked,
                         gpui_kit::Styled::cursor_move,
                     )
                     .on_mouse_down(
@@ -321,7 +323,7 @@ impl Diagram {
                             }
                             this.interrupt_motion();
                             window.focus(&this.focus, cx);
-                            if e.click_count >= 2 {
+                            if e.click_count >= 2 && !this.layout_locked() {
                                 // duplo clique: renomear (o inspector abre o campo de nome)
                                 this.selected = Some(name.clone());
                                 this.multi.clear();
@@ -360,10 +362,12 @@ impl Diagram {
                             this.selected_ref = None;
                             cx.emit(DiagramEvent::Select(name.clone()));
                             let _ = grab;
-                            this.drag_start_pos = Some(this.pos.clone());
-                            this.drag = Some(Drag::Cards {
+                            let start = this.pos.clone();
+                            if this.begin_drag(Drag::Cards {
                                 last: this.to_world(e.position),
-                            });
+                            }) {
+                                this.drag_start_pos = Some(start);
+                            }
                             cx.stop_propagation();
                             cx.notify();
                         }),
@@ -438,7 +442,7 @@ impl Diagram {
                             .when_some(table_status, |d, st| d.child(mark(st, z))),
                     )
                     .child(div().pt(s(CARD_ROWS_TOP_PAD)).children(rows))
-                    .when(!in_diff, |d| {
+                    .when(!in_diff && !locked, |d| {
                         d.child({
                             let table = qname.clone();
                             div()

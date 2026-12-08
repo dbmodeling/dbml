@@ -374,6 +374,17 @@ impl Shell {
             acp_open_picker: None,
             acp_picker_search: None,
             acp_poll_task: None,
+            collab_popover_open: false,
+            collab_host_mode: crate::collab_bridge::CollabHostMode::LocalLan,
+            collab_display_name: prefs.collab_display_name,
+            collab_relay_url: prefs.collab_relay_url,
+            collab_bridge: crate::collab_bridge::CollabBridge::new(),
+            collab_peers: Vec::new(),
+            collab_host_disconnected: false,
+            collab_name_input: None,
+            collab_join_input: None,
+            collab_relay_input: None,
+            collab_poll_task: None,
         };
         this.update_observer = Some(this.spawn_update_observer(window, cx));
         this.disk_watcher = Some(Self::spawn_disk_watcher(window, cx));

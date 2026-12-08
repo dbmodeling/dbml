@@ -90,6 +90,15 @@ export class DiagramView {
     this.userMoved();
   }
 
+  /**
+   * Câmera imposta de fora (modo Seguir da sala ao vivo): aplica sem avisar `onViewportChange`,
+   * para não gravar no sidecar nem contar como gesto do usuário.
+   */
+  setViewport(next: Viewport): void {
+    Object.assign(this.viewport, { zoom: next.zoom, panX: next.panX, panY: next.panY });
+    this.renderer.applyViewport(this.viewport, this.size);
+  }
+
   zoomTo(value: ZoomRequest): void {
     if (value === ZOOM_FIT) return this.fit();
     this.viewport.setZoomAt({ x: this.size.w / 2, y: this.size.h / 2 }, value);

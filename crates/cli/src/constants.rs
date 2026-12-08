@@ -70,3 +70,59 @@ pub const WS_MSG_ACP_EVENT: &str = "acp_event";
 /// Mensagem de erro quando ACP é bloqueado em modo `--public-demo`.
 pub const ACP_PUBLIC_DEMO_DISABLED: &str =
     "ACP agents are disabled in --public-demo mode for security.";
+
+// ---- Live Collaborative Room & Stateless Relay ----
+
+/// WebSocket route for joining a live collaborative room (first-message `ClientHello` auth).
+pub const ROUTE_WS_ROOM: &str = "/ws/room/{room_id}";
+/// Host-only endpoint to start a live collaborative room for the active document.
+pub const ROUTE_API_ROOM_START: &str = "/api/room/start";
+/// Host-only endpoint to stop the active live collaborative room.
+pub const ROUTE_API_ROOM_STOP: &str = "/api/room/stop";
+/// Host-only endpoint to query the active live collaborative room status.
+pub const ROUTE_API_ROOM_STATUS: &str = "/api/room/status";
+/// Stateless relay endpoint to register a new zero-knowledge room.
+pub const ROUTE_API_RELAY_ROOMS: &str = "/api/relay/rooms";
+/// Default port for `dbml relay`.
+pub const DEFAULT_RELAY_PORT: u16 = 8080;
+/// Default maximum concurrent rooms hosted by `dbml relay`.
+pub const DEFAULT_RELAY_MAX_ROOMS: usize = 256;
+/// Environment variable for optional Bearer secret protecting `POST /api/relay/rooms`.
+pub const ENV_RELAY_SECRET: &str = "DBML_RELAY_SECRET";
+/// Máximo de salas que um mesmo IP pode registrar por janela em `POST /api/relay/rooms`
+/// quando o relay roda sem `--secret` (com secret o chamador já é autenticado).
+pub const RELAY_MAX_ROOM_CREATES_PER_IP_PER_MIN: u32 = 10;
+/// Duração da janela fixa do limite de criação de salas por IP, em segundos.
+pub const RELAY_ROOM_CREATE_WINDOW_SECS: u64 = 60;
+/// Acima desta quantidade de IPs rastreados, janelas expiradas são podadas (evita crescer sem limite).
+pub const RELAY_ROOM_CREATE_LIMITER_PRUNE_THRESHOLD: usize = 1024;
+/// Resposta `429` quando o IP excede o limite de criação de salas.
+pub const RELAY_ROOM_CREATE_RATE_LIMITED_MSG: &str = "Too many room registrations from this IP";
+/// Tempo máximo, em ms, para entregar o `Close(4008)` a um consumidor lento cuja fila está cheia.
+pub const SLOW_CONSUMER_CLOSE_TIMEOUT_MS: u64 = 5_000;
+/// Rota para encerrar uma sala hospedada no relay (`DELETE`, `Authorization: Bearer <host_token>`).
+pub const ROUTE_API_RELAY_ROOM: &str = "/api/relay/rooms/{room_id}";
+/// Rota do WebSocket clássico do documento (`dbml run`); o relay não a serve.
+pub const ROUTE_WS_CLASSIC: &str = "/ws";
+/// Prefixo do esquema `Bearer` no cabeçalho `Authorization`.
+pub const AUTH_BEARER_PREFIX: &str = "Bearer ";
+/// Motivo enviado aos peers quando o Host encerra a sala no relay.
+pub const RELAY_ROOM_CLOSED_BY_HOST_REASON: &str = "Host closed the room";
+/// Resposta `401` quando o token do Host não confere no encerramento da sala.
+pub const RELAY_ROOM_CLOSE_UNAUTHORIZED_MSG: &str = "Invalid host token";
+/// Resposta `404` quando a sala não existe no relay.
+pub const RELAY_ROOM_NOT_FOUND_MSG: &str = "Room not found";
+/// Tempo máximo, em ms, para enfileirar `CloseRoom` quando o mailbox do actor está cheio.
+pub const ROOM_CLOSE_SEND_TIMEOUT_MS: u64 = 5_000;
+/// Tempo máximo, em ms, que o watcher espera para entregar uma edição externa ao actor da sala.
+pub const WATCHER_ROOM_SEND_TIMEOUT_MS: u64 = 2_000;
+/// Variável de ambiente que liga `--trust-proxy` no `dbml relay`.
+pub const ENV_RELAY_TRUST_PROXY: &str = "DBML_RELAY_TRUST_PROXY";
+/// Cabeçalho com a cadeia de IPs de clientes preenchido por proxies reversos.
+pub const HEADER_X_FORWARDED_FOR: &str = "x-forwarded-for";
+/// Motivo enviado aos peers quando o Host troca de arquivo ativo (a sala fica presa ao arquivo).
+pub const ROOM_CLOSED_FILE_SWITCH_REASON: &str = "Host switched the active file";
+/// Janela, em ms, que o watcher espera após um evento para agrupar rajadas de notificações.
+pub const WATCHER_DEBOUNCE_MS: u64 = 60;
+/// Tipo da mensagem WebSocket que avisa os clientes de uma alteração externa no documento.
+pub const WS_MSG_EXTERNAL_CHANGE: &str = "external_change";

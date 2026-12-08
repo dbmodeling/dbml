@@ -463,3 +463,96 @@ pub const ACP_QUICK_PROMPTS: [&str; 3] = [
     "Add created_at and updated_at timestamps to all tables",
     "Suggest normalization improvements for this schema",
 ];
+
+// ---- Live Collaborative Room (`live-collab-room`) ----
+
+/// Chaves de persistência de colaboração em `settings.txt`.
+pub const SETTING_COLLAB_DISPLAY_NAME: &str = "collab_display_name";
+pub const SETTING_COLLAB_RELAY_URL: &str = "collab_relay_url";
+pub const COLLAB_MAX_RELAY_URL_LEN: usize = 512;
+
+/// IDs de UI e dimensões do Modo Ao Vivo no Desktop GPUI.
+pub const ID_TOOL_COLLAB: &str = "tool-collab";
+pub const ID_COLLAB_POPOVER: &str = "collab-popover";
+pub const ID_COLLAB_BAR: &str = "collab-live-bar";
+pub const ID_COLLAB_CLOSE: &str = "collab-close";
+pub const ID_COLLAB_START: &str = "collab-start";
+pub const ID_COLLAB_STOP: &str = "collab-stop";
+pub const ID_COLLAB_LEAVE: &str = "collab-leave";
+pub const ID_COLLAB_COPY_EDITOR: &str = "collab-copy-editor";
+pub const ID_COLLAB_COPY_VIEWER: &str = "collab-copy-viewer";
+pub const ID_COLLAB_JOIN: &str = "collab-join";
+pub const ID_COLLAB_MODE_LOCAL: &str = "collab-mode-local";
+pub const ID_COLLAB_MODE_RELAY: &str = "collab-mode-relay";
+pub const COLLAB_POPOVER_W_PX: f32 = 288.0;
+pub const COLLAB_POLL_MS: u64 = 50;
+pub const COLLAB_MAX_VISIBLE_AVATARS: usize = 4;
+/// Nomes padrão quando o usuário não definiu um nome de exibição (Host ao criar, convidado ao entrar).
+pub const COLLAB_DEFAULT_HOST_NAME: &str = "Host";
+pub const COLLAB_DEFAULT_GUEST_NAME: &str = "Guest";
+pub const ID_COLLAB_MODE_LOCALHOST: &str = "collab-mode-localhost";
+
+/// Geometria do popover do Modo Ao Vivo (px lógicos).
+pub const COLLAB_POPOVER_LEFT_PX: f32 = 64.0;
+pub const COLLAB_POPOVER_BOTTOM_PX: f32 = 28.0;
+pub const COLLAB_POPOVER_PAD_PX: f32 = 12.0;
+pub const COLLAB_POPOVER_RADIUS_PX: f32 = 12.0;
+pub const COLLAB_POPOVER_GAP_PX: f32 = 10.0;
+pub const COLLAB_POPOVER_TITLE_TEXT_PX: f32 = 12.5;
+pub const COLLAB_SECTION_GAP_PX: f32 = 8.0;
+pub const COLLAB_MODE_GAP_PX: f32 = 6.0;
+pub const COLLAB_PEER_TEXT_PX: f32 = 12.0;
+pub const COLLAB_DIVIDER_H_PX: f32 = 1.0;
+
+/// Placeholders técnicos dos campos do popover (formatos, não texto traduzível).
+pub const COLLAB_JOIN_PLACEHOLDER: &str = "#room=...&t=...&k=...";
+pub const COLLAB_RELAY_PLACEHOLDER: &str = "wss://relay.example.com";
+
+/// Filas da ponte Tokio ↔ GPUI: comandos da UI e eventos discretos (estados viram "último valor").
+pub const COLLAB_CMD_QUEUE_CAP: usize = 128;
+pub const COLLAB_EVENT_QUEUE_CAP: usize = 256;
+/// Fator da fila do ator do Host embutido em relação a `MAX_ROOM_PEERS`.
+pub const COLLAB_ACTOR_QUEUE_PER_PEER: usize = 8;
+
+/// Reconexão do cliente (espelha `RECONNECT_BASE_MS`/`RECONNECT_MAX_MS` do TS) e limite de tentativas.
+pub const COLLAB_RECONNECT_BASE_MS: u64 = 800;
+pub const COLLAB_RECONNECT_MAX_MS: u64 = 15_000;
+pub const COLLAB_RECONNECT_MAX_ATTEMPTS: u32 = 8;
+
+/// Orçamento do diff de caracteres usado para rebasear um patch local sobre o texto remoto.
+pub const COLLAB_REBASE_DIFF_TIMEOUT_MS: u64 = 200;
+
+/// Endereços do Host embutido: LAN escuta em todas as interfaces; "só esta máquina" no loopback.
+pub const COLLAB_BIND_ANY: &str = "0.0.0.0:0";
+pub const COLLAB_BIND_LOOPBACK: &str = "127.0.0.1:0";
+pub const COLLAB_LOOPBACK_HOST: &str = "127.0.0.1";
+/// Destino UDP só para descobrir a interface de saída (TEST-NET-1; nenhum pacote é enviado).
+pub const COLLAB_LAN_PROBE_ADDR: &str = "192.0.2.1:9";
+/// Origem usada quando o convite não traz `base_url` nem `relay`.
+pub const COLLAB_DEFAULT_WS_ORIGIN: &str = "ws://127.0.0.1:3000";
+
+/// Esquemas e rotas do protocolo de sala (espelham `COLLAB_ROUTES` do TS e `crates/cli`).
+pub const COLLAB_SCHEME_HTTP: &str = "http://";
+pub const COLLAB_SCHEME_HTTPS: &str = "https://";
+pub const COLLAB_SCHEME_WS: &str = "ws://";
+pub const COLLAB_SCHEME_WSS: &str = "wss://";
+pub const COLLAB_ROUTE_WS_ROOM: &str = "/ws/room/{room_id}";
+pub const COLLAB_WS_ROOM_PREFIX: &str = "/ws/room/";
+pub const COLLAB_WS_ROOM_SUFFIX: &str = "/ws/room";
+pub const COLLAB_API_RELAY_ROOMS: &str = "/api/relay/rooms";
+
+/// HTTP do registro/encerramento de sala no relay.
+pub const COLLAB_HTTP_CONTENT_TYPE: &str = "Content-Type";
+pub const COLLAB_HTTP_JSON: &str = "application/json";
+pub const COLLAB_HTTP_AUTHORIZATION: &str = "Authorization";
+pub const COLLAB_HTTP_BEARER_PREFIX: &str = "Bearer ";
+pub const COLLAB_HTTP_STATUS_CREATED: u16 = 201;
+pub const COLLAB_RELAY_HTTP_TIMEOUT_MS: u64 = 10_000;
+
+/// Motivos (protocolo, em inglês) enviados nos frames de fechamento do Host embutido.
+pub const COLLAB_REASON_HOST_STOPPED: &str = "Host stopped the room";
+pub const COLLAB_REASON_ROOM_CLOSED: &str = "Room closed";
+pub const COLLAB_REASON_SLOW_CONSUMER: &str = "Slow consumer";
+pub const COLLAB_REASON_UNAUTHORIZED: &str = "Unauthorized";
+pub const COLLAB_REASON_ROOM_FULL: &str = "Room full";
+pub const COLLAB_REASON_ROOM_NOT_FOUND: &str = "Room not found";

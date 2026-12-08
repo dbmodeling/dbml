@@ -23,6 +23,7 @@ export class CanvasController extends WorkbenchPart {
   // ───────────────────────── câmera ─────────────────────────
 
   fit(): void {
+    this.ctx.collab.stopFollowing();
     const r = this.s.els['surface'].getBoundingClientRect();
     if (!this.s.scene || r.width === 0) return;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -55,6 +56,7 @@ export class CanvasController extends WorkbenchPart {
   }
 
   zoomAt(cx: number, cy: number, factor: number): void {
+    this.ctx.collab.stopFollowing();
     const z = Math.min(Math.max(this.s.zoom * factor, MIN_ZOOM), MAX_ZOOM);
     const k = z / this.s.zoom;
     this.s.pan = { x: cx - (cx - this.s.pan.x) * k, y: cy - (cy - this.s.pan.y) * k };
@@ -75,6 +77,7 @@ export class CanvasController extends WorkbenchPart {
     const p = this.s.positions[name];
     const t = this.s.schema.tables.find((x) => qualifiedTableName(x) === name);
     if (!p || !t) return;
+    this.ctx.collab.stopFollowing();
     this.s.selection = [name];
     this.s.selectedRef = null;
     this.s.selectedEnum = null;
@@ -102,6 +105,7 @@ export class CanvasController extends WorkbenchPart {
     const ev = this.s.scene?.enums?.find((e) => e.name === name);
     const p = this.s.positions[`enum:${name}`] || (ev ? { x: ev.x, y: ev.y } : null);
     if (!ev || !p) return;
+    this.ctx.collab.stopFollowing();
     this.s.selection = [];
     this.s.selectedRef = null;
     this.s.selectedEnum = name;
@@ -147,6 +151,7 @@ export class CanvasController extends WorkbenchPart {
   panFromMinimap(clientX: number, clientY: number, grabX: number, grabY: number): void {
     const el = this.s.els['minimap'];
     if (!el || !this.s.minimapXform) return;
+    this.ctx.collab.stopFollowing();
     const mr = el.getBoundingClientRect();
     const mx = ((clientX - mr.left) / Math.max(1, mr.width)) * MINIMAP_W - grabX;
     const my = ((clientY - mr.top) / Math.max(1, mr.height)) * MINIMAP_H - grabY;
@@ -257,6 +262,10 @@ export class CanvasController extends WorkbenchPart {
         this.ctx.actions.runAction('RenameSelected');
         return;
       }
+      if (this.ctx.collab.isViewer()) {
+        this.ctx.render.scheduleRender();
+        return;
+      }
       this.s.dragStartPositions = this.ctx.history.clonePositions();
       this.s.drag = { kind: 'cards', last: wp };
       this.ctx.render.fxStart('.card.sel', 'fx-lift', MOTION.fast);
@@ -276,10 +285,12 @@ export class CanvasController extends WorkbenchPart {
   }
 
   onMove(e: MouseEvent): void {
+    const wp = this.toWorld(e);
+    this.ctx.collab.notifyLocalAwareness(wp.x, wp.y);
     const d = this.s.drag;
     if (!d) return;
-    const wp = this.toWorld(e);
     if (d.kind === 'pan') {
+      this.ctx.collab.stopFollowing();
       this.s.pan = { x: this.s.pan.x + e.clientX - d.lx, y: this.s.pan.y + e.clientY - d.ly };
       d.lx = e.clientX; d.ly = e.clientY;
       this.ctx.render.scheduleCamera();
@@ -293,7 +304,10 @@ export class CanvasController extends WorkbenchPart {
       d.last = wp;
       for (const n of this.s.selection) {
         const p = this.s.positions[n];
-        if (p) { p.x += dx; p.y += dy; }
+        if (p) {
+          p.x += dx; p.y += dy;
+          this.ctx.collab.notifyLocalTablePos(n, p.x, p.y);
+        }
       }
       this.queueEdges();
     } else if (d.kind === 'enum') {
@@ -404,6 +418,7 @@ export class CanvasController extends WorkbenchPart {
       const gain = Math.abs(e.deltaY) < 50 && e.deltaMode === 0 ? 0.01 : 0.0025;
       this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.min(Math.max(1 - e.deltaY * gain, 0.5), 2));
     } else {
+      this.ctx.collab.stopFollowing();
       if (e.shiftKey && e.deltaX === 0) {
         this.s.pan.x -= e.deltaY;
       } else {

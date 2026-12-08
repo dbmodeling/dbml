@@ -1,4 +1,5 @@
-use crate::state::{AppState, compute_hash, is_atomic_write_leftover};
+use crate::constants::{WATCHER_DEBOUNCE_MS, WATCHER_ROOM_SEND_TIMEOUT_MS, WS_MSG_EXTERNAL_CHANGE};
+use crate::state::{AppState, DocState, compute_hash, is_atomic_write_leftover};
 use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
 use std::time::Duration;
 
@@ -54,37 +55,130 @@ pub fn start_file_watcher(state: AppState) -> anyhow::Result<()> {
                 }
             };
             let active = state.doc.read().await.file_path.clone();
-            if !is_relevant(&event, &active) {
+            let room_path = state
+                .rooms
+                .active_host_handle()
+                .and_then(|room| room.dbml_path)
+                .filter(|path| *path != active);
+            let room_relevant = room_path
+                .as_deref()
+                .is_some_and(|path| is_relevant(&event, path));
+            if !is_relevant(&event, &active) && !room_relevant {
                 continue;
             }
-            tokio::time::sleep(Duration::from_millis(60)).await;
+            tokio::time::sleep(Duration::from_millis(WATCHER_DEBOUNCE_MS)).await;
             while rx.try_recv().is_ok() {}
 
-            let mut doc = state.doc.write().await;
-            let path = doc.file_path.clone();
-            let Ok(source) = tokio::fs::read_to_string(&path).await else {
-                continue;
-            };
-            let hash = compute_hash(&source);
-            if hash == doc.last_saved_hash {
-                continue;
+            sync_active_document(&state).await;
+            if let Some(path) = room_path {
+                sync_room_file(&state, &path).await;
             }
-            // Alteração externa: vence sobre edições ainda não gravadas (o cliente reconcilia).
-            doc.dirty = false;
-            doc.last_saved_hash = hash;
-            doc.content.clone_from(&source);
-            doc.version += 1;
-            let message = serde_json::json!({
-                "type": "external_change",
-                "source": source,
-                "documentId": path.to_string_lossy(),
-                "version": doc.version,
-            });
-            let _ = state.tx.send(message.to_string().into());
         }
     });
 
     Ok(())
+}
+
+/// Resultado de entregar uma edição externa ao actor da sala.
+enum RoomDelivery {
+    /// Entregue (ou sem sala viva para recebê-la): o estado do watcher pode avançar.
+    Done,
+    /// Mailbox cheio por tempo demais: não avançar o hash para a próxima notificação tentar de novo.
+    Retry,
+}
+
+/// Envia a edição externa ao actor da sala, esperando vaga no mailbox (nunca descarta em silêncio).
+async fn deliver_to_room(room: &crate::room::RoomHandle, source: &str) -> RoomDelivery {
+    let command = crate::room::RoomCommand::ExternalSourceUpdate {
+        source: source.to_string(),
+    };
+    match room
+        .tx
+        .send_timeout(command, Duration::from_millis(WATCHER_ROOM_SEND_TIMEOUT_MS))
+        .await
+    {
+        Err(tokio::sync::mpsc::error::SendTimeoutError::Timeout(_)) => RoomDelivery::Retry,
+        Ok(()) | Err(tokio::sync::mpsc::error::SendTimeoutError::Closed(_)) => RoomDelivery::Done,
+    }
+}
+
+/// Avisa os clientes do `/ws` clássico de que o documento ativo mudou no disco.
+fn broadcast_external_change(state: &AppState, doc: &DocState, source: &str) {
+    let message = serde_json::json!({
+        "type": WS_MSG_EXTERNAL_CHANGE,
+        "source": source,
+        "documentId": doc.file_path.to_string_lossy(),
+        "version": doc.version,
+    });
+    let _ = state.tx.send(message.to_string().into());
+}
+
+/// Reconcilia o documento ativo com o disco (edição externa ou gravação do Host da sala).
+async fn sync_active_document(state: &AppState) {
+    let mut doc = state.doc.write().await;
+    let path = doc.file_path.clone();
+    let Ok(source) = tokio::fs::read_to_string(&path).await else {
+        return;
+    };
+    let hash = compute_hash(&source);
+    if hash == doc.last_saved_hash {
+        return;
+    }
+    // Só a sala cujo arquivo é o ativo recebe a edição: o actor grava sempre no arquivo fixado.
+    let room = state
+        .rooms
+        .active_host_handle()
+        .filter(|room| room.dbml_path.as_deref() == Some(path.as_path()));
+    if let Some(room) = room {
+        if room
+            .recent_hashes
+            .as_ref()
+            .is_some_and(|ring| ring.contains(hash))
+        {
+            // Gravação do próprio Host: não volta ao CRDT, mas o `/ws` clássico precisa do texto
+            // novo e de `version` nova, senão os patches do shell partem de uma base velha.
+            doc.last_saved_hash = hash;
+            if doc.content != source {
+                doc.content.clone_from(&source);
+                doc.version += 1;
+                broadcast_external_change(state, &doc, &source);
+            }
+            return;
+        }
+        if matches!(deliver_to_room(&room, &source).await, RoomDelivery::Retry) {
+            return;
+        }
+    }
+    // Alteração externa: vence sobre edições ainda não gravadas (o cliente reconcilia).
+    doc.dirty = false;
+    doc.last_saved_hash = hash;
+    doc.content.clone_from(&source);
+    doc.version += 1;
+    broadcast_external_change(state, &doc, &source);
+}
+
+/// Edição externa no arquivo da sala quando ele NÃO é o ativo (o Host navegou em outro arquivo):
+/// só o CRDT da sala é atualizado; o documento ativo e o `/ws` clássico não são tocados.
+async fn sync_room_file(state: &AppState, path: &std::path::Path) {
+    let Some(room) = state
+        .rooms
+        .active_host_handle()
+        .filter(|room| room.dbml_path.as_deref() == Some(path))
+    else {
+        return;
+    };
+    let Ok(source) = tokio::fs::read_to_string(path).await else {
+        return;
+    };
+    let hash = compute_hash(&source);
+    if room
+        .recent_hashes
+        .as_ref()
+        .is_some_and(|ring| ring.contains(hash))
+    {
+        return;
+    }
+    let _ = deliver_to_room(&room, &source).await;
 }
 
 #[cfg(test)]
@@ -144,6 +238,7 @@ mod tests {
                 })),
                 tx,
                 lifecycle: Arc::default(),
+                rooms: crate::room::RoomHub::default(),
             };
             runtime.block_on(async { start_file_watcher(state).unwrap() });
             drop(runtime);

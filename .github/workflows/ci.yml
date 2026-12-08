@@ -275,7 +275,16 @@ jobs:
           cache: npm
           cache-dependency-path: |
             packages/canvas-web/package-lock.json
+            packages/collab-protocol/package-lock.json
             vscode-extension/package-lock.json
+
+      # Protocolo da sala ao vivo (ADR 0013): canvas-web e extensão importam o fonte TS dele.
+      - name: Install and test collab-protocol
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm test
+        working-directory: packages/collab-protocol
 
       - name: Install canvas-web dependencies
         run: npm ci

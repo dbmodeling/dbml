@@ -27,6 +27,10 @@ pub struct Settings {
     pub acp_args: String,
     /// Rótulo opcional exibido para o agente ACP configurado.
     pub acp_label: String,
+    /// Nome de exibição do usuário em salas colaborativas ao vivo.
+    pub collab_display_name: String,
+    /// URL opcional do servidor relay E2EE para salas colaborativas.
+    pub collab_relay_url: String,
 }
 
 impl Default for Settings {
@@ -49,6 +53,8 @@ impl Default for Settings {
             acp_command: String::new(),
             acp_args: String::new(),
             acp_label: String::new(),
+            collab_display_name: String::new(),
+            collab_relay_url: String::new(),
         }
     }
 }
@@ -153,6 +159,18 @@ fn parse(text: &str) -> Settings {
                     s.acp_label = v.to_string();
                 }
             }
+            Some((crate::constants::SETTING_COLLAB_DISPLAY_NAME, v)) => {
+                let v = v.trim();
+                if !v.is_empty() {
+                    s.collab_display_name = collab::clamp_display_name(v);
+                }
+            }
+            Some((crate::constants::SETTING_COLLAB_RELAY_URL, v)) => {
+                let v = v.trim();
+                if v.len() <= crate::constants::COLLAB_MAX_RELAY_URL_LEN {
+                    s.collab_relay_url = v.to_string();
+                }
+            }
             _ => {}
         }
     }
@@ -202,8 +220,26 @@ fn serialize(s: &Settings) -> String {
             s.acp_label.trim()
         )
     };
+    let collab_name = if s.collab_display_name.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{}={}\n",
+            crate::constants::SETTING_COLLAB_DISPLAY_NAME,
+            s.collab_display_name.trim()
+        )
+    };
+    let collab_relay = if s.collab_relay_url.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{}={}\n",
+            crate::constants::SETTING_COLLAB_RELAY_URL,
+            s.collab_relay_url.trim()
+        )
+    };
     format!(
-        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}",
+        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}{collab_name}{collab_relay}",
         s.sidebar_w.round(),
         s.editor_w.round(),
         s.inspector_w.round(),

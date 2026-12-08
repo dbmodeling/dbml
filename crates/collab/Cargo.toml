@@ -1,0 +1,22 @@
+[package]
+name = "collab"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Transport-agnostic Yjs-compatible CRDT and AES-256-GCM E2EE core for DB Modeling Live Rooms"
+
+[dependencies]
+aes-gcm = { workspace = true }
+base64 = { workspace = true }
+getrandom = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+similar = { workspace = true }
+thiserror = { workspace = true }
+yrs = { workspace = true }
+
+[lints]
+workspace = true

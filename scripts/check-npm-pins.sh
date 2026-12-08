@@ -70,6 +70,7 @@ if [[ $# -gt 0 ]]; then
 else
   files=(
     "$ROOT_DIR/packages/canvas-web/package.json"
+    "$ROOT_DIR/packages/collab-protocol/package.json"
     "$ROOT_DIR/vscode-extension/package.json"
   )
 fi

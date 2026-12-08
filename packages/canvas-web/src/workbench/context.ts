@@ -6,6 +6,7 @@
 import type { ActionController } from './action-controller';
 import type { CanvasController } from './canvas-controller';
 import type { ChromeView } from './chrome-view';
+import type { CollabController } from './collab-controller';
 import type { ConnectDbDialog } from './connect-dialog';
 import type { DiffController } from './diff-controller';
 import type { DocumentController, HistoryStack } from './document-controller';
@@ -39,6 +40,7 @@ export interface WorkbenchContext {
   readonly importSql: ImportSqlDialog;
   readonly guide: GuideController;
   readonly diffs: DiffController;
+  readonly collab: CollabController;
   readonly actions: ActionController;
   readonly input: InputController;
 }

@@ -513,6 +513,9 @@ export const env = {
     async readText(): Promise<string> {
       return mockState.clipboardText;
     },
+    async writeText(text: string): Promise<void> {
+      mockState.clipboardText = text;
+    },
   },
 };
 

@@ -43,6 +43,40 @@ async fn run_server(config: RunConfig) -> anyhow::Result<()> {
     let local_addr = listener.local_addr()?;
     let url = net::browser_url(local_addr, state.token());
 
+    if config.share.share {
+        let base_origin = format!("http://{local_addr}");
+        let (dbml, layout_snap, dbml_path, layout_path) = {
+            let doc = state.doc.read().await;
+            let snap = doc
+                .layout
+                .as_deref()
+                .and_then(|raw| collab::SidecarLayoutSnapshot::from_json_str(raw).ok())
+                .unwrap_or_default();
+            (
+                doc.content.clone(),
+                snap,
+                doc.file_path.clone(),
+                doc.layout_path.clone(),
+            )
+        };
+        if let Ok(room_info) = state.rooms.start_host_room(
+            &base_origin,
+            &dbml,
+            &layout_snap,
+            dbml_path,
+            layout_path,
+            config.share.relay.clone(),
+        ) {
+            println!("  {} {}", "Live Room:".bold(), room_info.room_id.cyan());
+            println!("  {} {}", "Editor:   ".bold(), room_info.editor_url.green());
+            println!(
+                "  {} {}",
+                "Viewer:   ".bold(),
+                room_info.viewer_url.yellow()
+            );
+        }
+    }
+
     print_banner(&state, &url, local_addr, config.exposure.public_demo).await;
 
     // Abre o navegador padrão automaticamente
@@ -54,7 +88,7 @@ async fn run_server(config: RunConfig) -> anyhow::Result<()> {
         });
     }
 
-    let app = server::create_router(
+    let app = server::create_router_with_connect_info(
         state.clone(),
         server::allowed_hosts_with_extra(
             &config.host,
@@ -65,16 +99,19 @@ async fn run_server(config: RunConfig) -> anyhow::Result<()> {
     let shutdown_state = state.clone();
 
     // Encerramento gracioso com Ctrl+C ou SIGTERM (ex.: `docker stop`)
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            shutdown_signal().await;
-            shutdown_state.lifecycle.begin_shutdown();
-            println!(
-                "\n{}",
-                "Shutting down DB Modeling server gracefully...".yellow()
-            );
-        })
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        shutdown_state.lifecycle.begin_shutdown();
+        println!(
+            "\n{}",
+            "Shutting down DB Modeling server gracefully...".yellow()
+        );
+    })
+    .await?;
 
     // Espera sockets e watcher e as gravações pendentes antes de sair.
     state.shutdown(std::time::Duration::from_secs(5)).await;

@@ -99,7 +99,7 @@ impl Diagram {
             "down" => (0., step),
             _ => return,
         };
-        if self.drag.is_none() && self.selected_edge().is_some() {
+        if self.drag.is_none() && !self.layout_locked() && self.selected_edge().is_some() {
             let before = self.edges.clone();
             self.move_edge(d.0, d.1);
             cx.emit(DiagramEvent::EdgesChanged(before));
@@ -140,11 +140,13 @@ impl Diagram {
             self.drag = Some(Drag::Pan { last: e.position });
         } else {
             let at = self.to_world(e.position);
-            if self.on_edge_handle(at) {
-                self.drag = Some(Drag::Edge {
+            // Viewer: a alça não arrasta (`begin_drag` recusa) e o clique segue para a seleção
+            if self.on_edge_handle(at)
+                && self.begin_drag(Drag::Edge {
                     last: at,
                     start: self.edges.clone(),
-                });
+                })
+            {
                 cx.notify();
                 return;
             }
@@ -175,6 +177,19 @@ impl Diagram {
         cx: &mut Context<Self>,
     ) {
         let now = self.to_world(e.position);
+        if self.drag_move(now, e.position) {
+            cx.notify();
+        }
+    }
+
+    /// Aplica o movimento do arrasto em curso (`now` em mundo, `screen` em px da janela).
+    /// Devolve `true` se algo mudou. Defesa em profundidade: arrasto que muta o diagrama é
+    /// descartado sem efeito quando o Viewer está ativo.
+    pub(super) fn drag_move(&mut self, now: (f32, f32), screen: Point<Pixels>) -> bool {
+        if self.layout_locked() && self.drag.as_ref().is_some_and(Drag::mutates) {
+            self.drag = None;
+            return false;
+        }
         match &mut self.drag {
             Some(Drag::Group { name, last }) => {
                 let (dx, dy) = (now.0 - last.0, now.1 - last.1);
@@ -225,17 +240,17 @@ impl Diagram {
             }
             Some(Drag::Marquee { now: n, .. } | Drag::Link { now: n, .. }) => *n = now,
             Some(Drag::Pan { last }) => {
-                self.pan.0 += f32::from(e.position.x - last.x);
-                self.pan.1 += f32::from(e.position.y - last.y);
-                *last = e.position;
+                self.pan.0 += f32::from(screen.x - last.x);
+                self.pan.1 += f32::from(screen.y - last.y);
+                *last = screen;
             }
             Some(Drag::Minimap { grab }) => {
                 let grab = *grab;
-                self.pan_from_minimap(e.position, grab);
+                self.pan_from_minimap(screen, grab);
             }
-            None => return,
+            None => return false,
         }
-        cx.notify();
+        true
     }
 
     pub(super) fn on_right_mouse_down(
@@ -276,6 +291,18 @@ impl Diagram {
     }
 
     pub(super) fn end_drag(&mut self, cx: &mut Context<Self>) {
+        // Viewer: um arrasto mutante que escapou do gate é desfeito sem emitir eventos
+        if self.layout_locked() && self.drag.as_ref().is_some_and(Drag::mutates) {
+            if let Some(old_pos) = self.drag_start_pos.take() {
+                self.pos = old_pos;
+            }
+            if let Some(Drag::Edge { start, .. }) = self.drag.take() {
+                self.edges = start;
+            }
+            self.drag = None;
+            cx.notify();
+            return;
+        }
         if let Some(old_pos) = self.drag_start_pos.take()
             && old_pos != self.pos
         {

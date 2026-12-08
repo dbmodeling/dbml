@@ -951,4 +951,17 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "Clique para ver as notas da versão",
         "Click to see the release notes",
     ),
+    ("Somente leitura (Viewer)", "Read-only (Viewer)"),
+    ("Link de sala inválido", "Invalid room link"),
+    ("Informe a URL do relay", "Enter the relay URL"),
+    ("Sala encerrada pelo Host", "Room closed by Host"),
+    ("Token recusado pela sala", "Room token rejected"),
+    ("Sala cheia", "Room is full"),
+    ("Conexão com a sala perdida", "Lost connection to the room"),
+    ("Falha ao abrir a porta do Host", "Failed to bind Host port"),
+    (
+        "Falha ao registrar sala no relay",
+        "Failed to register room on relay",
+    ),
+    ("Só este PC", "Localhost"),
 ];

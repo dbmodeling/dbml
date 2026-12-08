@@ -192,6 +192,8 @@ export interface SidecarLayout {
   version?: number;
   tables: Record<string, { x: number; y: number }>;
   colors?: Record<string, string>;
+  /** Cor e collapse por grupo (`groups[nome] = { color?, collapsed? }`). */
+  groups?: Record<string, { color?: string; collapsed?: boolean }>;
   edges?: Record<string, EdgeStyle>;
   viewport?: {
     zoom: number;

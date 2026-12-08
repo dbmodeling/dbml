@@ -185,6 +185,7 @@ export class RenderLoop extends WorkbenchPart {
     this.s.els['world'].style.transform = `translate(${this.s.pan.x}px, ${this.s.pan.y}px) scale(${this.s.zoom})`;
     this.s.els['surface'].style.backgroundPosition = `${this.s.pan.x}px ${this.s.pan.y}px`;
     this.ctx.world.renderMinimap();
+    this.ctx.collab.renderOverlay();
   }
 
   renderAll(mask: number = Dirty.All): void {
@@ -224,6 +225,7 @@ export class RenderLoop extends WorkbenchPart {
       this.ctx.sessions.scheduleSessionSave();
     }
     this.ctx.world.renderWorld();
+    this.ctx.collab.renderOverlay();
   }
 
   renderChrome(mask: number = Dirty.Chrome): void {

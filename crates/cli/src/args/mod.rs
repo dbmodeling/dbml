@@ -150,6 +150,22 @@ pub struct ExposureArgs {
     pub max_connections: Option<usize>,
 }
 
+/// Flags for starting a Live Collaborative Room alongside `dbml run`.
+#[derive(clap::Args, Debug, Clone, Default)]
+pub struct ShareArgs {
+    /// Start an E2EE Live Collaborative Room on boot and print invite links
+    #[arg(long)]
+    pub share: bool,
+
+    /// Optional display name for the room host
+    #[arg(long, value_name = "NAME")]
+    pub room_name: Option<String>,
+
+    /// Optional stateless relay base URL (e.g. `https://relay.example.com`)
+    #[arg(long, value_name = "URL")]
+    pub relay: Option<String>,
+}
+
 #[derive(Parser, Debug)]
 #[command(name = "dbml")]
 #[command(about = "DB Modeling CLI - Interactive database schema viewer and editor")]
@@ -180,6 +196,9 @@ pub struct Cli {
 
     #[command(flatten)]
     pub exposure: ExposureArgs,
+
+    #[command(flatten)]
+    pub share: ShareArgs,
 }
 
 #[derive(Subcommand, Debug)]
@@ -208,6 +227,9 @@ pub enum Commands {
 
         #[command(flatten)]
         exposure: ExposureArgs,
+
+        #[command(flatten)]
+        share: ShareArgs,
     },
     /// Alias to start the web server
     Serve {
@@ -233,6 +255,9 @@ pub enum Commands {
 
         #[command(flatten)]
         exposure: ExposureArgs,
+
+        #[command(flatten)]
+        share: ShareArgs,
     },
     /// Export a .dbml file to SQL DDL
     Export {
@@ -340,6 +365,34 @@ pub enum Commands {
         #[arg(long)]
         force: bool,
     },
+    /// Start a stateless, zero-knowledge E2EE WebSocket relay for Live Collaborative Rooms
+    Relay {
+        /// Bind address
+        #[arg(long, default_value = "0.0.0.0")]
+        host: String,
+
+        /// Relay HTTP/WebSocket port
+        #[arg(short, long, default_value_t = crate::constants::DEFAULT_RELAY_PORT)]
+        port: u16,
+
+        /// Optional Bearer secret required on `POST /api/relay/rooms`
+        #[arg(
+            long,
+            env = crate::constants::ENV_RELAY_SECRET,
+            value_name = "SECRET",
+            hide_env_values = true
+        )]
+        secret: Option<String>,
+
+        /// Maximum concurrent active rooms held in memory
+        #[arg(long, default_value_t = crate::constants::DEFAULT_RELAY_MAX_ROOMS)]
+        max_rooms: usize,
+
+        /// Confia no primeiro IP de `X-Forwarded-For` como IP do cliente (limites por IP).
+        /// Ative só atrás de um proxy reverso que sobrescreva esse cabeçalho.
+        #[arg(long, env = crate::constants::ENV_RELAY_TRUST_PROXY)]
+        trust_proxy: bool,
+    },
 }
 
 pub struct RunConfig {
@@ -349,6 +402,7 @@ pub struct RunConfig {
     pub no_open: bool,
     pub no_watch: bool,
     pub exposure: ExposureArgs,
+    pub share: ShareArgs,
 }
 
 /// Tamanho mínimo de um token fixo (`--token`/`DBML_TOKEN`).
@@ -361,7 +415,7 @@ impl Cli {
     ///
     /// Returns an error if no target file or folder was provided and no previous session exists.
     pub fn resolve_config(self) -> anyhow::Result<RunConfig> {
-        let (file, port, host, no_open, no_watch, exposure) = match self.command {
+        let (file, port, host, no_open, no_watch, exposure, share) = match self.command {
             Some(
                 Commands::Run {
                     file,
@@ -370,6 +424,7 @@ impl Cli {
                     no_open,
                     no_watch,
                     exposure,
+                    share,
                 }
                 | Commands::Serve {
                     file,
@@ -378,8 +433,9 @@ impl Cli {
                     no_open,
                     no_watch,
                     exposure,
+                    share,
                 },
-            ) => (file, port, host, no_open, no_watch, exposure),
+            ) => (file, port, host, no_open, no_watch, exposure, share),
             Some(Commands::Export { .. }) => {
                 anyhow::bail!("export command should be handled before starting the web server")
             }
@@ -392,6 +448,9 @@ impl Cli {
             Some(Commands::Import { .. }) => {
                 anyhow::bail!("import command should be handled before starting the web server")
             }
+            Some(Commands::Relay { .. }) => {
+                anyhow::bail!("relay command should be handled before starting the web server")
+            }
             None => (
                 self.file,
                 self.port,
@@ -399,6 +458,7 @@ impl Cli {
                 self.no_open,
                 self.no_watch,
                 self.exposure,
+                self.share,
             ),
         };
 
@@ -438,6 +498,7 @@ impl Cli {
             no_open,
             no_watch,
             exposure,
+            share,
         })
     }
 }

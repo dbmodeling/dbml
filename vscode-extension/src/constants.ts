@@ -65,6 +65,8 @@ export const STATUS_BAR_PRIORITY = {
   VALIDITY: 100,
   COUNTS: 99,
   ZOOM: 98,
+  /** Sala ao vivo (papel + participantes). */
+  COLLAB: 97,
 } as const;
 
 /** Textos da status bar (pt-BR). */
@@ -160,6 +162,8 @@ export const VIEW_ID = {
   CONNECTIONS: 'dbmodeling.connectionsView',
   /** View Properties (fase 2, ticket 13). */
   PROPERTIES: 'dbmodeling.propertiesView',
+  /** Participantes da sala ao vivo (ADR 0013). */
+  PARTICIPANTS: 'dbmodeling.participantsView',
 } as const;
 
 /** Comandos das views nativas. */
@@ -325,6 +329,18 @@ export const NATIVE_FLOW_COMMAND = {
   EXPORT_CODE: 'dbmodeling.exportCode',
 } as const;
 
+/** Comandos da sala ao vivo (palette, status bar e view Participantes). */
+export const COLLAB_COMMAND = {
+  HOST_RELAY: 'dbmodeling.collab.hostRelay',
+  HOST_LAN: 'dbmodeling.collab.hostLan',
+  JOIN: 'dbmodeling.collab.join',
+  COPY_EDITOR_LINK: 'dbmodeling.collab.copyEditorLink',
+  COPY_VIEWER_LINK: 'dbmodeling.collab.copyViewerLink',
+  LEAVE: 'dbmodeling.collab.leave',
+  FOLLOW: 'dbmodeling.collab.follow',
+  SHOW_ACTIONS: 'dbmodeling.collab.showActions',
+} as const;
+
 /** Todos os comandos `dbmodeling.*` contribuídos em `package.json` (fonte única para teste de consistência). */
 export const MANIFEST_COMMAND_IDS: readonly string[] = [
   COMMAND_ID.OPEN_WORKBENCH,
@@ -355,6 +371,7 @@ export const MANIFEST_COMMAND_IDS: readonly string[] = [
   NATIVE_FLOW_COMMAND.EXPORT_IMAGE,
   NATIVE_FLOW_COMMAND.EXPORT_DBML,
   NATIVE_FLOW_COMMAND.EXPORT_CODE,
+  ...Object.values(COLLAB_COMMAND),
 ];
 
 /** `viewType` do editor de diagrama (igual ao `customEditors` do `package.json`). */
@@ -379,7 +396,9 @@ export type DefaultEditorMode = (typeof DEFAULT_EDITOR_MODE)[keyof typeof DEFAUL
 /** Extensão dos arquivos que o diagrama abre. */
 export const DBML_EXTENSION = '.dbml';
 /** Esquemas de URI em que o modo "both" abre o diagrama (fora diffs do git, saídas e afins). */
-export const OPEN_BOTH_URI_SCHEMES: readonly string[] = ['file', 'untitled', 'vscode-vfs'];
+/** Esquema de documentos sem arquivo: não têm sidecar no disco. */
+export const UNTITLED_SCHEME = 'untitled';
+export const OPEN_BOTH_URI_SCHEMES: readonly string[] = ['file', UNTITLED_SCHEME, 'vscode-vfs'];
 /** Meio do nome do arquivo temporário usado na gravação atômica. */
 export const TEMP_FILE_INFIX = '.tmp-';
 
@@ -553,3 +572,149 @@ export const NATIVE_FLOW_MESSAGE = {
 
 /** Arquivo do núcleo Wasm que o esbuild copia para `dist/` (o host o lê via `workspace.fs`). */
 export const HOST_WASM_FILE = 'dbml_wasm_bg.wasm';
+
+// --- Sala colaborativa ao vivo (ADR 0013) ------------------------------------------------------
+
+/** Chaves de configuração da sala (seção `dbmodeling`). */
+export const COLLAB_SETTING = {
+  SECTION: 'dbmodeling',
+  DISPLAY_NAME: 'collabDisplayName',
+  RELAY_URL: 'collabRelayUrl',
+} as const;
+
+/** Context keys (`when`) da sala ao vivo. */
+export const COLLAB_CONTEXT_KEY = {
+  ACTIVE: 'dbmodeling.collabActive',
+  HOST: 'dbmodeling.collabHost',
+} as const;
+
+/** `contextValue` dos itens da view Participantes. */
+export const COLLAB_TREE_CONTEXT = {
+  PEER: 'collabPeer',
+  SELF: 'collabSelf',
+} as const;
+
+export const COLLAB_TIMING = {
+  /** Debounce da gravação do sidecar pelo Host (igual ao flush do Host Rust). */
+  SIDECAR_FLUSH_DEBOUNCE_MS: 400,
+  /** Throttle do cursor/viewport local (igual ao resto da feature). */
+  PRESENCE_THROTTLE_MS: 50,
+  /** Tentativas de aplicar o texto remoto quando o editor recusa a edição (versão mudou). */
+  MAX_TEXT_FLUSH_ATTEMPTS: 5,
+  /** Intervalo mínimo entre avisos de "Somente leitura (Viewer)". */
+  READ_ONLY_WARN_INTERVAL_MS: 3_000,
+  /** Prazo para o `dbml relay` local anunciar a porta. */
+  RELAY_START_TIMEOUT_MS: 10_000,
+  /** Prazo do `DELETE` que encerra a sala no relay (o encerramento local não espera mais que isto). */
+  CLOSE_ROOM_TIMEOUT_MS: 4_000,
+} as const;
+
+/** Quebras de linha: o Y.Text da sala é sempre LF; o documento pode ser CRLF. */
+export const COLLAB_EOL = {
+  LF: '\n',
+  CRLF: '\r\n',
+  CRLF_RE: /\r\n/g,
+} as const;
+
+/** Como a extensão sobe o `dbml relay` da rede local. */
+export const COLLAB_RELAY_CLI = {
+  SUBCOMMAND: 'relay',
+  HOST_FLAG: '--host',
+  PORT_FLAG: '--port',
+  BIND_ALL: '0.0.0.0',
+  /** Porta 0: o SO escolhe uma livre; a CLI anuncia a real no stdout. */
+  EPHEMERAL_PORT: '0',
+  LOOPBACK: '127.0.0.1',
+  /** Linha `... listening on http://<addr>:<porta>` impressa pelo `run_relay_server`. */
+  LISTEN_RE: /listening on http:\/\/\S+:(\d+)/,
+  IPV4_FAMILY: 'IPv4',
+  HTTP_SCHEME: 'http://',
+  /** Teto da saída acumulada do relay filho: só precisa conter a linha com a porta. */
+  MAX_OUTPUT_CHARS: 8 * 1024,
+} as const;
+
+export const COLLAB_HTTP = {
+  METHOD_POST: 'POST',
+  METHOD_DELETE: 'DELETE',
+  CONTENT_TYPE: 'Content-Type',
+  AUTHORIZATION: 'Authorization',
+  BEARER_PREFIX: 'Bearer ',
+  JSON: 'application/json',
+  STATUS_CREATED: 201,
+  STATUS_NO_CONTENT: 204,
+  /** Sala já inexistente no relay: o objetivo do `DELETE` está cumprido. */
+  STATUS_NOT_FOUND: 404,
+} as const;
+
+/** Rótulos de papel exibidos na UI (pt-BR). */
+export const COLLAB_ROLE_LABEL: Record<string, string> = {
+  host: 'Host',
+  editor: 'Editor',
+  viewer: 'Viewer',
+};
+
+/** Ícone da cor do participante na árvore (SVG em data URI). */
+export const COLLAB_PEER_ICON = {
+  svg: (color: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="${color}"/></svg>`,
+  DATA_URI_PREFIX: 'data:image/svg+xml;utf8,',
+  /** Ícone (codicon) da ação Seguir. */
+  FOLLOW: 'eye',
+} as const;
+
+/** Textos da sala ao vivo (pt-BR). */
+export const COLLAB_TEXT = {
+  STATUS_IDLE: '$(broadcast) Ao vivo',
+  STATUS_IDLE_TOOLTIP: 'Sala ao vivo: hospedar ou entrar com link',
+  status: (role: string, count: number) => `$(broadcast) ${role} · ${count}`,
+  statusTooltip: (role: string, count: number) => `Sala ao vivo (${role}) com ${count} participante(s). Clique para ações`,
+  STATUS_RECONNECTING: '$(sync~spin) Reconectando à sala…',
+  ASK_NAME_PROMPT: 'Seu nome na sala ao vivo (visto pelos outros participantes)',
+  ASK_NAME_PLACEHOLDER: 'Ex.: Ana',
+  ASK_RELAY_PROMPT: 'URL do relay E2EE (ex.: wss://relay.exemplo.com)',
+  ASK_LINK_PROMPT: 'Cole o link de convite (Editor ou Viewer)',
+  ASK_LINK_PLACEHOLDER: 'http://host:porta/#room=...&t=...&k=...',
+  INVALID_LINK: 'Link de convite inválido: esperado http(s)://host/#room=...&t=...&k=... (o link precisa trazer a chave k).',
+  NO_DIAGRAM: 'Abra um diagrama .dbml no DB Modeling antes de usar a sala ao vivo.',
+  ALREADY_IN_ROOM: 'Este diagrama já está numa sala ao vivo. Saia antes de hospedar ou entrar em outra.',
+  NOT_IN_ROOM: 'Este diagrama não está numa sala ao vivo.',
+  NOT_HOST: 'Só o Host tem os links de convite.',
+  NO_PEERS: 'Ninguém para seguir ainda.',
+  FOLLOW_PLACEHOLDER: 'Seguir a câmera de quem?',
+  ACTIONS_PLACEHOLDER: 'Sala ao vivo',
+  READ_ONLY: 'Somente leitura (Viewer): suas edições foram desfeitas.',
+  HOST_DISCONNECTED: 'Host desconectado: a sala continua, mas nada é gravado em disco até ele voltar.',
+  HOST_RECONNECTED: 'Host reconectado.',
+  ROOM_CLOSED: 'A sala ao vivo foi encerrada pelo Host.',
+  UNAUTHORIZED: 'Acesso negado à sala ao vivo (link inválido ou expirado).',
+  ROOM_FULL: 'A sala ao vivo está cheia: tente entrar de novo mais tarde.',
+  CONNECTION_LOST: 'Conexão com a sala ao vivo perdida (várias tentativas de reconexão falharam).',
+  CLOSED_OTHER: 'A conexão com a sala ao vivo foi encerrada.',
+  CLOSE_ROOM_FAILED: 'Não foi possível avisar o relay do encerramento; os participantes só saberão quando a conexão cair.',
+  RELAY_LAN_EXITED: 'O relay da rede local terminou; a sala ao vivo foi encerrada.',
+  HOST_EDITOR_CLOSED: 'Você fechou o diagrama de uma sala ao vivo que hospeda; ela continua ativa até você encerrá-la.',
+  LEFT: 'Você saiu da sala ao vivo.',
+  HOSTING: 'Sala ao vivo iniciada. Copie o link de Editor ou de Viewer para convidar.',
+  JOINED: (role: string) => `Você entrou na sala ao vivo como ${role}.`,
+  EDITOR_LINK_COPIED: 'Link de Editor copiado.',
+  VIEWER_LINK_COPIED: 'Link de Viewer copiado.',
+  relayFailed: (detail: string) => `Não foi possível criar a sala no relay: ${detail}`,
+  lanFailed: (detail: string) => `Não foi possível subir o relay da rede local: ${detail}`,
+  LAN_UNAVAILABLE: 'Hospedar na rede local precisa da CLI dbml e não está disponível no VS Code para a Web.',
+  RELAY_EXITED: 'O relay local terminou antes de anunciar a porta.',
+  RELAY_TIMEOUT: 'O relay local não respondeu a tempo.',
+  YOU: '(você)',
+  /** Papel ainda não confirmado pelo `Welcome`. */
+  ROLE_PENDING: 'conectando…',
+  FOLLOWING: 'seguindo',
+  ACTION_HOST_RELAY: '$(cloud-upload) Hospedar via relay',
+  ACTION_HOST_LAN: '$(broadcast) Hospedar na rede local',
+  ACTION_JOIN: '$(link) Entrar com link',
+  ACTION_COPY_EDITOR: '$(copy) Copiar link de Editor',
+  ACTION_COPY_VIEWER: '$(eye) Copiar link de Viewer',
+  ACTION_FOLLOW: '$(eye) Seguir participante',
+  ACTION_LEAVE: '$(debug-disconnect) Sair da sala',
+  ACTION_STOP: '$(debug-stop) Encerrar sala',
+  /** Botão do aviso (sem codicon). */
+  BUTTON_STOP: 'Encerrar sala',
+} as const;

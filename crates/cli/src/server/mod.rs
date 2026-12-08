@@ -8,7 +8,10 @@ mod ws;
 pub use auth::{allowed_hosts, allowed_hosts_with_extra, request_allowed};
 
 use crate::assets::static_handler;
-use crate::constants::{CONTENT_TYPE_JSON, HEALTH_BODY_OK, HEALTH_ROUTE};
+use crate::constants::{
+    CONTENT_TYPE_JSON, HEALTH_BODY_OK, HEALTH_ROUTE, ROUTE_API_ROOM_START, ROUTE_API_ROOM_STATUS,
+    ROUTE_API_ROOM_STOP, ROUTE_WS_ROOM,
+};
 use crate::state::AppState;
 use axum::{
     Router,
@@ -53,9 +56,33 @@ async fn health_handler() -> Response {
         .into_response()
 }
 
+/// Roteador sem `ConnectInfo` (testes com `oneshot`/`axum::serve(listener, app)`): o WebSocket da
+/// sala trata todos os clientes como loopback. O servidor real usa [`create_router_with_connect_info`].
 pub fn create_router(state: AppState, allowed: Vec<String>) -> Router {
+    build_router(state, allowed, false)
+}
+
+/// Roteador para servir com `into_make_service_with_connect_info::<SocketAddr>()`: o limite de
+/// conexões por IP da sala usa o IP real do cliente.
+pub fn create_router_with_connect_info(state: AppState, allowed: Vec<String>) -> Router {
+    build_router(state, allowed, true)
+}
+
+fn build_router(state: AppState, allowed: Vec<String>, use_connect_info: bool) -> Router {
     let protected = Router::new()
         .route("/ws", get(ws::ws_handler))
+        .route(
+            ROUTE_API_ROOM_START,
+            post(crate::room::http::start_room_handler),
+        )
+        .route(
+            ROUTE_API_ROOM_STOP,
+            post(crate::room::http::stop_room_handler),
+        )
+        .route(
+            ROUTE_API_ROOM_STATUS,
+            get(crate::room::http::room_status_handler),
+        )
         .route(
             "/api/introspect",
             post(crate::introspect_api::handler).layer(DefaultBodyLimit::max(MAX_API_BODY_BYTES)),
@@ -69,8 +96,20 @@ pub fn create_router(state: AppState, allowed: Vec<String>) -> Router {
             state.clone(),
             auth::require_token,
         ));
+
+    // Room WebSocket authenticates via first-message `ClientHello` bearer token (not CLI session token).
+    let room_ws_route = if use_connect_info {
+        get(crate::room::ws::room_ws_handler)
+    } else {
+        get(crate::room::ws::room_ws_handler_no_ip)
+    };
+    let room_ws_router = Router::new()
+        .route(ROUTE_WS_ROOM, room_ws_route)
+        .with_state(state.rooms.clone());
+
     let app = Router::new()
         .merge(protected)
+        .merge(room_ws_router)
         .fallback(static_handler)
         .layer(middleware::from_fn_with_state(
             std::sync::Arc::new(allowed),

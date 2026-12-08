@@ -97,7 +97,9 @@ impl Shell {
             )
             .child(
                 div().flex_1().min_h_0().py(px(10.)).child(
+                    // Viewer: digitação recusada pelo próprio editor (seleção e cópia continuam)
                     Editor::new(&doc.editor)
+                        .readonly(self.collab_bridge.is_viewer())
                         .appearance(false)
                         .bordered(false)
                         .text_size(px(12.5))

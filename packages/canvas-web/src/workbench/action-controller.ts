@@ -161,6 +161,9 @@ export class ActionController extends WorkbenchPart {
         this.s.acpPanel.toggle();
         this.ctx.chrome.renderRails();
         return 'done';
+      case 'ToggleCollabPopover':
+        this.ctx.collab.togglePopover();
+        return 'done';
       case 'ToggleLegend': this.s.prefs.legend = !this.s.prefs.legend; return 'persist';
       case 'ToggleMinimap': this.s.prefs.minimap = !this.s.prefs.minimap; return 'persist';
       case 'ZoomInUi': this.ctx.prefsStore.stepUi(1); return 'persist';

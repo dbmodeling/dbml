@@ -577,6 +577,40 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
 .wb .diff-detail { margin-top: 4px; font: 11px var(--mono); color: var(--faint); word-break: break-word; }
 .wb .diff-row.fx-press { transform: none; }
 
+/* Live Collaborative Room (Live Bar, Popover, Cursors & Table Halos) */
+.wb .collab-live-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 22; display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: 12px; }
+.wb .collab-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); flex: none; }
+.wb .collab-role { font-weight: 600; color: var(--text); }
+.wb .collab-count { font: 600 11px var(--mono); color: var(--muted); }
+.wb .collab-warn { font-size: 11px; font-weight: 600; color: var(--warning); padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--warning) 16%, transparent); }
+.wb .collab-avatars { display: flex; align-items: center; gap: 4px; }
+.wb .collab-avatar { width: 22px; height: 22px; border-radius: 999px; color: #fff; font: 700 11px var(--font); display: inline-flex; align-items: center; justify-content: center; border: 2px solid transparent; cursor: pointer; }
+.wb .collab-avatar.following { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.wb .collab-overflow { font: 600 10.5px var(--mono); color: var(--muted); padding: 0 4px; }
+.wb .collab-popover { position: absolute; left: 64px; bottom: 20px; z-index: 30; width: 280px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.wb .collab-pop-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 12.5px; color: var(--text); }
+.wb .collab-section { display: flex; flex-direction: column; gap: 8px; }
+.wb .collab-label { font-size: 11px; color: var(--muted); }
+.wb .collab-input { width: 100%; height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--edge-soft); background: var(--input); color: var(--text); font: 12px var(--font); outline: 0; }
+.wb .collab-mode-row, .wb .collab-join-row, .wb .collab-links { display: flex; gap: 6px; }
+.wb .collab-mode-btn { flex: 1; height: 26px; border-radius: 6px; border: 1px solid var(--edge-soft); font-size: 11.5px; color: var(--muted); }
+.wb .collab-mode-btn.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.wb .collab-btn { height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--edge-soft); background: var(--input); color: var(--text); font-size: 12px; font-weight: 500; cursor: pointer; }
+.wb .collab-btn.primary { background: var(--accent); color: #fff; border-color: transparent; }
+.wb .collab-btn.danger { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+.wb .collab-sep { height: 1px; background: var(--edge-soft); margin: 2px 0; }
+.wb .collab-status-row { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.wb .collab-peer-list { display: flex; flex-direction: column; gap: 4px; max-height: 120px; overflow-y: auto; }
+.wb .collab-peer-row { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.wb .collab-peer-dot { width: 8px; height: 8px; border-radius: 999px; flex: none; }
+.wb .collab-peer-role { margin-left: auto; font: 600 10px var(--mono); color: var(--muted); text-transform: uppercase; }
+.wb .collab-empty { font-size: 11.5px; color: var(--faint); }
+.wb .collab-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 15; overflow: hidden; }
+.wb .collab-halo { position: absolute; border: 2px solid; border-radius: 12px; pointer-events: none; }
+.wb .collab-halo-tag { position: absolute; top: -22px; right: 0; padding: 1px 7px; border-radius: 9px; color: #fff; font: 600 10.5px var(--font); white-space: nowrap; }
+.wb .collab-cursor { position: absolute; left: 0; top: 0; pointer-events: none; transition: transform 45ms linear; display: flex; align-items: flex-start; }
+.wb .collab-cursor-name { margin: 11px 0 0 -2px; padding: 1px 7px; border-radius: 9px; color: #fff; font: 600 10.5px var(--font); white-space: nowrap; }
+
 @media (prefers-reduced-motion: reduce) {
   .wb, .wb *, .wb *::before, .wb *::after { transition: none !important; animation: none !important; }
 }

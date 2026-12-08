@@ -6,6 +6,7 @@ import {
   type DocumentSnapshot,
   type ExportImageFormat,
   type HostToDiagram,
+  type PresenceBody,
 } from '../shared/protocol.js';
 import type { AcpHost } from './acpHost.js';
 import { webAcpHost } from './acpHost.web.js';
@@ -27,12 +28,41 @@ import {
   WEBVIEW_DIAGRAM_BUNDLE,
   WEBVIEW_DIST_DIR,
   WEBVIEW_WASM_BUNDLE,
+  UNTITLED_SCHEME,
 } from './constants.js';
 import { buildDiagramHtml } from './diagramHtml.js';
 import { DiagramEditorStore } from './diagramStore.js';
 import { ExportRequests, type ExportDataReply } from './exportRequests.js';
 import { parseDiagramMessage } from './messages.js';
+import { writeSidecarAtomic } from './sidecarFile.js';
 import { displayPath } from './workspaceFiles.js';
+
+/**
+ * Ganchos da sala ao vivo (ADR 0013) que o editor chama; implementados pelo `CollabManager`.
+ * Sem sala ativa para o documento, todos são no-op.
+ */
+export interface CollabEditorHooks {
+  /** `true` quando o sidecar não deve ir ao disco (sala ativa e este peer não é o Host). */
+  suppressSidecarWrite(documentId: string): boolean;
+  onLocalLayout(documentId: string, layout: Record<string, unknown>, moved: readonly string[]): void;
+  onPresence(documentId: string, presence: PresenceBody): void;
+  onFollowStopped(documentId: string): void;
+  /** Um diagrama do documento ficou pronto (reenviar o estado da sala). */
+  onEditorReady(documentId: string): void;
+  /** O documento tem sala ao vivo ativa. */
+  hasSession(documentId: string): boolean;
+  /** Um diagrama do documento fechou; `remaining` é quantos ainda restam abertos. */
+  onEditorClosed(documentId: string, remaining: number): void;
+}
+
+/** Estado de um editor aberto que a sala ao vivo precisa ler e trocar. */
+interface OpenEditor {
+  documentId: string;
+  sidecarUri: vscode.Uri | undefined;
+  webview: vscode.Webview;
+  getLayout(): unknown;
+  setLayout(layout: unknown): void;
+}
 
 /** Destino das mensagens descartadas e avisos do host (satisfeito por `OutputChannel`). */
 export interface HostLog {
@@ -94,6 +124,48 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
   private readonly webviews = new Map<string, vscode.Webview>();
   private readonly exportRequests = new ExportRequests();
   private readonly edits = new WeakMap<vscode.TextDocument, Promise<void>>();
+  /** Editores abertos (para a sala ao vivo ler/trocar o sidecar em memória e falar com os webviews). */
+  private readonly openEditors = new Map<string, OpenEditor>();
+  private collab: CollabEditorHooks | undefined;
+  /**
+   * Último sidecar em memória de documentos em sala cujo último diagrama fechou: o layout remoto não se
+   * perde (o Host ainda grava por cima dele) e reabrir o diagrama o recupera (quem entra nunca grava disco).
+   */
+  private readonly orphanLayouts = new Map<string, unknown>();
+
+  /** Liga a sala ao vivo aos editores (chamado uma vez na ativação). */
+  public setCollabHooks(hooks: CollabEditorHooks): void {
+    this.collab = hooks;
+  }
+
+  private editorsOf(documentId: string): OpenEditor[] {
+    return [...this.openEditors.values()].filter((e) => e.documentId === documentId);
+  }
+
+  /** Manda `message` a todos os diagramas abertos de um documento. */
+  public postToDocument(documentId: string, message: HostToDiagram): void {
+    for (const editor of this.editorsOf(documentId)) void editor.webview.postMessage(message);
+  }
+
+  /** Sidecar em memória do documento (o do primeiro editor aberto), ou `null`. */
+  public readLayout(documentId: string): unknown {
+    return this.editorsOf(documentId)[0]?.getLayout() ?? this.orphanLayouts.get(documentId) ?? null;
+  }
+
+  /** Troca o sidecar em memória de todos os editores do documento (sem gravar no disco). */
+  public setLayout(documentId: string, layout: Record<string, unknown>): void {
+    const editors = this.editorsOf(documentId);
+    for (const editor of editors) editor.setLayout(layout);
+    if (editors.length === 0) this.orphanLayouts.set(documentId, layout);
+  }
+
+  /** Grava o sidecar do documento no disco (escrita atômica, chaves ordenadas). */
+  public async persistLayout(documentId: string, layout: Record<string, unknown>): Promise<void> {
+    // Sem diagrama aberto o sidecar continua gravável: o caminho vem do próprio documento.
+    const docUri = vscode.Uri.parse(documentId);
+    const uri = this.editorsOf(documentId).find((e) => e.sidecarUri)?.sidecarUri ?? (docUri.scheme === UNTITLED_SCHEME ? undefined : this.getSidecarUri(docUri));
+    if (uri) await writeSidecarAtomic(uri, layout);
+  }
 
   /** Envia uma mensagem ao diagrama de um editor aberto; `false` se o editor já fechou. */
   public async postToEditor(editorId: string, message: HostToDiagram): Promise<boolean> {
@@ -134,7 +206,7 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     webview.html = this.getHtmlForWebview(webview);
 
     const sidecarUri = this.getSidecarUri(document.uri);
-    const canSidecar = document.uri.scheme !== 'untitled';
+    const canSidecar = document.uri.scheme !== UNTITLED_SCHEME;
     let layoutData: unknown = null;
     if (canSidecar) {
       try {
@@ -147,6 +219,11 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
 
     const title = () => document.uri.path.split('/').pop() || 'schema.dbml';
     const documentId = document.uri.toString();
+    // Diagrama reaberto durante uma sala: volta o layout em memória (o do disco pode estar defasado).
+    if (this.orphanLayouts.has(documentId)) {
+      if (this.collab?.hasSession(documentId)) layoutData = this.orphanLayouts.get(documentId);
+      this.orphanLayouts.delete(documentId);
+    }
     const snapshot = (layout?: unknown): DocumentSnapshot => ({
       documentId,
       version: document.version,
@@ -177,7 +254,18 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
       void webview.postMessage({ type: DIAGRAM_EVENT.EXTERNAL_CHANGE, ...snap });
     };
 
+    this.openEditors.set(editorId, {
+      documentId,
+      sidecarUri: canSidecar ? sidecarUri : undefined,
+      webview,
+      getLayout: () => layoutData,
+      setLayout: (layout) => {
+        layoutData = layout;
+      },
+    });
+
     let changeTimer: ReturnType<typeof setTimeout> | null = null;
+    // Texto vindo da sala ao vivo também passa por aqui: o diagrama precisa vê-lo (o eco é tratado no `TextBinding`).
     const changeSub = vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document.uri.toString() !== documentId) return;
       if (changeTimer) clearTimeout(changeTimer);
@@ -223,33 +311,29 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
             break;
           }
           case DIAGRAM_COMMAND.SAVE_LAYOUT: {
-            if (!canSidecar) {
+            // Sala ao vivo: as tabelas movidas vão para a sala; só o Host grava o sidecar no disco.
+            this.collab?.onLocalLayout(documentId, message.layout, message.moved ?? []);
+            if (!canSidecar || this.collab?.suppressSidecarWrite(documentId)) {
               layoutData = message.layout;
               break;
             }
-            const temp = sidecarUri.with({ path: `${sidecarUri.path}.tmp-${Date.now()}-${Math.random().toString(36).slice(2)}` });
             try {
-              const json = JSON.stringify(
-                message.layout,
-                (_key, value) =>
-                  value && typeof value === 'object' && !Array.isArray(value)
-                    ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]))
-                    : value,
-                2
-              );
-              await vscode.workspace.fs.writeFile(temp, new TextEncoder().encode(json));
-              await vscode.workspace.fs.rename(temp, sidecarUri, { overwrite: true });
+              await writeSidecarAtomic(sidecarUri, message.layout);
               layoutData = message.layout;
             } catch (err) {
-              try {
-                await vscode.workspace.fs.delete(temp);
-              } catch {
-                // temporary file may not exist
-              }
               const cause = err instanceof Error ? err.message : String(err);
               warnOnce('sidecar', `Could not save the layout of ${title()} (${cause}). Table positions will not be kept.`);
               throw err;
             }
+            break;
+          }
+          case DIAGRAM_COMMAND.PRESENCE: {
+            const { cursor, selected, dragging, viewport } = message;
+            this.collab?.onPresence(documentId, { cursor, selected, dragging, viewport });
+            break;
+          }
+          case DIAGRAM_COMMAND.FOLLOW_STOPPED: {
+            this.collab?.onFollowStopped(documentId);
             break;
           }
           case DIAGRAM_COMMAND.DIAGNOSTICS: {
@@ -310,6 +394,7 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
           }
           case DIAGRAM_COMMAND.READY: {
             await sendUpdate(true);
+            this.collab?.onEditorReady(documentId);
             break;
           }
         }
@@ -356,6 +441,10 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     webviewPanel.onDidDispose(() => {
       viewStateSub.dispose();
       this.webviews.delete(editorId);
+      this.openEditors.delete(editorId);
+      const remaining = this.editorsOf(documentId).length;
+      if (remaining === 0 && this.collab?.hasSession(documentId)) this.orphanLayouts.set(documentId, layoutData);
+      this.collab?.onEditorClosed(documentId, remaining);
       this.store.unregister(editorId);
       if (changeTimer) clearTimeout(changeTimer);
       changeSub.dispose();

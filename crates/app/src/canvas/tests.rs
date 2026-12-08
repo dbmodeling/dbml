@@ -162,6 +162,107 @@ fn headless_motion_preserves_targets_and_direct_manipulation() {
         });
 }
 
+/// Viewer da sala ao vivo: nenhum arrasto mutante (cartões, ligação, grupo, enum, alça) começa
+/// nem altera posições; pan, seleção por retângulo e zoom continuam funcionando.
+#[cfg(target_os = "linux")]
+#[::core::prelude::v1::test]
+fn viewer_cannot_move_or_link_but_can_pan_and_zoom() {
+    use super::Drag;
+    gpui_kit::platform::headless()
+        .with_assets(crate::AppAssets)
+        .run(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(motion::disabled());
+            let diagram = cx.new(|cx| {
+                Diagram::new(
+                    dbml_analysis::analyze("Table a {\n id int\n}\nTable b {\n id int\n}"),
+                    cx,
+                )
+            });
+            diagram.update(cx, |d, cx| {
+                let origin = point(px(0.), px(0.));
+                d.pos.insert("a".into(), (0., 0.));
+                d.selected = Some("a".into());
+
+                // sem sala (ou Editor): arrastar o cartão move a tabela
+                assert!(!d.layout_locked());
+                assert!(d.begin_drag(Drag::Cards { last: (0., 0.) }));
+                assert!(d.drag_move((10., 5.), origin));
+                assert_eq!(d.pos["a"], (10., 5.));
+                d.drag = None;
+
+                // Viewer: nenhum arrasto que muta o diagrama começa
+                d.set_collab_state(true, true, false, Vec::new(), cx);
+                assert!(d.layout_locked());
+                let before = d.pos.clone();
+                let edges = d.edges.clone();
+                for drag in [
+                    Drag::Cards { last: (0., 0.) },
+                    Drag::Link {
+                        from: ("a".into(), "id".into()),
+                        now: (0., 0.),
+                    },
+                    Drag::Group {
+                        name: "g".into(),
+                        last: (0., 0.),
+                    },
+                    Drag::Enum {
+                        name: "e".into(),
+                        last: (0., 0.),
+                    },
+                    Drag::Edge {
+                        last: (0., 0.),
+                        start: edges.clone(),
+                    },
+                ] {
+                    assert!(!d.begin_drag(drag));
+                    assert!(d.drag.is_none());
+                }
+
+                // defesa em profundidade: arrasto mutante forçado não move e é descartado
+                d.drag = Some(Drag::Cards { last: (0., 0.) });
+                assert!(!d.drag_move((50., 50.), origin));
+                assert_eq!(d.pos, before);
+                assert!(d.drag.is_none());
+
+                // ... e se algo moveu, soltar devolve as posições de antes do arrasto
+                d.drag_start_pos = Some(before.clone());
+                d.drag = Some(Drag::Cards { last: (0., 0.) });
+                d.pos.get_mut("a").unwrap().0 += 99.;
+                d.end_drag(cx);
+                assert_eq!(d.pos, before);
+                assert_eq!(d.edges, edges);
+                assert!(d.drag.is_none());
+
+                // pan continua livre
+                let pan0 = d.pan;
+                assert!(d.begin_drag(Drag::Pan { last: origin }));
+                assert!(d.drag_move((0., 0.), point(px(30.), px(-12.))));
+                assert_eq!(d.pan, (pan0.0 + 30., pan0.1 - 12.));
+                d.drag = None;
+
+                // seleção por retângulo continua livre
+                assert!(d.begin_drag(Drag::Marquee {
+                    start: (0., 0.),
+                    now: (0., 0.),
+                }));
+                d.drag = None;
+
+                // zoom continua livre
+                let z0 = d.viewport().0;
+                d.zoom_by(1.25);
+                assert!((d.viewport().0 - z0 * 1.25).abs() < 0.0001);
+                assert_eq!(d.pos, before);
+
+                // sair da sala devolve a edição
+                d.set_collab_state(false, false, false, Vec::new(), cx);
+                assert!(!d.layout_locked());
+                assert!(d.begin_drag(Drag::Cards { last: (0., 0.) }));
+            });
+            cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+        });
+}
+
 #[::core::prelude::v1::test]
 fn sample_layout_respects_groups_and_does_not_overlap() {
     let s = dbml_analysis::analyze(include_str!("../../assets/sample.dbml"));
@@ -240,7 +341,7 @@ fn imported_schema_with_enums_has_no_overlapping_cards() {
 /// Ações e divisores da ilha de ferramentas.
 #[::core::prelude::v1::test]
 fn tool_island_order_and_separators() {
-    let want: [(&str, &dyn Action, bool); 9] = [
+    let want: [(&str, &dyn Action, bool); 10] = [
         ("tool-select", &ToolSelect, false),
         ("tool-hand", &ToolHand, false),
         ("tool-table", &NewTable, true),
@@ -250,6 +351,11 @@ fn tool_island_order_and_separators() {
         ("tool-focus", &ToggleFocusMode, false),
         (ID_TOOL_DIFF, &ToggleDiffMode, false),
         ("tool-editor", &ToggleEditor, false),
+        (
+            crate::constants::ID_TOOL_COLLAB,
+            &crate::actions::ToggleCollabPopover,
+            true,
+        ),
     ];
     let got = tool_items();
     assert_eq!(got.len(), want.len());

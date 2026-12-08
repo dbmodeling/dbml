@@ -1,3 +1,4 @@
+import type { LocalRelay } from './collab/manager.js';
 import type { GitHeadResult } from './gitBase.js';
 import type { IntrospectRequest, IntrospectResult, TestConnectionResult } from './introspect.js';
 
@@ -14,4 +15,6 @@ export interface CliHost {
   introspect(cliPath: string, req: IntrospectRequest): Promise<IntrospectResult>;
   /** Modo Comparar: conteúdo do arquivo local no `HEAD` do git (somente leitura). */
   readGitHead(fsPath: string): Promise<GitHeadResult>;
+  /** Sala ao vivo na rede local: sobe `dbml relay` (ausente no host web). */
+  launchLocalRelay?(cliPath: string): Promise<LocalRelay>;
 }

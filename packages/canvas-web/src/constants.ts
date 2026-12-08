@@ -2,6 +2,8 @@
  * Constantes compartilhadas do canvas-web (sem strings/números mágicos em TS ou HTML).
  */
 
+import { COLLAB_LIMITS as COLLAB_PROTOCOL_LIMITS } from '../../collab-protocol/src/index';
+
 import type { ConnectionUrlErrorCode, TlsMode } from './types';
 
 export const APP_ROOT_ID = 'app';
@@ -142,6 +144,8 @@ export const TRANSPORT_COMMAND = {
 export const TRANSPORT_HTTP = {
   WS_SCHEME: 'ws://',
   WS_PATH: '/ws',
+  /** Falhas seguidas antes da primeira conexão que fazem o cliente desistir do `/ws` (sem erro visível). */
+  MAX_INITIAL_CONNECT_FAILURES: 3,
   INTROSPECT_TEST_URL: '/api/introspect/test',
   INTROSPECT_URL: '/api/introspect',
   METHOD_POST: 'POST',
@@ -375,3 +379,99 @@ export const JUNCTION_ACTION = {
   CONFIRM: 'confirm-junction',
   CANCEL: 'cancel-junction',
 } as const;
+
+// ---- Live Collaborative Room (`live-collab-room`) ----
+// O protocolo (tags, limites, chaves do Y.Doc, paleta) mora no pacote neutro `packages/collab-protocol`.
+
+export {
+  COLLAB_CRYPTO,
+  COLLAB_DOC_KEYS,
+  COLLAB_FRAME,
+  COLLAB_HASH_PARAM,
+  COLLAB_ORIGIN,
+  COLLAB_PEER_COLORS,
+  COLLAB_PROTOCOL_VERSION,
+  COLLAB_ROUTES,
+} from '../../collab-protocol/src/index';
+
+/** Limites do protocolo + os da UI do workbench web. */
+export const COLLAB_LIMITS = {
+  ...COLLAB_PROTOCOL_LIMITS,
+  MAX_VISIBLE_AVATARS: 4,
+  CURSOR_LERP_FACTOR: 0.3,
+} as const;
+
+export const COLLAB_STORAGE_KEY = {
+  DISPLAY_NAME: 'dbmodeling.collab.displayName',
+  RELAY_URL: 'dbmodeling.collab.relayUrl',
+} as const;
+
+export const ID_TOOL_COLLAB = 'tool-collab';
+export const ID_COLLAB_POPOVER = 'collab-popover';
+export const ID_COLLAB_BAR = 'collab-live-bar';
+export const ID_COLLAB_OVERLAY = 'collab-presence-overlay';
+
+/** Papéis na sala (valores do protocolo). */
+export const COLLAB_ROLE = {
+  HOST: 'host',
+  EDITOR: 'editor',
+  VIEWER: 'viewer',
+} as const;
+
+/** Modos de hospedagem do popover. */
+export const COLLAB_HOST_MODE = {
+  LOCAL: 'local',
+  RELAY: 'relay',
+} as const;
+
+/** Rótulos da UI da sala (chaves do catálogo i18n, em pt-BR). */
+export const COLLAB_LABEL = {
+  HOST: 'Host',
+  LIVE: 'Ao vivo',
+  VIEW_ONLY: 'Somente leitura',
+  MODE_LOCAL: 'Rede local',
+  MODE_RELAY: 'Relay E2EE',
+} as const;
+
+/** Mensagens da sala (chaves do catálogo i18n, em pt-BR). */
+export const COLLAB_MSG = {
+  VIEWER_READ_ONLY: 'Somente leitura (Viewer)',
+  TEXT_UNDO_IN_ROOM: 'Em sala ao vivo, desfazer não reescreve o texto: edite no editor.',
+  INVITE_INVALID: 'Link de convite inválido: faltam sala, token ou a chave (k)',
+  ROOM_FULL: 'A sala ao vivo está cheia',
+  ROOM_CLOSED: 'A sala ao vivo foi encerrada pelo Host',
+  ROOM_UNAUTHORIZED: 'Acesso negado à sala ao vivo (link inválido ou expirado)',
+  CONNECTION_LOST: 'Conexão com a sala ao vivo perdida',
+} as const;
+
+/** Dimensões e limites da apresentação da sala no canvas (px de tela, salvo indicação). */
+export const COLLAB_UI = {
+  /** Altura (unidades do mundo) de uma tabela sem esquema conhecido, para o halo. */
+  FALLBACK_CARD_H: 120,
+  /** Folga do halo em volta do cartão (cada lado). */
+  HALO_PAD: 3,
+  /** Máximo de caracteres do nome exibido no halo e no cursor. */
+  NAME_MAX_CHARS: 18,
+  /** Intervalo mínimo entre avisos de "somente leitura" (ms). */
+  READ_ONLY_TOAST_INTERVAL_MS: 3000,
+} as const;
+
+/** Cabeçalhos/valores HTTP usados pela API de sala do servidor local. */
+export const COLLAB_HTTP = {
+  AUTHORIZATION: 'Authorization',
+  BEARER_PREFIX: 'Bearer ',
+  CONTENT_TYPE: 'Content-Type',
+  JSON: 'application/json',
+  METHOD_POST: 'POST',
+  /** Global injetada pelo servidor com o token de sessão do documento. */
+  TOKEN_GLOBAL: '__DBML_TOKEN__',
+} as const;
+
+/** Modo "só sala": o shell servido pelo `dbml relay` não tem sessão de documento (`/ws` clássico). */
+export const COLLAB_SHELL_MODE = {
+  META_NAME: 'dbml-mode',
+  META_RELAY: 'relay',
+  /** Trecho do hash que identifica um link de convite. */
+  ROOM_HASH_MARKER: 'room=',
+} as const;
+

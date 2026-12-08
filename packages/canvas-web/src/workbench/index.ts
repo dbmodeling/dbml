@@ -16,6 +16,7 @@ import { WORKBENCH_CSS } from '../workbench-css';
 import { ActionController } from './action-controller';
 import { CanvasController } from './canvas-controller';
 import { ChromeView } from './chrome-view';
+import { CollabController } from './collab-controller';
 import { ConnectDbDialog } from './connect-dialog';
 import type { WorkbenchContext } from './context';
 import { DiffController } from './diff-controller';
@@ -53,6 +54,7 @@ export class WorkbenchParts implements WorkbenchContext {
   readonly importSql: ImportSqlDialog = new ImportSqlDialog(this);
   readonly guide: GuideController = new GuideController(this);
   readonly diffs: DiffController = new DiffController(this);
+  readonly collab: CollabController = new CollabController(this);
   readonly actions: ActionController = new ActionController(this);
   readonly input: InputController = new InputController(this);
 
@@ -87,6 +89,7 @@ export class Workbench {
       this.s.acpPanel.mount(this.s.els[ACP_PANEL_ID]);
     }
     this.subscribe(transport);
+    this.ctx.collab.tryAutoJoinFromLocationHash();
   }
 
   private get s(): WorkbenchState {
@@ -103,6 +106,9 @@ export class Workbench {
     transport.onFileChangedExternally?.((src, documentId) => {
       if (this.s.destroyed) return;
       if (documentId && documentId !== this.s.documentId) return;
+      // Em sala ao vivo o CRDT é a fonte: a edição externa já chega pela sala (via actor do Host) e
+      // aplicar o texto do disco aqui sobrescreveria edições locais ainda não publicadas.
+      if (this.ctx.collab.isActive()) return;
       this.ctx.doc.setDocument(src, undefined, { saved: true, documentId });
     });
     transport.onConnectionChange?.((state) => {
@@ -207,6 +213,7 @@ export class Workbench {
     this.s.tour?.destroy();
     this.s.tour = null;
     this.s.abort.abort();
+    this.ctx.collab.destroy();
     this.s.resizeObserver?.disconnect();
     this.s.resizeObserver = null;
     this.ctx.render.stopTween();

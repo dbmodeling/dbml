@@ -1,9 +1,31 @@
 //! Edição: patches textuais do DBML, undo/redo, edição inline e ações sobre tabelas/colunas.
 
+use super::edit_lock::{EditLock, gate_patch};
 use super::editing_ops::patched;
 use super::*;
 
 impl Shell {
+    // ---- trava de edição (gate único) ----
+
+    /// Estado da trava de edição na aba ativa: modo Comparar ou papel Viewer na sala ao vivo.
+    pub(super) fn edit_lock(&self, cx: &App) -> EditLock {
+        EditLock::from_state(self.diff_active(cx), self.collab_bridge.is_viewer())
+    }
+
+    /// Consulta a trava antes de uma mutação da UI; avisa o Viewer com um toast curto.
+    pub(super) fn announce_lock(&self, window: &mut Window, cx: &mut App) -> EditLock {
+        let lock = self.edit_lock(cx);
+        if let Some(msg) = lock.notice() {
+            window.push_notification(crate::i18n::t(msg), cx);
+        }
+        lock
+    }
+
+    /// `true` quando a mutação deve ser recusada (já avisando o Viewer).
+    pub(super) fn refuse_mutation(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.announce_lock(window, cx).is_locked()
+    }
+
     // ---- ações: editor ----
 
     pub(super) fn format_document(
@@ -12,6 +34,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         let Some(doc) = self.doc() else { return };
         let text = doc.editor.read(cx).value().to_string();
         let formatted = dbml_edit::format(&text);
@@ -90,6 +115,9 @@ impl Shell {
     }
 
     pub(super) fn move_line(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         let Some(doc) = self.doc() else { return };
         doc.editor.update(cx, |e, cx| {
             let text = e.value().to_string();
@@ -154,15 +182,13 @@ impl Shell {
         cx: &mut Context<Self>,
         f: impl FnOnce(&str) -> Option<String>,
     ) {
-        // modo Comparar é somente leitura: nenhuma ação da UI edita o DBML
-        if self.diff_active(cx) {
-            return;
-        }
+        // gate único: modo Comparar e Viewer são somente leitura (nenhuma ação da UI edita o DBML)
+        let lock = self.announce_lock(window, cx);
         let Some(doc) = self.docs.get_mut(self.active) else {
             return;
         };
         let text = doc.editor.read(cx).value().to_string();
-        let Some(new) = f(&text).filter(|n| *n != text) else {
+        let Some(new) = gate_patch(lock, &text, f) else {
             return;
         };
         let before = Self::snapshot_of(doc, cx);
@@ -230,7 +256,8 @@ impl Shell {
     }
 
     pub(super) fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
-        if self.diff_active(cx) {
+        // undo/redo também mutam o documento: Viewer e modo Comparar recusam
+        if self.refuse_mutation(window, cx) {
             return;
         }
         let Some(doc) = self.docs.get_mut(self.active) else {
@@ -244,7 +271,8 @@ impl Shell {
     }
 
     pub(super) fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
-        if self.diff_active(cx) {
+        // undo/redo também mutam o documento: Viewer e modo Comparar recusam
+        if self.refuse_mutation(window, cx) {
             return;
         }
         let Some(doc) = self.docs.get_mut(self.active) else {
@@ -264,6 +292,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // edição inline (renomear, nota, coluna) não abre para quem não pode mutar
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         let state = cx.new(|cx| InputState::new(window, cx).default_value(initial));
         let handle = state.read(cx).focus_handle(cx);
         window.focus(&handle, cx);

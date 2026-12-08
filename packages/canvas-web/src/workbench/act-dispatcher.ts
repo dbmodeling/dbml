@@ -128,6 +128,7 @@ export class ActDispatcher extends WorkbenchPart {
     this.s.selectedEnum = name;
     const p = this.s.positions[`enum:${name}`];
     if (p) {
+      this.ctx.collab.stopFollowing();
       const r = this.s.els['surface'].getBoundingClientRect();
       this.s.pan = { x: r.width / 2 - (p.x + CARD_W / 2) * this.s.zoom, y: r.height / 2 - (p.y + 60) * this.s.zoom };
     }

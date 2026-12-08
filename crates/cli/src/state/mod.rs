@@ -74,6 +74,8 @@ pub struct AppState {
     pub tx: broadcast::Sender<Arc<str>>,
     /// Tasks em segundo plano (sockets, watcher) e sinal de encerramento.
     pub lifecycle: Arc<crate::lifecycle::Lifecycle>,
+    /// Registry of active Live Collaborative Rooms.
+    pub rooms: crate::room::RoomHub,
 }
 
 impl AppState {
@@ -150,6 +152,7 @@ impl AppState {
             })),
             tx,
             lifecycle: Arc::default(),
+            rooms: crate::room::RoomHub::default(),
         })
     }
 
@@ -327,6 +330,16 @@ impl AppState {
         }
         if !is_file(&canonical).await {
             anyhow::bail!("File not found: {}", canonical.display());
+        }
+        // A sala do Host é presa ao arquivo em que começou: trocar de arquivo a encerra, senão o
+        // actor continuaria gravando no arquivo antigo enquanto o shell edita outro.
+        if let Some(room) = self.rooms.active_host_handle()
+            && room.dbml_path.as_deref() != Some(canonical.as_path())
+        {
+            self.rooms.stop_room(
+                &room.room_id,
+                crate::constants::ROOM_CLOSED_FILE_SWITCH_REASON,
+            );
         }
         let doc = self.write_doc().await;
         let this = self.clone();

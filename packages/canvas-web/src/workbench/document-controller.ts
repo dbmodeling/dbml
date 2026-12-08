@@ -236,6 +236,7 @@ export class DocumentController extends WorkbenchPart {
 
   applyPatch(patch: TextPatch): void {
     if (!patch.new_text && patch.byte_start === patch.byte_end) return;
+    if (this.ctx.collab.blockViewerEdit()) return;
     const previous = this.s.source;
     this.s.source = patch.updated_source ?? this.s.source;
     this.sendPatch(patch, previous);
@@ -246,6 +247,11 @@ export class DocumentController extends WorkbenchPart {
   sendPatch(patch: TextPatch, previous: string): void {
     const updated = patch.updated_source ?? this.s.source;
     const documentId = this.s.documentId;
+    if (this.ctx.collab.isActive()) {
+      this.ctx.collab.notifyLocalSourceChange(updated);
+      this.s.hostSource = updated;
+      return;
+    }
     this.s.patchQueue = this.s.patchQueue.then(async () => {
       if (this.s.patchError) return;
       try {
@@ -302,7 +308,7 @@ export class DocumentController extends WorkbenchPart {
   }
 
   dispatch(cmd: Command): TextPatch | null {
-    if (!this.s.wasm || this.s.engineFailed) return null;
+    if (!this.s.wasm || this.s.engineFailed || this.ctx.collab.blockViewerEdit()) return null;
     try {
       const before = this.ctx.history.captureSnapshot();
       const patch: TextPatch = this.s.wasm.apply_command(this.s.source, cmd);
@@ -409,6 +415,7 @@ export class DocumentController extends WorkbenchPart {
       edges: Object.fromEntries(Object.entries(this.s.edges).sort(([a], [b]) => a.localeCompare(b))),
       viewport: { zoom: this.s.zoom, pan_x: this.s.pan.x, pan_y: this.s.pan.y },
     };
+    this.ctx.collab.notifyLocalLayoutStyle(layout);
     await this.s.transport.saveLayout(layout, this.s.documentId);
   }
 
@@ -478,8 +485,18 @@ export class HistoryStack extends WorkbenchPart {
     this.s.redoStack = [];
   }
 
+  /**
+   * Restaura um snapshot do histórico. Em sala ao vivo o texto NUNCA é restaurado: o snapshot guarda o
+   * documento inteiro e reaplicá-lo apagaria as edições dos peers (decisão: desfazer de texto fica
+   * desabilitado na sala, com aviso; posições, arestas e seleção continuam desfazíveis e as posições
+   * restauradas são publicadas na sala).
+   */
   private restoreSnapshot(snap: Snapshot): void {
-    const sourceChanged = snap.source !== this.s.source;
+    const inRoom = this.ctx.collab.isActive();
+    const sourceChanged = !inRoom && snap.source !== this.s.source;
+    if (inRoom && snap.source !== this.s.source && this.positionsEqual(snap.positions, this.s.positions)) {
+      this.ctx.collab.warnTextUndoInRoom();
+    }
     const from = this.clonePositions();
     this.s.positions = this.clonePositions(snap.positions);
     this.s.edges = structuredClone(snap.edges);
@@ -495,6 +512,12 @@ export class HistoryStack extends WorkbenchPart {
     }
     this.ctx.doc.reanalyze();
     this.ctx.doc.queueSaveLayout();
+    if (inRoom) {
+      for (const [name, pos] of Object.entries(this.s.positions)) {
+        const before = from[name];
+        if (!before || before.x !== pos.x || before.y !== pos.y) this.ctx.collab.notifyLocalTablePos(name, pos.x, pos.y);
+      }
+    }
     // desfazer/refazer um movimento: os cartões deslizam de volta
     const to = this.s.positions;
     this.s.positions = from;
@@ -502,6 +525,7 @@ export class HistoryStack extends WorkbenchPart {
   }
 
   undo(): void {
+    if (this.ctx.collab.blockViewerEdit()) return;
     const prev = this.s.undoStack.pop();
     if (!prev) return;
     if (this.s.redoStack.length >= 100) this.s.redoStack.shift();
@@ -510,6 +534,7 @@ export class HistoryStack extends WorkbenchPart {
   }
 
   redo(): void {
+    if (this.ctx.collab.blockViewerEdit()) return;
     const next = this.s.redoStack.pop();
     if (!next) return;
     if (this.s.undoStack.length >= 100) this.s.undoStack.shift();
