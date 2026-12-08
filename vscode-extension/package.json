@@ -24,6 +24,24 @@
     "Visualization",
     "Other"
   ],
+  "keywords": [
+    "dbml",
+    "erd",
+    "er diagram",
+    "database",
+    "schema",
+    "diagram",
+    "sql",
+    "data modeling",
+    "postgresql",
+    "mysql"
+  ],
+  "galleryBanner": {
+    "color": "#1F1F1F",
+    "theme": "dark"
+  },
+  "preview": true,
+  "pricing": "Free",
   "main": "./dist/extension.cjs",
   "browser": "./dist/extension.web.js",
   "activationEvents": [],
