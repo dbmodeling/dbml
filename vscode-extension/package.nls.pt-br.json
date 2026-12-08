@@ -1,6 +1,6 @@
 {
-  "dbmodeling.openTextBeside.title": "Abrir DBML ao lado",
-  "dbmodeling.setZoom.title": "Definir zoom do diagrama...",
+  "command.openTextBeside.title": "Abrir DBML ao lado",
+  "command.setZoom.title": "Definir zoom do diagrama...",
   "view.schema.name": "Esquema",
   "view.relationships.name": "Relações",
   "view.files.name": "Arquivos",

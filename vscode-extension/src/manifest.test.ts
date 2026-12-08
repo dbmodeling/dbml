@@ -40,7 +40,7 @@ describe('manifesto da extensão', () => {
       expect(nls[key]).toBeTruthy();
       expect(nlsPt[key]).toBeTruthy();
     }
-    expect(nlsPt['dbmodeling.openTextBeside.title']).toBe('Abrir DBML ao lado');
+    expect(nlsPt['command.openTextBeside.title']).toBe('Abrir DBML ao lado');
   });
 
   it('tem metadados de repositório e o empacotamento não suprime o aviso do vsce', () => {

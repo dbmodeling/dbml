@@ -21,26 +21,28 @@ Fontes da verdade:
 | 05 | Ponte de tema `--dbm-*` ↔ `--vscode-*`, alto contraste, plumbing de codicons | ✅ | `bb38ced` |
 | 06 | Seleção, arrastar, teclado, barra compacta, edições por patch | ✅ | `8052d2b` |
 | 07 | Views Schema / Relationships / Files + sincronia de seleção | ✅ | `06bc049` |
-| 08 | Comandos, `editor/title`, keybindings, QuickPick "Ir para tabela" | ⏳ pronto para começar | — |
+| 08 | Comandos, `editor/title`, keybindings, QuickPick "Ir para tabela" | ✅ | `fa259d5` |
 | 09 | DBML ao lado, Problems, itens da status bar, zoom por QuickPick | ✅ | `4bc9083` |
-| 10 | Inspector fase 1 dentro do webview | ⏳ pronto para começar | — |
+| 10 | Inspector fase 1 dentro do webview | ✅ | `767dc48` |
 | 11 | Importar SQL, conectar ao banco (SecretStorage), exportar | ✅ | `aef419b` |
-| 12 | Remover o componente antigo (LEGACY, `canvas-web.js`, `VsCodeTransport`...) | ⏳ depende de 08 e 10 | — |
-| 13 | Properties na Secondary Sidebar (fase 2) | ⏳ depende de 10 e 12 | — |
-| — | Code review acumulado (`revisor`) + `openspec validate --strict` | ⏳ no fim | — |
+| 12 | Remover o componente antigo (LEGACY, `canvas-web.js`, `VsCodeTransport`...) | ✅ | `0b886de` |
+| 13 | Properties na Secondary Sidebar (fase 2) | ✅ | `52fe49c` |
+| — | Padronização i18n + `openspec validate --strict` | ✅ | HEAD |
 
 Nenhum agente está rodando. Não há worktrees de agente pendentes; confira com `git worktree list`.
 
 Verificação no HEAD atual:
-- `vscode-extension`: `tsc` limpo nos dois projetos, `npm run build` ok e `vitest` com 493/493 (42 arquivos, incluindo os testes com o Wasm real).
-- `cargo test -p dbml-wasm -p layout`: verde.
+- `vscode-extension`: `tsc` limpo nos dois projetos, `npm run build` ok e `vitest` com 506/506 (46 arquivos, incluindo os testes com o Wasm real).
+- `packages/canvas-web`: `vitest` com 233/233 (34 arquivos) após remoção do `VsCodeTransport`.
+- `cargo test -p dbml-wasm -p layout`: verde (67/67).
+- `./scripts/check-web-assets.sh`: verde.
+- `openspec validate extensao-vscode-layout-nativo --strict`: válido.
 
-## O que falta, em ordem
-1. **Onda seguinte, em paralelo:** 08 (comandos e keybindings ligados ao registro de ações do 06, `webview/actions.ts`) e 10 (inspector fase 1).
-2. **12:** remover o componente antigo. O ajuste da regra de sincronia no `CLAUDE.md` só entra com o OK do mantenedor.
-3. **13:** Properties na Secondary Sidebar.
-4. Code review acumulado (um agente `revisor`, Opus `medium`), aplicar as correções e rodar `openspec validate extensao-vscode-layout-nativo --strict`.
-5. Teste manual no VS Code de verdade, nos 4 temas (claro, escuro e os dois de alto contraste). Confirmar a performance do SVG com 300 tabelas no paint real; se ficar ruim, usar o plano B (Canvas 2D, D3).
+## O que falta (manual / mantenedor)
+1. Instalar `@vscode/codicons` (`cd vscode-extension && npm i -D -E @vscode/codicons`) e virar `WEBVIEW_CODICONS_BUNDLED = true` em `vscode-extension/shared/protocol.ts`.
+2. Teste manual no VS Code real seguindo `issues/checklist-manual.md` (4 temas, teclado, 300 tabelas no paint real do SVG, Windows/macOS).
+3. Aprovar o ajuste da regra de sincronia no `CLAUDE.md` / `AGENTS.md` (ADR 0012).
+4. **Decisão registrada (ticket 13):** `engines.vscode` foi mantido em `^1.85.0`; a view `dbmodeling.propertiesView` foi contribuída no container de painel (`viewsContainers.panel`) como fallback compatível, podendo ser arrastada pelo usuário para a Secondary Sidebar sem exigir subida do mínimo.
 
 ## Decisões tomadas durante a implementação
 - **Discriminante das mensagens:** o webview manda `command` e o host manda `type`. A spec fala só em `type`, mas trocar quebraria o LEGACY. Reavaliar no ticket 12, quando o LEGACY sair.

@@ -207,13 +207,13 @@
       },
       {
         "command": "dbmodeling.openTextBeside",
-        "title": "%dbmodeling.openTextBeside.title%",
+        "title": "%command.openTextBeside.title%",
         "icon": "$(code)",
         "category": "DB Modeling"
       },
       {
         "command": "dbmodeling.setZoom",
-        "title": "%dbmodeling.setZoom.title%",
+        "title": "%command.setZoom.title%",
         "category": "DB Modeling"
       },
       {
