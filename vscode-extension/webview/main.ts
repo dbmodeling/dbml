@@ -1,4 +1,14 @@
-import { DIAGRAM_COMMAND, DIAGRAM_EVENT, DIAGRAM_PLACEHOLDER_CLASS, DIAGRAM_ROOT_ID } from '../shared/protocol.js';
+import {
+  DIAGRAM_COMMAND,
+  DIAGRAM_EVENT,
+  DIAGRAM_PLACEHOLDER_CLASS,
+  DIAGRAM_ROOT_ID,
+  parseHostMessage,
+  type DiagramToHost,
+  type DocumentSnapshot,
+  type HostToDiagram,
+  type ZoomValue,
+} from '../shared/protocol.js';
 import {
   ATTR_CLASS,
   ATTR_ROLE,
@@ -10,7 +20,7 @@ import {
 
 /** API devolvida por `acquireVsCodeApi()` (só o que o componente usa). */
 export interface VsCodeApi {
-  postMessage(message: unknown): void;
+  postMessage(message: DiagramToHost): void;
 }
 
 export const DIAGRAM_PHASE = {
@@ -19,14 +29,15 @@ export const DIAGRAM_PHASE = {
 } as const;
 export type DiagramPhase = (typeof DIAGRAM_PHASE)[keyof typeof DIAGRAM_PHASE];
 
-export type InitPayload = { type: typeof DIAGRAM_EVENT.INIT } & Record<string, unknown>;
-
 type MessageTarget = Pick<Window, 'addEventListener'>;
 
 declare function acquireVsCodeApi(): VsCodeApi;
 
-const isInitMessage = (data: unknown): data is InitPayload =>
-  typeof data === 'object' && data !== null && (data as { type?: unknown }).type === DIAGRAM_EVENT.INIT;
+/** Descarta o discriminante e fica só com os dados do documento. */
+function withoutType<T extends { type: string }>(message: T): Omit<T, 'type'> {
+  const { type: _type, ...data } = message;
+  return data;
+}
 
 /**
  * Raiz do diagrama no webview. Neste esqueleto só fala o protocolo (`ready` -> `init`)
@@ -34,7 +45,9 @@ const isInitMessage = (data: unknown): data is InitPayload =>
  */
 export class DiagramApp {
   private currentPhase: DiagramPhase = DIAGRAM_PHASE.LOADING;
-  private payload: InitPayload | undefined;
+  private snapshot: DocumentSnapshot | undefined;
+  private zoom: ZoomValue | undefined;
+  private actions: string[] = [];
 
   constructor(
     private readonly root: HTMLElement,
@@ -46,8 +59,19 @@ export class DiagramApp {
     return this.currentPhase;
   }
 
-  get initPayload(): InitPayload | undefined {
-    return this.payload;
+  /** Último estado do documento recebido do host (`init`, `update` ou `externalChange`). */
+  get document(): DocumentSnapshot | undefined {
+    return this.snapshot;
+  }
+
+  /** Último `set_zoom` recebido; a aplicação ao viewport entra com o motor SVG. */
+  get requestedZoom(): ZoomValue | undefined {
+    return this.zoom;
+  }
+
+  /** `run_action` recebidos e ainda não executados (a execução entra com as ações do diagrama). */
+  get pendingActions(): readonly string[] {
+    return this.actions;
   }
 
   start(): void {
@@ -58,10 +82,34 @@ export class DiagramApp {
   }
 
   private onMessage(data: unknown): void {
-    if (!isInitMessage(data)) return;
-    this.payload = data;
-    this.currentPhase = DIAGRAM_PHASE.INITIALIZED;
-    this.render();
+    const message = parseHostMessage(data);
+    if (message) this.handle(message);
+  }
+
+  private handle(message: HostToDiagram): void {
+    switch (message.type) {
+      case DIAGRAM_EVENT.INIT:
+        this.snapshot = withoutType(message);
+        this.currentPhase = DIAGRAM_PHASE.INITIALIZED;
+        this.render();
+        break;
+      case DIAGRAM_EVENT.UPDATE:
+        this.snapshot = withoutType(message);
+        break;
+      case DIAGRAM_EVENT.EXTERNAL_CHANGE:
+        this.snapshot = { ...this.snapshot, ...withoutType(message) };
+        break;
+      case DIAGRAM_EVENT.SET_ZOOM:
+        this.zoom = message.value;
+        break;
+      case DIAGRAM_EVENT.RUN_ACTION:
+        this.actions = [...this.actions, message.id];
+        break;
+      case DIAGRAM_EVENT.REVEAL:
+      case DIAGRAM_EVENT.RESULT:
+        // Tratados quando o diagrama for desenhado (reveal) e quando houver edições (result).
+        break;
+    }
   }
 
   private render(): void {

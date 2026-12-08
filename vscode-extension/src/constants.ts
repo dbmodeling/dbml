@@ -2,7 +2,7 @@
  * Constantes compartilhadas da extensão VS Code (sem strings/números mágicos em TS ou HTML).
  */
 
-import { DIAGRAM_PLACEHOLDER_CLASS, DIAGRAM_ROOT_ID } from '../shared/protocol.js';
+import { DIAGRAM_COMMAND, DIAGRAM_EVENT, DIAGRAM_PLACEHOLDER_CLASS, DIAGRAM_ROOT_ID } from '../shared/protocol.js';
 import type { TlsMode } from './introspect.js';
 
 export const CSP_NONCE_BYTES = 16;
@@ -38,6 +38,26 @@ export const WEBVIEW_HTML_MODE = {
 export type WebviewHtmlMode = (typeof WEBVIEW_HTML_MODE)[keyof typeof WEBVIEW_HTML_MODE];
 export const ACTIVE_WEBVIEW_HTML_MODE: WebviewHtmlMode = WEBVIEW_HTML_MODE.LEGACY;
 
+/** Canal de saída onde o host registra mensagens descartadas e outros avisos. */
+export const OUTPUT_CHANNEL_NAME = 'DB Modeling';
+/** Separa o id do documento do contador na identificação de cada editor aberto. */
+export const EDITOR_ID_SEPARATOR = '#';
+/** Comandos que mexem no documento/sidecar: executam em fila, na ordem de chegada. */
+export const SERIALIZED_COMMANDS: readonly string[] = [
+  DIAGRAM_COMMAND.APPLY_PATCH,
+  'save_document',
+  DIAGRAM_COMMAND.SAVE_LAYOUT,
+];
+/** Comandos que, com `id`, recebem um `result` de confirmação. */
+export const ACKNOWLEDGED_COMMANDS: readonly string[] = [
+  DIAGRAM_COMMAND.APPLY_PATCH,
+  'save_document',
+  DIAGRAM_COMMAND.SAVE_LAYOUT,
+  'open_file',
+  'check_cli',
+  DIAGRAM_COMMAND.EXPORT_FILE,
+];
+
 export const DELTA_OVERHEAD_BYTES = 24;
 export const DELTA_SIZE_RATIO = 0.5;
 export const TEXT_CHANGE_DEBOUNCE_MS = 80;
@@ -56,9 +76,9 @@ export const WEBVIEW_COMMAND = {
 } as const;
 
 export const WEBVIEW_OUTBOUND_TYPE = {
-  UPDATE: 'update',
+  UPDATE: DIAGRAM_EVENT.UPDATE,
   DELTA: 'delta',
-  RESULT: 'result',
+  RESULT: DIAGRAM_EVENT.RESULT,
   WORKSPACE_FILES: 'workspace_files',
   GIT_BASE_RESULT: 'git_base_result',
   ACP_EVENT: 'acp_event',

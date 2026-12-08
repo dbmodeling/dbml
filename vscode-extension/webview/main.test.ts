@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DIAGRAM_COMMAND, DIAGRAM_EVENT } from '../shared/protocol.js';
+import { DIAGRAM_COMMAND, DIAGRAM_EVENT, type DocumentSnapshot } from '../shared/protocol.js';
 import { LOADING_TEXT } from './constants.js';
 import { DIAGRAM_PHASE, DiagramApp } from './main.js';
 
@@ -61,15 +61,51 @@ describe('DiagramApp (esqueleto)', () => {
     expect(root.children[0].attrs.role).toBe('status');
   });
 
-  it('ao receber init guarda o payload e mantém o placeholder', () => {
+  const snapshot: DocumentSnapshot = {
+    documentId: 'file:///a.dbml',
+    version: 3,
+    saved: true,
+    title: 'a.dbml',
+    source: 'Table a {}',
+    layout: { positions: {} },
+  };
+
+  it('ao receber init guarda o estado do documento e mantém o placeholder', () => {
     const { app, root, dispatch } = setup();
     app.start();
-    const payload = { type: DIAGRAM_EVENT.INIT, source: 'Table a {}' };
-    dispatch(payload);
+    dispatch({ type: DIAGRAM_EVENT.INIT, ...snapshot });
 
     expect(app.phase).toBe(DIAGRAM_PHASE.INITIALIZED);
-    expect(app.initPayload).toEqual(payload);
+    expect(app.document).toEqual(snapshot);
     expect(root.children[0].textContent).toBe(LOADING_TEXT);
+  });
+
+  it('update e externalChange atualizam o texto guardado; externalChange preserva o layout', () => {
+    const { app, dispatch } = setup();
+    app.start();
+    dispatch({ type: DIAGRAM_EVENT.INIT, ...snapshot });
+    const { layout: _layout, ...rest } = snapshot;
+    dispatch({ type: DIAGRAM_EVENT.EXTERNAL_CHANGE, ...rest, version: 4, source: 'Table b {}', saved: false });
+    expect(app.document).toMatchObject({ version: 4, source: 'Table b {}', saved: false, layout: snapshot.layout });
+    dispatch({ type: DIAGRAM_EVENT.UPDATE, ...snapshot, version: 5, layout: null });
+    expect(app.document).toMatchObject({ version: 5, layout: null });
+  });
+
+  it('guarda zoom pedido e ação recebida (execução fica para os próximos tickets)', () => {
+    const { app, dispatch } = setup();
+    app.start();
+    dispatch({ type: DIAGRAM_EVENT.SET_ZOOM, value: 'fit' });
+    expect(app.requestedZoom).toBe('fit');
+    dispatch({ type: DIAGRAM_EVENT.RUN_ACTION, id: 'Relayout' });
+    expect(app.pendingActions).toEqual(['Relayout']);
+  });
+
+  it('init malformado (sem documentId) é ignorado', () => {
+    const { app, dispatch } = setup();
+    app.start();
+    dispatch({ type: DIAGRAM_EVENT.INIT, source: 'x' });
+    expect(app.phase).toBe(DIAGRAM_PHASE.LOADING);
+    expect(app.document).toBeUndefined();
   });
 
   it('ignora mensagens desconhecidas ou malformadas', () => {
@@ -77,6 +113,6 @@ describe('DiagramApp (esqueleto)', () => {
     app.start();
     for (const data of [null, undefined, 'init', 42, { type: 'outra' }, {}]) dispatch(data);
     expect(app.phase).toBe(DIAGRAM_PHASE.LOADING);
-    expect(app.initPayload).toBeUndefined();
+    expect(app.document).toBeUndefined();
   });
 });

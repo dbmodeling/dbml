@@ -2,6 +2,7 @@ import type * as vscode from 'vscode';
 import type { CliHost } from '../cliHost.js';
 import type { WebviewHtmlMode } from '../constants.js';
 import { nodeCliHost } from '../cliHost.node.js';
+import { DiagramEditorStore } from '../diagramStore.js';
 import { mockState, Uri } from './vscode-mock.js';
 
 export interface Harness {
@@ -14,7 +15,13 @@ export interface Harness {
   /** Simula uma mensagem vinda da Webview e espera o handler terminar. */
   send(message: unknown): Promise<void>;
   disposePanel(): void;
-  panel: { visible: boolean };
+  panel: { visible: boolean; active: boolean };
+  /** Simula o foco do painel mudar (dispara `onDidChangeViewState`). */
+  setPanelActive(active: boolean): void;
+  /** Store de estado por editor usado pelo provider. */
+  store: DiagramEditorStore;
+  /** Linhas gravadas no canal de saída "DB Modeling". */
+  logLines: string[];
   /** HTML atribuído ao webview pela extensão. */
   html(): string;
   /** Chamadas a `DiagnosticCollection.set` feitas pela extensão. */
@@ -76,7 +83,7 @@ export function fakeContext(shared?: { workspaceState?: Map<string, unknown>; gl
 /** Monta provider + documento + painel falsos e já resolve o editor (equivale a abrir o `.dbml`). */
 export async function openEditor(
   Provider: typeof import('../customEditor.js').DbmlCustomEditorProvider,
-  opts: { text?: string; uri?: Uri; cli?: CliHost; reuse?: Harness; htmlMode?: WebviewHtmlMode } = {}
+  opts: { text?: string; uri?: Uri; cli?: CliHost; reuse?: Harness; htmlMode?: WebviewHtmlMode; store?: DiagramEditorStore } = {}
 ): Promise<Harness> {
   // `reuse` simula recarregar a janela: o estado do workspace sobrevive, o resto é novo.
   const { context, workspaceState, globalState } = fakeContext(opts.reuse);
@@ -85,8 +92,10 @@ export async function openEditor(
   const posted: any[] = [];
   let receive: (m: unknown) => void = () => {};
   let onDispose: () => void = () => {};
+  let onViewState: () => void = () => {};
   const panel = {
     visible: true,
+    active: true,
     webview: {
       options: {} as unknown,
       html: '',
@@ -101,12 +110,20 @@ export async function openEditor(
         return { dispose() {} };
       },
     },
+    onDidChangeViewState: (cb: () => void) => {
+      onViewState = cb;
+      return { dispose() {} };
+    },
     onDidDispose: (cb: () => void) => {
       onDispose = cb;
       return { dispose() {} };
     },
   };
-  const provider = new (Provider as any)(context, opts.cli ?? nodeCliHost, undefined, opts.htmlMode);
+  const store = opts.store ?? new DiagramEditorStore();
+  const logLines: string[] = [];
+  const provider = new (Provider as any)(context, opts.cli ?? nodeCliHost, undefined, opts.htmlMode, store, {
+    appendLine: (line: string) => logLines.push(line),
+  });
   const diagnosticSets: Array<{ uri: Uri; list: unknown[] }> = [];
   provider.diagnostics = { set: (uri: Uri, list: unknown[]) => diagnosticSets.push({ uri, list }), delete() {} };
   await provider.resolveCustomTextEditor(document, panel, {} as vscode.CancellationToken);
@@ -117,6 +134,12 @@ export async function openEditor(
     workspaceState,
     globalState,
     panel,
+    store,
+    logLines,
+    setPanelActive(active: boolean) {
+      panel.active = active;
+      onViewState();
+    },
     diagnosticSets,
     async send(message: unknown) {
       receive(message);

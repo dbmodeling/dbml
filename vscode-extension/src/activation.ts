@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { DbmlCustomEditorProvider } from './customEditor.js';
+import { DiagramEditorStore } from './diagramStore.js';
 import { syncDefaultEditor } from './editorAssociation.js';
 import { byPath, displayPath, findDbmlFiles } from './workspaceFiles.js';
 import type { AcpHost } from './acpHost.js';
@@ -89,7 +90,9 @@ export function activateExtension(
 ): void {
   const diagnostics = vscode.languages.createDiagnosticCollection('dbml');
   context.subscriptions.push(diagnostics);
-  context.subscriptions.push(DbmlCustomEditorProvider.register(context, diagnostics, cli, acp));
+  // Estado por editor (outline/seleção/status) que as views nativas e a status bar vão consumir.
+  const diagramStore = new DiagramEditorStore();
+  context.subscriptions.push(DbmlCustomEditorProvider.register(context, diagnostics, cli, acp, diagramStore));
 
   // `dbmodeling.defaultEditor` → workbench.editorAssociations (o editor customizado tem priority "option")
   void syncDefaultEditor();

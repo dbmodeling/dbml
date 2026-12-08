@@ -107,7 +107,7 @@ export interface MockState {
   executed: Array<{ command: string; args: unknown[] }>;
   applyEditResult: boolean;
   /** Chamado quando `applyEdit` tem sucesso (o harness usa para subir `document.version`). */
-  afterApplyEdit: (() => void) | null;
+  afterApplyEdit: ((edit: WorkspaceEdit) => void) | null;
   textListeners: Array<Listener<{ document: { uri: Uri } }>>;
   messages: { warnings: Array<{ message: string; items: string[] }>; infos: string[]; errors: string[] };
   /** Respostas (em ordem) para `showWarningMessage` com botões; padrão: `undefined` (descartado). */
@@ -115,6 +115,7 @@ export interface MockState {
   saveDialogResult: Uri | undefined;
   writeError: Error | undefined;
   registeredEditors: Array<{ viewType: string; provider: unknown; options: any }>;
+  outputChannels: Array<{ name: string; lines: string[] }>;
 }
 
 function fresh(): MockState {
@@ -134,6 +135,7 @@ function fresh(): MockState {
     saveDialogResult: undefined,
     writeError: undefined,
     registeredEditors: [],
+    outputChannels: [],
   };
 }
 
@@ -216,8 +218,8 @@ export const workspace = {
       return { type: 1 };
     },
   },
-  async applyEdit(_edit: WorkspaceEdit): Promise<boolean> {
-    if (mockState.applyEditResult) mockState.afterApplyEdit?.();
+  async applyEdit(edit: WorkspaceEdit): Promise<boolean> {
+    if (mockState.applyEditResult) mockState.afterApplyEdit?.(edit);
     return mockState.applyEditResult;
   },
   onDidChangeTextDocument(l: Listener<{ document: { uri: Uri } }>) {
@@ -235,6 +237,11 @@ export const workspace = {
 };
 
 export const window = {
+  createOutputChannel(name: string) {
+    const lines: string[] = [];
+    mockState.outputChannels.push({ name, lines });
+    return { appendLine: (line: string) => void lines.push(line), dispose() {} };
+  },
   registerCustomEditorProvider(viewType: string, provider: unknown, options: unknown) {
     mockState.registeredEditors.push({ viewType, provider, options });
     return { dispose() {} };

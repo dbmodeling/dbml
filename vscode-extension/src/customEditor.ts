@@ -1,10 +1,12 @@
 import * as vscode from 'vscode';
+import { DIAGRAM_COMMAND, DIAGRAM_EVENT, type DocumentSnapshot } from '../shared/protocol.js';
 import { base64ToBytes } from './base64.js';
 import type { AcpHost, AcpSessionBridge } from './acpHost.js';
 import { webAcpHost } from './acpHost.web.js';
 import type { CliHost } from './cliHost.js';
 import { getTrustedCliPath } from './cliPath.js';
 import {
+  ACKNOWLEDGED_COMMANDS,
   ACTIVE_WEBVIEW_HTML_MODE,
   CSP_NONCE_BYTES,
   DELTA_OVERHEAD_BYTES,
@@ -14,6 +16,8 @@ import {
   HEX_PAD_CHAR,
   HEX_PAD_LEN,
   HEX_RADIX,
+  OUTPUT_CHANNEL_NAME,
+  SERIALIZED_COMMANDS,
   TEXT_CHANGE_DEBOUNCE_MS,
   WEBVIEW_APP_ROOT_ID,
   WEBVIEW_BG_COLOR,
@@ -29,8 +33,9 @@ import {
   type WebviewHtmlMode,
 } from './constants.js';
 import { buildDiagramHtml } from './diagramHtml.js';
+import { DiagramEditorStore } from './diagramStore.js';
 import { gitHeadError, type GitHeadResult } from './gitBase.js';
-import { parseWebviewMessage, type WebviewMessage } from './messages.js';
+import { parseDiagramMessage, parseWebviewMessage, type WebviewMessage } from './messages.js';
 import { sanitizeSession } from './session.js';
 import { isAllowedDbmlUri } from './uriPolicy.js';
 import { byPath, displayPath, findDbmlFiles } from './workspaceFiles.js';
@@ -47,6 +52,11 @@ async function listDbmlFiles(active?: vscode.Uri): Promise<Array<{ name: string;
     }));
 }
 
+/** Destino das mensagens descartadas e avisos do host (satisfeito por `OutputChannel`). */
+export interface HostLog {
+  appendLine(line: string): void;
+}
+
 export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider {
   public static readonly viewType = 'dbmodeling.editor';
 
@@ -56,8 +66,17 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     private readonly context: vscode.ExtensionContext,
     private readonly cli: CliHost,
     private readonly acp: AcpHost = webAcpHost,
-    private readonly htmlMode: WebviewHtmlMode = ACTIVE_WEBVIEW_HTML_MODE
+    private readonly htmlMode: WebviewHtmlMode = ACTIVE_WEBVIEW_HTML_MODE,
+    /** Estado por editor (outline/seleção/status) para as views nativas e a status bar. */
+    public readonly store: DiagramEditorStore = new DiagramEditorStore(),
+    private log: HostLog | undefined = undefined
   ) {}
+
+  /** Canal "DB Modeling": criado só quando há algo a registrar. */
+  private logLine(line: string): void {
+    this.log ??= vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME);
+    this.log.appendLine(line);
+  }
 
   /** Caminho confiável da CLI, já verificado (presença + versão mínima) — a checagem é feita uma vez por caminho. */
   private async ensureCli(): Promise<string> {
@@ -74,9 +93,11 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     context: vscode.ExtensionContext,
     diagnostics: vscode.DiagnosticCollection,
     cli: CliHost,
-    acp: AcpHost = webAcpHost
+    acp: AcpHost = webAcpHost,
+    store: DiagramEditorStore = new DiagramEditorStore(),
+    log?: HostLog
   ): vscode.Disposable {
-    const provider = new DbmlCustomEditorProvider(context, cli, acp);
+    const provider = new DbmlCustomEditorProvider(context, cli, acp, ACTIVE_WEBVIEW_HTML_MODE, store, log);
     provider.diagnostics = diagnostics;
     context.subscriptions.push(vscode.workspace.onDidCloseTextDocument((document) => diagnostics.delete(document.uri)));
     return vscode.window.registerCustomEditorProvider(DbmlCustomEditorProvider.viewType, provider, {
@@ -95,6 +116,15 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     _token: vscode.CancellationToken
   ): Promise<void> {
     const webview = webviewPanel.webview;
+    const native = this.htmlMode === WEBVIEW_HTML_MODE.NATIVE;
+    const editorId = native ? this.store.register(document.uri.toString()) : undefined;
+    const viewStateSub = native
+      ? webviewPanel.onDidChangeViewState(() => {
+          if (webviewPanel.active) this.store.setActive(editorId);
+          else if (this.store.active?.editorId === editorId) this.store.setActive(undefined);
+        })
+      : undefined;
+    if (native && webviewPanel.active) this.store.setActive(editorId);
     webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'dist')],
@@ -147,7 +177,19 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     const sessionKey = `dbmodeling.docSession:${document.uri.toString()}`;
     const documentId = document.uri.toString();
     const title = () => vscode.workspace.asRelativePath(document.uri, (vscode.workspace.workspaceFolders?.length ?? 0) > 1);
+    const snapshot = (): Omit<DocumentSnapshot, 'layout'> => ({
+      documentId,
+      version: document.version,
+      saved: !document.isDirty,
+      title: title(),
+      source: document.getText(),
+    });
     const sendUpdate = async (withLayout: boolean) => {
+      if (native) {
+        lastPosted = { source: document.getText(), saved: !document.isDirty, version: document.version };
+        void webview.postMessage({ type: DIAGRAM_EVENT.INIT, ...snapshot(), layout: layoutData });
+        return;
+      }
       const files = await listDbmlFiles(document.uri);
       let savedSource: string | undefined;
       if (withLayout && document.isDirty) {
@@ -199,7 +241,7 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
       const deltas = pendingDeltas;
       pendingDeltas = null;
       if (!force && lastPosted && lastPosted.source === source && lastPosted.saved === saved && lastPosted.version === version) return;
-      if (!force && lastPosted && deltas && deltas.length > 0) {
+      if (!native && !force && lastPosted && deltas && deltas.length > 0) {
         const deltaBytes = deltas.reduce((acc, d) => acc + d.text.length + DELTA_OVERHEAD_BYTES, 0);
         if (deltaBytes < source.length * DELTA_SIZE_RATIO) {
           lastPosted = { source, saved, version };
@@ -208,7 +250,11 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
         }
       }
       lastPosted = { source, saved, version };
-      void webview.postMessage({ type: WEBVIEW_OUTBOUND_TYPE.UPDATE, source, documentId, saved, version, ...extra });
+      void webview.postMessage(
+        native
+          ? { type: DIAGRAM_EVENT.EXTERNAL_CHANGE, ...snapshot() }
+          : { type: WEBVIEW_OUTBOUND_TYPE.UPDATE, source, documentId, saved, version, ...extra }
+      );
     };
     let changeTimer: ReturnType<typeof setTimeout> | null = null;
     const changeSub = vscode.workspace.onDidChangeTextDocument((e) => {
@@ -258,7 +304,7 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     const handleMessage = async (message: WebviewMessage) => {
       try {
         switch (message.command) {
-          case 'apply_patch': {
+          case DIAGRAM_COMMAND.APPLY_PATCH: {
             const patch = message.patch;
             if (message.base_version !== document.version) rejectStale(message.base_version);
             if (patch.expected_source !== document.getText()) throw new Error('Document changed outside this editor; reload or reconcile changes');
@@ -281,7 +327,7 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
             if (!await document.save()) throw new Error('Could not save document');
             break;
           }
-          case 'save_layout': {
+          case DIAGRAM_COMMAND.SAVE_LAYOUT: {
             if (!canSidecar) {
               layoutData = message.layout;
               break;
@@ -303,7 +349,7 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
             }
             break;
           }
-          case 'diagnostics': {
+          case DIAGRAM_COMMAND.DIAGNOSTICS: {
             const list = message.diagnostics.map((d) => {
               const sev =
                 d.severity === 'error'
@@ -320,7 +366,7 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
             this.diagnostics?.set(document.uri, list);
             break;
           }
-          case 'export_file': {
+          case DIAGRAM_COMMAND.EXPORT_FILE: {
             const { filename, content, isBinary } = message;
             const dir = document.uri.scheme === 'file' ? vscode.Uri.joinPath(document.uri, '..') : undefined;
             const saveUri = await vscode.window.showSaveDialog({
@@ -423,33 +469,50 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
             await ensureAcpSession().handleCommand(message.payload);
             break;
           }
-          case 'ready': {
+          case DIAGRAM_COMMAND.OUTLINE: {
+            if (editorId) this.store.setOutline(editorId, { groups: message.groups, tables: message.tables, enums: message.enums, refs: message.refs });
+            break;
+          }
+          case DIAGRAM_COMMAND.SELECTION_CHANGED: {
+            if (editorId) this.store.setSelection(editorId, message.selection);
+            break;
+          }
+          case DIAGRAM_COMMAND.STATUS: {
+            if (editorId) this.store.setStatus(editorId, { tables: message.tables, refs: message.refs, zoom: message.zoom });
+            break;
+          }
+          case DIAGRAM_COMMAND.READY: {
             await sendUpdate(true);
             break;
           }
         }
-        if (message.id != null && ['apply_patch', 'save_document', 'save_layout', 'open_file', 'check_cli', 'export_file'].includes(message.command)) {
+        if (message.id != null && ACKNOWLEDGED_COMMANDS.includes(message.command)) {
           // Patch e salvamento confirmam com a versão resultante (a Webview a usa no próximo patch).
-          const versioned = message.command === 'apply_patch' || message.command === 'save_document';
-          await webview.postMessage(versioned ? { type: 'result', id: message.id, version: document.version } : { type: 'result', id: message.id });
+          const versioned = message.command === DIAGRAM_COMMAND.APPLY_PATCH || message.command === 'save_document';
+          await webview.postMessage(
+            versioned
+              ? { type: DIAGRAM_EVENT.RESULT, id: message.id, version: document.version }
+              : { type: DIAGRAM_EVENT.RESULT, id: message.id }
+          );
         }
       } catch (err) {
-        if (message.id != null) await webview.postMessage({ type: 'result', id: message.id, error: err instanceof Error ? err.message : String(err) });
+        if (message.id != null) await webview.postMessage({ type: DIAGRAM_EVENT.RESULT, id: message.id, error: err instanceof Error ? err.message : String(err) });
         else console.error(err);
       }
     };
     webview.onDidReceiveMessage((raw: unknown) => {
-      const parsed = parseWebviewMessage(raw);
+      const parsed = native ? parseDiagramMessage(raw) : parseWebviewMessage(raw);
       if (!parsed.ok) {
-        console.warn(`[dbmodeling] mensagem da Webview descartada: ${parsed.reason}`);
+        if (native) this.logLine(`Mensagem do diagrama descartada: ${parsed.reason}`);
+        else console.warn(`[dbmodeling] mensagem da Webview descartada: ${parsed.reason}`);
         if (parsed.id != null) {
-          const type = parsed.command === 'introspect' || parsed.command === 'test_connection' ? `${parsed.command}_result` : 'result';
+          const type = parsed.command === 'introspect' || parsed.command === 'test_connection' ? `${parsed.command}_result` : DIAGRAM_EVENT.RESULT;
           void webview.postMessage({ type, id: parsed.id, error: `Invalid message (${parsed.reason})` });
         }
         return;
       }
       const message = parsed.message;
-      if (['apply_patch', 'save_document', 'save_layout'].includes(message.command)) {
+      if (SERIALIZED_COMMANDS.includes(message.command)) {
         const previous = this.edits.get(document) ?? Promise.resolve();
         const next = previous.then(() => handleMessage(message));
         this.edits.set(document, next.catch((error) => console.error(error)));
@@ -459,6 +522,8 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     });
 
     webviewPanel.onDidDispose(() => {
+      viewStateSub?.dispose();
+      if (editorId) this.store.unregister(editorId);
       if (changeTimer) clearTimeout(changeTimer);
       acpSession?.dispose();
       acpSession = null;

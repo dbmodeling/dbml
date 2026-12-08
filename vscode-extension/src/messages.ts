@@ -2,35 +2,37 @@
  * Validação das mensagens vindas da Webview. A Webview é código que roda em um contexto
  * menos confiável que o host da extensão: nada é usado antes de checar tipo e formato.
  */
+import {
+  DIAGRAM_COMMAND,
+  parseOutline,
+  parseSelection,
+  parseStatus,
+  type DiagnosticMessage,
+  type DiagramCommand,
+  type DiagramToHost,
+  type PatchMessage,
+  type Position,
+  type Range,
+} from '../shared/protocol.js';
 import { MAX_GUIDE_VERSION_LEN, TLS_MODES, WEBVIEW_COMMAND } from './constants.js';
 import type { IntrospectRequest } from './introspect.js';
 
-export interface Position {
-  line: number;
-  character: number;
-}
-export interface Range {
-  start: Position;
-  end: Position;
-}
-export interface PatchMessage {
-  range: Range;
-  new_text: string;
-  expected_source: string;
-}
-export interface DiagnosticMessage {
-  severity: string;
-  message: string;
-  range: Range;
-}
+export type { DiagnosticMessage, PatchMessage, Position, Range };
+
+/** Mensagens que só existem no protocolo novo (`DiagramToHost`); o workbench antigo nunca as envia. */
+export type NativeOnlyMessage = Extract<
+  DiagramToHost,
+  { command: typeof DIAGRAM_COMMAND.OUTLINE | typeof DIAGRAM_COMMAND.SELECTION_CHANGED | typeof DIAGRAM_COMMAND.STATUS }
+>;
 
 export type WebviewMessage =
-  | { command: 'ready' | 'new_file' | 'check_cli' | typeof WEBVIEW_COMMAND.GIT_BASE; id?: number }
-  | { command: 'apply_patch'; id?: number; base_version: number; patch: PatchMessage }
+  | NativeOnlyMessage
+  | { command: typeof DIAGRAM_COMMAND.READY | 'new_file' | 'check_cli' | typeof WEBVIEW_COMMAND.GIT_BASE; id?: number }
+  | { command: typeof DIAGRAM_COMMAND.APPLY_PATCH; id?: number; base_version: number; patch: PatchMessage }
   | { command: 'save_document'; id?: number; base_version: number; expected_source: string }
-  | { command: 'save_layout'; id?: number; layout: Record<string, unknown> }
-  | { command: 'diagnostics'; id?: number; diagnostics: DiagnosticMessage[] }
-  | { command: 'export_file'; id?: number; filename: string; content: string; isBinary: boolean }
+  | { command: typeof DIAGRAM_COMMAND.SAVE_LAYOUT; id?: number; layout: Record<string, unknown> }
+  | { command: typeof DIAGRAM_COMMAND.DIAGNOSTICS; id?: number; diagnostics: DiagnosticMessage[] }
+  | { command: typeof DIAGRAM_COMMAND.EXPORT_FILE; id?: number; filename: string; content: string; isBinary: boolean }
   | { command: 'test_connection' | 'introspect'; id?: number; request: IntrospectRequest }
   | { command: 'open_file'; id?: number; path: string }
   | { command: 'save_session'; id?: number; session: Record<string, unknown> }
@@ -93,12 +95,12 @@ export function parseWebviewMessage(raw: unknown): ParseResult {
   const invalid = (reason: string): ParseResult => ({ ok: false, reason: `${command}: ${reason}`, command, id });
 
   switch (command) {
-    case 'ready':
+    case DIAGRAM_COMMAND.READY:
     case 'new_file':
     case 'check_cli':
     case WEBVIEW_COMMAND.GIT_BASE:
       return { ok: true, message: { command, id } };
-    case 'apply_patch':
+    case DIAGRAM_COMMAND.APPLY_PATCH:
       if (!isIndex(raw.base_version)) return invalid('invalid base_version');
       return isPatch(raw.patch)
         ? { ok: true, message: { command, id, base_version: raw.base_version, patch: raw.patch } }
@@ -108,13 +110,13 @@ export function parseWebviewMessage(raw: unknown): ParseResult {
       return isString(raw.expected_source)
         ? { ok: true, message: { command, id, base_version: raw.base_version, expected_source: raw.expected_source } }
         : invalid('invalid expected_source');
-    case 'save_layout':
+    case DIAGRAM_COMMAND.SAVE_LAYOUT:
       return isRecord(raw.layout) ? { ok: true, message: { command, id, layout: raw.layout } } : invalid('invalid layout');
-    case 'diagnostics':
+    case DIAGRAM_COMMAND.DIAGNOSTICS:
       return Array.isArray(raw.diagnostics) && raw.diagnostics.length <= MAX_DIAGNOSTICS && raw.diagnostics.every(isDiagnostic)
         ? { ok: true, message: { command, id, diagnostics: raw.diagnostics } }
         : invalid('invalid diagnostics');
-    case 'export_file':
+    case DIAGRAM_COMMAND.EXPORT_FILE:
       if (!isSafeFilename(raw.filename)) return invalid('invalid filename');
       if (!isString(raw.content) || typeof raw.isBinary !== 'boolean') return invalid('invalid content');
       return { ok: true, message: { command, id, filename: raw.filename, content: raw.content, isBinary: raw.isBinary } };
@@ -145,5 +147,40 @@ export function parseWebviewMessage(raw: unknown): ParseResult {
     }
     default:
       return { ok: false, reason: `unknown command: ${command}`, command, id };
+  }
+}
+
+/** Comandos aceitos no modo NATIVE (`DiagramToHost`); qualquer outro é desconhecido. */
+const DIAGRAM_COMMANDS: readonly string[] = Object.values(DIAGRAM_COMMAND) satisfies DiagramCommand[];
+
+/**
+ * Valida uma mensagem do diagrama novo. Comandos fora de `DiagramToHost` voltam como
+ * desconhecidos (o host os registra no canal de saída em vez de lançar exceção).
+ */
+export function parseDiagramMessage(raw: unknown): ParseResult {
+  if (!isRecord(raw)) return { ok: false, reason: 'message is not an object' };
+  const command = raw.command;
+  if (!isString(command)) return { ok: false, reason: 'missing command' };
+  if (!DIAGRAM_COMMANDS.includes(command)) return { ok: false, reason: `unknown command: ${command}`, command };
+  if (raw.id !== undefined && !(typeof raw.id === 'number' && Number.isFinite(raw.id))) {
+    return { ok: false, reason: 'invalid id', command };
+  }
+  const id = raw.id as number | undefined;
+  const invalid = (reason: string): ParseResult => ({ ok: false, reason: `${command}: ${reason}`, command, id });
+  switch (command) {
+    case DIAGRAM_COMMAND.OUTLINE: {
+      const outline = parseOutline(raw);
+      return outline ? { ok: true, message: { command, id, ...outline } } : invalid('invalid outline');
+    }
+    case DIAGRAM_COMMAND.SELECTION_CHANGED: {
+      const selection = parseSelection(raw.selection);
+      return selection === undefined ? invalid('invalid selection') : { ok: true, message: { command, id, selection } };
+    }
+    case DIAGRAM_COMMAND.STATUS: {
+      const status = parseStatus(raw);
+      return status ? { ok: true, message: { command, id, ...status } } : invalid('invalid status');
+    }
+    default:
+      return parseWebviewMessage(raw);
   }
 }

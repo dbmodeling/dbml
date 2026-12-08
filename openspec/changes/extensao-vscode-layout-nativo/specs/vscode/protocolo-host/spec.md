@@ -6,7 +6,7 @@ Contrato tipado de mensagens entre o extension host do DB Modeling e os webviews
 ## ADDED Requirements
 
 ### Requirement: Mensagens tipadas e centralizadas
-Todo tipo de mensagem entre host e webviews SHALL ser declarado uma única vez em `vscode-extension/src/protocol.ts`, com tipos TypeScript compartilhados pelo host e pelo webview, e SHALL NOT aparecer como string literal fora desse módulo.
+Todo tipo de mensagem entre host e webviews SHALL ser declarado uma única vez em `vscode-extension/shared/protocol.ts`, com tipos TypeScript compartilhados pelo host e pelo webview, e SHALL NOT aparecer como string literal fora desse módulo.
 
 #### Scenario: Tipo desconhecido
 - **WHEN** o host recebe uma mensagem com `type` fora do protocolo
