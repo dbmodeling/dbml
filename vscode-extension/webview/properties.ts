@@ -10,6 +10,7 @@ import {
 import type { EditCommand } from './commands.js';
 import { ERROR_EDIT_PREFIX, ERROR_NO_PARSER, STYLE_TAG, WINDOW_MESSAGE_EVENT } from './constants.js';
 import { InspectorView } from './inspector.js';
+import { inspectorTextFor } from './inspector-i18n.js';
 import { INSPECTOR_STYLESHEET } from './inspector-styles.js';
 import { PatchQueue } from './patch-queue.js';
 import type { DbmParser, SceneSession } from './scene-types.js';
@@ -51,11 +52,15 @@ export class PropertiesApp {
     private readonly win: PropertiesWindow,
     private readonly parser?: DbmParser
   ) {
-    this.view = new InspectorView(root.ownerDocument, {
-      onCommand: (command) => this.submitCommand(command),
-      onNewTable: () => this.host.postMessage({ command: DIAGRAM_COMMAND.NEW_TABLE }),
-      onImportSql: () => this.host.postMessage({ command: DIAGRAM_COMMAND.IMPORT_SQL }),
-    });
+    this.view = new InspectorView(
+      root.ownerDocument,
+      {
+        onCommand: (command) => this.submitCommand(command),
+        onNewTable: () => this.host.postMessage({ command: DIAGRAM_COMMAND.NEW_TABLE }),
+        onImportSql: () => this.host.postMessage({ command: DIAGRAM_COMMAND.IMPORT_SQL }),
+      },
+      inspectorTextFor(root.ownerDocument.documentElement?.lang ?? '')
+    );
 
     this.queue = new PatchQueue({
       apply: (source, command) => this.requireParser().apply_command(source, command),

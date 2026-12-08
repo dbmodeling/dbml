@@ -35,6 +35,12 @@ describe('buildDiagramHtml', () => {
     expect(csp).toContain(`style-src ${input.cspSource}`);
   });
 
+  it('lang: padrão pt-BR; o idioma do host entra no <html lang> sem caracteres perigosos', () => {
+    expect(html).toContain('<html lang="pt-BR">');
+    expect(buildDiagramHtml({ ...input, lang: 'en' })).toContain('<html lang="en">');
+    expect(buildDiagramHtml({ ...input, lang: 'x"><script>' })).toContain('<html lang="xscript">');
+  });
+
   it('sem codiconStyleUri não referencia CSS de codicons', () => {
     expect(html).not.toContain('<link');
   });

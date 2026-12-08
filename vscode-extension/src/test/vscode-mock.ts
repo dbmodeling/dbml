@@ -461,7 +461,9 @@ export const window = {
   },
 };
 
+/** Idioma do VS Code simulado (`vscode.env.language`). */
 export const env = {
+  language: 'en',
   clipboard: {
     async readText(): Promise<string> {
       return mockState.clipboardText;

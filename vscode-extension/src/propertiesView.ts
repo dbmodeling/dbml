@@ -217,6 +217,7 @@ export class PropertiesViewProvider implements vscode.WebviewViewProvider, vscod
       wasmScriptUri: wasmUri.toString(),
       diagramScriptUri: scriptUri.toString(),
       codiconStyleUri: codiconsUri,
+      lang: vscode.env.language,
     });
   }
 }

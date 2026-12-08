@@ -78,6 +78,14 @@ describe('PropertiesViewProvider (ticket 13)', () => {
     expect(wv.view.webview.html).not.toContain('canvas-web');
   });
 
+  it('o idioma do VS Code vai no <html lang> para o webview escolher os textos', () => {
+    const { context } = fakeContext();
+    const provider = registerPropertiesView(context, new DiagramEditorStore());
+    const wv = createFakeWebviewView();
+    provider.resolveWebviewView(wv.view);
+    expect(wv.view.webview.html).toContain('<html lang="en">');
+  });
+
   it('seleção no diagrama atualiza a view e edição na view aplica apply_patch no documento ativo', async () => {
     const { context } = fakeContext();
     const store = new DiagramEditorStore();

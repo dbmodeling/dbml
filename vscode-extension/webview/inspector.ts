@@ -34,6 +34,7 @@ import {
   COLUMN_FLAGS,
   INDEX_TYPES,
   INPUT_TYPE,
+  type InspectorText,
   INSPECTOR_ATTR as A,
   INSPECTOR_CLS as C,
   INSPECTOR_EVENT as E,
@@ -41,7 +42,7 @@ import {
   INSPECTOR_ROLE as R,
   INSPECTOR_STATE_KEY as SK,
   INSPECTOR_TAG as TAG,
-  INSPECTOR_TEXT as T,
+  INSPECTOR_TEXT,
   REF_ACTIONS,
   REF_KINDS,
 } from './inspector-constants.js';
@@ -137,11 +138,12 @@ export class InspectorView {
 
   constructor(
     private readonly doc: Document,
-    private readonly callbacks: InspectorCallbacks
+    private readonly callbacks: InspectorCallbacks,
+    private readonly t: InspectorText = INSPECTOR_TEXT
   ) {
     this.element = createEl(doc, TAG.DIV, C.BODY);
     this.element.setAttribute(A.ROLE, R.REGION);
-    this.element.setAttribute(A.ARIA_LABEL, T.PANEL_TITLE);
+    this.element.setAttribute(A.ARIA_LABEL, this.t.PANEL_TITLE);
   }
 
   /** Atualiza o formulário com o esquema e a seleção atuais. */
@@ -188,15 +190,15 @@ export class InspectorView {
 
   private renderEmpty(): void {
     const box = createEl(this.doc, TAG.DIV, C.EMPTY);
-    box.append(createEl(this.doc, TAG.P, C.EMPTY_TEXT, T.EMPTY_HELP));
+    box.append(createEl(this.doc, TAG.P, C.EMPTY_TEXT, this.t.EMPTY_HELP));
 
     const actions = createEl(this.doc, TAG.DIV, C.EMPTY_ACTIONS);
-    const newBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_PRIMARY, T.EMPTY_NEW_TABLE);
+    const newBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_PRIMARY, this.t.EMPTY_NEW_TABLE);
     newBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
     newBtn.setAttribute(A.DATA_ACTION, 'new-table');
     newBtn.addEventListener(E.CLICK, () => this.callbacks.onNewTable());
 
-    const importBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_LINK, T.EMPTY_IMPORT_SQL);
+    const importBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_LINK, this.t.EMPTY_IMPORT_SQL);
     importBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
     importBtn.setAttribute(A.DATA_ACTION, 'import-sql');
     importBtn.addEventListener(E.CLICK, () => this.callbacks.onImportSql());
@@ -213,21 +215,19 @@ export class InspectorView {
     const currentGroup = schema.groups.find((g) => g.tables.includes(tableName) || g.tables.includes(table.name))?.name ?? '';
 
     const tableSection = createEl(this.doc, TAG.SECTION, C.SECTION);
-    tableSection.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, T.TABLE_SECTION));
-
     tableSection.append(
-      this.textField('table-name', T.TABLE_NAME_LABEL, T.TABLE_NAME_DESC, table.name, (next) => {
+      this.entityHeader(C.ICON_TABLE, 'table-name', this.t.TABLE_NAME_LABEL, table.name, this.t.TABLE_KIND, (next) => {
         const trimmed = next.trim();
         if (trimmed && trimmed !== table.name) this.callbacks.onCommand(renameTable(tableName, trimmed));
       })
     );
 
     const groupOptions = [
-      { value: '', label: T.TABLE_GROUP_NONE },
+      { value: '', label: this.t.TABLE_GROUP_NONE },
       ...schema.groups.map((g) => ({ value: g.name, label: g.name })),
     ];
     tableSection.append(
-      this.selectField('table-group', T.TABLE_GROUP_LABEL, T.TABLE_GROUP_DESC, currentGroup, groupOptions, (next) => {
+      this.selectField('table-group', this.t.TABLE_GROUP_LABEL, this.t.TABLE_GROUP_DESC, currentGroup, groupOptions, (next) => {
         if (next === currentGroup) return;
         if (!next) this.callbacks.onCommand(ungroupTable(tableName));
         else this.callbacks.onCommand(groupTables([tableName], next));
@@ -237,7 +237,7 @@ export class InspectorView {
     tableSection.append(this.colorField(tableName, table.color ?? null, palette));
 
     tableSection.append(
-      this.textareaField('table-note', T.TABLE_NOTE_LABEL, T.TABLE_NOTE_DESC, table.note ?? '', T.TABLE_NOTE_PLACEHOLDER, (next) => {
+      this.textareaField('table-note', this.t.TABLE_NOTE_LABEL, undefined, table.note ?? '', this.t.TABLE_NOTE_PLACEHOLDER, (next) => {
         const trimmed = next.trim();
         this.callbacks.onCommand(setTableNote(tableName, trimmed || null));
       })
@@ -252,17 +252,17 @@ export class InspectorView {
       actionsSection.append(
         this.selectField(
           'table-add-ref',
-          T.LINK_TABLE_LABEL,
-          T.LINK_TABLE_DESC,
+          this.t.LINK_TABLE_LABEL,
+          this.t.LINK_TABLE_DESC,
           '',
-          [{ value: '', label: T.LINK_TABLE_PLACEHOLDER }, ...otherTables.map((n) => ({ value: n, label: n }))],
+          [{ value: '', label: this.t.LINK_TABLE_PLACEHOLDER }, ...otherTables.map((n) => ({ value: n, label: n }))],
           (target) => {
             if (target) this.callbacks.onCommand(addRef(tableName, target));
           }
         )
       );
     }
-    const delTableBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, T.DELETE_TABLE);
+    const delTableBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, this.t.DELETE_TABLE);
     delTableBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
     delTableBtn.setAttribute(A.DATA_ACTION, 'delete-table');
     delTableBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteTables([tableName])));
@@ -273,14 +273,13 @@ export class InspectorView {
 
   private colorField(tableName: string, current: string | null, palette: readonly string[]): HTMLElement {
     const field = createEl(this.doc, TAG.DIV, C.FIELD);
-    field.append(createEl(this.doc, TAG.SPAN, C.LABEL, T.TABLE_COLOR_LABEL));
-    field.append(createEl(this.doc, TAG.SPAN, C.DESC, T.TABLE_COLOR_DESC));
+    field.append(createEl(this.doc, TAG.SPAN, C.LABEL, this.t.TABLE_COLOR_LABEL));
 
     const swatches = createEl(this.doc, TAG.DIV, C.SWATCHES);
     for (const color of palette) {
       const btn = createEl(this.doc, TAG.BUTTON, current?.toLowerCase() === color.toLowerCase() ? `${C.SWATCH} ${C.SWATCH_ACTIVE}` : C.SWATCH);
       btn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
-      btn.setAttribute(A.ARIA_LABEL, `${T.TABLE_COLOR_LABEL} ${color}`);
+      btn.setAttribute(A.ARIA_LABEL, `${this.t.TABLE_COLOR_LABEL} ${color}`);
       btn.setAttribute(A.ARIA_PRESSED, String(current?.toLowerCase() === color.toLowerCase()));
       btn.setAttribute(A.DATA_FIELD, 'table-color');
       btn.setAttribute(A.DATA_COLOR, color);
@@ -289,7 +288,7 @@ export class InspectorView {
       swatches.append(btn);
     }
 
-    const resetBtn = createEl(this.doc, TAG.BUTTON, C.SWATCH_RESET, T.TABLE_COLOR_DEFAULT);
+    const resetBtn = createEl(this.doc, TAG.BUTTON, C.SWATCH_RESET, this.t.TABLE_COLOR_DEFAULT);
     resetBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
     resetBtn.setAttribute(A.DATA_FIELD, 'table-color-reset');
     resetBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(setTableColor(tableName, null)));
@@ -302,13 +301,8 @@ export class InspectorView {
   private renderColumnsSection(tableName: string, columns: readonly SchemaColumn[]): HTMLElement {
     const section = createEl(this.doc, TAG.SECTION, C.SECTION);
     const header = createEl(this.doc, TAG.DIV, C.SECTION_HEADER);
-    header.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, T.COLUMNS_SECTION));
-
-    const addBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, T.ADD_COLUMN);
-    addBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
-    addBtn.setAttribute(A.DATA_ACTION, 'add-column');
-    addBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(addColumn(tableName)));
-    header.append(addBtn);
+    header.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, this.t.COLUMNS_SECTION));
+    header.append(createEl(this.doc, TAG.SPAN, C.COUNT, String(columns.length)));
     section.append(header);
 
     const list = createEl(this.doc, TAG.DIV, C.LIST);
@@ -319,22 +313,31 @@ export class InspectorView {
 
     for (const col of columns) {
       const active = col.name === this.selectedColumnName;
-      const row = createEl(this.doc, TAG.DIV, active ? `${C.LIST_ITEM} ${C.LIST_ITEM_ACTIVE}` : C.LIST_ITEM);
+      const row = createEl(this.doc, TAG.DIV, active ? `${C.COLUMN_ROW} ${C.LIST_ITEM_ACTIVE}` : C.COLUMN_ROW);
       row.setAttribute(A.ROLE, R.LISTITEM);
       row.setAttribute(A.DATA_ITEM, col.name);
 
-      const selectBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, `${col.name}: ${col.ty}`);
+      // A linha inteira é o botão de seleção (foco e Enter pelo teclado); o × de remover fica fora dele.
+      const selectBtn = createEl(this.doc, TAG.BUTTON, C.COLUMN_SELECT);
       selectBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
       selectBtn.setAttribute(A.DATA_ACTION, 'select-column');
       selectBtn.setAttribute(A.DATA_ITEM, col.name);
+      selectBtn.setAttribute(A.ARIA_PRESSED, String(active));
+      const pk = createEl(this.doc, TAG.SPAN, col.pk ? `${C.COLUMN_PK} ${C.CODICON} ${C.ICON_KEY}` : C.COLUMN_PK);
+      if (col.pk) pk.setAttribute(A.ARIA_LABEL, this.t.COLUMN_PK_LABEL);
+      selectBtn.append(
+        pk,
+        createEl(this.doc, TAG.SPAN, C.COLUMN_NAME, col.name),
+        createEl(this.doc, TAG.SPAN, C.COLUMN_TYPE, col.ty)
+      );
       selectBtn.addEventListener(E.CLICK, () => {
         this.selectedColumnName = col.name;
         if (this.lastInput) this.render(this.lastInput);
       });
 
-      const delBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, T.REMOVE_GLYPH);
+      const delBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, this.t.REMOVE_GLYPH);
       delBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
-      delBtn.setAttribute(A.ARIA_LABEL, `${T.DELETE_COLUMN} ${col.name}`);
+      delBtn.setAttribute(A.ARIA_LABEL, `${this.t.DELETE_COLUMN} ${col.name}`);
       delBtn.setAttribute(A.DATA_ACTION, 'delete-column');
       delBtn.setAttribute(A.DATA_ITEM, col.name);
       delBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteColumn(tableName, col.name)));
@@ -344,6 +347,12 @@ export class InspectorView {
     }
     section.append(list);
 
+    const addBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_PRIMARY, this.t.ADD_COLUMN);
+    addBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
+    addBtn.setAttribute(A.DATA_ACTION, 'add-column');
+    addBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(addColumn(tableName)));
+    section.append(addBtn);
+
     const selected = columns.find((c) => c.name === this.selectedColumnName);
     if (selected) section.append(this.renderColumnForm(tableName, selected));
     return section;
@@ -351,10 +360,10 @@ export class InspectorView {
 
   private renderColumnForm(tableName: string, col: SchemaColumn): HTMLElement {
     const form = createEl(this.doc, TAG.DIV, C.SUBFORM);
-    form.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, T.COLUMN_SECTION));
+    form.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, this.t.COLUMN_SECTION));
 
     form.append(
-      this.textField('column-name', T.COLUMN_NAME_LABEL, undefined, col.name, (next) => {
+      this.textField('column-name', this.t.COLUMN_NAME_LABEL, undefined, col.name, (next) => {
         const trimmed = next.trim();
         if (trimmed && trimmed !== col.name) {
           this.selectedColumnName = trimmed;
@@ -364,14 +373,14 @@ export class InspectorView {
     );
 
     form.append(
-      this.textField('column-type', T.COLUMN_TYPE_LABEL, T.COLUMN_TYPE_DESC, col.ty, (next) => {
+      this.textField('column-type', this.t.COLUMN_TYPE_LABEL, this.t.COLUMN_TYPE_DESC, col.ty, (next) => {
         const trimmed = next.trim();
         if (trimmed && trimmed !== col.ty) this.callbacks.onCommand(setColumnType(tableName, col.name, trimmed));
       })
     );
 
     const flagsField = createEl(this.doc, TAG.DIV, C.FIELD);
-    flagsField.append(createEl(this.doc, TAG.SPAN, C.LABEL, T.COLUMN_FLAGS_LABEL));
+    flagsField.append(createEl(this.doc, TAG.SPAN, C.LABEL, this.t.COLUMN_FLAGS_LABEL));
     const flagsRow = createEl(this.doc, TAG.DIV, C.FLAGS);
     const flagValues: Record<string, boolean> = {
       [COLUMN_FLAG.PK]: Boolean(col.pk),
@@ -398,27 +407,27 @@ export class InspectorView {
     form.append(
       this.textField(
         'column-default',
-        T.COLUMN_DEFAULT_LABEL,
+        this.t.COLUMN_DEFAULT_LABEL,
         undefined,
         col.default_value ?? '',
         (next) => this.callbacks.onCommand(setColumnDefault(tableName, col.name, next.trim() || null)),
-        T.COLUMN_DEFAULT_PLACEHOLDER
+        this.t.COLUMN_DEFAULT_PLACEHOLDER
       )
     );
 
     form.append(
       this.textField(
         'column-check',
-        T.COLUMN_CHECK_LABEL,
+        this.t.COLUMN_CHECK_LABEL,
         undefined,
         col.check ?? '',
         (next) => this.callbacks.onCommand(setColumnCheck(tableName, col.name, next.trim() || null)),
-        T.COLUMN_CHECK_PLACEHOLDER
+        this.t.COLUMN_CHECK_PLACEHOLDER
       )
     );
 
     form.append(
-      this.textareaField('column-note', T.COLUMN_NOTE_LABEL, undefined, col.note ?? '', T.COLUMN_NOTE_PLACEHOLDER, (next) => {
+      this.textareaField('column-note', this.t.COLUMN_NOTE_LABEL, undefined, col.note ?? '', this.t.COLUMN_NOTE_PLACEHOLDER, (next) => {
         this.callbacks.onCommand(setColumnNote(tableName, col.name, next.trim() || null));
       })
     );
@@ -429,9 +438,9 @@ export class InspectorView {
   private renderIndexesSection(tableName: string, indexes: readonly SchemaIndex[], columns: readonly SchemaColumn[]): HTMLElement {
     const section = createEl(this.doc, TAG.SECTION, C.SECTION);
     const header = createEl(this.doc, TAG.DIV, C.SECTION_HEADER);
-    header.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, T.INDEXES_SECTION));
+    header.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, this.t.INDEXES_SECTION));
 
-    const addBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, T.ADD_INDEX);
+    const addBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, this.t.ADD_INDEX);
     addBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
     addBtn.setAttribute(A.DATA_ACTION, 'add-index');
     addBtn.addEventListener(E.CLICK, () => {
@@ -466,9 +475,9 @@ export class InspectorView {
 
       const topRow = createEl(this.doc, TAG.DIV, C.SECTION_HEADER);
       topRow.append(createEl(this.doc, TAG.SPAN, C.DESC, `#${i + 1}`));
-      const delBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, T.REMOVE_GLYPH);
+      const delBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, this.t.REMOVE_GLYPH);
       delBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
-      delBtn.setAttribute(A.ARIA_LABEL, `${T.DELETE_INDEX} ${i + 1}`);
+      delBtn.setAttribute(A.ARIA_LABEL, `${this.t.DELETE_INDEX} ${i + 1}`);
       delBtn.setAttribute(A.DATA_ACTION, 'delete-index');
       delBtn.setAttribute(A.DATA_ITEM, String(i));
       delBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteIndex(tableName, i)));
@@ -476,20 +485,20 @@ export class InspectorView {
       box.append(topRow);
 
       box.append(
-        this.textField(`index-columns-${i}`, T.INDEX_COLUMNS_LABEL, T.INDEX_COLUMNS_DESC, formatIndexColumns(idx.columns), (next) => {
+        this.textField(`index-columns-${i}`, this.t.INDEX_COLUMNS_LABEL, this.t.INDEX_COLUMNS_DESC, formatIndexColumns(idx.columns), (next) => {
           const parsed = parseIndexColumns(next);
           if (parsed.length > 0) emit({ columns: parsed });
         })
       );
 
       box.append(
-        this.textField(`index-name-${i}`, T.INDEX_NAME_LABEL, undefined, idx.name ?? '', (next) => {
+        this.textField(`index-name-${i}`, this.t.INDEX_NAME_LABEL, undefined, idx.name ?? '', (next) => {
           emit({ name: next.trim() || null });
         })
       );
 
       box.append(
-        this.selectField(`index-type-${i}`, T.INDEX_TYPE_LABEL, undefined, idx.index_type ?? '', INDEX_TYPES, (next) => {
+        this.selectField(`index-type-${i}`, this.t.INDEX_TYPE_LABEL, undefined, idx.index_type ?? '', INDEX_TYPES, (next) => {
           emit({ index_type: next || null });
         })
       );
@@ -501,7 +510,7 @@ export class InspectorView {
       uniqueInput.setAttribute(A.DATA_FIELD, `index-unique-${i}`);
       uniqueInput.checked = Boolean(idx.unique);
       uniqueInput.addEventListener(E.CHANGE, () => emit({ unique: uniqueInput.checked }));
-      uniqueWrap.append(uniqueInput, createEl(this.doc, TAG.SPAN, undefined, T.INDEX_UNIQUE_LABEL));
+      uniqueWrap.append(uniqueInput, createEl(this.doc, TAG.SPAN, undefined, this.t.INDEX_UNIQUE_LABEL));
 
       const pkWrap = createEl(this.doc, TAG.LABEL, C.FLAG);
       const pkInput = createEl(this.doc, TAG.INPUT);
@@ -509,7 +518,7 @@ export class InspectorView {
       pkInput.setAttribute(A.DATA_FIELD, `index-pk-${i}`);
       pkInput.checked = Boolean(idx.pk);
       pkInput.addEventListener(E.CHANGE, () => emit({ pk: pkInput.checked }));
-      pkWrap.append(pkInput, createEl(this.doc, TAG.SPAN, undefined, T.INDEX_PK_LABEL));
+      pkWrap.append(pkInput, createEl(this.doc, TAG.SPAN, undefined, this.t.INDEX_PK_LABEL));
 
       flags.append(uniqueWrap, pkWrap);
       box.append(flags);
@@ -524,9 +533,9 @@ export class InspectorView {
   private renderEnum(en: SchemaEnum): void {
     const enumName = qualified(en);
     const enumSection = createEl(this.doc, TAG.SECTION, C.SECTION);
-    enumSection.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, T.ENUM_SECTION));
+    enumSection.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, this.t.ENUM_SECTION));
     enumSection.append(
-      this.textField('enum-name', T.ENUM_NAME_LABEL, undefined, en.name, (next) => {
+      this.textField('enum-name', this.t.ENUM_NAME_LABEL, undefined, en.name, (next) => {
         const trimmed = next.trim();
         if (trimmed && trimmed !== en.name) this.callbacks.onCommand(renameEnum(enumName, trimmed));
       })
@@ -534,8 +543,8 @@ export class InspectorView {
 
     const valuesSection = createEl(this.doc, TAG.SECTION, C.SECTION);
     const header = createEl(this.doc, TAG.DIV, C.SECTION_HEADER);
-    header.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, T.ENUM_VALUES_SECTION));
-    const addBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, T.ADD_ENUM_VALUE);
+    header.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, this.t.ENUM_VALUES_SECTION));
+    const addBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, this.t.ADD_ENUM_VALUE);
     addBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
     addBtn.setAttribute(A.DATA_ACTION, 'add-enum-value');
     addBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(addEnumValue(enumName)));
@@ -547,7 +556,7 @@ export class InspectorView {
       const row = createEl(this.doc, TAG.DIV, C.INLINE_ROW);
       const input = createEl(this.doc, TAG.INPUT, C.INPUT);
       input.setAttribute(A.TYPE, INPUT_TYPE.TEXT);
-      input.setAttribute(A.ARIA_LABEL, `${T.ENUM_VALUES_SECTION} ${val.name}`);
+      input.setAttribute(A.ARIA_LABEL, `${this.t.ENUM_VALUES_SECTION} ${val.name}`);
       input.setAttribute(A.DATA_FIELD, `enum-value-${idx}`);
       input.value = val.name;
       input.addEventListener(E.CHANGE, () => {
@@ -555,23 +564,23 @@ export class InspectorView {
         if (trimmed && trimmed !== val.name) this.callbacks.onCommand(renameEnumValue(enumName, val.name, trimmed));
       });
 
-      const upBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, T.UP_GLYPH);
+      const upBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, this.t.UP_GLYPH);
       upBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
-      upBtn.setAttribute(A.ARIA_LABEL, `${T.MOVE_UP} ${val.name}`);
+      upBtn.setAttribute(A.ARIA_LABEL, `${this.t.MOVE_UP} ${val.name}`);
       upBtn.setAttribute(A.DATA_ACTION, 'reorder-enum-up');
       upBtn.setAttribute(A.DATA_ITEM, val.name);
       upBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(reorderEnumValue(enumName, val.name, true)));
 
-      const downBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, T.DOWN_GLYPH);
+      const downBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, this.t.DOWN_GLYPH);
       downBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
-      downBtn.setAttribute(A.ARIA_LABEL, `${T.MOVE_DOWN} ${val.name}`);
+      downBtn.setAttribute(A.ARIA_LABEL, `${this.t.MOVE_DOWN} ${val.name}`);
       downBtn.setAttribute(A.DATA_ACTION, 'reorder-enum-down');
       downBtn.setAttribute(A.DATA_ITEM, val.name);
       downBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(reorderEnumValue(enumName, val.name, false)));
 
-      const delBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, T.REMOVE_GLYPH);
+      const delBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, this.t.REMOVE_GLYPH);
       delBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
-      delBtn.setAttribute(A.ARIA_LABEL, `${T.DELETE_ENUM_VALUE} ${val.name}`);
+      delBtn.setAttribute(A.ARIA_LABEL, `${this.t.DELETE_ENUM_VALUE} ${val.name}`);
       delBtn.setAttribute(A.DATA_ACTION, 'delete-enum-value');
       delBtn.setAttribute(A.DATA_ITEM, val.name);
       delBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteEnumValue(enumName, val.name)));
@@ -581,7 +590,7 @@ export class InspectorView {
     });
     valuesSection.append(list);
 
-    const delEnumBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, T.DELETE_ENUM);
+    const delEnumBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, this.t.DELETE_ENUM);
     delEnumBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
     delEnumBtn.setAttribute(A.DATA_ACTION, 'delete-enum');
     delEnumBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteEnum(enumName)));
@@ -604,34 +613,55 @@ export class InspectorView {
     const currentUpdate = ref.on_update ?? null;
 
     const section = createEl(this.doc, TAG.SECTION, C.SECTION);
-    section.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, T.REF_SECTION));
+    section.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, this.t.REF_SECTION));
     section.append(createEl(this.doc, TAG.DIV, C.SUMMARY, label));
 
     section.append(
-      this.selectField('ref-kind', T.REF_KIND_LABEL, undefined, currentKind, REF_KINDS, (next) => {
+      this.selectField('ref-kind', this.t.REF_KIND_LABEL, undefined, currentKind, REF_KINDS, (next) => {
         this.callbacks.onCommand(updateRef(ends, next, currentDelete, currentUpdate));
       })
     );
 
     section.append(
-      this.selectField('ref-on-delete', T.REF_ON_DELETE_LABEL, undefined, currentDelete ?? '', REF_ACTIONS, (next) => {
+      this.selectField('ref-on-delete', this.t.REF_ON_DELETE_LABEL, undefined, currentDelete ?? '', REF_ACTIONS, (next) => {
         this.callbacks.onCommand(updateRef(ends, currentKind, next || null, currentUpdate));
       })
     );
 
     section.append(
-      this.selectField('ref-on-update', T.REF_ON_UPDATE_LABEL, undefined, currentUpdate ?? '', REF_ACTIONS, (next) => {
+      this.selectField('ref-on-update', this.t.REF_ON_UPDATE_LABEL, undefined, currentUpdate ?? '', REF_ACTIONS, (next) => {
         this.callbacks.onCommand(updateRef(ends, currentKind, currentDelete, next || null));
       })
     );
 
-    const delRefBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, T.DELETE_REF);
+    const delRefBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, this.t.DELETE_REF);
     delRefBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
     delRefBtn.setAttribute(A.DATA_ACTION, 'delete-ref');
     delRefBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteRef(ends)));
     section.append(delRefBtn);
 
     this.element.replaceChildren(section);
+  }
+
+  /** Cabeçalho da entidade: ícone, nome editável e o tipo (ex.: `table`), como na tela do Figma. */
+  private entityHeader(
+    iconClass: string,
+    fieldKey: string,
+    labelText: string,
+    name: string,
+    kindText: string,
+    onRename: (next: string) => void
+  ): HTMLElement {
+    const header = createEl(this.doc, TAG.DIV, C.ENTITY_HEADER);
+    header.append(createEl(this.doc, TAG.SPAN, `${C.ENTITY_ICON} ${C.CODICON} ${iconClass}`));
+    const input = createEl(this.doc, TAG.INPUT, `${C.INPUT} ${C.ENTITY_NAME}`);
+    input.setAttribute(A.TYPE, INPUT_TYPE.TEXT);
+    input.setAttribute(A.ARIA_LABEL, labelText);
+    input.setAttribute(A.DATA_FIELD, fieldKey);
+    input.value = name;
+    input.addEventListener(E.CHANGE, () => onRename(input.value));
+    header.append(input, createEl(this.doc, TAG.SPAN, C.ENTITY_KIND, kindText));
+    return header;
   }
 
   // --- Campos padrão VS Code -------------------------------------------------------------------
@@ -741,17 +771,17 @@ export class InspectorPanel {
 
     this.element = createEl(doc, TAG.ASIDE, C.PANEL);
     this.element.setAttribute(A.ROLE, R.COMPLEMENTARY);
-    this.element.setAttribute(A.ARIA_LABEL, T.PANEL_TITLE);
+    this.element.setAttribute(A.ARIA_LABEL, INSPECTOR_TEXT.PANEL_TITLE);
 
     const style = createEl(doc, TAG.STYLE, undefined, INSPECTOR_STYLESHEET);
 
     const resizer = createEl(doc, TAG.DIV, C.RESIZER);
     resizer.setAttribute(A.ROLE, R.SEPARATOR);
-    resizer.setAttribute(A.ARIA_LABEL, T.RESIZE_LABEL);
+    resizer.setAttribute(A.ARIA_LABEL, INSPECTOR_TEXT.RESIZE_LABEL);
     this.wireResize(resizer);
 
     const header = createEl(doc, TAG.HEADER, C.HEADER);
-    header.append(createEl(doc, TAG.H2, C.HEADER_TITLE, T.PANEL_TITLE));
+    header.append(createEl(doc, TAG.H2, C.HEADER_TITLE, INSPECTOR_TEXT.PANEL_TITLE));
 
     this.toggleBtn = createEl(doc, TAG.BUTTON, C.TOGGLE);
     this.toggleBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
@@ -794,8 +824,8 @@ export class InspectorPanel {
     this.element.style.width = `${this.width}px`;
     this.element.classList.toggle(C.PANEL_COLLAPSED, this.collapsed);
     this.toggleBtn.setAttribute(A.ARIA_EXPANDED, String(!this.collapsed));
-    this.toggleBtn.setAttribute(A.ARIA_LABEL, this.collapsed ? T.TOGGLE_EXPAND : T.TOGGLE_COLLAPSE);
-    this.toggleBtn.textContent = this.collapsed ? T.EXPAND_GLYPH : T.COLLAPSE_GLYPH;
+    this.toggleBtn.setAttribute(A.ARIA_LABEL, this.collapsed ? INSPECTOR_TEXT.TOGGLE_EXPAND : INSPECTOR_TEXT.TOGGLE_COLLAPSE);
+    this.toggleBtn.textContent = this.collapsed ? INSPECTOR_TEXT.EXPAND_GLYPH : INSPECTOR_TEXT.COLLAPSE_GLYPH;
   }
 
   private wireResize(handle: HTMLElement): void {
