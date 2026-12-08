@@ -91,6 +91,17 @@ export class Diagnostic {
   constructor(readonly range: Range, readonly message: string, readonly severity: DiagnosticSeverity = DiagnosticSeverity.Error) {}
 }
 
+export enum ViewColumn {
+  Active = -1,
+  Beside = -2,
+  One = 1,
+}
+
+export enum StatusBarAlignment {
+  Left = 1,
+  Right = 2,
+}
+
 export enum ConfigurationTarget {
   Global = 1,
   Workspace = 2,
@@ -116,6 +127,25 @@ export interface MockState {
   writeError: Error | undefined;
   registeredEditors: Array<{ viewType: string; provider: unknown; options: any }>;
   outputChannels: Array<{ name: string; lines: string[] }>;
+  closeListeners: Array<Listener<{ uri: Uri }>>;
+  diagnosticListeners: Array<Listener<{ uris: Uri[] }>>;
+  statusItems: MockStatusBarItem[];
+  commandHandlers: Map<string, (...args: any[]) => unknown>;
+  /** Escolhe o item devolvido por `showQuickPick` (padrão: descartado). */
+  quickPickChoose: ((items: any[]) => unknown) | null;
+  quickPickCalls: Array<{ items: any[]; options: unknown }>;
+}
+
+export interface MockStatusBarItem {
+  alignment: StatusBarAlignment;
+  priority: number | undefined;
+  text: string;
+  tooltip: string | undefined;
+  command: string | undefined;
+  visible: boolean;
+  show(): void;
+  hide(): void;
+  dispose(): void;
 }
 
 function fresh(): MockState {
@@ -136,6 +166,12 @@ function fresh(): MockState {
     writeError: undefined,
     registeredEditors: [],
     outputChannels: [],
+    closeListeners: [],
+    diagnosticListeners: [],
+    statusItems: [],
+    commandHandlers: new Map(),
+    quickPickChoose: null,
+    quickPickCalls: [],
   };
 }
 
@@ -227,7 +263,10 @@ export const workspace = {
     return { dispose: () => mockState.textListeners.splice(mockState.textListeners.indexOf(l), 1) };
   },
   onDidSaveTextDocument: noopEvent(),
-  onDidCloseTextDocument: noopEvent(),
+  onDidCloseTextDocument(l: Listener<{ uri: Uri }>) {
+    mockState.closeListeners.push(l);
+    return { dispose: () => mockState.closeListeners.splice(mockState.closeListeners.indexOf(l), 1) };
+  },
   onDidCreateFiles: noopEvent(),
   onDidDeleteFiles: noopEvent(),
   onDidRenameFiles: noopEvent(),
@@ -236,7 +275,51 @@ export const workspace = {
   createFileSystemWatcher: () => ({ onDidCreate() {}, onDidDelete() {}, onDidChange() {}, dispose() {} }),
 };
 
+export const languages = {
+  createDiagnosticCollection(name?: string) {
+    const entries = new Map<string, unknown[]>();
+    const notify = (uri: Uri) => mockState.diagnosticListeners.forEach((l) => l({ uris: [uri] }));
+    return {
+      name,
+      set(uri: Uri, list: unknown[]) {
+        entries.set(uri.toString(), [...list]);
+        notify(uri);
+      },
+      get: (uri: Uri) => entries.get(uri.toString()),
+      has: (uri: Uri) => entries.has(uri.toString()),
+      delete(uri: Uri) {
+        if (entries.delete(uri.toString())) notify(uri);
+      },
+      clear: () => entries.clear(),
+      dispose() {},
+    };
+  },
+  onDidChangeDiagnostics(l: Listener<{ uris: Uri[] }>) {
+    mockState.diagnosticListeners.push(l);
+    return { dispose: () => mockState.diagnosticListeners.splice(mockState.diagnosticListeners.indexOf(l), 1) };
+  },
+};
+
 export const window = {
+  createStatusBarItem(alignment: StatusBarAlignment, priority?: number): MockStatusBarItem {
+    const item: MockStatusBarItem = {
+      alignment,
+      priority,
+      text: '',
+      tooltip: undefined,
+      command: undefined,
+      visible: false,
+      show: () => void (item.visible = true),
+      hide: () => void (item.visible = false),
+      dispose: () => void (item.visible = false),
+    };
+    mockState.statusItems.push(item);
+    return item;
+  },
+  async showQuickPick(items: any[], options?: unknown): Promise<unknown> {
+    mockState.quickPickCalls.push({ items, options });
+    return mockState.quickPickChoose?.(items);
+  },
   createOutputChannel(name: string) {
     const lines: string[] = [];
     mockState.outputChannels.push({ name, lines });
@@ -265,6 +348,10 @@ export const window = {
 };
 
 export const commands = {
+  registerCommand(command: string, handler: (...args: any[]) => unknown) {
+    mockState.commandHandlers.set(command, handler);
+    return { dispose: () => void mockState.commandHandlers.delete(command) };
+  },
   async executeCommand(command: string, ...args: unknown[]): Promise<undefined> {
     mockState.executed.push({ command, args });
     return undefined;

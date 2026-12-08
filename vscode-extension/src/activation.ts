@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import { DbmlCustomEditorProvider } from './customEditor.js';
+import { DIAGNOSTIC_COLLECTION_NAME } from './constants.js';
 import { DiagramEditorStore } from './diagramStore.js';
+import { registerStatusAndDiagnostics } from './statusAndDiagnostics.js';
 import { syncDefaultEditor } from './editorAssociation.js';
 import { byPath, displayPath, findDbmlFiles } from './workspaceFiles.js';
 import type { AcpHost } from './acpHost.js';
@@ -88,11 +90,12 @@ export function activateExtension(
   cli: CliHost,
   acp: AcpHost = webAcpHost
 ): void {
-  const diagnostics = vscode.languages.createDiagnosticCollection('dbml');
+  const diagnostics = vscode.languages.createDiagnosticCollection(DIAGNOSTIC_COLLECTION_NAME);
   context.subscriptions.push(diagnostics);
   // Estado por editor (outline/seleção/status) que as views nativas e a status bar vão consumir.
   const diagramStore = new DiagramEditorStore();
-  context.subscriptions.push(DbmlCustomEditorProvider.register(context, diagnostics, cli, acp, diagramStore));
+  const { provider, disposable } = DbmlCustomEditorProvider.registerWithProvider(context, diagnostics, cli, acp, diagramStore);
+  context.subscriptions.push(disposable);
 
   // `dbmodeling.defaultEditor` → workbench.editorAssociations (o editor customizado tem priority "option")
   void syncDefaultEditor();
@@ -127,11 +130,6 @@ export function activateExtension(
     })
   );
 
-  // Botão sempre visível na barra de status do VS Code
-  const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-  status.text = '$(database) DB Modeling';
-  status.tooltip = 'Abrir DB Modeling';
-  status.command = 'dbmodeling.openWorkbench';
-  status.show();
-  context.subscriptions.push(status);
+  // Texto ao lado, Problems e status bar (atalho "DB Modeling" quando não há diagrama ativo)
+  registerStatusAndDiagnostics(context, diagramStore, provider);
 }

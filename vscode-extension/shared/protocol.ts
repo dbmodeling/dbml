@@ -45,6 +45,7 @@ export const ELEMENT_KIND = {
 } as const;
 export type ElementKind = (typeof ELEMENT_KIND)[keyof typeof ELEMENT_KIND];
 
+/** `DiagramStatus.zoom` e o `value` numérico de `set_zoom` são fatores de escala (1 = 100%). */
 /** Valor de `set_zoom` que pede ajustar o diagrama inteiro à janela. */
 export const ZOOM_FIT = 'fit';
 export type ZoomValue = number | typeof ZOOM_FIT;

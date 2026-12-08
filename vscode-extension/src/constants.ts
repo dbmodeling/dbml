@@ -2,7 +2,7 @@
  * Constantes compartilhadas da extensão VS Code (sem strings/números mágicos em TS ou HTML).
  */
 
-import { DIAGRAM_COMMAND, DIAGRAM_EVENT, DIAGRAM_PLACEHOLDER_CLASS, DIAGRAM_ROOT_ID } from '../shared/protocol.js';
+import { DIAGRAM_COMMAND, DIAGRAM_EVENT, DIAGRAM_PLACEHOLDER_CLASS, DIAGRAM_ROOT_ID, ZOOM_FIT, type ZoomValue } from '../shared/protocol.js';
 import type { TlsMode } from './introspect.js';
 
 export const CSP_NONCE_BYTES = 16;
@@ -44,6 +44,54 @@ export const WEBVIEW_HTML_MODE = {
 } as const;
 export type WebviewHtmlMode = (typeof WEBVIEW_HTML_MODE)[keyof typeof WEBVIEW_HTML_MODE];
 export const ACTIVE_WEBVIEW_HTML_MODE: WebviewHtmlMode = WEBVIEW_HTML_MODE.LEGACY;
+
+/** Nome da `DiagnosticCollection` do DBML (Problems). */
+export const DIAGNOSTIC_COLLECTION_NAME = 'dbmodeling';
+
+/** Comandos da extensão e do VS Code usados pelo texto lado a lado e pela status bar. */
+export const COMMAND_ID = {
+  OPEN_WORKBENCH: 'dbmodeling.openWorkbench',
+  OPEN_TEXT_BESIDE: 'dbmodeling.openTextBeside',
+  SET_ZOOM: 'dbmodeling.setZoom',
+  /** Comando nativo do VS Code que abre o painel Problems. */
+  SHOW_PROBLEMS: 'workbench.actions.view.problems',
+  OPEN_WITH: 'vscode.openWith',
+} as const;
+
+/** Editor de texto padrão do VS Code (`vscode.openWith` com este id abre o `.dbml` como texto). */
+export const DEFAULT_TEXT_EDITOR_ID = 'default';
+
+/** Status bar: prioridades (maior = mais à esquerda). O atalho e a validade nunca aparecem juntos. */
+export const STATUS_BAR_PRIORITY = {
+  LAUNCHER: 100,
+  VALIDITY: 100,
+  COUNTS: 99,
+  ZOOM: 98,
+} as const;
+
+/** Textos da status bar (pt-BR). */
+export const STATUS_BAR_TEXT = {
+  LAUNCHER: '$(database) DB Modeling',
+  LAUNCHER_TOOLTIP: 'Abrir DB Modeling',
+  VALID: '$(check) Modelo válido',
+  VALID_TOOLTIP: 'Nenhum erro no DBML. Abrir o painel Problems',
+  invalid: (errors: number) => `$(error) ${errors}`,
+  invalidTooltip: (errors: number) => `${errors} erro(s) no DBML. Abrir o painel Problems`,
+  counts: (tables: number, refs: number) => `${tables} tabelas · ${refs} refs`,
+  COUNTS_TOOLTIP: 'Tabelas e relações do diagrama',
+  zoom: (percent: number) => `Zoom ${percent}%`,
+  ZOOM_TOOLTIP: 'Escolher o zoom do diagrama',
+} as const;
+
+/** `status.zoom` e `set_zoom.value` são fatores de escala (1 = 100%). */
+export const ZOOM_PERCENT_FACTOR = 100;
+export const ZOOM_PRESET_PERCENTS: readonly number[] = [50, 75, 100, 150];
+export const ZOOM_PICK_PLACEHOLDER = 'Zoom do diagrama';
+export const ZOOM_FIT_LABEL = 'Ajustar';
+export const ZOOM_PICK_ITEMS: ReadonlyArray<{ label: string; value: ZoomValue }> = [
+  ...ZOOM_PRESET_PERCENTS.map((percent) => ({ label: `${percent}%`, value: percent / ZOOM_PERCENT_FACTOR })),
+  { label: ZOOM_FIT_LABEL, value: ZOOM_FIT },
+];
 
 /** Canal de saída onde o host registra mensagens descartadas e outros avisos. */
 export const OUTPUT_CHANNEL_NAME = 'DB Modeling';

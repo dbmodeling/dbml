@@ -156,9 +156,30 @@
         "title": "Abrir no canvas visual",
         "icon": "$(graph)",
         "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.openTextBeside",
+        "title": "%dbmodeling.openTextBeside.title%",
+        "icon": "$(open-preview)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.setZoom",
+        "title": "%dbmodeling.setZoom.title%",
+        "category": "DB Modeling"
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "dbmodeling.openTextBeside",
+          "when": "activeCustomEditorId == dbmodeling.editor"
+        },
+        {
+          "command": "dbmodeling.setZoom",
+          "when": "activeCustomEditorId == dbmodeling.editor"
+        }
+      ],
       "view/title": [
         {
           "command": "dbmodeling.openWorkbench",
@@ -177,6 +198,11 @@
         }
       ],
       "editor/title": [
+        {
+          "command": "dbmodeling.openTextBeside",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "navigation"
+        },
         {
           "command": "dbmodeling.openCanvas",
           "when": "resourceExtname == .dbml",

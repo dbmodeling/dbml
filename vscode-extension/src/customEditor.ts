@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { DIAGRAM_COMMAND, DIAGRAM_EVENT, type DocumentSnapshot } from '../shared/protocol.js';
+import { DIAGRAM_COMMAND, DIAGRAM_EVENT, type DocumentSnapshot, type HostToDiagram } from '../shared/protocol.js';
 import { base64ToBytes } from './base64.js';
 import type { AcpHost, AcpSessionBridge } from './acpHost.js';
 import { webAcpHost } from './acpHost.web.js';
@@ -99,17 +99,38 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     store: DiagramEditorStore = new DiagramEditorStore(),
     log?: HostLog
   ): vscode.Disposable {
+    return DbmlCustomEditorProvider.registerWithProvider(context, diagnostics, cli, acp, store, log).disposable;
+  }
+
+  /** Como `register`, mas devolve também o provider (a status bar fala com os editores por ele). */
+  public static registerWithProvider(
+    context: vscode.ExtensionContext,
+    diagnostics: vscode.DiagnosticCollection,
+    cli: CliHost,
+    acp: AcpHost = webAcpHost,
+    store: DiagramEditorStore = new DiagramEditorStore(),
+    log?: HostLog
+  ): { provider: DbmlCustomEditorProvider; disposable: vscode.Disposable } {
     const provider = new DbmlCustomEditorProvider(context, cli, acp, ACTIVE_WEBVIEW_HTML_MODE, store, log);
     provider.diagnostics = diagnostics;
     context.subscriptions.push(vscode.workspace.onDidCloseTextDocument((document) => diagnostics.delete(document.uri)));
-    return vscode.window.registerCustomEditorProvider(DbmlCustomEditorProvider.viewType, provider, {
+    const disposable = vscode.window.registerCustomEditorProvider(DbmlCustomEditorProvider.viewType, provider, {
       // Webview oculta é descartada (libera DOM, canvas e instância Wasm); ao voltar, 'ready' reenvia texto, layout e sessão.
       webviewOptions: { retainContextWhenHidden: false },
       supportsMultipleEditorsPerDocument: true,
     });
+    return { provider, disposable };
   }
 
-  private diagnostics?: vscode.DiagnosticCollection;
+  /** Coleção do Problems; a status bar lê a contagem de erros do documento ativo. */
+  public diagnostics?: vscode.DiagnosticCollection;
+  /** Webviews dos editores NATIVE abertos, para o host falar com o diagrama ativo (ex.: `set_zoom`). */
+  private readonly webviews = new Map<string, vscode.Webview>();
+
+  /** Envia uma mensagem ao diagrama de um editor aberto; `false` se o editor já fechou. */
+  public async postToEditor(editorId: string, message: HostToDiagram): Promise<boolean> {
+    return (await this.webviews.get(editorId)?.postMessage(message)) ?? false;
+  }
   private readonly edits = new WeakMap<vscode.TextDocument, Promise<void>>();
 
   public async resolveCustomTextEditor(
@@ -120,6 +141,7 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     const webview = webviewPanel.webview;
     const native = this.htmlMode === WEBVIEW_HTML_MODE.NATIVE;
     const editorId = native ? this.store.register(document.uri.toString()) : undefined;
+    if (editorId) this.webviews.set(editorId, webview);
     const viewStateSub = native
       ? webviewPanel.onDidChangeViewState(() => {
           if (webviewPanel.active) this.store.setActive(editorId);
@@ -525,7 +547,10 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
 
     webviewPanel.onDidDispose(() => {
       viewStateSub?.dispose();
-      if (editorId) this.store.unregister(editorId);
+      if (editorId) {
+        this.webviews.delete(editorId);
+        this.store.unregister(editorId);
+      }
       if (changeTimer) clearTimeout(changeTimer);
       acpSession?.dispose();
       acpSession = null;

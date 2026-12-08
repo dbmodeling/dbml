@@ -28,6 +28,20 @@ describe('manifesto da extensão', () => {
     expect(item?.when).toContain('.dbml');
   });
 
+  it('registra "Abrir DBML ao lado" e o zoom, com títulos em package.nls*.json', () => {
+    const read = (file: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), 'utf-8'));
+    const nls = read('package.nls.json');
+    const nlsPt = read('package.nls.pt-br.json');
+    for (const id of ['dbmodeling.openTextBeside', 'dbmodeling.setZoom']) {
+      const command = manifest.contributes.commands.find((c: { command: string }) => c.command === id);
+      expect(command, id).toBeDefined();
+      const key = String(command.title).replace(/^%|%$/g, '');
+      expect(nls[key]).toBeTruthy();
+      expect(nlsPt[key]).toBeTruthy();
+    }
+    expect(nlsPt['dbmodeling.openTextBeside.title']).toBe('Abrir DBML ao lado');
+  });
+
   it('tem metadados de repositório e o empacotamento não suprime o aviso do vsce', () => {
     expect(manifest.repository.url).toBe('https://github.com/dbmodeling/dbml.git');
     expect(manifest.bugs.url).toMatch(/^https:\/\/github\.com\/dbmodeling\/dbml\/issues/);
