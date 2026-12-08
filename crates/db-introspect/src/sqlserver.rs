@@ -201,22 +201,38 @@ fn action(a: u8) -> Option<String> {
     }
 }
 
+/// `(schema, table)` -> position in `Introspected::tables`.
+type TablePos = HashMap<(String, String), usize>;
+
+/// Whether `schema` is among the schemas the caller asked for (all of them when none was given).
+fn wanted(options: &Options, schema: &str) -> bool {
+    options.schemas.is_empty()
+        || options
+            .schemas
+            .iter()
+            .any(|x| x.eq_ignore_ascii_case(schema))
+}
+
 async fn read_conn(
     conn: &mut Conn,
     target: &str,
     options: &Options,
 ) -> Result<Introspected, Error> {
     let mut db = Introspected::default();
-    let wanted = |schema: &str| {
-        options.schemas.is_empty()
-            || options
-                .schemas
-                .iter()
-                .any(|x| x.eq_ignore_ascii_case(schema))
-    };
-    // (schema, table) -> index into db.tables
-    let mut pos: HashMap<(String, String), usize> = HashMap::new();
+    let pos = read_tables(conn, target, options, &mut db).await?;
+    read_columns(conn, target, &pos, &mut db).await?;
+    read_indexes(conn, target, &pos, &mut db).await?;
+    read_foreign_keys(conn, target, options, &mut db).await?;
+    Ok(db)
+}
 
+async fn read_tables(
+    conn: &mut Conn,
+    target: &str,
+    options: &Options,
+    db: &mut Introspected,
+) -> Result<TablePos, Error> {
+    let mut pos: TablePos = HashMap::new();
     for r in &rows(
         conn,
         "SELECT s.name AS sch, t.name AS tbl, CAST(ep.value AS NVARCHAR(4000)) AS cmt \
@@ -229,7 +245,7 @@ async fn read_conn(
     .await?
     {
         let sch = s(r, "sch", target)?;
-        if !wanted(&sch) {
+        if !wanted(options, &sch) {
             continue;
         }
         let name = s(r, "tbl", target)?;
@@ -242,7 +258,15 @@ async fn read_conn(
             comment: so(r, "cmt", target)?.filter(|c| !c.is_empty()),
         });
     }
+    Ok(pos)
+}
 
+async fn read_columns(
+    conn: &mut Conn,
+    target: &str,
+    pos: &TablePos,
+    db: &mut Introspected,
+) -> Result<(), Error> {
     for r in &rows(
         conn,
         "SELECT s.name AS sch, t.name AS tbl, c.name AS col, ty.name AS tyname, \
@@ -297,7 +321,10 @@ async fn read_conn(
             check: None,
         });
     }
+    Ok(())
+}
 
+async fn fetch_index_groups(conn: &mut Conn, target: &str) -> Result<Vec<IndexGroup>, Error> {
     let idx_rows = rows(
         conn,
         "SELECT s.name AS sch, t.name AS tbl, i.name AS idx, i.is_unique AS uq, \
@@ -336,7 +363,16 @@ async fn read_conn(
             )),
         }
     }
-    for (sch, table, iname, unique, pk, filtered, cols) in groups {
+    Ok(groups)
+}
+
+async fn read_indexes(
+    conn: &mut Conn,
+    target: &str,
+    pos: &TablePos,
+    db: &mut Introspected,
+) -> Result<(), Error> {
+    for (sch, table, iname, unique, pk, filtered, cols) in fetch_index_groups(conn, target).await? {
         let Some(&ti) = pos.get(&(sch, table)) else {
             continue;
         };
@@ -355,7 +391,15 @@ async fn read_conn(
             }),
         }
     }
+    Ok(())
+}
 
+async fn read_foreign_keys(
+    conn: &mut Conn,
+    target: &str,
+    options: &Options,
+    db: &mut Introspected,
+) -> Result<(), Error> {
     let mut last: Option<(String, String, String)> = None;
     for r in &rows(
         conn,
@@ -377,7 +421,7 @@ async fn read_conn(
     .await?
     {
         let psch = s(r, "psch", target)?;
-        if !wanted(&psch) {
+        if !wanted(options, &psch) {
             continue;
         }
         let key = (psch.clone(), s(r, "ptbl", target)?, s(r, "fkname", target)?);
@@ -402,7 +446,7 @@ async fn read_conn(
         });
         last = Some(key);
     }
-    Ok(db)
+    Ok(())
 }
 
 #[cfg(test)]

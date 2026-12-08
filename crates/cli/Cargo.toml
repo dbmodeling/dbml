@@ -32,6 +32,7 @@ dbml-edit.workspace = true
 atomic-write.workspace = true
 sql-import.workspace = true
 db-introspect.workspace = true
+acp-client.workspace = true
 layout.workspace = true
 diagram-export = { path = "../diagram-export", default-features = false }
 

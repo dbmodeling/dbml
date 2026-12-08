@@ -1,0 +1,44 @@
+/**
+ * Contrato entre as partes do workbench. Só tipos: as partes importam este arquivo
+ * com `import type`, então não há ciclos de import em tempo de execução.
+ */
+
+import type { ActionController } from './action-controller';
+import type { CanvasController } from './canvas-controller';
+import type { ChromeView } from './chrome-view';
+import type { ConnectDbDialog } from './connect-dialog';
+import type { DiffController } from './diff-controller';
+import type { DocumentController, HistoryStack } from './document-controller';
+import type { EditorView } from './editor-view';
+import type { GuideController } from './guide-controller';
+import type { ImportSqlDialog } from './import-dialog';
+import type { InputController } from './input-controller';
+import type { InspectorView } from './inspector-view';
+import type { OverlayController } from './overlay-controller';
+import type { PrefsStore, SessionStore } from './prefs-store';
+import type { RenderLoop } from './render-loop';
+import type { SidebarView } from './sidebar-view';
+import type { WorkbenchState } from './state';
+import type { WorldView } from './world-view';
+
+export interface WorkbenchContext {
+  readonly state: WorkbenchState;
+  readonly prefsStore: PrefsStore;
+  readonly sessions: SessionStore;
+  readonly doc: DocumentController;
+  readonly history: HistoryStack;
+  readonly canvas: CanvasController;
+  readonly render: RenderLoop;
+  readonly world: WorldView;
+  readonly chrome: ChromeView;
+  readonly sidebar: SidebarView;
+  readonly editor: EditorView;
+  readonly inspector: InspectorView;
+  readonly overlays: OverlayController;
+  readonly connectDb: ConnectDbDialog;
+  readonly importSql: ImportSqlDialog;
+  readonly guide: GuideController;
+  readonly diffs: DiffController;
+  readonly actions: ActionController;
+  readonly input: InputController;
+}

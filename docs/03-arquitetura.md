@@ -58,7 +58,7 @@ volta ao mesmo fluxo de análise do editor de código.
 | Responsabilidade | Desktop | CLI Web e VS Code |
 |---|---|---|
 | Composição e painéis | [shell](../crates/app/src/shell/) | [workbench.ts](../packages/canvas-web/src/workbench.ts) |
-| Diagrama e interação | [canvas.rs](../crates/app/src/canvas.rs) | [canvas-view.ts](../packages/canvas-web/src/canvas-view.ts) e [renderer.ts](../packages/canvas-web/src/renderer.ts) |
+| Diagrama e interação | [canvas/](../crates/app/src/canvas/mod.rs) | [canvas-view.ts](../packages/canvas-web/src/canvas-view.ts) e [renderer.ts](../packages/canvas-web/src/renderer.ts) |
 | Cores e superfícies | [glass.rs](../crates/app/src/glass.rs) | [glass.ts](../packages/canvas-web/src/glass.ts) |
 | Atalhos e paleta | [actions.rs](../crates/app/src/actions.rs) | [actions.ts](../packages/canvas-web/src/actions.ts) |
 
@@ -98,10 +98,10 @@ determinística. Validar a saída contra o parser oficial do Mermaid nos testes 
 - **Sidecar.** `schema.dbml.layout.json` fica ao lado de `schema.dbml` e
   guarda dados visuais como posições e estilos de relações, com chaves ordenadas.
 - **Desktop.** O shell gerencia o documento aberto. A persistência local da
-  sessão e das preferências passa por `session.rs` e `settings.rs`.
+  sessão e das preferências passa por `session/` e `settings.rs`.
 - **CLI Web.** [WebSocketTransport](../packages/canvas-web/src/transport.ts)
   envia patches e pedidos de salvamento ao servidor Axum. O
-  [servidor](../crates/cli/src/server.rs) verifica o arquivo ativo e, em
+  [servidor](../crates/cli/src/server/mod.rs) verifica o arquivo ativo e, em
   alterações de texto, compara a versão esperada antes de salvar.
 - **VS Code.** `VsCodeTransport` usa mensagens do webview. O
   [editor customizado](../vscode-extension/src/customEditor.ts) aplica

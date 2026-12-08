@@ -1,0 +1,417 @@
+//! Zed-style collapsible GPUI Agent Panel for ACP (Agent Client Protocol),
+//! with persisted sessions, live ACP Registry discovery, 1-click download progress,
+//! and native Mode / Model / Config Option selectors.
+
+mod composer;
+mod drawers;
+mod transcript;
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use acp_client::{AgentProfile, ConnectionState, DiscoveredAgent, SavedAcpSession};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::*;
+
+use crate::acp_bridge::{AcpBridge, build_schema_context, profile_from_settings};
+use crate::constants::{ACP_PANEL_W_PX, ACP_POLL_MS, ID_ACP_PANEL};
+use crate::glass::Glass;
+
+use super::Shell;
+
+impl Shell {
+    pub(super) fn toggle_agent_panel(
+        &mut self,
+        _: &crate::actions::ToggleAgentPanel,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.agent_open = !self.agent_open;
+        if self.agent_open {
+            self.ensure_acp_inputs(window, cx);
+            self.acp_bridge.refresh_discovered_agents();
+            Self::spawn_acp_registry_fetch(window, cx);
+            self.sync_acp_active_doc(cx);
+        } else {
+            self.acp_menu_open = false;
+            self.acp_sessions_open = false;
+            self.acp_open_picker = None;
+        }
+        cx.notify();
+    }
+
+    fn spawn_acp_registry_fetch(window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            let agents = cx
+                .background_executor()
+                .spawn(async { acp_client::discover_agents_with_registry() })
+                .await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.acp_bridge.discovered_agents = agents;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn ensure_acp_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.acp_prompt_input.is_none() {
+            let prompt = cx.new(|cx| {
+                InputState::new(window, cx).placeholder("Ask about this schema… (Enter to send)")
+            });
+            let sub = cx.subscribe_in(
+                &prompt,
+                window,
+                |this: &mut Shell, _, ev: &InputEvent, window, cx| {
+                    if matches!(ev, InputEvent::PressEnter { .. }) {
+                        this.acp_send_prompt(window, cx);
+                    }
+                },
+            );
+            self.subs.push(sub);
+            self.acp_prompt_input = Some(prompt);
+        }
+        if self.acp_cmd_input.is_none() {
+            let cmd = self.acp_command.clone();
+            self.acp_cmd_input = Some(cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("e.g. agy, claude-code-acp, gemini")
+                    .default_value(cmd)
+            }));
+        }
+        if self.acp_args_input.is_none() {
+            let args = self.acp_args.clone();
+            self.acp_args_input = Some(cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("e.g. acp or --experimental-acp")
+                    .default_value(args)
+            }));
+        }
+        if self.acp_picker_search.is_none() {
+            let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search…"));
+            let sub = cx.subscribe_in(
+                &search,
+                window,
+                |_: &mut Shell, _, ev: &InputEvent, _, cx| {
+                    if matches!(ev, InputEvent::Change) {
+                        cx.notify();
+                    }
+                },
+            );
+            self.subs.push(sub);
+            self.acp_picker_search = Some(search);
+        }
+    }
+
+    pub(super) fn sync_acp_active_doc(&self, cx: &App) {
+        if let Some(doc) = self.doc() {
+            let text = doc.editor.read(cx).value().to_string();
+            self.acp_bridge.sync_active_doc(doc.path.as_deref(), &text);
+        } else {
+            self.acp_bridge.sync_active_doc(None, "");
+        }
+    }
+
+    fn acp_workspace_root(&self) -> PathBuf {
+        self.project
+            .clone()
+            .or_else(|| {
+                self.doc().and_then(|d| {
+                    d.path
+                        .as_deref()
+                        .and_then(|p| p.parent().map(PathBuf::from))
+                })
+            })
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    fn acp_select_discovered_agent(
+        &mut self,
+        agent: DiscoveredAgent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.acp_bridge.active_agent_id = Some(agent.id.clone());
+        if agent.installed {
+            self.acp_connect_profile(&agent.to_profile(), window, cx);
+            return;
+        }
+        self.acp_menu_open = false;
+        self.acp_sessions_open = false;
+        self.acp_config_open = false;
+        self.acp_open_picker = None;
+        self.acp_bridge.disconnect();
+        self.acp_bridge.messages.clear();
+        self.acp_bridge.state = ConnectionState::Connecting;
+        self.acp_bridge.agent_name = Some(agent.label.clone());
+        self.acp_bridge.install_progress = Some(acp_client::InstallProgressDto {
+            agent_id: agent.id.clone(),
+            label: agent.label.clone(),
+            stage: "Preparing download…".to_owned(),
+            downloaded_bytes: 0,
+            total_bytes: None,
+        });
+        cx.notify();
+
+        let shared_progress: std::sync::Arc<
+            std::sync::Mutex<Option<acp_client::InstallProgressDto>>,
+        > = std::sync::Arc::new(std::sync::Mutex::new(
+            self.acp_bridge.install_progress.clone(),
+        ));
+        let done_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let bg_progress = std::sync::Arc::clone(&shared_progress);
+        let bg_done = std::sync::Arc::clone(&done_flag);
+
+        let install_task = cx.background_executor().spawn(async move {
+            let res = acp_client::ensure_agent_installed_with_progress(&agent, |prog| {
+                if let Ok(mut guard) = bg_progress.lock() {
+                    *guard = Some(prog);
+                }
+            });
+            bg_done.store(true, std::sync::atomic::Ordering::Release);
+            res
+        });
+
+        cx.spawn_in(window, async move |this, cx| {
+            while !done_flag.load(std::sync::atomic::Ordering::Acquire) {
+                cx.background_executor()
+                    .timer(Duration::from_millis(80))
+                    .await;
+                let snap = shared_progress.lock().ok().and_then(|g| g.clone());
+                let keep = this
+                    .update(cx, |shell, cx| {
+                        shell.acp_bridge.install_progress = snap;
+                        cx.notify();
+                    })
+                    .is_ok();
+                if !keep {
+                    break;
+                }
+            }
+
+            let result = install_task.await;
+            let _ = this.update_in(cx, |shell, window, cx| match result {
+                Ok(profile) => {
+                    shell.acp_bridge.refresh_discovered_agents();
+                    Self::spawn_acp_registry_fetch(window, cx);
+                    shell.acp_connect_profile(&profile, window, cx);
+                }
+                Err(err) => {
+                    shell.acp_bridge.state = ConnectionState::Disconnected;
+                    shell.acp_bridge.agent_name = None;
+                    shell.acp_bridge.install_progress = None;
+                    shell.acp_bridge.apply_event(acp_client::AgentEvent::Error {
+                        message: err.to_string(),
+                    });
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn acp_resume_session(
+        &mut self,
+        saved: &SavedAcpSession,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.acp_menu_open = false;
+        self.acp_sessions_open = false;
+        self.acp_config_open = false;
+        self.acp_open_picker = None;
+        self.sync_acp_active_doc(cx);
+        let root = self.acp_workspace_root();
+        let restored = AcpBridge::restore_messages(&saved.messages);
+        match self.acp_bridge.connect_with_history(
+            &saved.profile,
+            &root,
+            Some(saved.id.clone()),
+            restored,
+        ) {
+            Ok(()) => self.spawn_acp_poll(window, cx),
+            Err(err) => {
+                self.acp_bridge.last_error = Some(err.to_string());
+            }
+        }
+        cx.notify();
+    }
+
+    fn acp_connect_profile(
+        &mut self,
+        profile: &AgentProfile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !profile.is_configured() {
+            self.acp_config_open = true;
+            self.acp_bridge.last_error = Some("Configure an ACP agent command first.".to_owned());
+            cx.notify();
+            return;
+        }
+        profile.command.clone_into(&mut self.acp_command);
+        self.acp_args = profile.args.join(" ");
+        profile.label.clone_into(&mut self.acp_label);
+        self.save_prefs();
+
+        self.sync_acp_active_doc(cx);
+        let root = self.acp_workspace_root();
+        match self.acp_bridge.connect(profile, &root) {
+            Ok(()) => {
+                self.acp_menu_open = false;
+                self.acp_sessions_open = false;
+                self.acp_config_open = false;
+                self.spawn_acp_poll(window, cx);
+            }
+            Err(err) => {
+                self.acp_bridge.last_error = Some(err.to_string());
+            }
+        }
+        cx.notify();
+    }
+
+    fn acp_connect_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(cmd_in) = &self.acp_cmd_input {
+            cmd_in
+                .read(cx)
+                .value()
+                .trim()
+                .clone_into(&mut self.acp_command);
+        }
+        if let Some(args_in) = &self.acp_args_input {
+            args_in
+                .read(cx)
+                .value()
+                .trim()
+                .clone_into(&mut self.acp_args);
+        }
+        let profile = profile_from_settings(&self.acp_label, &self.acp_command, &self.acp_args);
+        self.acp_connect_profile(&profile, window, cx);
+    }
+
+    fn acp_disconnect(&mut self, cx: &mut Context<Self>) {
+        self.acp_bridge.disconnect();
+        self.acp_poll_task = None;
+        self.acp_open_picker = None;
+        cx.notify();
+    }
+
+    fn acp_send_text(&mut self, prompt: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let trimmed = prompt.trim().to_owned();
+        if trimmed.is_empty() {
+            return;
+        }
+        self.sync_acp_active_doc(cx);
+        let context = self.doc().map(|doc| {
+            let diagram = doc.diagram.read(cx);
+            let selected_table = diagram.selected().map(|t| t.name.clone());
+            build_schema_context(doc.path.as_deref(), selected_table, None, &doc.diags)
+        });
+
+        match self.acp_bridge.send_prompt(trimmed, context) {
+            Ok(()) => {
+                if let Some(input) = self.acp_prompt_input.clone() {
+                    input.update(cx, |s, cx| s.set_value("", window, cx));
+                }
+            }
+            Err(err) => {
+                self.acp_bridge.last_error = Some(err.to_string());
+            }
+        }
+        cx.notify();
+    }
+
+    fn acp_send_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = self.acp_prompt_input.clone() else {
+            return;
+        };
+        let prompt = input.read(cx).value().to_string();
+        self.acp_send_text(&prompt, window, cx);
+    }
+
+    fn spawn_acp_poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.acp_poll_task = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(ACP_POLL_MS))
+                    .await;
+                let keep_going = this
+                    .update_in(cx, |shell, window, cx| {
+                        let events_changed = shell.acp_bridge.drain_events();
+                        let writes = shell.acp_bridge.take_pending_writes();
+                        let wrote = !writes.is_empty();
+                        for (path, content) in writes {
+                            shell.apply_acp_dbml_write(&path, content, window, cx);
+                        }
+                        if events_changed || wrote {
+                            cx.notify();
+                        }
+                        shell.acp_bridge.is_active()
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn apply_acp_dbml_write(
+        &mut self,
+        canonical_path: &std::path::Path,
+        content: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(doc) = self.doc() {
+            let matches_active = doc
+                .path
+                .as_deref()
+                .and_then(|p| std::fs::canonicalize(p).ok())
+                .as_deref()
+                == Some(canonical_path);
+            if matches_active {
+                doc.editor
+                    .update(cx, |e, cx| e.replace_all(content, window, cx));
+            }
+        }
+    }
+
+    pub(super) fn render_agent_panel(
+        &mut self,
+        g: &Glass,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.ensure_acp_inputs(window, cx);
+        let state = self.acp_bridge.state;
+        let is_connected = matches!(state, ConnectionState::Ready | ConnectionState::Busy);
+        let is_busy = state == ConnectionState::Busy;
+
+        let header = self.render_acp_header(g, state, is_connected, cx);
+        let sessions_drawer = self.render_acp_sessions_drawer(g, cx);
+        let agent_menu = self.render_acp_agent_picker(g, state, cx);
+        let custom_config = self.render_acp_custom_config(g, cx);
+        let transcript = self.render_acp_transcript(g, is_connected, cx);
+        let footer = self.render_acp_composer(g, is_connected, is_busy, cx);
+
+        div()
+            .id(ID_ACP_PANEL)
+            .flex_none()
+            .w(px(ACP_PANEL_W_PX))
+            .h_full()
+            .bg(g.surface)
+            .border_l_1()
+            .border_color(g.edge)
+            .flex()
+            .flex_col()
+            .child(header)
+            .children(sessions_drawer)
+            .children(agent_menu)
+            .children(custom_config)
+            .child(transcript)
+            .child(footer)
+            .into_any_element()
+    }
+}

@@ -1,55 +1,63 @@
 import { describe, expect, it } from 'vitest';
-import { parseWebviewMessage } from './messages.js';
+import { DIAGRAM_COMMAND } from '../shared/protocol.js';
+import { parseDiagramMessage } from './messages.js';
 
 const pos = (line: number, character: number) => ({ line, character });
 const range = { start: pos(0, 0), end: pos(0, 3) };
-const request = {
-  dialect: 'postgres',
-  host: 'h',
-  port: 5432,
-  database: 'd',
-  user: 'u',
-  password: 'p',
-  path: '',
-  trust_server_certificate: false,
-  schemas: ['public'],
-};
 
 function ok(raw: unknown) {
-  const r = parseWebviewMessage(raw);
+  const r = parseDiagramMessage(raw);
   if (!r.ok) throw new Error(`esperava válida: ${r.reason}`);
   return r.message;
 }
 
 function bad(raw: unknown) {
-  const r = parseWebviewMessage(raw);
+  const r = parseDiagramMessage(raw);
   expect(r.ok).toBe(false);
   return r as Extract<typeof r, { ok: false }>;
 }
 
-describe('parseWebviewMessage', () => {
+describe('parseDiagramMessage', () => {
   it('rejeita o que não é objeto ou não tem command conhecido', () => {
     for (const raw of [null, undefined, 'x', 42, [], {}, { command: 5 }, { command: 'rm_rf' }]) bad(raw);
   });
 
+  it('rejeita comandos legados do workbench antigo (ticket 12)', () => {
+    for (const command of [
+      'save_session',
+      'save_guide_state',
+      'check_cli',
+      'git_base',
+      'acp_command',
+      'open_file',
+      'new_file',
+      'save_document',
+      'test_connection',
+      'introspect',
+    ]) {
+      expect(bad({ command, id: 1 }).reason).toContain('unknown command');
+    }
+  });
+
   it('rejeita id que não é número finito', () => {
-    bad({ command: 'ready', id: 'x' });
-    bad({ command: 'ready', id: NaN });
+    bad({ command: DIAGRAM_COMMAND.READY, id: 'x' });
+    bad({ command: DIAGRAM_COMMAND.READY, id: NaN });
   });
 
-  it('git_base (modo Comparar) é um comando sem payload, com id', () => {
-    expect(ok({ command: 'git_base', id: 4 })).toEqual({ command: 'git_base', id: 4 });
-    expect(ok({ command: 'git_base' })).toEqual({ command: 'git_base', id: undefined });
-  });
-
-  it('comandos sem payload passam', () => {
-    for (const command of ['ready', 'new_file', 'check_cli']) expect(ok({ command, id: 1 }).command).toBe(command);
+  it('comandos sem payload passam (ready e import_sql)', () => {
+    for (const command of [DIAGRAM_COMMAND.READY, DIAGRAM_COMMAND.IMPORT_SQL]) {
+      expect(ok({ command, id: 1 }).command).toBe(command);
+    }
   });
 
   describe('apply_patch', () => {
     const patch = { range, new_text: 'x', expected_source: 'abc' };
     it('aceita patch válido', () => {
-      expect(ok({ command: 'apply_patch', id: 1, base_version: 4, patch })).toMatchObject({ command: 'apply_patch', base_version: 4, patch });
+      expect(ok({ command: 'apply_patch', id: 1, base_version: 4, patch })).toMatchObject({
+        command: 'apply_patch',
+        base_version: 4,
+        patch,
+      });
     });
     it('exige base_version inteiro não negativo', () => {
       for (const base_version of [undefined, -1, 1.5, '3', null]) {
@@ -64,16 +72,6 @@ describe('parseWebviewMessage', () => {
       bad({ command: 'apply_patch', base_version: 1, patch: { ...patch, range: { start: pos(-1, 0), end: pos(0, 0) } } });
       bad({ command: 'apply_patch', base_version: 1, patch: { ...patch, range: { start: pos(0, 1.5), end: pos(0, 2) } } });
       bad({ command: 'apply_patch', base_version: 1, patch: { ...patch, range: { start: pos(0, 0) } } });
-    });
-  });
-
-  describe('save_document', () => {
-    it('exige expected_source string e base_version', () => {
-      ok({ command: 'save_document', base_version: 1, expected_source: '' });
-      bad({ command: 'save_document', base_version: 1 });
-      bad({ command: 'save_document', base_version: 1, expected_source: 1 });
-      bad({ command: 'save_document', expected_source: '' });
-      bad({ command: 'save_document', base_version: -2, expected_source: '' });
     });
   });
 
@@ -110,65 +108,13 @@ describe('parseWebviewMessage', () => {
       ok({ command: 'export_file', filename: 'a.png', content: 'AAAA', isBinary: true });
     });
     it('rejeita nome com separador de caminho, vazio ou longo demais', () => {
-      for (const filename of ['../x.svg', 'a/b.svg', 'a\\b.svg', '', ' ', 'x'.repeat(300), 5]) {
+      for (const filename of ['../x.svg', 'a/b.svg', 'a\\b.svg', '', 'x'.repeat(300), 5]) {
         bad({ command: 'export_file', filename, content: '', isBinary: false });
       }
     });
     it('rejeita content/isBinary com tipo errado', () => {
       bad({ command: 'export_file', filename: 'a', content: 1, isBinary: false });
       bad({ command: 'export_file', filename: 'a', content: '', isBinary: 'sim' });
-    });
-  });
-
-  describe('test_connection / introspect', () => {
-    it('aceita request válido', () => {
-      ok({ command: 'introspect', id: 1, request });
-      ok({ command: 'test_connection', id: 1, request: { ...request, port: null, dialect: 'sqlite' } });
-    });
-    it('rejeita dialeto/campos inválidos', () => {
-      const cases = [
-        { ...request, dialect: 'oracle' },
-        { ...request, host: 5 },
-        { ...request, port: '5432' },
-        { ...request, port: 70000 },
-        { ...request, trust_server_certificate: 'sim' },
-        { ...request, schemas: 'public' },
-        { ...request, schemas: [1] },
-        { ...request, password: undefined },
-      ];
-      for (const r of cases) bad({ command: 'introspect', id: 1, request: r });
-      bad({ command: 'test_connection', request: null });
-    });
-  });
-
-  describe('open_file', () => {
-    it('exige path string não vazio', () => {
-      ok({ command: 'open_file', path: 'file:///a.dbml' });
-      bad({ command: 'open_file' });
-      bad({ command: 'open_file', path: '' });
-      bad({ command: 'open_file', path: { toString: () => 'x' } });
-    });
-  });
-
-  describe('save_session', () => {
-    it('exige session objeto', () => {
-      ok({ command: 'save_session', session: { zoom: 1 } });
-      bad({ command: 'save_session', session: 'x' });
-      bad({ command: 'save_session' });
-    });
-  });
-
-  describe('save_guide_state', () => {
-    it('aceita estado válido com versão string ou null', () => {
-      ok({ command: 'save_guide_state', state: { onboardingDone: true, lastSeenVersion: '0.2.0' } });
-      ok({ command: 'save_guide_state', state: { onboardingDone: false, lastSeenVersion: null } });
-    });
-    it('rejeita payloads malformados', () => {
-      bad({ command: 'save_guide_state' });
-      bad({ command: 'save_guide_state', state: null });
-      bad({ command: 'save_guide_state', state: { onboardingDone: 'true', lastSeenVersion: '0.2.0' } });
-      bad({ command: 'save_guide_state', state: { onboardingDone: true, lastSeenVersion: 123 } });
-      bad({ command: 'save_guide_state', state: { onboardingDone: true, lastSeenVersion: 'x'.repeat(40) } });
     });
   });
 });

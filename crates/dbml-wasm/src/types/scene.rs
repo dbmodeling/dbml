@@ -1,0 +1,204 @@
+//! DTOs de layout e geometria da cena.
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// Dimensions of a table card for auto-layout computation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TableDimension {
+    /// Table name.
+    pub name: String,
+    /// Card width in world pixels.
+    pub width: f32,
+    /// Card height in world pixels.
+    pub height: f32,
+}
+
+/// Optional input parameters for auto-layout computation.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LayoutParams {
+    /// Explicit table dimensions; falls back to defaults when empty.
+    #[serde(default)]
+    pub tables: Vec<TableDimension>,
+    /// Optional horizontal gap between layers.
+    pub gap_x: Option<f32>,
+    /// Optional vertical gap between stacked cards.
+    pub gap_y: Option<f32>,
+    /// Optional outer margin.
+    pub margin: Option<f32>,
+}
+
+/// Calculated 2D coordinate of a table node.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct NodeCoordinate {
+    /// Horizontal world coordinate.
+    pub x: f32,
+    /// Vertical world coordinate.
+    pub y: f32,
+}
+
+/// Output of the auto-layout algorithm.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LayoutResult {
+    /// Map of table name to computed top-left world coordinate.
+    pub positions: HashMap<String, NodeCoordinate>,
+}
+
+/// Orthogonally routed edge in world coordinates (`z = 1.0`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoutedEdge {
+    /// Source table name.
+    pub from_table: String,
+    /// Source column name.
+    pub from_col: String,
+    /// Target table name.
+    pub to_table: String,
+    /// Target column name.
+    pub to_col: String,
+    /// Relationship cardinality kind.
+    pub kind: schema::RefKind,
+    /// Optional `ON DELETE` referential action.
+    pub on_delete: Option<schema::RefAction>,
+    /// Optional `ON UPDATE` referential action.
+    pub on_update: Option<schema::RefAction>,
+    /// Anchor start X coordinate.
+    pub ax: f32,
+    /// Anchor start Y coordinate.
+    pub ay: f32,
+    /// Anchor end X coordinate.
+    pub bx: f32,
+    /// Anchor end Y coordinate.
+    pub by: f32,
+    /// Exit side direction (`+1.0` right, `-1.0` left).
+    pub sa: f32,
+    /// Entry side direction (`+1.0` right, `-1.0` left).
+    pub sb: f32,
+    /// Polyline waypoints in world coordinates.
+    pub points: Vec<NodeCoordinate>,
+    /// SVG path string (`M ... L ... Q ...`) with 8px rounded corners.
+    pub svg_path: String,
+    /// Caminho desenhado sem estilo: curva automática, ou rota que desvia dos outros cartões.
+    pub auto_path: String,
+    /// Ponto médio de `auto_path` (alça de edição da relação).
+    pub auto_mid: NodeCoordinate,
+    /// Cardinality symbol near the start endpoint.
+    pub start_label: String,
+    /// World position of `start_label`.
+    pub start_label_pos: NodeCoordinate,
+    /// Cardinality symbol near the end endpoint.
+    pub end_label: String,
+    /// World position of `end_label`.
+    pub end_label_pos: NodeCoordinate,
+    /// Combined cardinality label (e.g., `N:1`).
+    pub cardinality: String,
+}
+
+/// Bounding box of a `TableGroup` in world coordinates.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupBox {
+    /// Group name.
+    pub name: String,
+    /// Left X coordinate.
+    pub x: f32,
+    /// Top Y coordinate.
+    pub y: f32,
+    /// Box width.
+    pub w: f32,
+    /// Box height.
+    pub h: f32,
+    /// Resolved hex color.
+    pub color: String,
+    /// Number of member tables.
+    pub count: usize,
+    /// Member table names.
+    pub tables: Vec<String>,
+}
+
+/// Computed visual metadata for a table card.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TableVisual {
+    /// Qualified table name (`schema.table` or `table`).
+    pub name: String,
+    /// Optional schema / namespace name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<String>,
+    /// Left X coordinate.
+    pub x: f32,
+    /// Top Y coordinate.
+    pub y: f32,
+    /// Card width.
+    pub w: f32,
+    /// Card height.
+    pub h: f32,
+    /// Resolved header tint color, if any.
+    pub tint: Option<String>,
+    /// Containing group name, if any.
+    pub group: Option<String>,
+    /// Names of foreign-key columns in this table.
+    pub fk_columns: Vec<String>,
+}
+
+/// Computed visual metadata for an `Enum` card.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnumVisual {
+    /// Enum name.
+    pub name: String,
+    /// Left X coordinate.
+    pub x: f32,
+    /// Top Y coordinate.
+    pub y: f32,
+    /// Card width.
+    pub w: f32,
+    /// Card height.
+    pub h: f32,
+    /// Ordered enum value names.
+    pub values: Vec<String>,
+    /// Table names containing columns that reference this enum.
+    pub referenced_by: Vec<String>,
+}
+
+/// Complete scene geometry calculated to match `crates/app/src/canvas.rs`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SceneGeometry {
+    /// Table and enum (`enum:<name>`) positions.
+    pub positions: HashMap<String, NodeCoordinate>,
+    /// Visual metadata for each table.
+    pub tables: Vec<TableVisual>,
+    /// Visual metadata for each enum card.
+    #[serde(default)]
+    pub enums: Vec<EnumVisual>,
+    /// Bounding boxes for each group.
+    pub groups: Vec<GroupBox>,
+    /// Orthogonally routed relationship edges.
+    pub edges: Vec<RoutedEdge>,
+}
+
+/// Canonical geometry metrics (world pixels) shared by every renderer.
+///
+/// A card with `n` columns is `header_h + row_h * n + card_footer_h` tall; the anchor of the
+/// `i`-th column on an edge is `y + header_h + row_top_offset + row_h * (i + 0.5)`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct LayoutMetrics {
+    /// Table/enum card width.
+    pub card_w: f32,
+    /// Card header height.
+    pub header_h: f32,
+    /// Height of one column (or enum value) row.
+    pub row_h: f32,
+    /// Inner padding around grouped cards.
+    pub group_pad: f32,
+    /// Space below the last row of a card.
+    pub card_footer_h: f32,
+    /// Gap between the header and the first row, used to anchor edges to a column.
+    pub row_top_offset: f32,
+    /// Number of columns of the grid holding `Enum` cards.
+    pub enum_columns: usize,
+    /// Horizontal gap between neighbouring `Enum` cards.
+    pub enum_gap_x: f32,
+    /// Vertical gap between the last table and the first row of `Enum` cards.
+    pub enum_base_gap: f32,
+    /// Clearance kept between a routed edge and the cards it avoids.
+    pub route_gap: f32,
+    /// Maximum radius of the rounded corners of an edge path.
+    pub corner_radius: f32,
+}

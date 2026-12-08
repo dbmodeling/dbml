@@ -1,0 +1,459 @@
+//! Edição: patches textuais do DBML, undo/redo, edição inline e ações sobre tabelas/colunas.
+
+use super::editing_ops::patched;
+use super::*;
+
+impl Shell {
+    // ---- ações: editor ----
+
+    pub(super) fn format_document(
+        &mut self,
+        _: &FormatDocument,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self.doc() else { return };
+        let text = doc.editor.read(cx).value().to_string();
+        let formatted = dbml_edit::format(&text);
+        if formatted != text {
+            // replace_all entra no histórico: Ctrl+Z desfaz a formatação
+            doc.editor
+                .update(cx, |e, cx| e.replace_all(formatted, window, cx));
+        }
+    }
+
+    /// Aplica um preset de colunas à tabela selecionada (um passo de undo via `edit_text`).
+    pub(crate) fn apply_column_preset(
+        &mut self,
+        preset: dbml_edit::ColumnPreset,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self.doc() else { return };
+        let Some(table) = doc.diagram.read(cx).selection_state().0 else {
+            window.push_notification(
+                crate::i18n::t("Selecione uma tabela para adicionar a predefinição de coluna"),
+                cx,
+            );
+            return;
+        };
+        let text = doc.editor.read(cx).value().to_string();
+        match dbml_edit::add_column_preset_text(&text, &table, preset) {
+            None => window.push_notification(
+                crate::i18n::t("Tabela '{}' não encontrada").replace("{}", &table),
+                cx,
+            ),
+            Some(new) if new == text => {
+                window.push_notification(
+                    crate::i18n::t("{}: as colunas já existem").replace("{}", preset.label()),
+                    cx,
+                );
+            }
+            Some(new) => self.edit_text(false, window, cx, move |_| Some(new)),
+        }
+    }
+
+    pub(super) fn add_preset_uuid_pk(
+        &mut self,
+        _: &AddPresetUuidPk,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_column_preset(dbml_edit::ColumnPreset::UuidPk, w, cx);
+    }
+
+    pub(super) fn add_preset_bigint_pk(
+        &mut self,
+        _: &AddPresetBigIntPk,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_column_preset(dbml_edit::ColumnPreset::BigIntPk, w, cx);
+    }
+
+    pub(super) fn add_preset_timestamps(
+        &mut self,
+        _: &AddPresetTimestamps,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_column_preset(dbml_edit::ColumnPreset::Timestamps, w, cx);
+    }
+
+    pub(super) fn add_preset_soft_delete(
+        &mut self,
+        _: &AddPresetSoftDelete,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_column_preset(dbml_edit::ColumnPreset::SoftDelete, w, cx);
+    }
+
+    pub(super) fn move_line(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.doc() else { return };
+        doc.editor.update(cx, |e, cx| {
+            let text = e.value().to_string();
+            let pos = e.cursor_position();
+            let Some((range, new)) = dbml_edit::swap_lines(&text, pos.line as usize, up) else {
+                return;
+            };
+            e.set_selected_range(range, cx);
+            e.replace(new, window, cx);
+            let line = if up { pos.line - 1 } else { pos.line + 1 };
+            e.set_cursor_position(
+                lsp_types::Position {
+                    line,
+                    character: pos.character,
+                },
+                window,
+                cx,
+            );
+        });
+    }
+
+    pub(super) fn move_line_up(
+        &mut self,
+        _: &MoveLineUp,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_line(true, window, cx);
+    }
+
+    pub(super) fn move_line_down(
+        &mut self,
+        _: &MoveLineDown,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_line(false, window, cx);
+    }
+
+    /// Abre o editor e põe o cursor no início do diagnóstico.
+    pub(super) fn reveal(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor_open = true;
+        self.sidebar_open = false;
+        self.save_prefs();
+        if let Some(doc) = self.doc() {
+            doc.editor.update(cx, |e, cx| {
+                let text = e.value().to_string();
+                let before = &text[..offset.min(text.len())];
+                let line = before.matches('\n').count() as u32;
+                let character = before.rsplit('\n').next().unwrap_or("").chars().count() as u32;
+                e.set_cursor_position(lsp_types::Position { line, character }, window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// Aplica uma transformação no texto do arquivo ativo (com undo) e atualiza o canvas.
+    pub(super) fn edit_text(
+        &mut self,
+        relayout: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&str) -> Option<String>,
+    ) {
+        // modo Comparar é somente leitura: nenhuma ação da UI edita o DBML
+        if self.diff_active(cx) {
+            return;
+        }
+        let Some(doc) = self.docs.get_mut(self.active) else {
+            return;
+        };
+        let text = doc.editor.read(cx).value().to_string();
+        let Some(new) = f(&text).filter(|n| *n != text) else {
+            return;
+        };
+        let before = Self::snapshot_of(doc, cx);
+        doc.history.push(before);
+        let schema = dbml_analysis::analyze(&new);
+        let new_arc: std::sync::Arc<str> = std::sync::Arc::from(new.as_str());
+        doc.last_text = new_arc;
+        doc.dirty = doc.last_text.as_ref() != doc.saved_text.as_ref();
+        self.suppress_history = true;
+        doc.editor
+            .update(cx, |e, cx| e.replace_all(new, window, cx));
+        self.suppress_history = false;
+        if let Some(doc) = self.docs.get_mut(self.active) {
+            doc.diagram.update(cx, |d, cx| {
+                d.set_schema(schema);
+                if relayout {
+                    d.relayout();
+                }
+                cx.notify();
+            });
+        }
+        self.schedule_autosave(self.active, window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn apply_snapshot(
+        &mut self,
+        snap: crate::history::DocSnapshot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self.docs.get_mut(self.active) else {
+            return;
+        };
+        let cur_text = doc.editor.read(cx).value().to_string();
+        let new_text = snap.text.to_string();
+        let schema = dbml_analysis::analyze(&new_text);
+        doc.last_text = snap.text;
+        doc.dirty = doc.last_text.as_ref() != doc.saved_text.as_ref();
+        let editor = doc.editor.clone();
+        let diagram = doc.diagram.clone();
+        if cur_text != new_text {
+            self.suppress_history = true;
+            editor.update(cx, |e, cx| e.replace_all(new_text, window, cx));
+            self.suppress_history = false;
+        }
+        let edges_changed = *diagram.read(cx).edges() != snap.edges;
+        diagram.update(cx, |d, cx| {
+            d.apply_snapshot(
+                schema,
+                std::sync::Arc::unwrap_or_clone(snap.pos),
+                snap.selected,
+                snap.selected_enum,
+                snap.multi,
+            );
+            d.set_edges(snap.edges);
+            cx.notify();
+        });
+        if edges_changed && let Some(doc) = self.docs.get(self.active) {
+            Self::save_edges(doc, cx);
+        }
+        self.schedule_autosave(self.active, window, cx);
+        self.publish_recovery(cx);
+        cx.notify();
+    }
+
+    pub(super) fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        if self.diff_active(cx) {
+            return;
+        }
+        let Some(doc) = self.docs.get_mut(self.active) else {
+            return;
+        };
+        let cur = Self::snapshot_of(doc, cx);
+        let Some(prev) = doc.history.undo(cur) else {
+            return;
+        };
+        self.apply_snapshot(prev, window, cx);
+    }
+
+    pub(super) fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
+        if self.diff_active(cx) {
+            return;
+        }
+        let Some(doc) = self.docs.get_mut(self.active) else {
+            return;
+        };
+        let cur = Self::snapshot_of(doc, cx);
+        let Some(next) = doc.history.redo(cur) else {
+            return;
+        };
+        self.apply_snapshot(next, window, cx);
+    }
+
+    pub(super) fn start_edit(
+        &mut self,
+        target: EditTarget,
+        initial: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = cx.new(|cx| InputState::new(window, cx).default_value(initial));
+        let handle = state.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+        let sub = cx.subscribe_in(
+            &state,
+            window,
+            |this: &mut Shell, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::Change => {
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                    this.commit_edit(window, cx);
+                }
+                InputEvent::Focus => {}
+            },
+        );
+        self.editing = Some((target, state, sub));
+        cx.notify();
+    }
+
+    /// Aplica um tipo selecionado via autocomplete imediatamente.
+    pub(super) fn apply_column_type(
+        &mut self,
+        table: &str,
+        col: &str,
+        ty: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.editing = None;
+        if !ty.is_empty() {
+            self.edit_text(false, window, cx, |t| {
+                dbml_edit::set_column_type(t, table, col, ty)
+            });
+        }
+        cx.notify();
+    }
+
+    /// Aplica o campo em edição no DBML. Nomes inválidos são recusados com aviso.
+    pub(super) fn commit_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((target, state, _)) = self.editing.take() else {
+            return;
+        };
+        let value = state.read(cx).value().trim().to_string();
+        let ident = !value.is_empty() && value.chars().all(|c| c.is_alphanumeric() || c == '_');
+        match target {
+            EditTarget::Table(old) if value != old => {
+                if ident {
+                    let new = value.clone();
+                    self.edit_text(false, window, cx, |t| {
+                        Some(dbml_edit::rename_table(t, &old, &new))
+                    });
+                    self.with_diagram(cx, |d| d.rename(&old, &value));
+                } else {
+                    window.push_notification(
+                        crate::i18n::t("Nome de tabela inválido: use letras, números e _."),
+                        cx,
+                    );
+                }
+            }
+            EditTarget::TableNote(table) => {
+                let opt = (!value.is_empty()).then_some(value.as_str());
+                self.edit_text(false, window, cx, |t| {
+                    patched(t, dbml_edit::set_table_note(t, &table, opt))
+                });
+            }
+            EditTarget::ColName(table, old) if value != old => {
+                if ident {
+                    self.edit_text(false, window, cx, |t| {
+                        dbml_edit::rename_column(t, &table, &old, &value)
+                    });
+                } else {
+                    window.push_notification(
+                        crate::i18n::t("Nome de coluna inválido: use letras, números e _."),
+                        cx,
+                    );
+                }
+            }
+            EditTarget::ColType(table, col) if !value.is_empty() => {
+                self.edit_text(false, window, cx, |t| {
+                    dbml_edit::set_column_type(t, &table, &col, &value)
+                });
+            }
+            EditTarget::ColDefault(table, col) => {
+                let opt = (!value.is_empty()).then_some(value.as_str());
+                self.edit_text(false, window, cx, |t| {
+                    dbml_edit::set_column_default(t, &table, &col, opt)
+                });
+            }
+            EditTarget::ColCheck(table, col) => {
+                let opt = (!value.is_empty()).then_some(value.as_str());
+                self.edit_text(false, window, cx, |t| {
+                    dbml_edit::set_column_check(t, &table, &col, opt)
+                });
+            }
+            EditTarget::ColNote(table, col) => {
+                let opt = (!value.is_empty()).then_some(value.as_str());
+                self.edit_text(false, window, cx, |t| {
+                    dbml_edit::set_column_note(t, &table, &col, opt)
+                });
+            }
+            EditTarget::IndexName(table, idx) => {
+                let existing = self.doc().and_then(|d| {
+                    d.diagram
+                        .read(cx)
+                        .schema()
+                        .table(&table)
+                        .and_then(|tb| tb.indexes.get(idx).cloned())
+                });
+                if let Some(mut ix) = existing {
+                    ix.name = (!value.is_empty()).then(|| value.clone());
+                    self.edit_text(false, window, cx, |t| {
+                        dbml_edit::update_index(t, &table, idx, &ix)
+                    });
+                }
+            }
+            EditTarget::Enum(_)
+            | EditTarget::EnumVal(_, _)
+            | EditTarget::NewEnumVal(_)
+            | EditTarget::NewJunction(_, _) => {
+                self.commit_enum_or_junction_edit(target, &value, ident, window, cx);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn commit_enum_or_junction_edit(
+        &mut self,
+        target: EditTarget,
+        value: &str,
+        ident: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            EditTarget::Enum(old) if value != old => {
+                if ident {
+                    let new = value.to_string();
+                    self.edit_text(false, window, cx, |t| {
+                        Some(dbml_edit::rename_enum(t, &old, &new))
+                    });
+                    self.with_diagram(cx, |d| d.rename_enum(&old, value));
+                } else {
+                    window.push_notification(
+                        crate::i18n::t("Nome de enum inválido: use letras, números e _."),
+                        cx,
+                    );
+                }
+            }
+            EditTarget::EnumVal(en, old) if value != old => {
+                if ident {
+                    self.edit_text(false, window, cx, |t| {
+                        dbml_edit::rename_enum_value(t, &en, &old, value)
+                    });
+                } else {
+                    window.push_notification(
+                        crate::i18n::t("Valor de enum inválido: use letras, números e _."),
+                        cx,
+                    );
+                }
+            }
+            EditTarget::NewEnumVal(en) if !value.is_empty() => {
+                if ident {
+                    self.edit_text(false, window, cx, |t| {
+                        dbml_edit::add_enum_value(t, &en, value)
+                    });
+                } else {
+                    window.push_notification(
+                        crate::i18n::t("Valor de enum inválido: use letras, números e _."),
+                        cx,
+                    );
+                }
+            }
+            EditTarget::NewJunction(left, right) => {
+                let valid_name = value.is_empty()
+                    || value.split('.').all(|seg| {
+                        !seg.is_empty()
+                            && seg.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    });
+                if valid_name {
+                    self.create_junction_table(&left, &right, value, window, cx);
+                } else {
+                    window.push_notification(
+                        crate::i18n::t("Nome de tabela inválido: use letras, números e _."),
+                        cx,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}

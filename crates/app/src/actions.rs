@@ -33,6 +33,7 @@ actions!(
         FilterExplorer,
         ToggleSidebar,
         ToggleInspector,
+        ToggleAgentPanel,
         ToggleLegend,
         ToggleMinimap,
         FitView,
@@ -128,6 +129,10 @@ pub struct Entry {
 }
 
 /// Fonte única para keybindings, paleta de comandos, menus e diálogo de atalhos.
+#[expect(
+    clippy::too_many_lines,
+    reason = "declarative action catalog table; kept flat as single source of truth"
+)]
 pub fn catalog() -> Vec<Entry> {
     fn e<A: Action + Clone>(
         key: &'static str,
@@ -212,6 +217,12 @@ pub fn catalog() -> Vec<Entry> {
         ),
         e("ctrl-b", ToggleSidebar, "Exibir", "Alternar painel lateral"),
         e("ctrl-i", ToggleInspector, "Exibir", "Alternar inspector"),
+        e(
+            "ctrl-shift-a",
+            ToggleAgentPanel,
+            "Exibir",
+            "Alternar agente ACP",
+        ),
         e("ctrl-shift-l", ToggleLegend, "Exibir", "Alternar legenda"),
         e("m", ToggleMinimap, "Canvas", "Alternar minimapa"),
         e(

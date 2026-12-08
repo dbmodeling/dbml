@@ -1,0 +1,519 @@
+/**
+ * Documento DBML: análise/cena via Wasm, patches textuais, autosave e layout (`DocumentController`) e histórico de desfazer/refazer (`HistoryStack`).
+ */
+
+import { MAX_WASM_RECOVERY_ATTEMPTS } from '../constants';
+import {
+  Command,
+  Diagnostic,
+  DocumentMetadata,
+  SidecarLayout,
+  WasmSession,
+  TextPatch,
+  qualifiedTableName,
+} from '../types';
+import { CARD_W } from '../glass';
+import { ActionId, COLUMN_PRESET_ACTIONS } from '../actions';
+import { diagnosticMessage, t, t as translate } from '../i18n';
+import { isFatalWasmError, errorMessage } from './shared';
+import type { Pt, Snapshot } from './state';
+import { WorkbenchPart } from './part';
+
+export class DocumentController extends WorkbenchPart {
+  // ───────────────────────── documento / análise ─────────────────────────
+
+  setDocument(
+    source: string,
+    layout?: SidecarLayout,
+    meta?: DocumentMetadata
+  ): void {
+    const documentChanged = meta?.documentId
+      ? meta.documentId !== this.s.documentId
+      : !!(meta?.title && meta.title !== this.s.title);
+    const pending = this.s.source !== this.s.hostSource || this.s.patchError !== null;
+    if (pending && (documentChanged || source !== this.s.source)) {
+      if (!documentChanged && source === this.s.hostSource && meta?.saved && this.s.patchError) {
+        this.scheduleAutosave();
+      }
+      if (documentChanged || source !== this.s.hostSource) {
+        this.ctx.chrome.toast(t('O documento mudou fora desta tela. Exporte suas alterações antes de recarregar.'));
+      }
+      return;
+    }
+    if (!documentChanged && source === this.s.source && meta?.saved) this.s.patchError = null;
+    if (meta?.documentId) this.s.documentId = meta.documentId;
+    if (meta?.autosave !== undefined) this.s.autosave = meta.autosave;
+    if (meta?.saved) {
+      this.s.savedSource = source;
+      this.s.canDiscard = true;
+    }
+    if (meta?.title) this.s.title = meta.title;
+    if (meta?.files) this.s.files = meta.files;
+    const first = (this.s.source === '' && !this.s.scene) || documentChanged;
+    if (documentChanged) {
+      window.clearTimeout(this.s.autosaveTimer);
+      if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
+      this.s.saveTimer = null;
+      this.s.positions = {};
+      this.s.edges = {};
+      this.s.extraLayout = {};
+      this.s.needsFit = true;
+    }
+    if (layout) {
+      this.s.extraLayout = layout;
+      this.s.edges = structuredClone(layout.edges || {});
+      if (layout.tables && (first || Object.keys(this.s.positions).length === 0)) {
+        this.s.positions = { ...layout.tables } as Record<string, Pt>;
+      }
+      if (layout.viewport && first) {
+        this.s.zoom = layout.viewport.zoom;
+        this.s.pan = { x: layout.viewport.pan_x, y: layout.viewport.pan_y };
+        this.s.needsFit = false;
+      }
+    }
+    if (first) {
+      this.s.canDiscard = meta?.saved !== false || meta.savedSource !== undefined;
+      this.s.savedSource = meta?.savedSource ?? source;
+      this.s.hostSource = source;
+      this.s.undoStack = [];
+      this.s.redoStack = [];
+      const session = meta?.session ?? this.ctx.sessions.loadDocSession();
+      if (session) {
+        if (session.pane === 'files' || session.pane === 'schema' || session.pane === 'problems') {
+          this.s.pane = session.pane;
+        }
+        if (typeof session.editorOpen === 'boolean') {
+          this.s.editorOpen = session.editorOpen;
+        }
+        if (
+          typeof session.zoom === 'number' &&
+          Number.isFinite(session.zoom) &&
+          session.zoom > 0 &&
+          session.pan &&
+          Number.isFinite(session.pan.x) &&
+          Number.isFinite(session.pan.y)
+        ) {
+          this.s.zoom = session.zoom;
+          this.s.pan = { x: session.pan.x, y: session.pan.y };
+          this.s.needsFit = false;
+        }
+        if (Array.isArray(session.selection)) {
+          this.s.selection = session.selection.filter((s): s is string => typeof s === 'string');
+        }
+        if (typeof session.selectedEnum === 'string' || session.selectedEnum === null) {
+          this.s.selectedEnum = session.selectedEnum;
+        }
+      }
+    }
+    this.s.hostSource = source;
+    if (source === this.s.source && !first) {
+      this.ctx.render.renderChrome();
+      this.ctx.render.scheduleRender();
+      return;
+    }
+    this.s.source = source;
+    this.ctx.editor.syncEditorValue();
+    this.reanalyze();
+    // outro arquivo: a base do git é a do arquivo novo
+    if (documentChanged && this.s.diff.status !== 'off') this.ctx.diffs.startDiff();
+    this.ctx.render.renderAll();
+    this.ctx.guide.maybeStartGuide(meta?.guideState);
+  }
+
+  /** Registra a falha de uma chamada ao Wasm; se for fatal, tenta reinstanciar o módulo ou avisa o usuário (#76). */
+  wasmFailed(context: string, e: unknown): boolean {
+    console.error(`Error in ${context}:`, e);
+    if (!isFatalWasmError(e)) return false;
+    this.s.session = null;
+    if (!this.s.engineFailed) {
+      this.s.engineFailed = true;
+      if (this.s.wasm?.reinit && this.s.wasmRecoveryCount < MAX_WASM_RECOVERY_ATTEMPTS && !this.s.wasmRecovering) {
+        this.s.wasmRecovering = true;
+        this.s.wasmRecoveryCount++;
+        this.ctx.chrome.toast(t('O motor de análise falhou; reiniciando…'));
+        this.ctx.chrome.renderStatus();
+        void this.s.wasm
+          .reinit()
+          .then((fresh) => {
+            if (this.s.destroyed) return;
+            this.s.wasm = fresh;
+            this.s.engineFailed = false;
+            this.s.wasmRecovering = false;
+            this.reanalyze();
+            this.ctx.render.renderAll();
+            this.ctx.chrome.toast(t('Motor de análise recuperado.'));
+          })
+          .catch((reinitErr) => {
+            console.error('Failed to re-instantiate Wasm:', reinitErr);
+            this.s.wasmRecovering = false;
+            this.ctx.chrome.toast(t('O motor de análise falhou. Exporte o DBML e recarregue a página para continuar.'));
+            this.ctx.chrome.renderStatus();
+          });
+      } else {
+        this.ctx.chrome.toast(t('O motor de análise falhou. Exporte o DBML e recarregue a página para continuar.'));
+        this.ctx.chrome.renderStatus();
+      }
+    }
+    return true;
+  }
+
+  reanalyze(): void {
+    if (!this.s.wasm || this.s.engineFailed) return;
+    try {
+      const r = this.analysisSession()?.analyze(this.s.source) ?? this.s.wasm.parse_and_analyze(this.s.source);
+      const hasError = (r.diagnostics as Diagnostic[]).some((d) => d.severity === 'error');
+      this.s.diags = r.diagnostics;
+      this.s.transport.sendDiagnostics?.(this.s.diags);
+      this.s.enums = r.enums || [];
+      // mantém o último esquema válido durante a digitação para não piscar o Empty State
+      if (hasError && r.schema.tables.length === 0 && this.s.lastValid) {
+        this.s.schema = this.s.lastValid;
+      } else {
+        this.s.schema = r.schema;
+        if (!hasError || r.schema.tables.length > 0) this.s.lastValid = r.schema;
+      }
+    } catch (e) {
+      this.wasmFailed('analyzing DBML via Wasm', e);
+    }
+    this.s.selection = this.s.selection.filter((n) => this.s.schema.tables.some((t) => qualifiedTableName(t) === n));
+    this.computeScene();
+    this.ctx.diffs.syncDiff();
+  }
+
+  /** Sessão Wasm (criada sob demanda); `null` se o host não a exporta ou já foi liberada. */
+  analysisSession(): WasmSession | null {
+    if (this.s.session) return this.s.session;
+    if (this.s.destroyed || !this.s.wasm?.Session) return null;
+    this.s.session = new this.s.wasm.Session();
+    return this.s.session;
+  }
+
+  computeScene(): void {
+    if (!this.s.wasm || this.s.engineFailed) return;
+    const known: Record<string, Pt> = {};
+    for (const t of this.s.schema.tables) {
+      const qname = qualifiedTableName(t);
+      if (this.s.positions[qname]) known[qname] = this.s.positions[qname];
+    }
+    if (this.s.pendingNew && !known[this.s.pendingNew]) {
+      const c = this.ctx.canvas.viewCenter();
+      known[this.s.pendingNew] = this.s.pendingPos ?? { x: Math.round(c.x - CARD_W / 2), y: Math.round(c.y - 60) };
+      this.s.positions[this.s.pendingNew] = known[this.s.pendingNew];
+    }
+    try {
+      this.s.scene = this.analysisSession()?.compute_scene(this.s.source, known) ?? this.s.wasm.compute_scene(this.s.source, known);
+      this.s.edgesDirty = false;
+      for (const k of Object.keys(this.s.scene!.positions)) {
+        if (!this.s.positions[k]) this.s.positions[k] = this.s.scene!.positions[k];
+      }
+    } catch (e) {
+      this.wasmFailed('compute_scene', e);
+    }
+    this.s.pendingNew = null;
+    this.s.pendingPos = null;
+  }
+
+  // ───────────────────────── comandos / patches ─────────────────────────
+
+  isDirty(): boolean {
+    return !this.s.canDiscard || this.s.source !== this.s.savedSource || this.s.source !== this.s.hostSource || this.s.patchError !== null;
+  }
+
+  fullReplace(updated: string): TextPatch {
+    const old = this.s.source;
+    const lines = old.split('\n');
+    return {
+      range: {
+        start: { line: 0, character: 0 },
+        end: { line: lines.length - 1, character: lines[lines.length - 1].length },
+      },
+      byte_start: 0,
+      byte_end: new TextEncoder().encode(old).length,
+      new_text: updated,
+      updated_source: updated,
+    };
+  }
+
+  applyPatch(patch: TextPatch): void {
+    if (!patch.new_text && patch.byte_start === patch.byte_end) return;
+    const previous = this.s.source;
+    this.s.source = patch.updated_source ?? this.s.source;
+    this.sendPatch(patch, previous);
+    this.ctx.editor.syncEditorValue();
+    this.reanalyze();
+  }
+
+  sendPatch(patch: TextPatch, previous: string): void {
+    const updated = patch.updated_source ?? this.s.source;
+    const documentId = this.s.documentId;
+    this.s.patchQueue = this.s.patchQueue.then(async () => {
+      if (this.s.patchError) return;
+      try {
+        await this.s.transport.sendPatch({ ...patch, expected_source: previous, expected_file: documentId });
+        this.s.hostSource = updated;
+      } catch (error) {
+        this.s.patchError = error instanceof Error ? error : new Error(String(error));
+        console.error('DBML persistence failed:', error);
+        this.ctx.chrome.toast(this.persistenceHint(this.s.patchError.message));
+      }
+    });
+    this.scheduleAutosave();
+  }
+
+  private scheduleAutosave(): void {
+    window.clearTimeout(this.s.autosaveTimer);
+    if (!this.s.autosave || !this.s.transport.saveDocument) return;
+    this.s.autosaveTimer = window.setTimeout(() => {
+      if (this.isDirty()) void this.saveDocument();
+    }, 600);
+  }
+
+  saveDocument(): Promise<boolean> {
+    window.clearTimeout(this.s.autosaveTimer);
+    const source = this.s.source;
+    const documentId = this.s.documentId;
+    const result = this.s.patchQueue.then(async () => {
+      try {
+        if (this.s.hostSource !== source) {
+          const old = this.s.hostSource;
+          const lines = old.split('\n');
+          await this.s.transport.sendPatch({
+            range: { start: { line: 0, character: 0 }, end: { line: lines.length - 1, character: lines[lines.length - 1].length } },
+            byte_start: 0, byte_end: new TextEncoder().encode(old).length,
+            new_text: source, expected_source: old, expected_file: documentId,
+          });
+          this.s.hostSource = source;
+        }
+        await this.s.transport.saveDocument?.(source, documentId);
+        this.s.patchError = null;
+        if (this.s.hostSource === source) this.s.savedSource = source;
+        this.s.canDiscard = true;
+        this.ctx.render.renderChrome();
+        return true;
+      } catch (error) {
+        this.s.patchError = error instanceof Error ? error : new Error(String(error));
+        console.error('DBML persistence failed:', error);
+        this.ctx.chrome.toast(this.persistenceHint(this.s.patchError.message));
+        return false;
+      }
+    });
+    this.s.patchQueue = result.then(() => undefined);
+    return result;
+  }
+
+  dispatch(cmd: Command): TextPatch | null {
+    if (!this.s.wasm || this.s.engineFailed) return null;
+    try {
+      const before = this.ctx.history.captureSnapshot();
+      const patch: TextPatch = this.s.wasm.apply_command(this.s.source, cmd);
+      if (patch.new_text || patch.byte_start !== patch.byte_end) {
+        this.ctx.history.pushHistory(before);
+      }
+      if (patch.renamed_table) {
+        const [o, n] = patch.renamed_table;
+        if (this.s.positions[o]) {
+          this.s.positions[n] = this.s.positions[o];
+          delete this.s.positions[o];
+        }
+        this.s.selection = this.s.selection.map((s) => (s === o ? n : s));
+        if (this.s.top === o) this.s.top = n;
+      }
+      if (patch.created_table) {
+        this.s.pendingNew = patch.created_table;
+        this.s.selection = [patch.created_table];
+        this.s.selectedEnum = null;
+        this.s.prefs.inspector = true;
+        this.s.focusCol = null;
+      }
+      if (patch.renamed_enum) {
+        const [o, n] = patch.renamed_enum;
+        const ok = `enum:${o}`, nk = `enum:${n}`;
+        if (this.s.positions[ok]) {
+          this.s.positions[nk] = this.s.positions[ok];
+          delete this.s.positions[ok];
+        }
+        if (this.s.selectedEnum === o) this.s.selectedEnum = n;
+      }
+      if (patch.created_enum) {
+        this.s.selectedEnum = patch.created_enum;
+        this.s.selection = [];
+        this.s.selectedRef = null;
+        this.s.prefs.inspector = true;
+      }
+      if (patch.created_column) {
+        this.s.selection = [patch.created_column[0]];
+        this.s.openColTable = patch.created_column[0];
+        this.s.openCol = patch.created_column[1];
+        this.s.focusCol = patch.created_column;
+        this.s.prefs.inspector = true;
+      }
+      this.applyPatch(patch);
+      if (patch.should_relayout) this.relayout(false, false);
+      this.ctx.render.scheduleRender();
+      return patch;
+    } catch (e) {
+      if (!this.wasmFailed('apply_command', e)) this.ctx.chrome.toast(errorMessage(e));
+      return null;
+    }
+  }
+
+  relayout(fit = true, recordHistory = true): void {
+    if (!this.s.wasm || this.s.engineFailed) return;
+    try {
+      if (recordHistory) this.ctx.history.pushHistory();
+      const r = this.s.wasm.compute_layout(this.s.source, {});
+      this.ctx.render.glide(() => {
+        this.s.positions = { ...r.positions };
+        this.computeScene();
+        if (fit) this.ctx.canvas.fit();
+      });
+      this.queueSaveLayout();
+    } catch (e) {
+      this.wasmFailed('auto-layout', e);
+    }
+  }
+
+  private persistenceHint(message: string): string {
+    return /^(Disconnected;|Connection lost;|Active file changed;|Document changed outside this editor;)/.test(message)
+      ? diagnosticMessage(message)
+      : t('Suas alterações continuam abertas. Tente salvar novamente ou exporte uma cópia em DBML.');
+  }
+
+  layoutFailed(error: unknown, dbmlSaved = false): void {
+    console.error('Diagram layout save failed:', error);
+    this.ctx.chrome.toast(t(dbmlSaved
+      ? 'O DBML foi salvo, mas o layout do diagrama não foi gravado. Tente salvar novamente.'
+      : 'O layout do diagrama não foi gravado. Tente salvar novamente.'));
+  }
+
+  async openProjectFile(path: string): Promise<void> {
+    try {
+      await this.s.transport.openFile?.(path);
+    } catch (error) {
+      console.error('Project file open failed:', error);
+      const message = error instanceof Error ? error.message : String(error);
+      this.ctx.chrome.toast(/not found|no such file|enoent/i.test(message)
+        ? t('O arquivo foi movido ou removido. Escolha o arquivo novamente.')
+        : /permission|access denied|eacces/i.test(message)
+          ? t('Sem acesso ao arquivo. Verifique as permissões ou abra uma cópia.')
+          : t('Não foi possível abrir o arquivo. Selecione-o novamente.'));
+    }
+  }
+
+  async saveLayout(): Promise<void> {
+    if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
+    this.s.saveTimer = null;
+    const layout: SidecarLayout = {
+      ...(this.s.extraLayout as SidecarLayout),
+      tables: { ...this.s.positions },
+      edges: Object.fromEntries(Object.entries(this.s.edges).sort(([a], [b]) => a.localeCompare(b))),
+      viewport: { zoom: this.s.zoom, pan_x: this.s.pan.x, pan_y: this.s.pan.y },
+    };
+    await this.s.transport.saveLayout(layout, this.s.documentId);
+  }
+
+  queueSaveLayout(): void {
+    if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
+    this.s.saveTimer = window.setTimeout(() => {
+      void this.saveLayout().catch((error) => this.layoutFailed(error));
+    }, 300);
+  }
+
+  // ───────────────────────── ações ─────────────────────────
+
+  /** Aplica um preset de colunas à tabela selecionada (um passo de undo; sem tabela ou sem novidade avisa). */
+  applyColumnPreset(id: ActionId): void {
+    const entry = COLUMN_PRESET_ACTIONS.find((p) => p.action === id);
+    const table = this.s.selection.length === 1 ? this.s.selection[0] : null;
+    if (!entry || !table) {
+      this.ctx.chrome.toast(translate("Selecione uma tabela para adicionar a predefinição de coluna"));
+      return;
+    }
+    const patch = this.dispatch({ action: 'add_column_preset', payload: { table, preset: entry.preset } });
+    if (patch && !patch.new_text && patch.byte_start === patch.byte_end) {
+      this.ctx.chrome.toast(translate('{}: as colunas já existem', entry.label));
+    }
+  }
+}
+
+export class HistoryStack extends WorkbenchPart {
+  clonePositions(pos: Record<string, Pt> = this.s.positions): Record<string, Pt> {
+    const out: Record<string, Pt> = {};
+    for (const k of Object.keys(pos)) {
+      out[k] = { x: pos[k].x, y: pos[k].y };
+    }
+    return out;
+  }
+
+  positionsEqual(a: Record<string, Pt>, b: Record<string, Pt>): boolean {
+    const ka = Object.keys(a);
+    const kb = Object.keys(b);
+    if (ka.length !== kb.length) return false;
+    for (const k of ka) {
+      const pa = a[k];
+      const pb = b[k];
+      if (!pb || pa.x !== pb.x || pa.y !== pb.y) return false;
+    }
+    return true;
+  }
+
+  captureSnapshot() {
+    return {
+      source: this.s.source,
+      positions: this.clonePositions(),
+      selection: [...this.s.selection],
+      selectedEnum: this.s.selectedEnum,
+      selectedRef: this.s.selectedRef ? { ...this.s.selectedRef } : null,
+      edges: structuredClone(this.s.edges),
+    };
+  }
+
+  pushHistory(snap = this.captureSnapshot()): void {
+    const last = this.s.undoStack[this.s.undoStack.length - 1];
+    if (last && last.source === snap.source && this.positionsEqual(last.positions, snap.positions) && JSON.stringify(last.edges) === JSON.stringify(snap.edges)) {
+      return;
+    }
+    if (this.s.undoStack.length >= 100) this.s.undoStack.shift();
+    this.s.undoStack.push(snap);
+    this.s.redoStack = [];
+  }
+
+  private restoreSnapshot(snap: Snapshot): void {
+    const sourceChanged = snap.source !== this.s.source;
+    const from = this.clonePositions();
+    this.s.positions = this.clonePositions(snap.positions);
+    this.s.edges = structuredClone(snap.edges);
+    this.s.selection = [...snap.selection];
+    this.s.selectedEnum = snap.selectedEnum;
+    this.s.selectedRef = snap.selectedRef ? { ...snap.selectedRef } : null;
+    if (sourceChanged) {
+      const previous = this.s.source;
+      const patch = this.ctx.doc.fullReplace(snap.source);
+      this.s.source = snap.source;
+      this.ctx.doc.sendPatch(patch, previous);
+      this.ctx.editor.syncEditorValue();
+    }
+    this.ctx.doc.reanalyze();
+    this.ctx.doc.queueSaveLayout();
+    // desfazer/refazer um movimento: os cartões deslizam de volta
+    const to = this.s.positions;
+    this.s.positions = from;
+    this.ctx.render.glide(() => { this.s.positions = to; });
+  }
+
+  undo(): void {
+    const prev = this.s.undoStack.pop();
+    if (!prev) return;
+    if (this.s.redoStack.length >= 100) this.s.redoStack.shift();
+    this.s.redoStack.push(this.captureSnapshot());
+    this.restoreSnapshot(prev);
+  }
+
+  redo(): void {
+    const next = this.s.redoStack.pop();
+    if (!next) return;
+    if (this.s.undoStack.length >= 100) this.s.undoStack.shift();
+    this.s.undoStack.push(this.captureSnapshot());
+    this.restoreSnapshot(next);
+  }
+}

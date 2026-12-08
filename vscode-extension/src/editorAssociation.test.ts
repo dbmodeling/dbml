@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { associationsFor, syncDefaultEditor } from './editorAssociation.js';
+import { associationsFor, readDefaultEditor, syncDefaultEditor } from './editorAssociation.js';
 import { ConfigurationTarget } from 'vscode';
 import { mockState, resetMock } from './test/vscode-mock.js';
 
@@ -59,6 +59,25 @@ describe('syncDefaultEditor', () => {
     mockState.config['workbench.editorAssociations'] = { globalValue: { '*.dbml': VIEW } };
     await syncDefaultEditor();
     expect(mockState.configUpdates[0].value).toEqual({});
+  });
+
+  it('"both": abre o texto primeiro, então remove a associação do canvas (o diagrama vem de openTextAndDiagram)', async () => {
+    mockState.config['dbmodeling.defaultEditor'] = { defaultValue: 'text', globalValue: 'both' };
+    mockState.config['workbench.editorAssociations'] = { globalValue: { '*.dbml': VIEW, '*.png': 'x' } };
+    await syncDefaultEditor();
+    expect(mockState.configUpdates[0].value).toEqual({ '*.png': 'x' });
+    expect(readDefaultEditor()).toBe('both');
+  });
+
+  it('"both": sem associação nossa não escreve nada', async () => {
+    mockState.config['dbmodeling.defaultEditor'] = { defaultValue: 'text', globalValue: 'both' };
+    await syncDefaultEditor();
+    expect(mockState.configUpdates).toHaveLength(0);
+  });
+
+  it('sem valor do usuário vale o padrão do manifesto ("both", como no protótipo)', () => {
+    mockState.config['dbmodeling.defaultEditor'] = { defaultValue: 'both' };
+    expect(readDefaultEditor()).toBe('both');
   });
 
   it('valor desconhecido cai em "text"', async () => {

@@ -1,0 +1,521 @@
+/**
+ * Constantes do componente de webview (sem strings/números mágicos no código).
+ * Métricas de cartão (largura, altura de cabeçalho/linha, padding de grupo) NÃO ficam aqui:
+ * vêm de `layout_metrics()` do `dbml-wasm` (ADR 0012, D2).
+ */
+
+export const LOADING_TEXT = 'Carregando…';
+export const PLACEHOLDER_TAG = 'div';
+export const ATTR_ROLE = 'role';
+export const ROLE_STATUS = 'status';
+export const ROLE_ALERT = 'alert';
+export const ATTR_CLASS = 'class';
+export const WINDOW_MESSAGE_EVENT = 'message';
+export const STYLE_TAG = 'style';
+
+/** Classes que o VS Code põe no `<body>` do webview conforme o tema ativo. */
+export const BODY_CLASS = {
+  LIGHT: 'vscode-light',
+  DARK: 'vscode-dark',
+  HIGH_CONTRAST: 'vscode-high-contrast',
+  HIGH_CONTRAST_LIGHT: 'vscode-high-contrast-light',
+} as const;
+
+export const WINDOW_RESIZE_EVENT = 'resize';
+
+// --- SVG --------------------------------------------------------------------------------------
+
+export const SVG_NS = 'http://www.w3.org/2000/svg';
+export const SVG_TAG = {
+  SVG: 'svg',
+  G: 'g',
+  RECT: 'rect',
+  TEXT: 'text',
+  PATH: 'path',
+  DEFS: 'defs',
+  PATTERN: 'pattern',
+  CIRCLE: 'circle',
+  LINE: 'line',
+  STYLE: 'style',
+  TITLE: 'title',
+} as const;
+
+export const ATTR = {
+  CLASS: 'class',
+  ROLE: 'role',
+  ARIA_LABEL: 'aria-label',
+  ARIA_HIDDEN: 'aria-hidden',
+  TABINDEX: 'tabindex',
+  TRANSFORM: 'transform',
+  D: 'd',
+  X: 'x',
+  Y: 'y',
+  WIDTH: 'width',
+  HEIGHT: 'height',
+  RX: 'rx',
+  FILL: 'fill',
+  FILL_OPACITY: 'fill-opacity',
+  STROKE: 'stroke',
+  STROKE_OPACITY: 'stroke-opacity',
+  CX: 'cx',
+  CY: 'cy',
+  R: 'r',
+  X1: 'x1',
+  Y1: 'y1',
+  X2: 'x2',
+  Y2: 'y2',
+  ID: 'id',
+  PATTERN_UNITS: 'patternUnits',
+  TEXT_ANCHOR: 'text-anchor',
+} as const;
+
+export const ROLE = {
+  GROUP: 'group',
+  IMG: 'img',
+  BUTTON: 'button',
+} as const;
+
+/** Atributos `data-*` que identificam cada elemento do diagrama (ticket 06 usa para seleção/drag). */
+export const DATA = {
+  KIND: 'data-kind',
+  NAME: 'data-name',
+  EDGE: 'data-edge',
+  /** Linha de coluna (`<g>` da linha) dentro do cartão de tabela. */
+  COLUMN: 'data-column',
+  /** Alça da coluna que inicia o arraste de relação. */
+  PORT: 'data-port',
+  /** Botão "+" do cartão: valor = tabela que ganha a coluna. */
+  ADD_COLUMN: 'data-add-column',
+} as const;
+
+export const PATTERN_UNITS_USER_SPACE = 'userSpaceOnUse';
+export const TEXT_ANCHOR_END = 'end';
+export const TABINDEX_FOCUSABLE = '0';
+export const ARIA_TRUE = 'true';
+export const SIZE_FULL = '100%';
+export const CSS_DISPLAY_NONE = 'none';
+export const CSS_DISPLAY_SHOWN = '';
+
+/** Classes CSS do diagrama. */
+export const CLS = {
+  SVG: 'dbm-diagram',
+  SVG_PANNING: 'dbm-panning',
+  SVG_HAND: 'dbm-hand',
+  SVG_LINKING: 'dbm-linking',
+  GRID: 'dbm-grid',
+  GRID_DOT: 'dbm-grid-dot',
+  WORLD: 'dbm-world',
+  GROUP: 'dbm-group',
+  GROUP_BOX: 'dbm-group-box',
+  GROUP_LABEL: 'dbm-group-label',
+  EDGE: 'dbm-edge',
+  EDGE_LABEL: 'dbm-edge-label',
+  CARD: 'dbm-card',
+  CARD_BODY: 'dbm-card-body',
+  CARD_STRIPE: 'dbm-card-stripe',
+  CARD_TITLE: 'dbm-card-title',
+  CARD_COUNT: 'dbm-card-count',
+  CARD_SEPARATOR: 'dbm-card-separator',
+  ROW: 'dbm-row',
+  ROW_MARK: 'dbm-row-mark',
+  ROW_MARK_PK: 'dbm-row-mark-pk',
+  ROW_MARK_FK: 'dbm-row-mark-fk',
+  ROW_NAME: 'dbm-row-name',
+  ROW_TYPE: 'dbm-row-type',
+  ENUM: 'dbm-enum',
+  SELECTED: 'dbm-selected',
+  DIMMED: 'dbm-dimmed',
+  EDGE_HIT: 'dbm-edge-hit',
+  OVERLAY: 'dbm-overlay',
+  PORT: 'dbm-port',
+  ROW_HIT: 'dbm-row-hit',
+  ADD_COLUMN: 'dbm-add-column',
+  ADD_COLUMN_ICON: 'dbm-add-column-icon',
+  LINK_GHOST: 'dbm-link-ghost',
+  LINK_VALID: 'is-valid',
+  LINK_TARGET: 'dbm-link-target',
+  MARQUEE: 'dbm-marquee',
+  RENAME_INPUT: 'dbm-rename-input',
+  TOOLBAR: 'dbm-toolbar',
+  TOOLBAR_GROUP: 'dbm-toolbar-group',
+  TOOLBAR_BUTTON: 'dbm-toolbar-button',
+  TOOLBAR_SEPARATOR: 'dbm-toolbar-separator',
+  TOOLBAR_ZOOM: 'dbm-toolbar-zoom',
+  TOOLBAR_ACTIVE: 'is-active',
+  CODICON: 'codicon',
+} as const;
+
+/** Tipos de elemento desenhados (valores de `data-kind`). */
+export const NODE_KIND = {
+  TABLE: 'table',
+  ENUM: 'enum',
+  GROUP: 'group',
+  EDGE: 'edge',
+} as const;
+export type NodeKind = (typeof NODE_KIND)[keyof typeof NODE_KIND];
+
+/** Marcadores de coluna (texto, sem ícone de fonte: codicons entram com o tema). */
+export const MARK = {
+  PK: 'PK',
+  FK: 'FK',
+} as const;
+
+// --- Textos (aria-label) ----------------------------------------------------------------------
+
+export const LABEL = {
+  DIAGRAM: 'Diagrama de banco de dados',
+  TABLE: 'Tabela',
+  ENUM: 'Enum',
+  GROUP: 'Grupo',
+  RELATION: 'Relação',
+  COLUMN_ONE: 'coluna',
+  COLUMN_MANY: 'colunas',
+  VALUE_ONE: 'valor',
+  VALUE_MANY: 'valores',
+  TO: 'para',
+  ADD_COLUMN: 'Adicionar coluna',
+  LINK_PORT: 'Arraste para criar relação',
+  RENAME: 'Renomear',
+} as const;
+
+export const ENUM_KEY_PREFIX = 'enum:';
+export const QUALIFIER_SEPARATOR = '.';
+
+// --- Geometria de desenho (o que `layout_metrics()` não cobre) --------------------------------
+
+export const DRAW = {
+  /** Barra vertical de cor à esquerda do título do cartão (protótipo Figma). */
+  STRIPE_W: 3,
+  STRIPE_H: 14,
+  STRIPE_RADIUS: 1.5,
+  STRIPE_GAP: 7,
+  /** Raio dos cantos do cartão. */
+  CARD_RADIUS: 8,
+  /** Raio dos cantos da caixa do grupo. */
+  GROUP_RADIUS: 10,
+  /** Recuo horizontal do conteúdo dentro do cartão. */
+  CARD_PAD_X: 12,
+  /** Largura reservada ao ícone PK/FK. */
+  MARK_W: 18,
+  /** Tamanho dos ícones SVG de chave/link (px de mundo). */
+  ICON_SIZE: 12,
+  /** Deslocamento do rótulo do grupo dentro da caixa. */
+  GROUP_LABEL_X: 12,
+  GROUP_LABEL_Y: 16,
+  /** Opacidades suaves (protótipo Figma). */
+  GROUP_FILL_OPACITY: 0.07,
+  GROUP_STROKE_OPACITY: 0.4,
+  GRID_DOT_OPACITY: 0.35,
+  EDGE_OPACITY: 0.65,
+  SEPARATOR_OPACITY: 0.4,
+  /** Padrão tracejado da borda do grupo. */
+  GROUP_DASH: '5 4',
+  /** Tamanho do passo da grade de pontos (px de mundo). */
+  GRID_SIZE: 24,
+  GRID_DOT_R: 0.85,
+  /** Fonte (px). */
+  FONT_UI: 13,
+  FONT_CODE: 12,
+  FONT_SMALL: 11,
+  /** Espessuras de traço. */
+  BORDER_W: 1,
+  EDGE_W: 1.25,
+  FOCUS_W: 1.5,
+  SELECTED_EDGE_W: 2,
+  /** Largura do traço invisível que facilita clicar numa aresta fina. */
+  EDGE_HIT_W: 12,
+  /** Opacidade dos elementos fora da vizinhança no modo foco. */
+  DIMMED_OPACITY: 0.25,
+  TITLE_WEIGHT: 600,
+  /** Alça de coluna (raio, px de mundo) para criar relação. */
+  PORT_R: 4.5,
+  /** Botão "+" no pé do cartão (raio e meia-haste do sinal). */
+  ADD_COLUMN_R: 10,
+  ADD_COLUMN_ARM: 4,
+  /** Traço da linha-fantasma enquanto o alvo é inválido. */
+  LINK_DASH: '6 4',
+  /** Preenchimento do retângulo de seleção. */
+  MARQUEE_FILL_OPACITY: 0.15,
+  /** Campo de renomear sobre o cabeçalho do cartão (px de tela). */
+  RENAME_PAD_PX: 4,
+  /** Sombra sutil dos cartões. */
+  CARD_SHADOW_Y: 4,
+  CARD_SHADOW_BLUR: 12,
+} as const;
+
+/** Ícones vetoriais 12×12 de chave (PK) e elo (FK) desenhados nas linhas das tabelas. */
+export const COLUMN_ICON_PATH = {
+  PK: 'M7.5 1.5a3 3 0 1 0 2.12 5.12L10.5 7.5H9v1.5H7.5v1.5H6L4.62 9.12A3 3 0 0 0 7.5 1.5Zm0 1.5a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z',
+  FK: 'M4.5 6h3M3.5 3.5h-1a2.5 2.5 0 0 0 0 5h1M8.5 3.5h1a2.5 2.5 0 0 1 0 5h-1',
+} as const;
+
+export const GRID_PATTERN_ID = 'dbm-grid-pattern';
+export const GRID_PATTERN_REF = `url(#${GRID_PATTERN_ID})`;
+
+// --- Viewport / navegação ---------------------------------------------------------------------
+
+export const VIEW = {
+  ZOOM_MIN: 0.15,
+  ZOOM_MAX: 3,
+  /** "Ajustar à tela" não amplia além de 100%. */
+  FIT_MAX_ZOOM: 1,
+  /** Margem em px de tela ao ajustar. */
+  FIT_PADDING_PX: 48,
+  /** Margem extra (px de tela) do culling, evita "pipoco" na borda ao fazer pan. */
+  CULL_MARGIN_PX: 120,
+  /** Ganho da roda do mouse (Ctrl+roda): fator = exp(-deltaY * ganho). */
+  WHEEL_ZOOM_GAIN: 0.0025,
+  /** Pinça do touchpad chega como Ctrl+roda com delta pequeno: precisa de ganho maior. */
+  PINCH_ZOOM_GAIN: 0.01,
+  PINCH_DELTA_THRESHOLD: 50,
+  /** Passo dos botões/zoom por comando (fator multiplicativo). */
+  ZOOM_STEP: 1.25,
+  /** Tamanho assumido quando o contêiner ainda não tem medida (antes do primeiro layout). */
+  FALLBACK_W: 1024,
+  FALLBACK_H: 768,
+  /** Espera antes de gravar o viewport no sidecar depois do último pan/zoom. */
+  SAVE_DEBOUNCE_MS: 500,
+} as const;
+
+export const POINTER_BUTTON = {
+  PRIMARY: 0,
+  MIDDLE: 1,
+} as const;
+
+export const KEY_SPACE = ' ';
+export const EVENT = {
+  WHEEL: 'wheel',
+  POINTER_DOWN: 'pointerdown',
+  POINTER_MOVE: 'pointermove',
+  POINTER_UP: 'pointerup',
+  POINTER_CANCEL: 'pointercancel',
+  KEY_DOWN: 'keydown',
+  KEY_UP: 'keyup',
+  BLUR: 'blur',
+  CLICK: 'click',
+  DBLCLICK: 'dblclick',
+} as const;
+
+/** Campos do viewport no sidecar (`<schema>.dbml.layout.json`), iguais aos do Desktop e do canvas-web. */
+export const SIDECAR = {
+  TABLES: 'tables',
+  VIEWPORT: 'viewport',
+  ZOOM: 'zoom',
+  PAN_X: 'pan_x',
+  PAN_Y: 'pan_y',
+} as const;
+
+// --- Ponte com o Wasm -------------------------------------------------------------------------
+
+export const WASM_GLOBAL = 'DbModelingParser';
+export const ERROR_NO_PARSER = 'O módulo Wasm (DbModelingParser) não foi carregado.';
+export const ERROR_RENDER_PREFIX = 'Não foi possível desenhar o diagrama: ';
+
+// --- Exportar imagem (ticket 11) --------------------------------------------------------------
+
+export const EXPORT_IMAGE = {
+  /** Margem em torno dos cartões, em px de mundo. */
+  PADDING_PX: 32,
+  /** Fator de escala da rasterização (2 = nítido em telas de alta densidade). */
+  RASTER_SCALE: 2,
+  /** Maior lado do bitmap em px; acima disso a escala diminui (limite dos canvas do navegador). */
+  MAX_RASTER_PX: 8192,
+  JPEG_QUALITY: 0.92,
+  MIME_PNG: 'image/png',
+  MIME_JPEG: 'image/jpeg',
+  /** `data:` URL do SVG que o `<img>` carrega antes de desenhar no canvas. */
+  SVG_DATA_URL_PREFIX: 'data:image/svg+xml;charset=utf-8,',
+  DATA_URL_BASE64_SEPARATOR: ',',
+  TAG_IMG: 'img',
+  TAG_CANVAS: 'canvas',
+  CONTEXT_2D: '2d',
+  XMLNS: 'xmlns',
+  VIEW_BOX: 'viewBox',
+  XML_PROLOG: '<?xml version="1.0" encoding="UTF-8"?>\n',
+  /** Caracteres que viram entidade ao serializar o SVG. */
+  XML_ESCAPE_PATTERN: /[&<>"]/g,
+} as const;
+
+export const XML_ESCAPES: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+};
+
+/** Regras do CSS do diagrama que só valem na tela (câmera, grade, foco, seleção) e não vão no arquivo. */
+export const EXPORT_OMITTED_RULE_MARKERS: readonly string[] = [
+  `.${CLS.SVG} `,
+  `.${CLS.SVG_HAND}`,
+  `.${CLS.SVG_PANNING}`,
+  `.${CLS.WORLD}`,
+  `.${CLS.GRID_DOT}`,
+  ':focus-visible',
+  `.${CLS.SELECTED}`,
+  `.${CLS.OVERLAY}`,
+  `.${CLS.PORT}`,
+  `.${CLS.ROW_HIT}`,
+  `.${CLS.ADD_COLUMN}`,
+  `.${CLS.LINK_GHOST}`,
+  `.${CLS.LINK_TARGET}`,
+  `.${CLS.MARQUEE}`,
+];
+
+export const EXPORT_ERROR = {
+  NO_SCENE: 'Não há diagrama pronto para exportar.',
+  IMAGE_LOAD: 'Não foi possível carregar o SVG para rasterizar.',
+  NO_CANVAS: 'O navegador do webview não criou o canvas de exportação.',
+  EMPTY_IMAGE: 'A rasterização devolveu uma imagem vazia.',
+} as const;
+
+/** Cores usadas só quando uma variável `--dbm-*` não resolve (ex.: fora do VS Code). */
+export const EXPORT_THEME_FALLBACK: Readonly<Record<string, string>> = {
+  '--dbm-canvas-bg': 'white',
+  '--dbm-grid': 'gainsboro',
+  '--dbm-card-bg': 'whitesmoke',
+  '--dbm-card-border': 'silver',
+  '--dbm-fg': 'black',
+  '--dbm-fg-muted': 'dimgray',
+  '--dbm-focus': 'dodgerblue',
+  '--dbm-selection-bg': 'lavender',
+  '--dbm-edge': 'gray',
+  '--dbm-error': 'crimson',
+  '--dbm-font-ui': 'sans-serif',
+  '--dbm-font-code': 'monospace',
+};
+
+// --- Interação (seleção, arrasto, teclado, barra) ----------------------------------------------
+
+export const INTERACTION = {
+  /** Movimento mínimo (px de tela) para um clique virar arrasto. */
+  DRAG_THRESHOLD_PX: 4,
+  /** Quantos saltos de relação o modo foco mostra, em ordem de ciclo (0 = desligado). */
+  FOCUS_HOPS: [0, 1, 2] as readonly number[],
+  /** Agrupa mudanças rápidas de zoom antes de avisar o host (`status`). */
+  STATUS_DEBOUNCE_MS: 120,
+  /** Fator -> percentual exibido na barra. */
+  PERCENT: 100,
+} as const;
+
+/** `KeyboardEvent.key` / `.code` que o canvas trata. */
+export const KEY = {
+  ESCAPE: 'Escape',
+  ENTER: 'Enter',
+  F2: 'F2',
+  DELETE: 'Delete',
+  BACKSPACE: 'Backspace',
+  ARROW_UP: 'ArrowUp',
+  ARROW_DOWN: 'ArrowDown',
+  ARROW_LEFT: 'ArrowLeft',
+  ARROW_RIGHT: 'ArrowRight',
+  DIGIT_1_CODE: 'Digit1',
+} as const;
+
+/** Direção de navegação por setas (vetor unitário no plano de tela). */
+export const DIRECTION = {
+  UP: { x: 0, y: -1 },
+  DOWN: { x: 0, y: 1 },
+  LEFT: { x: -1, y: 0 },
+  RIGHT: { x: 1, y: 0 },
+} as const;
+export type Direction = (typeof DIRECTION)[keyof typeof DIRECTION];
+
+/** Peso do desvio lateral ao escolher o cartão vizinho (quanto maior, mais "em linha reta"). */
+export const NAV_CROSS_AXIS_WEIGHT = 2;
+
+// --- HTML da barra de ferramentas --------------------------------------------------------------
+
+export const HTML_TAG = {
+  DIV: 'div',
+  INPUT: 'input',
+  BUTTON: 'button',
+  SPAN: 'span',
+  STYLE: 'style',
+} as const;
+
+export const HTML_ATTR = {
+  TITLE: 'title',
+  TYPE: 'type',
+  ARIA_PRESSED: 'aria-pressed',
+  ARIA_ORIENTATION: 'aria-orientation',
+  ARIA_LIVE: 'aria-live',
+  DATA_ACTION: 'data-action',
+} as const;
+
+export const ROLE_TOOLBAR = 'toolbar';
+export const ROLE_SEPARATOR = 'separator';
+export const BUTTON_TYPE = 'button';
+export const ORIENTATION_VERTICAL = 'vertical';
+export const ARIA_LIVE_POLITE = 'polite';
+export const ARIA_FALSE = 'false';
+export const TOOLBAR_LABEL = 'Ferramentas do diagrama';
+export const ZOOM_LABEL = 'Zoom';
+export const SHORTCUT_OPEN = ' (';
+export const SHORTCUT_CLOSE = ')';
+export const PERCENT_SIGN = '%';
+
+/** Mensagens de console (erros de edição não bloqueiam o diagrama). */
+export const ERROR_EDIT_PREFIX = 'Não foi possível editar o diagrama: ';
+
+// --- Edição: comandos semânticos do `dbml-wasm` (`apply_command`) ------------------------------
+
+export const EDIT_ACTION = {
+  ADD_TABLE: 'add_table',
+  DELETE_TABLES: 'delete_tables',
+  RENAME_TABLE: 'rename_table',
+  SET_TABLE_COLOR: 'set_table_color',
+  SET_TABLE_NOTE: 'set_table_note',
+  ADD_COLUMN: 'add_column',
+  ADD_COLUMN_PRESET: 'add_column_preset',
+  CREATE_JUNCTION_TABLE: 'create_junction_table',
+  DELETE_COLUMN: 'delete_column',
+  RENAME_COLUMN: 'rename_column',
+  SET_COLUMN_TYPE: 'set_column_type',
+  SET_COLUMN_FLAG: 'set_column_flag',
+  SET_COLUMN_DEFAULT: 'set_column_default',
+  SET_COLUMN_CHECK: 'set_column_check',
+  SET_COLUMN_NOTE: 'set_column_note',
+  ADD_INDEX: 'add_index',
+  UPDATE_INDEX: 'update_index',
+  DELETE_INDEX: 'delete_index',
+  ADD_ENUM: 'add_enum',
+  DELETE_ENUM: 'delete_enum',
+  RENAME_ENUM: 'rename_enum',
+  ADD_ENUM_VALUE: 'add_enum_value',
+  DELETE_ENUM_VALUE: 'delete_enum_value',
+  RENAME_ENUM_VALUE: 'rename_enum_value',
+  REORDER_ENUM_VALUE: 'reorder_enum_value',
+  ADD_REF: 'add_ref',
+  DELETE_REF: 'delete_ref',
+  UPDATE_REF: 'update_ref',
+  GROUP_TABLES: 'group_tables',
+  UNGROUP_TABLE: 'ungroup_table',
+  UNGROUP_TABLES: 'ungroup_tables',
+} as const;
+
+/** `RefKind` do núcleo -> operador DBML (descrição da relação na árvore Relationships). */
+export const REF_KIND_OPERATOR: Readonly<Record<string, string>> = {
+  ManyToOne: '>',
+  OneToMany: '<',
+  OneToOne: '-',
+  ManyToMany: '<>',
+};
+
+/** Medidas da barra flutuante centralizada no topo (px, exceto onde indicado). */
+export const TOOLBAR_METRICS = {
+  OFFSET: 12,
+  Z_INDEX: 2,
+  GAP: 4,
+  PADDING: 4,
+  RADIUS: 6,
+  SHADOW_Y: 4,
+  SHADOW_BLUR: 16,
+  SHADOW_SPREAD: 0,
+  BUTTON_GAP: 2,
+  BUTTON_SIZE: 28,
+  BUTTON_PAD_X: 4,
+  BUTTON_RADIUS: 4,
+  SEPARATOR_MARGIN: 4,
+  SEPARATOR_OPACITY: 0.35,
+  ZOOM_MIN_W: 42,
+} as const;

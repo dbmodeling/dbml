@@ -5,22 +5,35 @@ import * as path from 'path';
 const isProduction = process.argv.includes('--production');
 const isWatch = process.argv.includes('--watch');
 
+// Codicons locais (ticket 05): o CSS referencia a fonte por caminho relativo, então os dois ficam lado a lado em dist/.
+const CODICONS_DIST = 'node_modules/@vscode/codicons/dist';
+const CODICON_FILES = ['codicon.css', 'codicon.ttf'];
+
+function copyCodicons() {
+  const missing = CODICON_FILES.filter((file) => !fs.existsSync(path.join(CODICONS_DIST, file)));
+  if (missing.length) {
+    // TODO(ticket 05): adicionar `@vscode/codicons` (versão exata) às devDependencies e ligar WEBVIEW_CODICONS_BUNDLED.
+    console.warn(`! @vscode/codicons ausente (${CODICONS_DIST}); ícones não empacotados.`);
+    return;
+  }
+  for (const file of CODICON_FILES) fs.copyFileSync(path.join(CODICONS_DIST, file), path.join('dist', file));
+  console.log('✓ Codicons copiados para dist/');
+}
+
 async function main() {
-  const canvasWebSrc = path.resolve('../packages/canvas-web/dist/index.js');
   const wasmSrc = path.resolve('../packages/canvas-web/src/wasm/dbml_wasm_bg.wasm');
   const wasmJsSrc = path.resolve('../packages/canvas-web/src/wasm/dbml_wasm.js');
-  const missing = [canvasWebSrc, wasmSrc, wasmJsSrc].filter((file) => !fs.existsSync(file));
+  const missing = [wasmSrc, wasmJsSrc].filter((file) => !fs.existsSync(file));
   if (missing.length) {
-    throw new Error(`Missing build prerequisites:\n${missing.join('\n')}\nBuild Wasm and canvas-web first (from the repository root: ./scripts/sync-build.sh).`);
+    throw new Error(`Missing build prerequisites:\n${missing.join('\n')}\nBuild Wasm first (from the repository root: ./scripts/sync-build.sh).`);
   }
   // Garante existência de dist/
   if (!fs.existsSync('dist')) {
     fs.mkdirSync('dist', { recursive: true });
   }
-
-  // Copia o bundle do canvas web para a pasta dist da extensão
-  fs.copyFileSync(canvasWebSrc, 'dist/canvas-web.js');
-  console.log('✓ Bundle do canvas-web copiado para dist/canvas-web.js');
+  // Garante que nenhuma saída legada do canvas-web sobreviva em dist/
+  const legacyBundle = path.join('dist', 'canvas-web.js');
+  if (fs.existsSync(legacyBundle)) fs.unlinkSync(legacyBundle);
 
   // Gera o bundle Wasm embutido
   const wasmBuffer = fs.readFileSync(wasmSrc);
@@ -48,6 +61,9 @@ async function main() {
       format_dbml: format_dbml,
       compute_layout: compute_layout,
       compute_scene: compute_scene,
+      layout_metrics: layout_metrics,
+      table_colors: table_colors,
+      route_edges: route_edges,
       Session: Session,
       swap_dbml_lines: swap_dbml_lines,
       export_sql_ddl: export_sql_ddl,
@@ -56,7 +72,10 @@ async function main() {
     };
   })();`;
   fs.writeFileSync('dist/dbml-wasm.bundle.js', wasmBundle);
+  // O host (importar SQL, exportar texto) instancia o mesmo Wasm; lê este arquivo via workspace.fs.
+  fs.copyFileSync(wasmSrc, 'dist/dbml_wasm_bg.wasm');
   console.log('✓ Bundle Wasm embutido gerado em dist/dbml-wasm.bundle.js');
+  copyCodicons();
   const common = {
     bundle: true,
     format: 'cjs',
@@ -66,10 +85,34 @@ async function main() {
     external: ['vscode'],
     logLevel: 'info',
   };
+  // Hosts (Node e web): o JS gerado pelo wasm-bindgen entra no bundle; o `.wasm` fica em dist/.
+  // `import.meta.url` só serve ao caminho `init()` assíncrono, que o host não usa (usa `initSync`).
+  const hostCore = {
+    alias: { 'dbml-wasm-glue': wasmJsSrc },
+    define: { 'import.meta.url': '"file:///"' },
+  };
   // Extension host Node (desktop/remoto) e extension host web (vscode.dev); o web não inclui child_process.
   const contexts = await Promise.all([
-    esbuild.context({ ...common, entryPoints: ['src/extension.ts'], platform: 'node', outfile: 'dist/extension.cjs' }),
-    esbuild.context({ ...common, entryPoints: ['src/extension.web.ts'], platform: 'browser', outfile: 'dist/extension.web.js' }),
+    esbuild.context({ ...common, ...hostCore, entryPoints: ['src/extension.ts'], platform: 'node', outfile: 'dist/extension.cjs' }),
+    esbuild.context({ ...common, ...hostCore, entryPoints: ['src/extension.web.ts'], platform: 'browser', outfile: 'dist/extension.web.js' }),
+    // Componente de webview próprio (ADR 0012): script clássico (IIFE) no navegador do webview.
+    esbuild.context({
+      ...common,
+      format: 'iife',
+      entryPoints: ['webview/main.ts'],
+      platform: 'browser',
+      target: 'es2022',
+      outfile: 'dist/diagram.js',
+    }),
+    // View Properties (ticket 13): entrada própria reutilizando o InspectorView.
+    esbuild.context({
+      ...common,
+      format: 'iife',
+      entryPoints: ['webview/properties.ts'],
+      platform: 'browser',
+      target: 'es2022',
+      outfile: 'dist/properties.js',
+    }),
   ]);
 
   if (isWatch) {

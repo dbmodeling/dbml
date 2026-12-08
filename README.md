@@ -60,6 +60,10 @@ Most visual database modeling tools either lock your schemas inside a cloud web 
   ```bash
   curl -fsSL https://github.com/dbmodeling/dbml/releases/latest/download/db-modeling-install.sh | bash
   ```
+- **VS Code extension (VS Code 1.106+):** Until it is published on the Marketplace, download `dbmodeling-vscode-<version>.vsix` from [GitHub Releases](https://github.com/dbmodeling/dbml/releases) and install it with **Extensions → … → Install from VSIX…**, or:
+  ```bash
+  code --install-extension dbmodeling-vscode-<version>.vsix
+  ```
 - **Interactive Web CLI (`dbml`):** Start a local HTTP + WebSocket server with live reload and two-way persistence:
   ```bash
   dbml path/to/schema.dbml

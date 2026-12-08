@@ -1,0 +1,200 @@
+/**
+ * Formas dos dados que o `dbml-wasm` devolve ao webview (JSON simples, sem `Map`).
+ * Espelham `crates/dbml-wasm/src/types/` e `crates/core/schema`; só os campos usados no desenho.
+ */
+
+export interface WorldPoint {
+  x: number;
+  y: number;
+}
+
+/** Retângulo em coordenadas de mundo (ou de tela, conforme o contexto). */
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Size {
+  w: number;
+  h: number;
+}
+
+/** `layout_metrics()`: geometria canônica em px de mundo. */
+export interface LayoutMetrics {
+  card_w: number;
+  header_h: number;
+  row_h: number;
+  group_pad: number;
+  card_footer_h: number;
+  row_top_offset: number;
+  enum_columns: number;
+  enum_gap_x: number;
+  enum_base_gap: number;
+  route_gap: number;
+  corner_radius: number;
+}
+
+export interface SchemaIndexColumn {
+  kind: 'column' | 'expression';
+  value: string;
+}
+
+export interface SchemaIndex {
+  columns: SchemaIndexColumn[];
+  unique?: boolean;
+  pk?: boolean;
+  name?: string | null;
+  index_type?: string | null;
+}
+
+export interface SchemaColumn {
+  name: string;
+  ty: string;
+  pk: boolean;
+  fk?: boolean;
+  not_null?: boolean;
+  unique?: boolean;
+  default_value?: string | null;
+  check?: string | null;
+  note?: string | null;
+}
+
+export interface SchemaTable {
+  name: string;
+  schema?: string | null;
+  columns: SchemaColumn[];
+  color?: string | null;
+  note?: string | null;
+  indexes?: SchemaIndex[];
+}
+
+export interface SchemaGroup {
+  name: string;
+  tables: string[];
+  color?: string | null;
+}
+
+export interface SchemaEndpoint {
+  schema?: string | null;
+  table: string;
+  column: string;
+  columns?: string[];
+}
+
+/** `kind` é o nome da variante Rust (`ManyToOne`, `OneToMany`, `OneToOne`, `ManyToMany`). */
+export interface SchemaRef {
+  from: SchemaEndpoint;
+  to: SchemaEndpoint;
+  kind: string;
+  on_delete?: string | null;
+  on_update?: string | null;
+}
+
+export interface SchemaEnum {
+  schema?: string | null;
+  name: string;
+  values: { name: string }[];
+}
+
+/** Posição LSP (UTF-16), como o `dbml-wasm` devolve nos diagnósticos. */
+export interface TextPosition {
+  line: number;
+  character: number;
+}
+
+export interface AnalysisDiagnostic {
+  range: { start: TextPosition; end: TextPosition };
+  severity: string;
+  message: string;
+}
+
+/** Retorno de `Session.analyze` / `parse_and_analyze` (só o que o webview usa). */
+export interface SceneAnalysis {
+  schema: { tables: SchemaTable[]; groups: SchemaGroup[]; refs?: SchemaRef[]; enums?: SchemaEnum[] };
+  diagnostics: AnalysisDiagnostic[];
+}
+
+/** Retorno de `apply_command`: patch textual mínimo mais metadados de UI. */
+export interface TextPatch {
+  range: { start: TextPosition; end: TextPosition };
+  new_text: string;
+  updated_source?: string;
+  created_table?: string;
+  created_column?: [string, string];
+  renamed_table?: [string, string];
+  created_enum?: string;
+  renamed_enum?: [string, string];
+  should_relayout?: boolean;
+}
+
+export interface TableVisual {
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  tint?: string | null;
+  group?: string | null;
+  fk_columns: string[];
+}
+
+export interface EnumVisual {
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  values: string[];
+}
+
+export interface GroupBox {
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  color: string;
+}
+
+export interface RoutedEdge {
+  from_table: string;
+  from_col: string;
+  to_table: string;
+  to_col: string;
+  points: WorldPoint[];
+  svg_path: string;
+  start_label: string;
+  start_label_pos: WorldPoint;
+  end_label: string;
+  end_label_pos: WorldPoint;
+  cardinality: string;
+}
+
+/** Retorno de `Session.compute_scene` / `compute_scene`. */
+export interface SceneGeometry {
+  positions: Record<string, WorldPoint>;
+  tables: TableVisual[];
+  enums?: EnumVisual[];
+  groups: GroupBox[];
+  edges: RoutedEdge[];
+}
+
+/** Sessão Wasm: analisa uma vez por versão do texto e reaproveita na cena. */
+export interface SceneSession {
+  analyze(source: string): SceneAnalysis;
+  compute_scene(source: string, positions: Record<string, WorldPoint> | null | undefined): SceneGeometry;
+  /** Só as arestas, sem reparse: barato o bastante para rodar a cada quadro do arrasto. */
+  route_edges(positions: Record<string, WorldPoint>): RoutedEdge[];
+  free(): void;
+}
+
+/** O que o `dbml-wasm.bundle.js` expõe em `window.DbModelingParser` e o renderer consome. */
+export interface DbmParser {
+  layout_metrics(): LayoutMetrics;
+  table_colors(): string[];
+  /** Comando semântico (`{ action, payload }`) -> patch textual mínimo. */
+  apply_command(source: string, command: unknown): TextPatch;
+  Session: new () => SceneSession;
+}

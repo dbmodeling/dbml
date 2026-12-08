@@ -2,10 +2,10 @@
 //!
 //! Traduz o estado do updater (`UpdateStatus`) e os avisos do controlador (`UpdateNotice`) no
 //! que o controle único da title bar mostra, e como ele se comporta (ação ao ativar, rótulo
-//! acessível, tempo de exibição). A ligação GPUI (`shell/panels.rs`) só desenha o que este
+//! acessível, tempo de exibição). A ligação GPUI (`shell/panels/titlebar.rs`) só desenha o que este
 //! módulo decide.
 //!
-//! Textos ficam em pt-BR como chave de `i18n::t` (o inglês está em `i18n.rs`).
+//! Textos ficam em pt-BR como chave de `i18n::t` (o inglês está em `i18n/catalog.rs`).
 
 use std::time::Duration;
 
@@ -57,7 +57,7 @@ pub fn disabled_text(reason: &DisabledReason) -> DisabledText {
     }
 }
 
-/// Chaves (pt-BR) dos textos do controle; as traduções estão em `i18n.rs`.
+/// Chaves (pt-BR) dos textos do controle; as traduções estão em `i18n/catalog.rs`.
 pub const KEY_CHECKING: &str = "Verificando atualizações…";
 pub const KEY_DOWNLOADING: &str = "Baixando atualização…";
 pub const KEY_INSTALLING: &str = "Instalando atualização…";

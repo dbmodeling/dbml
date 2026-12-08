@@ -112,6 +112,12 @@ export const TRANSPORT_EVENT = {
   EXTERNAL_CHANGE: 'external_change',
   WORKSPACE_FILES: 'workspace_files',
   GIT_BASE_RESULT: 'git_base_result',
+  ACP_EVENT: 'acp_event',
+  /** Só no `postMessage` do VS Code (o CLI usa `external_change`). */
+  VSCODE_EXTERNAL_CHANGE: 'externalChange',
+  DIAGNOSTICS: 'diagnostics',
+  TEST_CONNECTION_RESULT: 'test_connection_result',
+  INTROSPECT_RESULT: 'introspect_result',
 } as const;
 
 export const TRANSPORT_COMMAND = {
@@ -120,6 +126,159 @@ export const TRANSPORT_COMMAND = {
   SAVE_LAYOUT: 'save_layout',
   SAVE_GUIDE_STATE: 'save_guide_state',
   GIT_BASE: 'git_base',
+  ACP_COMMAND: 'acp_command',
+  CHECK_CLI: 'check_cli',
+  TEST_CONNECTION: 'test_connection',
+  INTROSPECT: 'introspect',
+  EXPORT_FILE: 'export_file',
+  OPEN_FILE: 'open_file',
+  READY: 'ready',
+  DIAGNOSTICS: 'diagnostics',
+  NEW_FILE: 'new_file',
+  SAVE_SESSION: 'save_session',
+} as const;
+
+/** Endpoints HTTP e caminho do WebSocket do servidor local (`dbml run`). */
+export const TRANSPORT_HTTP = {
+  WS_SCHEME: 'ws://',
+  WS_PATH: '/ws',
+  INTROSPECT_TEST_URL: '/api/introspect/test',
+  INTROSPECT_URL: '/api/introspect',
+  METHOD_POST: 'POST',
+  CONTENT_TYPE_HEADER: 'Content-Type',
+  CONTENT_TYPE_JSON: 'application/json',
+} as const;
+
+/** Tipos MIME e extensões usados ao baixar exportações no navegador. */
+export const EXPORT_DOWNLOAD = {
+  JPG_EXT: '.jpg',
+  JPEG_EXT: '.jpeg',
+  SVG_EXT: '.svg',
+  MIME_JPEG: 'image/jpeg',
+  MIME_PNG: 'image/png',
+  MIME_SVG: 'image/svg+xml;charset=utf-8',
+  MIME_TEXT: 'text/plain;charset=utf-8',
+} as const;
+
+/** Prefixos dos logs de console da camada de transporte. */
+export const TRANSPORT_LOG = {
+  MOCK_VSCODE_POST: '[Mock VS Code postMessage]',
+  WS_MESSAGE_ERROR: 'Erro ao processar mensagem WebSocket:',
+  WS_CONNECT_ERROR: 'Falha ao conectar WebSocket:',
+} as const;
+
+/** Constantes do painel ACP (Agent Client Protocol) no workbench web. */
+export const ACP_PANEL_ID = 'acp-panel';
+export const ACP_STORAGE_KEY = 'dbmodeling.acp.profile';
+export const ACP_SESSIONS_STORAGE_KEY = 'dbmodeling.acp.sessions';
+export const ACP_MAX_SAVED_SESSIONS = 50;
+export const ACP_MAX_MESSAGES = 200;
+export const ACP_PANEL_WIDTH_PX = 340;
+export const ACP_QUICK_PROMPTS = [
+  'Review this schema for missing indexes and foreign keys',
+  'Add created_at and updated_at timestamps to all tables',
+  'Suggest normalization improvements for this schema',
+] as const;
+/** Atributos `data-*` do painel ACP (delegação de eventos) e chaves equivalentes em `dataset`. */
+export const ACP_ATTR = {
+  RESUME: 'data-acp-resume',
+  DEL_SESSION: 'data-acp-del-session',
+  AGENT: 'data-acp-agent',
+  ACT: 'data-acp-act',
+  CMD: 'data-acp-cmd',
+  ARGS: 'data-acp-args',
+  QUICK: 'data-acp-quick',
+  TRANSCRIPT: 'data-acp-transcript',
+  PERM: 'data-acp-perm',
+  OPT: 'data-acp-opt',
+  DENY: 'data-acp-deny',
+  OPEN_PICKER: 'data-acp-open-picker',
+  CLOSE_PICKER: 'data-acp-close-picker',
+  PICKER_SEARCH: 'data-acp-picker-search',
+  PICK_VAL: 'data-acp-pick-val',
+  PROMPT: 'data-acp-prompt',
+} as const;
+export const ACP_DATASET = {
+  RESUME: 'acpResume',
+  DEL_SESSION: 'acpDelSession',
+  AGENT: 'acpAgent',
+  ACT: 'acpAct',
+  QUICK: 'acpQuick',
+  PERM: 'acpPerm',
+  OPT: 'acpOpt',
+  OPEN_PICKER: 'acpOpenPicker',
+  PICK_VAL: 'acpPickVal',
+} as const;
+/** Valores de `data-acp-act`. */
+export const ACP_ACT = {
+  TOGGLE_SESSIONS: 'toggle-sessions',
+  TOGGLE_MENU: 'toggle-menu',
+  TOGGLE_CONFIG: 'toggle-config',
+  SAVE_CONNECT: 'save-connect',
+  DISCONNECT: 'disconnect',
+  CLOSE: 'close',
+  SEND: 'send',
+  CANCEL: 'cancel',
+} as const;
+/** Chave do seletor de modo (as demais chaves são ids de `configOptions`). */
+export const ACP_MODE_PICKER_KEY = '__mode__';
+export const ACP_THREAD_ID_PREFIX = 'thread-';
+/** Categoria de config option que duplica o seletor de modo nativo. */
+export const ACP_MODE_CATEGORY = 'mode';
+/** Comandos que sabem baixar o agente sozinhos (`npx`/`uvx`). */
+export const ACP_SELF_INSTALLING_COMMANDS: readonly string[] = ['npx', 'uvx'];
+/** Limites de texto (caracteres) para títulos de sessão salva e do cabeçalho. */
+export const ACP_SESSION_TITLE_MAX = 48;
+export const ACP_HEADER_TITLE_MAX = 34;
+export const ACP_ELLIPSIS = '…';
+/** Barra de progresso de instalação: % sem total conhecido e conversão para MB. */
+export const ACP_PROGRESS = {
+  MAX_PCT: 100,
+  PARTIAL_PCT: 55,
+  IDLE_PCT: 35,
+  BYTES_PER_MB: 1048576,
+  MB_DECIMALS: 1,
+} as const;
+/** Tamanhos (px) dos ícones do painel. */
+export const ACP_ICON_PX = { SM: 12, MD: 13, LG: 14 } as const;
+/** Prefixos de erro do adaptador removidos antes de exibir o cartão de falha. */
+export const ACP_ERROR_CLEANUP: readonly RegExp[] = [/^ACP protocol error:\s*/i, /^Internal error:\s*/i, /:\s*\{[\s\S]*\}\s*$/];
+/** Textos do painel ACP (ainda não traduzidos). */
+export const ACP_TEXT = {
+  DEFAULT_TITLE: 'ACP Agent',
+  NEW_THREAD: (name: string) => `New ${name} Thread`,
+  SAVED_SESSIONS: 'Saved Sessions',
+  NO_SESSIONS: 'No saved sessions yet. Start a thread with + to save it automatically.',
+  DELETE_SESSION: 'Delete session',
+  MSGS: 'msgs',
+  EXTERNAL_AGENTS: 'External Agents',
+  USE: 'Use',
+  DOWNLOAD: 'Download',
+  NOT_FOUND: 'Not found',
+  ADD_AGENTS: 'Add More Agents',
+  CUSTOM_AGENT: 'Custom ACP Agent',
+  CMD_PLACEHOLDER: 'e.g. agy, claude-code-acp, gemini',
+  ARGS_PLACEHOLDER: 'Arguments (optional)',
+  CONNECT: 'Connect',
+  SETTING_UP: 'Setting up',
+  MB: 'MB',
+  AGENT_READY: 'Agent ready',
+  EDITS_HINT: 'Edits apply directly to your DBML buffer with full undo support.',
+  TOOL_RUNNING: 'running',
+  START_FAILED: 'Could not start agent',
+  CHOOSE_ANOTHER: 'Choose another agent',
+  PERMISSION_REQUIRED: 'Permission required:',
+  DENY: 'Deny',
+  SELECT_MODE: 'Select Mode',
+  NO_MATCHES: 'No matching options',
+  SEARCH: 'Search…',
+  NEW_AGENT_THREAD: 'New External Agent Thread',
+  STOP: 'Stop',
+  CLOSE_PANEL: 'Close Agent Panel',
+  PROMPT_PLACEHOLDER: 'Ask about this schema… (Enter to send)',
+  CANCEL: 'Cancel',
+  SEND: 'Send',
+  PREPARING_DOWNLOAD: 'Preparing download…',
 } as const;
 
 /** Códigos de erro de `git_base_result` (CLI `dbml run` e extensão VS Code usam os mesmos). */
@@ -198,7 +357,16 @@ export const TOUR_ACTION = {
 export const TRANSPORT_ERROR = {
   CONNECTION_CLOSED: 'Connection closed',
   OFFLINE_CONFLICT: 'Document changed while offline; reconcile or export your changes',
+  NOT_SYNCED: 'Not synced with the host yet; wait for the document to load',
+  INTROSPECT_CANCELLED: 'Introspection cancelled',
+  DISCONNECTED_SAVE: 'Disconnected; reconnect and save again',
+  DISCONNECTED_COMPARE: 'Disconnected; reconnect and compare again',
+  CONNECTION_LOST_SAVE: 'Connection lost; reconnect and save again',
+  CONNECTION_LOST_COMPARE: 'Connection lost; reconnect and compare again',
 } as const;
+
+/** Mensagem de erro de uma chamada HTTP ao servidor local sem corpo `error`. */
+export const transportRequestFailed = (status: number): string => `Request failed (${status})`;
 
 export const JUNCTION_INPUT_ID = 'insp-junction-name';
 

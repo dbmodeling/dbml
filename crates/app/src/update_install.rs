@@ -2,7 +2,7 @@
 //!
 //! A rodada do `updater-net` termina entregando um [`VerifiedUpdate`] (artefato baixado, SHA-256
 //! conferido, trava de atualização retida) com a máquina de estados em `Installing(versão)`. Quem
-//! instala implementa [`Installer`]; o controlador (`auto_update.rs`) faz o resto:
+//! instala implementa [`Installer`]; o controlador (`auto_update/`) faz o resto:
 //!
 //! 1. chama `update.recheck()` (recalcula o SHA-256 **antes** de montar/extrair/executar);
 //! 2. chama [`Installer::install`] segurando o `VerifiedUpdate` (e, portanto, a trava);

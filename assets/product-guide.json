@@ -81,6 +81,23 @@
   ],
   "releases": [
     {
+      "version": "0.5.0",
+      "date": "2026-12-08",
+      "highlights": [
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Extensão VS Code com layout nativo",
+            "en": "VS Code extension with a native layout"
+          },
+          "detail": {
+            "pt": "A extensão ganhou um diagrama próprio que segue o tema do VS Code, views Schema, Relationships, Problems e Connections na Activity Bar, Properties na Secondary Sidebar com as funções do inspector do Desktop, texto e diagrama em duas abas e criação de relações arrastando da coluna. Requer VS Code 1.106 ou mais novo, e o .vsix agora sai em cada Release.",
+            "en": "The extension now has its own diagram that follows the VS Code theme, Schema, Relationships, Problems and Connections views in the Activity Bar, Properties in the Secondary Side Bar with the Desktop inspector features, text and diagram as two tabs, and relationship creation by dragging from a column. Requires VS Code 1.106 or newer, and the .vsix now ships with every Release."
+          }
+        }
+      ]
+    },
+    {
       "version": "0.4.3",
       "date": "2026-11-23",
       "highlights": [

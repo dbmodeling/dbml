@@ -9,6 +9,7 @@
 
 //! DB Modeling: visual database modeling with DBML ↔ canvas.
 
+mod acp_bridge;
 mod actions;
 mod auto_update;
 mod canvas;
@@ -104,6 +105,49 @@ fn run_relaunch_mode(args: relaunch::Args) -> bool {
     }
 }
 
+fn print_cli_help() {
+    println!("dbmodeling {}", env!("CARGO_PKG_VERSION"));
+    println!(
+        "{}",
+        i18n::t("Modelagem visual de esquemas de banco de dados no canvas ou em texto DBML\n")
+    );
+    println!("{}", i18n::t("Uso: db-modeling [ARQUIVO.dbml | PASTA]\n"));
+    println!("{}", i18n::t("Opções:"));
+    println!(
+        "{}",
+        i18n::t("  -v, -V, --version   Mostra a versão do aplicativo")
+    );
+    println!(
+        "{}",
+        i18n::t("  -h, --help          Mostra esta mensagem de ajuda")
+    );
+}
+
+fn build_window_options(translucent: bool, cx: &App) -> WindowOptions {
+    let background = platform::window_background(translucent);
+    // DBM_SIZE=LxA abre a janela nesse tamanho (harness de screenshot do responsivo)
+    let bounds = crate::harness::var("DBM_SIZE").and_then(|v| {
+        let (w, h) = v.split_once('x')?;
+        let sz = size(px(w.parse().ok()?), px(h.parse().ok()?));
+        Some(WindowBounds::Windowed(Bounds::centered(None, sz, cx)))
+    });
+    WindowOptions {
+        window_bounds: bounds,
+        window_background: background,
+        window_min_size: Some(size(px(640.), px(420.))),
+        // Barra de título própria só no Windows (legenda desenhada pelo app).
+        titlebar: Some(TitlebarOptions {
+            title: Some("dbmodeling".into()),
+            appears_transparent: cfg!(windows),
+            ..Default::default()
+        }),
+        // Wayland: app_id precisa casar com `db-modeling.desktop` (e com
+        // `StartupWMClass`), senão o GNOME/KDE mostra "Unknown" e ícone genérico.
+        app_id: Some(APP_ID.into()),
+        ..Default::default()
+    }
+}
+
 fn main() {
     let cli_args: Vec<String> = std::env::args().skip(1).collect();
     if run_relaunch_mode(relaunch::parse_args(&cli_args)) {
@@ -123,21 +167,7 @@ fn main() {
         return;
     }
     if std::env::args().any(|a| a == "--help" || a == "-h") {
-        println!("dbmodeling {}", env!("CARGO_PKG_VERSION"));
-        println!(
-            "{}",
-            i18n::t("Modelagem visual de esquemas de banco de dados no canvas ou em texto DBML\n")
-        );
-        println!("{}", i18n::t("Uso: db-modeling [ARQUIVO.dbml | PASTA]\n"));
-        println!("{}", i18n::t("Opções:"));
-        println!(
-            "{}",
-            i18n::t("  -v, -V, --version   Mostra a versão do aplicativo")
-        );
-        println!(
-            "{}",
-            i18n::t("  -h, --help          Mostra esta mensagem de ajuda")
-        );
+        print_cli_help();
         return;
     }
     // `app arquivo.dbml` abre o arquivo; `app pasta/` abre o projeto; sem argumento, o exemplo
@@ -198,28 +228,7 @@ fn main() {
         };
         // transparência da janela desativada (decisão de produto, 2026-11-16): sempre opaca
         let translucent = false;
-        let background = platform::window_background(translucent);
-        // DBM_SIZE=LxA abre a janela nesse tamanho (harness de screenshot do responsivo)
-        let bounds = crate::harness::var("DBM_SIZE").and_then(|v| {
-            let (w, h) = v.split_once('x')?;
-            let sz = size(px(w.parse().ok()?), px(h.parse().ok()?));
-            Some(WindowBounds::Windowed(Bounds::centered(None, sz, cx)))
-        });
-        let opts = WindowOptions {
-            window_bounds: bounds,
-            window_background: background,
-            window_min_size: Some(size(px(640.), px(420.))),
-            // Barra de título própria só no Windows (legenda desenhada pelo app).
-            titlebar: Some(TitlebarOptions {
-                title: Some("dbmodeling".into()),
-                appears_transparent: cfg!(windows),
-                ..Default::default()
-            }),
-            // Wayland: app_id precisa casar com `db-modeling.desktop` (e com
-            // `StartupWMClass`), senão o GNOME/KDE mostra "Unknown" e ícone genérico.
-            app_id: Some(APP_ID.into()),
-            ..Default::default()
-        };
+        let opts = build_window_options(translucent, cx);
         let (win, shell) = gpui_kit::open_window(opts, cx, |window, cx| {
             // tema: DBM_MODE (harness de screenshot) > preferência salva > sistema
             let mode = env_mode

@@ -1,0 +1,271 @@
+use super::*;
+
+#[cfg(unix)]
+#[test]
+fn atomic_write_preserves_permissions_and_symlinks() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let dir = std::env::temp_dir().join(format!("dbm-atomic-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("target.dbml");
+    let link = dir.join("link.dbml");
+    std::fs::write(&target, "before").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+    symlink(&target, &link).unwrap();
+    super::atomic_write_sync(&link, "after").unwrap();
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "after");
+    assert!(
+        std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn atomic_write_bytes_replaces_content_without_leaving_temp_files() {
+    let dir = std::env::temp_dir().join(format!("dbm-atomic-bytes-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("export.png");
+    std::fs::write(&target, b"old").unwrap();
+    atomic_write_bytes(&target, &[0x89, b'P', b'N', b'G', 0, 255]).unwrap();
+    assert_eq!(
+        std::fs::read(&target).unwrap(),
+        [0x89, b'P', b'N', b'G', 0, 255]
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains(".tmp-"))
+        .collect();
+    assert!(leftovers.is_empty(), "temporários sobrando: {leftovers:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn atomic_write_failure_keeps_original_and_cleans_temp() {
+    let dir = std::env::temp_dir().join(format!("dbm-atomic-fail-{}", std::process::id()));
+    let target = dir.join("dest");
+    std::fs::create_dir_all(target.join("child")).unwrap();
+    // rename de arquivo sobre diretório não vazio falha: nada pode ficar para trás
+    assert!(atomic_write_sync(&target, "x").is_err());
+    assert!(target.join("child").is_dir());
+    let entries = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .count();
+    assert_eq!(entries, 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn roundtrip_session_state() {
+    let dir = std::env::temp_dir().join(format!("dbm_session_test_{}", std::process::id()));
+    let file = dir.join("session.json");
+    let mut viewports = BTreeMap::new();
+    viewports.insert(
+        PathBuf::from("/tmp/a.dbml"),
+        ViewportState {
+            zoom: 1.25,
+            pan_x: 40.0,
+            pan_y: -15.0,
+        },
+    );
+    let state = SessionState {
+        version: 1,
+        project_dir: Some(PathBuf::from("/tmp/project")),
+        open_tabs: vec![PathBuf::from("/tmp/a.dbml"), PathBuf::from("/tmp/b.dbml")],
+        active_file: Some(PathBuf::from("/tmp/b.dbml")),
+        pane: Some("files".to_string()),
+        editor_open: Some(true),
+        code_view: Some(false),
+        recent: vec![RecentFile {
+            path: PathBuf::from("/tmp/a.dbml"),
+            tables: 3,
+            at: 1_700_000_000,
+        }],
+        viewports,
+    };
+    save_to(&file, &state);
+    let loaded = load_from(&file);
+    assert_eq!(loaded, state);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn edges_roundtrip_in_sidecar_preserving_other_keys() {
+    let dir = std::env::temp_dir().join(format!("dbm_sidecar_test_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let dbml = dir.join("s.dbml");
+    let side = dir.join("s.dbml.layout.json");
+    let _ = std::fs::remove_file(&side);
+    // sem arquivo e sem estilos: não cria sidecar vazio
+    save_edges(&dbml, &diagram_export::EdgeStyles::new()).unwrap();
+    assert!(!side.exists());
+    std::fs::write(&side, r#"{"tables":{"a":{"x":1,"y":2}},"extra":true}"#).unwrap();
+    let edges = diagram_export::EdgeStyles::from([
+        (
+            "a.id->b.id".to_string(),
+            diagram_export::EdgeStyle {
+                straight: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "b.x->a.id".to_string(),
+            diagram_export::EdgeStyle {
+                straight: false,
+                dx: 40.0,
+                dy: -25.0,
+            },
+        ),
+    ]);
+    save_edges(&dbml, &edges).unwrap();
+    assert_eq!(load_edges(&dbml), edges);
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&side).unwrap()).unwrap();
+    assert_eq!(v["tables"]["a"]["x"], 1);
+    assert_eq!(v["extra"], true);
+    assert_eq!(
+        v["edges"]["a.id->b.id"],
+        serde_json::json!({ "straight": true })
+    );
+    assert_eq!(
+        v["edges"]["b.x->a.id"],
+        serde_json::json!({ "dx": 40.0, "dy": -25.0 })
+    );
+    // sidecar corrompido não é sobrescrito
+    std::fs::write(&side, "{oops").unwrap();
+    assert!(save_edges(&dbml, &edges).is_err());
+    assert_eq!(std::fs::read_to_string(&side).unwrap(), "{oops");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn positions_roundtrip_in_sidecar_preserving_other_keys() {
+    let dir = std::env::temp_dir().join(format!("dbm_positions_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dbml = dir.join("p.dbml");
+    let side = dir.join("p.dbml.layout.json");
+    assert!(load_positions(&dbml).is_empty());
+    // sem sidecar e sem posições: não cria arquivo
+    save_positions(&dbml, &std::collections::HashMap::new()).unwrap();
+    assert!(!side.exists());
+    std::fs::write(
+        &side,
+        r##"{"version":1,"tables":{"old":{"x":1,"y":2,"color":"#fff"},"users":{"x":0,"y":0}},"viewport":{"zoom":2,"pan_x":1,"pan_y":2},"edges":{"a.id->b.id":{"straight":true}}}"##,
+    )
+    .unwrap();
+    let pos = std::collections::HashMap::from([
+        ("users".to_string(), (120.126_f32, -40.0_f32)),
+        ("enum:status".to_string(), (10.0, 20.5)),
+    ]);
+    save_positions(&dbml, &pos).unwrap();
+    let loaded = load_positions(&dbml);
+    assert_eq!(loaded["users"], (120.13, -40.0));
+    assert_eq!(loaded["enum:status"], (10.0, 20.5));
+    // tabela que não está em `pos` permanece, com as demais propriedades
+    assert_eq!(loaded["old"], (1.0, 2.0));
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&side).unwrap()).unwrap();
+    assert_eq!(v["tables"]["old"]["color"], "#fff");
+    assert_eq!(v["viewport"]["zoom"], 2);
+    assert_eq!(v["edges"]["a.id->b.id"]["straight"], true);
+    // sidecar corrompido não é sobrescrito
+    std::fs::write(&side, "{oops").unwrap();
+    assert!(save_positions(&dbml, &pos).is_err());
+    assert_eq!(std::fs::read_to_string(&side).unwrap(), "{oops");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn missing_or_corrupted_file_falls_back_to_default() {
+    let missing = std::env::temp_dir().join("dbm_nonexistent_session_12345.json");
+    assert_eq!(load_from(&missing), SessionState::default());
+
+    let dir = std::env::temp_dir().join(format!("dbm_corrupt_test_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let corrupt = dir.join("session.json");
+    std::fs::write(&corrupt, "{not valid json").unwrap();
+    assert_eq!(load_from(&corrupt), SessionState::default());
+    // o arquivo ilegível é preservado em .bak antes de ser substituído
+    assert_eq!(
+        std::fs::read_to_string(dir.join("session.json.bak")).unwrap(),
+        "{not valid json"
+    );
+    assert!(
+        take_notices()
+            .iter()
+            .any(|n| n.contains("session.json.bak"))
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn recent(name: &str) -> RecentFile {
+    RecentFile {
+        path: PathBuf::from(name),
+        tables: 1,
+        at: 0,
+    }
+}
+
+#[test]
+fn recent_dedupes_orders_and_caps() {
+    let mut list = Vec::new();
+    for i in 0..10 {
+        push_recent(&mut list, recent(&format!("/f{i}.dbml")));
+    }
+    assert_eq!(list.len(), MAX_RECENT);
+    assert_eq!(list[0].path, PathBuf::from("/f9.dbml"));
+    // reabrir um antigo move para o topo, sem duplicar
+    push_recent(&mut list, recent("/f5.dbml"));
+    assert_eq!(list.len(), MAX_RECENT);
+    assert_eq!(list[0].path, PathBuf::from("/f5.dbml"));
+    assert_eq!(list.iter().filter(|r| r.path == list[0].path).count(), 1);
+}
+
+#[test]
+fn relative_time_text() {
+    let now = 1_000_000_000;
+    assert_eq!(ago(now - 10, now), "agora");
+    assert_eq!(ago(now - 300, now), "há 5 min");
+    assert_eq!(ago(now - 7200, now), "há 2 h");
+    assert_eq!(ago(now - 100_000, now), "ontem");
+    // 2026-03-05 01:00 UTC
+    assert_eq!(ago(20_517 * 86_400 + 3600, now + 20_517 * 86_400), "mar 5");
+}
+
+#[test]
+fn short_dir_uses_tilde() {
+    let home = Path::new("/home/u");
+    assert_eq!(short_dir(Path::new("/home/u/p/db"), Some(home)), "~/p/db");
+    assert_eq!(short_dir(Path::new("/home/u"), Some(home)), "~");
+    assert_eq!(short_dir(Path::new("/srv/db"), Some(home)), "/srv/db");
+}
+
+#[test]
+fn prune_missing_removes_deleted_viewport_files() {
+    let dir = std::env::temp_dir().join(format!("dbm_prune_test_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let existing = dir.join("exists.dbml");
+    let missing = dir.join("deleted.dbml");
+    std::fs::write(&existing, "Table a { id int }").unwrap();
+    let vp = ViewportState {
+        zoom: 1.0,
+        pan_x: 0.0,
+        pan_y: 0.0,
+    };
+    let mut state = SessionState::default();
+    state.viewports.insert(existing.clone(), vp.clone());
+    state.viewports.insert(missing.clone(), vp);
+    state.prune_missing();
+    assert!(state.viewports.contains_key(&existing));
+    assert!(!state.viewports.contains_key(&missing));
+    let _ = std::fs::remove_dir_all(&dir);
+}

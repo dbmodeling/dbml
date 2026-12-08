@@ -1,0 +1,483 @@
+/**
+ * View do painel ACP: gera o HTML (cabeçalho, gavetas de sessões/agentes/config, transcript,
+ * cartões de permissão, seletores pesquisáveis e composer) e delega os eventos de DOM ao controller.
+ * Todo texto vindo do agente/usuário passa por `AgentMarkdownRenderer.escapeHtml`.
+ */
+
+import type { AcpChatEntry, AcpPanelState, SchemaContext } from '../acp-protocol';
+import {
+  ACP_ACT,
+  ACP_ATTR,
+  ACP_DATASET,
+  ACP_ELLIPSIS,
+  ACP_ERROR_CLEANUP,
+  ACP_HEADER_TITLE_MAX,
+  ACP_ICON_PX,
+  ACP_MODE_CATEGORY,
+  ACP_MODE_PICKER_KEY,
+  ACP_PANEL_WIDTH_PX,
+  ACP_PROGRESS,
+  ACP_QUICK_PROMPTS,
+  ACP_SELF_INSTALLING_COMMANDS,
+  ACP_TEXT,
+} from '../constants';
+import { iconSvg as ICON } from '../icons';
+import { AgentMarkdownRenderer } from './markdown-renderer';
+import type { SavedWebSession, StoredProfile } from './session-store';
+
+const esc = AgentMarkdownRenderer.escapeHtml;
+const sel = (attr: string) => `[${attr}]`;
+
+/** Instantâneo do estado que a view precisa para desenhar. */
+export interface AgentPanelViewModel {
+  state: AcpPanelState;
+  sessions: SavedWebSession[];
+  activeThreadId: string | null;
+  profile: StoredProfile;
+  menuOpen: boolean;
+  sessionsOpen: boolean;
+  configOpen: boolean;
+  openPickerKey: string | null;
+  pickerQuery: string;
+  context: SchemaContext;
+}
+
+/** Intenções do usuário que a view repassa ao controller. */
+export interface AgentPanelActions {
+  sendPrompt(text: string): void;
+  quickPrompt(index: number): void;
+  resumeSession(id: string | undefined): void;
+  deleteSession(id: string): void;
+  pickAgent(id: string | undefined): void;
+  toggleSessions(): void;
+  toggleMenu(): void;
+  toggleConfig(): void;
+  saveConnect(command: string, args: string): void;
+  disconnect(): void;
+  close(): void;
+  cancel(): void;
+  /** Abre/fecha o seletor `key`; devolve se ficou aberto. */
+  togglePicker(key: string | null): boolean;
+  closePicker(): void;
+  setPickerQuery(query: string): void;
+  pickValue(value: string | undefined): void;
+  resolvePermission(requestId: string, optionId: string | undefined): void;
+}
+
+type PickerItem = { value: string; name: string; selected: boolean };
+
+export class AgentPanelView {
+  constructor(private readonly actions: AgentPanelActions) {}
+
+  /** Esconde o painel fechado. */
+  public hide(el: HTMLElement): void {
+    el.style.display = 'none';
+  }
+
+  public render(el: HTMLElement, m: AgentPanelViewModel): void {
+    this.applyContainerStyle(el);
+    const connected = m.state.state === 'ready' || m.state.state === 'busy';
+    const busy = m.state.state === 'busy';
+
+    el.innerHTML = `
+      ${this.headerHtml(m, connected)}
+      ${this.sessionsDrawerHtml(m)}
+      ${this.agentPickerHtml(m)}
+      ${this.configHtml(m)}
+      <div ${ACP_ATTR.TRANSCRIPT} style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+        ${this.progressHtml(m.state)}
+        ${this.emptyConnectedHtml(m.state, connected)}
+        ${m.state.messages.map((entry) => this.entryHtml(entry)).join('')}
+        ${this.permissionsHtml(m.state)}
+      </div>
+      ${this.composerHtml(m, connected, busy)}
+    `;
+
+    this.bindEvents(el);
+  }
+
+  private applyContainerStyle(el: HTMLElement): void {
+    el.style.display = 'flex';
+    el.style.width = `${ACP_PANEL_WIDTH_PX}px`;
+    el.style.flex = '0 0 auto';
+    el.style.flexDirection = 'column';
+    el.style.borderLeft = '1px solid var(--edge)';
+    el.style.background = 'var(--surface)';
+    el.style.height = '100%';
+    el.style.overflow = 'hidden';
+  }
+
+  // ---- HTML -------------------------------------------------------------------------------
+
+  private static truncate(text: string, max: number): string {
+    return text.length > max ? `${text.slice(0, max)}${ACP_ELLIPSIS}` : text;
+  }
+
+  private headerHtml(m: AgentPanelViewModel, connected: boolean): string {
+    const st = m.state.state;
+    const statusDotColor =
+      st === 'ready' ? 'var(--ok)' : st === 'busy' || st === 'connecting' ? 'var(--accent)' : 'var(--text-faint)';
+    const firstUser = m.state.messages.find((msg) => msg.role === 'user')?.text.split('\n')[0]?.trim();
+    const headerTitle = firstUser
+      ? AgentPanelView.truncate(firstUser, ACP_HEADER_TITLE_MAX)
+      : m.state.agentName
+        ? ACP_TEXT.NEW_THREAD(m.state.agentName)
+        : ACP_TEXT.DEFAULT_TITLE;
+    const count = m.sessions.length;
+    return `<div style="height:38px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;">
+          <span style="width:7px;height:7px;border-radius:999px;background:${statusDotColor};flex:0 0 auto;"></span>
+          <span style="font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(headerTitle)}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
+          <button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_SESSIONS}" class="ib sm" title="${ACP_TEXT.SAVED_SESSIONS}" style="width:auto;padding:0 5px;gap:3px;">${ICON('List', ACP_ICON_PX.MD)}${count > 0 ? `<span style="font-size:10px;color:var(--text-faint);">${count}</span>` : ''}</button>
+          <button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_MENU}" class="ib sm" title="${ACP_TEXT.NEW_AGENT_THREAD}">${ICON('Plus', ACP_ICON_PX.LG)}</button>
+          ${connected ? `<button ${ACP_ATTR.ACT}="${ACP_ACT.DISCONNECT}" class="btn" style="font-size:11px;padding:2px 6px;">${ACP_TEXT.STOP}</button>` : ''}
+          <button ${ACP_ATTR.ACT}="${ACP_ACT.CLOSE}" class="ib sm" title="${ACP_TEXT.CLOSE_PANEL}">${ICON('X', ACP_ICON_PX.LG)}</button>
+        </div>
+      </div>`;
+  }
+
+  private sessionsDrawerHtml(m: AgentPanelViewModel): string {
+    if (!m.sessionsOpen) return '';
+    const rows =
+      m.sessions.length === 0
+        ? `<div style="padding:8px 6px;font-size:12px;color:var(--text-muted);">${ACP_TEXT.NO_SESSIONS}</div>`
+        : m.sessions.map((s) => this.sessionRowHtml(s, s.id === m.activeThreadId)).join('');
+    return `<div style="padding:8px;max-height:260px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:4px;">
+          <div style="padding:0 6px 2px;font-size:11px;font-weight:500;color:var(--text-faint);">${ACP_TEXT.SAVED_SESSIONS}</div>
+          ${rows}
+        </div>`;
+  }
+
+  private sessionRowHtml(s: SavedWebSession, active: boolean): string {
+    const agentName = s.profile.label || s.profile.command;
+    return `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 6px;border-radius:6px;${active ? 'background:var(--hover);' : ''}">
+                      <button ${ACP_ATTR.RESUME}="${esc(s.id)}" style="flex:1 1 auto;min-width:0;text-align:left;background:transparent;border:none;cursor:pointer;padding:0;display:flex;flex-direction:column;gap:2px;">
+                        <span style="font-size:12px;font-weight:${active ? '600' : '400'};color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(s.title)}</span>
+                        <span style="font-size:11px;color:var(--text-faint);">${esc(agentName)} · ${s.messages.length} ${ACP_TEXT.MSGS}</span>
+                      </button>
+                      <button ${ACP_ATTR.DEL_SESSION}="${esc(s.id)}" class="ib sm" title="${ACP_TEXT.DELETE_SESSION}">${ICON('Trash', ACP_ICON_PX.SM)}</button>
+                    </div>`;
+  }
+
+  private agentPickerHtml(m: AgentPanelViewModel): string {
+    const show =
+      m.menuOpen ||
+      (m.state.state === 'disconnected' && m.state.messages.length === 0 && !m.configOpen && !m.sessionsOpen);
+    if (!show) return '';
+    return `<div style="padding:8px;max-height:270px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:2px;">
+          <div style="padding:0 6px 4px;font-size:11px;font-weight:500;color:var(--text-faint);">${ACP_TEXT.EXTERNAL_AGENTS}</div>
+          ${m.state.agents.map((a) => this.agentRowHtml(a)).join('')}
+          <div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--edge-soft);">
+            <button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_CONFIG}" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">
+              ${ICON('Plus', ACP_ICON_PX.SM)}<span>${ACP_TEXT.ADD_AGENTS}</span>
+            </button>
+          </div>
+        </div>`;
+  }
+
+  private agentRowHtml(a: AcpPanelState['agents'][number]): string {
+    const canDownload = Boolean(a.downloadUrl) || ACP_SELF_INSTALLING_COMMANDS.includes(a.command);
+    const actionLabel = a.installed ? ACP_TEXT.USE : canDownload ? ACP_TEXT.DOWNLOAD : ACP_TEXT.NOT_FOUND;
+    const actionColor = a.installed ? 'var(--ok)' : canDownload ? 'var(--accent)' : 'var(--text-faint)';
+    return `<button ${ACP_ATTR.AGENT}="${esc(a.id)}" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
+                <span style="display:flex;align-items:center;gap:7px;">
+                  <span style="width:6px;height:6px;border-radius:999px;background:${actionColor};flex:0 0 auto;"></span>
+                  <span>${esc(a.label)}</span>
+                </span>
+                <span style="font-size:10px;font-weight:600;color:${actionColor};padding:2px 6px;border-radius:4px;background:var(--hover);">${actionLabel}</span>
+              </button>`;
+  }
+
+  private configHtml(m: AgentPanelViewModel): string {
+    if (!m.configOpen) return '';
+    return `<div style="padding:10px;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--text);">${ACP_TEXT.CUSTOM_AGENT}</div>
+          <input ${ACP_ATTR.CMD} type="text" value="${esc(m.profile.command)}" placeholder="${ACP_TEXT.CMD_PLACEHOLDER}" style="width:100%;padding:5px 8px;border-radius:6px;border:1px solid var(--edge);background:var(--bg);color:var(--text);font-size:12px;" />
+          <input ${ACP_ATTR.ARGS} type="text" value="${esc(m.profile.args)}" placeholder="${ACP_TEXT.ARGS_PLACEHOLDER}" style="width:100%;padding:5px 8px;border-radius:6px;border:1px solid var(--edge);background:var(--bg);color:var(--text);font-size:12px;" />
+          <div style="display:flex;justify-content:flex-end;">
+            <button ${ACP_ATTR.ACT}="${ACP_ACT.SAVE_CONNECT}" class="btn primary" style="font-size:11px;padding:4px 10px;">${ACP_TEXT.CONNECT}</button>
+          </div>
+        </div>`;
+  }
+
+  private progressHtml(state: AcpPanelState): string {
+    const p = state.installProgress;
+    if (!p) return '';
+    const hasTotal = Boolean(p.totalBytes && p.totalBytes > 0);
+    const pct = hasTotal
+      ? Math.min(ACP_PROGRESS.MAX_PCT, Math.round((p.downloadedBytes / p.totalBytes!) * ACP_PROGRESS.MAX_PCT))
+      : p.downloadedBytes > 0
+        ? ACP_PROGRESS.PARTIAL_PCT
+        : ACP_PROGRESS.IDLE_PCT;
+    const mb = (bytes: number) => (bytes / ACP_PROGRESS.BYTES_PER_MB).toFixed(ACP_PROGRESS.MB_DECIMALS);
+    const detail = hasTotal
+      ? `${p.stage} · ${mb(p.downloadedBytes)} / ${mb(p.totalBytes!)} ${ACP_TEXT.MB} (${pct}%)`
+      : p.downloadedBytes > 0
+        ? `${p.stage} · ${mb(p.downloadedBytes)} ${ACP_TEXT.MB}`
+        : p.stage;
+    return `<div style="padding:10px;border:1px solid var(--edge);border-radius:8px;background:var(--sidebar);display:flex;flex-direction:column;gap:6px;">
+            <div style="font-size:12px;font-weight:600;color:var(--text);">${ACP_TEXT.SETTING_UP} ${esc(p.label)}</div>
+            <div style="font-size:11px;color:var(--text-muted);">${esc(detail)}</div>
+            <div style="width:100%;height:5px;border-radius:999px;background:var(--hover);overflow:hidden;">
+              <div style="height:100%;width:${pct}%;background:var(--accent);border-radius:999px;transition:width 120ms ease;"></div>
+            </div>
+          </div>`;
+  }
+
+  private emptyConnectedHtml(state: AcpPanelState, connected: boolean): string {
+    if (!(connected && state.messages.length === 0 && !state.installProgress)) return '';
+    return `<div style="padding-top:14px;display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:13px;font-weight:600;color:var(--text);">${esc(state.agentName || ACP_TEXT.AGENT_READY)}</div>
+            <div style="font-size:12px;color:var(--text-muted);line-height:1.4;">${ACP_TEXT.EDITS_HINT}</div>
+            ${ACP_QUICK_PROMPTS.map(
+              (q, idx) =>
+                `<button ${ACP_ATTR.QUICK}="${idx}" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid var(--edge-soft);background:var(--sidebar);color:var(--text-muted);font-size:12px;cursor:pointer;">${esc(q)}</button>`
+            ).join('')}
+          </div>`;
+  }
+
+  private entryHtml(entry: AcpChatEntry): string {
+    switch (entry.role) {
+      case 'user':
+        return `<div style="padding:8px 10px;border-radius:8px;background:var(--hover);font-size:12px;color:var(--text);white-space:pre-wrap;word-break:break-word;">${esc(entry.text)}</div>`;
+      case 'assistant':
+        return `<div style="padding:2px;font-size:12px;line-height:1.55;color:var(--text);display:flex;flex-direction:column;gap:4px;word-break:break-word;">${AgentMarkdownRenderer.render(entry.text)}</div>`;
+      case 'thought':
+        return `<div style="padding:4px 8px;border-left:1px solid var(--edge);font-size:12px;color:var(--text-faint);white-space:pre-wrap;word-break:break-word;">${esc(entry.text)}</div>`;
+      case 'tool':
+        return `<div style="padding:5px 8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;">
+            <span style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(entry.text)}</span>
+            <span style="color:var(--text-faint);flex:0 0 auto;">${esc(entry.toolStatus || ACP_TEXT.TOOL_RUNNING)}</span>
+          </div>`;
+      default:
+        return this.errorEntryHtml(entry.text);
+    }
+  }
+
+  private errorEntryHtml(text: string): string {
+    const cleanErr = ACP_ERROR_CLEANUP.reduce((acc, re) => acc.replace(re, ''), text).trim();
+    return `<div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--danger);">${ACP_TEXT.START_FAILED}</div>
+          <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">${AgentMarkdownRenderer.renderInlineText(cleanErr)}</div>
+          <div style="display:flex;gap:6px;padding-top:2px;">
+            <button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_MENU}" class="btn" style="font-size:11px;padding:3px 8px;">${ACP_TEXT.CHOOSE_ANOTHER}</button>
+          </div>
+        </div>`;
+  }
+
+  private permissionsHtml(state: AcpPanelState): string {
+    return state.pendingPermissions
+      .filter((p) => !p.resolved)
+      .map((perm) => {
+        const opts = perm.options
+          .map(
+            (opt) =>
+              `<button ${ACP_ATTR.PERM}="${esc(perm.requestId)}" ${ACP_ATTR.OPT}="${esc(opt.optionId)}" class="btn primary" style="font-size:11px;padding:3px 8px;">${esc(opt.name)}</button>`
+          )
+          .join('');
+        return `<div style="padding:9px;border:1px solid var(--accent);border-radius:8px;background:var(--sidebar);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--text);">${ACP_TEXT.PERMISSION_REQUIRED} ${esc(perm.title)}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            ${opts}
+            <button ${ACP_ATTR.PERM}="${esc(perm.requestId)}" ${ACP_ATTR.DENY}="1" class="btn" style="font-size:11px;padding:3px 8px;">${ACP_TEXT.DENY}</button>
+          </div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  private modeSelectorHtml(state: AcpPanelState): string {
+    if (state.modes.length === 0) return '';
+    const cur = state.modes.find((md) => md.id === state.currentModeId) ?? state.modes[0];
+    return `<button ${ACP_ATTR.OPEN_PICKER}="${ACP_MODE_PICKER_KEY}" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);">${esc(cur.name)} ▾</button>`;
+  }
+
+  private configSelectorsHtml(state: AcpPanelState): string {
+    const hasModes = state.modes.length > 0;
+    return state.configOptions
+      .filter((o) => o.choices.length > 0 && !(hasModes && o.category === ACP_MODE_CATEGORY))
+      .map((opt) => {
+        const cur = opt.choices.find((c) => c.value === opt.currentValue) ?? opt.choices[0];
+        return `<button ${ACP_ATTR.OPEN_PICKER}="${esc(opt.id)}" title="${esc(opt.name)}" class="btn" style="font-size:11px;padding:3px 7px;background:transparent;border:1px solid var(--edge-soft);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(cur.name)} ▾</button>`;
+      })
+      .join('');
+  }
+
+  /** Título e itens filtrados do seletor aberto (`__mode__` ou id de config option). */
+  private static pickerItems(m: AgentPanelViewModel): { title: string; items: PickerItem[] } {
+    const q = m.pickerQuery.trim().toLowerCase();
+    const matches = (...fields: string[]) => !q || fields.some((f) => f.toLowerCase().includes(q));
+    if (m.openPickerKey === ACP_MODE_PICKER_KEY) {
+      return {
+        title: ACP_TEXT.SELECT_MODE,
+        items: m.state.modes
+          .filter((md) => matches(md.name, md.id))
+          .map((md) => ({ value: md.id, name: md.name, selected: md.id === m.state.currentModeId })),
+      };
+    }
+    const opt = m.state.configOptions.find((o) => o.id === m.openPickerKey);
+    if (!opt) return { title: '', items: [] };
+    return {
+      title: opt.name,
+      items: opt.choices
+        .filter((c) => matches(c.name, c.value))
+        .map((c) => ({ value: c.value, name: c.name, selected: c.value === opt.currentValue })),
+    };
+  }
+
+  private pickerPopupHtml(m: AgentPanelViewModel): string {
+    if (!m.openPickerKey) return '';
+    const { title, items } = AgentPanelView.pickerItems(m);
+    const rows =
+      items.length === 0
+        ? `<div style="padding:8px;font-size:11px;color:var(--text-faint);">${ACP_TEXT.NO_MATCHES}</div>`
+        : items.map((it) => this.pickerRowHtml(it)).join('');
+    return `<div style="margin-bottom:6px;padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span style="font-size:11px;font-weight:600;color:var(--text-muted);">${esc(title)}</span>
+              <button ${ACP_ATTR.CLOSE_PICKER} class="ib sm">${ICON('X', ACP_ICON_PX.SM)}</button>
+            </div>
+            <input ${ACP_ATTR.PICKER_SEARCH} type="text" value="${esc(m.pickerQuery)}" placeholder="${ACP_TEXT.SEARCH}" style="width:100%;padding:5px 7px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;" />
+            <div style="max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;">${rows}</div>
+          </div>`;
+  }
+
+  private pickerRowHtml(it: PickerItem): string {
+    return `<button ${ACP_ATTR.PICK_VAL}="${esc(it.value)}" style="width:100%;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:${it.selected ? 'var(--hover)' : 'transparent'};color:${it.selected ? 'var(--text)' : 'var(--text-muted)'};font-weight:${it.selected ? '600' : '400'};">
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(it.name)}</span>
+                        ${it.selected ? '<span style="width:6px;height:6px;border-radius:999px;background:var(--accent);flex:0 0 auto;"></span>' : ''}
+                      </button>`;
+  }
+
+  private contextChipHtml(ctx: SchemaContext): string {
+    if (!ctx.dbmlPath) return '';
+    const label = ctx.selectedTable ? `${ctx.dbmlPath} · ${ctx.selectedTable}` : ctx.dbmlPath;
+    return `<div style="display:flex;align-items:center;"><span style="padding:2px 6px;border-radius:4px;background:var(--hover);font-size:11px;color:var(--text-muted);">${esc(label)}</span></div>`;
+  }
+
+  private composerHtml(m: AgentPanelViewModel, connected: boolean, busy: boolean): string {
+    const action = busy
+      ? `<button ${ACP_ATTR.ACT}="${ACP_ACT.CANCEL}" class="btn" style="font-size:11px;padding:4px 9px;">${ACP_TEXT.CANCEL}</button>`
+      : `<button ${ACP_ATTR.ACT}="${ACP_ACT.SEND}" class="btn primary" ${connected ? '' : 'disabled'} style="font-size:11px;padding:4px 9px;">${ACP_TEXT.SEND}</button>`;
+    return `<div style="padding:10px;border-top:1px solid var(--edge-soft);flex:0 0 auto;">
+        ${this.pickerPopupHtml(m)}
+        <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
+          ${this.contextChipHtml(m.context)}
+          <input ${ACP_ATTR.PROMPT} type="text" placeholder="${ACP_TEXT.PROMPT_PLACEHOLDER}" ${connected ? '' : 'disabled'} style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;" />
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
+              ${this.modeSelectorHtml(m.state)}
+              ${this.configSelectorsHtml(m.state)}
+            </div>
+            ${action}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // ---- Eventos ----------------------------------------------------------------------------
+
+  private bindEvents(el: HTMLElement): void {
+    this.bindListButtons(el);
+    this.bindActButtons(el);
+    this.bindPicker(el);
+    this.bindPermissions(el);
+    this.bindPrompt(el);
+  }
+
+  private onAll(el: HTMLElement, attr: string, handler: (btn: HTMLButtonElement) => void): void {
+    el.querySelectorAll<HTMLButtonElement>(sel(attr)).forEach((btn) => {
+      btn.addEventListener('click', () => handler(btn));
+    });
+  }
+
+  /** Lê e limpa o composer, depois envia. */
+  private submitPrompt(el: HTMLElement): void {
+    const promptEl = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.PROMPT));
+    const text = promptEl?.value ?? '';
+    if (promptEl) promptEl.value = '';
+    this.actions.sendPrompt(text);
+  }
+
+  private bindListButtons(el: HTMLElement): void {
+    this.onAll(el, ACP_ATTR.QUICK, (btn) => this.actions.quickPrompt(Number(btn.dataset[ACP_DATASET.QUICK])));
+    this.onAll(el, ACP_ATTR.RESUME, (btn) => this.actions.resumeSession(btn.dataset[ACP_DATASET.RESUME]));
+    this.onAll(el, ACP_ATTR.DEL_SESSION, (btn) => {
+      const id = btn.dataset[ACP_DATASET.DEL_SESSION];
+      if (id) this.actions.deleteSession(id);
+    });
+    this.onAll(el, ACP_ATTR.AGENT, (btn) => this.actions.pickAgent(btn.dataset[ACP_DATASET.AGENT]));
+  }
+
+  private bindActButtons(el: HTMLElement): void {
+    this.onAll(el, ACP_ATTR.ACT, (btn) => {
+      switch (btn.dataset[ACP_DATASET.ACT]) {
+        case ACP_ACT.TOGGLE_SESSIONS:
+          return this.actions.toggleSessions();
+        case ACP_ACT.TOGGLE_MENU:
+          return this.actions.toggleMenu();
+        case ACP_ACT.TOGGLE_CONFIG:
+          return this.actions.toggleConfig();
+        case ACP_ACT.SAVE_CONNECT: {
+          const cmdEl = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.CMD));
+          const argsEl = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.ARGS));
+          return this.actions.saveConnect(cmdEl?.value ?? '', argsEl?.value ?? '');
+        }
+        case ACP_ACT.DISCONNECT:
+          return this.actions.disconnect();
+        case ACP_ACT.CLOSE:
+          return this.actions.close();
+        case ACP_ACT.SEND:
+          return this.submitPrompt(el);
+        case ACP_ACT.CANCEL:
+          return this.actions.cancel();
+      }
+    });
+  }
+
+  private bindPicker(el: HTMLElement): void {
+    this.onAll(el, ACP_ATTR.OPEN_PICKER, (btn) => {
+      if (this.actions.togglePicker(btn.dataset[ACP_DATASET.OPEN_PICKER] ?? null)) {
+        el.querySelector<HTMLInputElement>(sel(ACP_ATTR.PICKER_SEARCH))?.focus();
+      }
+    });
+
+    el.querySelector<HTMLButtonElement>(sel(ACP_ATTR.CLOSE_PICKER))?.addEventListener('click', () => {
+      this.actions.closePicker();
+    });
+
+    const pickerSearch = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.PICKER_SEARCH));
+    pickerSearch?.addEventListener('input', () => {
+      const query = pickerSearch.value;
+      const pos = pickerSearch.selectionStart ?? query.length;
+      this.actions.setPickerQuery(query);
+      const refreshed = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.PICKER_SEARCH));
+      if (refreshed) {
+        refreshed.focus();
+        refreshed.setSelectionRange(pos, pos);
+      }
+    });
+
+    this.onAll(el, ACP_ATTR.PICK_VAL, (btn) => this.actions.pickValue(btn.dataset[ACP_DATASET.PICK_VAL]));
+  }
+
+  private bindPermissions(el: HTMLElement): void {
+    this.onAll(el, ACP_ATTR.PERM, (btn) => {
+      const requestId = btn.dataset[ACP_DATASET.PERM];
+      if (!requestId) return;
+      this.actions.resolvePermission(requestId, btn.dataset[ACP_DATASET.OPT]);
+    });
+  }
+
+  private bindPrompt(el: HTMLElement): void {
+    const promptEl = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.PROMPT));
+    promptEl?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.shiftKey) {
+        ev.preventDefault();
+        this.submitPrompt(el);
+      }
+    });
+  }
+}

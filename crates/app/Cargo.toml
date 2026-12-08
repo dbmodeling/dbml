@@ -20,9 +20,10 @@ rust-embed = { workspace = true, features = ["debug-embed"] }
 dbml-edit.workspace = true
 sql-import.workspace = true
 db-introspect.workspace = true
-updater.workspace = true
+updater = { workspace = true }
 updater-net.workspace = true
-tokio = { workspace = true, features = ["rt", "time", "net", "io-util", "sync"] }
+acp-client.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "net", "io-util", "sync", "process"] }
 lsp-types.workspace = true
 dbml-syntax.workspace = true
 anyhow.workspace = true

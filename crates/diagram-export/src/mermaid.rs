@@ -1,4 +1,4 @@
-use schema::{RefKind, Schema};
+use schema::{Column, RefKind, Schema, Table};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -103,46 +103,75 @@ pub fn to_mermaid_checked(schema: &Schema) -> MermaidExport {
     let mut collisions = Vec::new();
     let mut entities = Namer::new();
     for t in &schema.tables {
-        let qualified = t.qualified_name();
-        let (entity, renamed) = entities.id(&qualified);
-        if renamed {
-            collisions.push(IdentCollision {
-                scope: CollisionScope::Entity,
-                original: qualified,
-                assigned: entity.clone(),
-            });
-        }
-        let _ = write!(out, "\n    {entity} {{");
-        let mut attributes = Namer::new();
-        for c in &t.columns {
-            let ty = if c.ty.is_empty() { "string" } else { &c.ty };
-            let keys = match (c.pk, c.unique) {
-                (true, _) => " PK",
-                (false, true) => " UK",
-                _ => "",
-            };
-            let (name, renamed) = attributes.id(&c.name);
-            if renamed {
-                collisions.push(IdentCollision {
-                    scope: CollisionScope::Attribute,
-                    original: format!("{}.{}", t.name, c.name),
-                    assigned: name.clone(),
-                });
-            }
-            let comment = c
-                .note
-                .as_deref()
-                .map(str::trim)
-                .filter(|n| !n.is_empty())
-                .map(|n| {
-                    let clean = n.replace(['\r', '\n'], " ").replace('"', "'");
-                    format!(" \"{clean}\"")
-                })
-                .unwrap_or_default();
-            let _ = write!(out, "\n        {} {name}{keys}{comment}", ident(ty));
-        }
-        out.push_str("\n    }");
+        write_entity(&mut out, t, &mut entities, &mut collisions);
     }
+    write_relations(&mut out, schema, &mut entities);
+    write_collision_notes(&mut out, &collisions);
+    MermaidExport {
+        text: out,
+        collisions,
+    }
+}
+
+/// Emits one entity block, recording any table or column renamed to stay unique.
+fn write_entity(
+    out: &mut String,
+    t: &Table,
+    entities: &mut Namer,
+    collisions: &mut Vec<IdentCollision>,
+) {
+    let qualified = t.qualified_name();
+    let (entity, renamed) = entities.id(&qualified);
+    if renamed {
+        collisions.push(IdentCollision {
+            scope: CollisionScope::Entity,
+            original: qualified,
+            assigned: entity.clone(),
+        });
+    }
+    let _ = write!(out, "\n    {entity} {{");
+    let mut attributes = Namer::new();
+    for c in &t.columns {
+        write_attribute(out, t, c, &mut attributes, collisions);
+    }
+    out.push_str("\n    }");
+}
+
+fn write_attribute(
+    out: &mut String,
+    t: &Table,
+    c: &Column,
+    attributes: &mut Namer,
+    collisions: &mut Vec<IdentCollision>,
+) {
+    let ty = if c.ty.is_empty() { "string" } else { &c.ty };
+    let keys = match (c.pk, c.unique) {
+        (true, _) => " PK",
+        (false, true) => " UK",
+        _ => "",
+    };
+    let (name, renamed) = attributes.id(&c.name);
+    if renamed {
+        collisions.push(IdentCollision {
+            scope: CollisionScope::Attribute,
+            original: format!("{}.{}", t.name, c.name),
+            assigned: name.clone(),
+        });
+    }
+    let comment = c
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(|n| {
+            let clean = n.replace(['\r', '\n'], " ").replace('"', "'");
+            format!(" \"{clean}\"")
+        })
+        .unwrap_or_default();
+    let _ = write!(out, "\n        {} {name}{keys}{comment}", ident(ty));
+}
+
+fn write_relations(out: &mut String, schema: &Schema, entities: &mut Namer) {
     for r in &schema.refs {
         let (from, _) = entities.id(&r.from.qualified_table());
         let (to, _) = entities.id(&r.to.qualified_table());
@@ -154,7 +183,10 @@ pub fn to_mermaid_checked(schema: &Schema) -> MermaidExport {
             r.to.column
         );
     }
-    for c in &collisions {
+}
+
+fn write_collision_notes(out: &mut String, collisions: &[IdentCollision]) {
+    for c in collisions {
         let what = match c.scope {
             CollisionScope::Entity => "table",
             CollisionScope::Attribute => "column",
@@ -165,10 +197,6 @@ pub fn to_mermaid_checked(schema: &Schema) -> MermaidExport {
             c.original.replace(['\n', '\r'], " "),
             c.assigned
         );
-    }
-    MermaidExport {
-        text: out,
-        collisions,
     }
 }
 
