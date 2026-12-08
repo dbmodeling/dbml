@@ -12,6 +12,13 @@ export const DIAGRAM_ROOT_ID = 'app';
 /** Classe do placeholder de carregamento (estilizada pelo HTML do host). */
 export const DIAGRAM_PLACEHOLDER_CLASS = 'diagram-placeholder';
 
+/**
+ * `true` quando `@vscode/codicons` está empacotado em `dist/` e o HTML referencia o CSS. Fonte única:
+ * o host decide se inclui o `<link>`, a barra do diagrama decide entre ícone e texto.
+ * TODO(ticket 05): ligar quando `@vscode/codicons` entrar nas `devDependencies`.
+ */
+export const WEBVIEW_CODICONS_BUNDLED = false;
+
 /** Comandos enviados pelo webview ao host (campo `command`). */
 export const DIAGRAM_COMMAND = {
   READY: 'ready',
@@ -40,6 +47,29 @@ export const DIAGRAM_EVENT = {
   EXPORT_REQUEST: 'export_request',
 } as const;
 export type DiagramEvent = (typeof DIAGRAM_EVENT)[keyof typeof DIAGRAM_EVENT];
+
+/**
+ * Ids das ações do diagrama (`run_action { id }`). Um único registro no webview (`webview/actions.ts`)
+ * executa cada uma, venha ela da barra, de um atalho de canvas ou do host (command palette, menus).
+ */
+export const ACTION_ID = {
+  SELECT_TOOL: 'SelectTool',
+  HAND_TOOL: 'HandTool',
+  NEW_TABLE: 'NewTable',
+  NEW_ENUM: 'NewEnum',
+  GROUP_SELECTION: 'GroupSelection',
+  DELETE_SELECTION: 'DeleteSelection',
+  RELAYOUT: 'Relayout',
+  FOCUS_MODE: 'FocusMode',
+  ZOOM_OUT: 'ZoomOut',
+  ZOOM_IN: 'ZoomIn',
+  ZOOM_FIT: 'ZoomFit',
+  ZOOM_TO_SELECTION: 'ZoomToSelection',
+} as const;
+export type ActionId = (typeof ACTION_ID)[keyof typeof ACTION_ID];
+
+const ACTION_IDS: readonly string[] = Object.values(ACTION_ID);
+export const isActionId = (v: unknown): v is ActionId => typeof v === 'string' && ACTION_IDS.includes(v);
 
 /** Tipos de elemento que o host pode revelar e que o diagrama pode selecionar. */
 export const ELEMENT_KIND = {

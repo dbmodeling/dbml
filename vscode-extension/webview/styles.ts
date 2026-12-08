@@ -1,4 +1,4 @@
-import { CLS, DRAW } from './constants.js';
+import { CLS, DRAW, TOOLBAR_METRICS } from './constants.js';
 
 /**
  * Contrato de cores e fontes do diagrama. O mapeamento `--dbm-*` -> `--vscode-*` mora em
@@ -20,6 +20,16 @@ export const THEME_VAR = {
   FONT_CODE: '--dbm-font-code',
 } as const;
 
+/** Variáveis extras da barra de ferramentas (HTML, fora do SVG). */
+const TOOLBAR_VAR = {
+  FONT_SIZE_UI: '--dbm-font-size-ui',
+  WIDGET_BG: '--dbm-widget-bg',
+  WIDGET_SHADOW: '--dbm-widget-shadow',
+  BUTTON_BG: '--dbm-button-bg',
+  BUTTON_FG: '--dbm-button-fg',
+  TOOLBAR_HOVER: '--dbm-toolbar-hover',
+} as const;
+
 export const THEME_VARS: readonly string[] = Object.values(THEME_VAR);
 
 const v = (name: string): string => `var(${name})`;
@@ -32,9 +42,13 @@ const RULES: readonly string[] = [
   `.${CLS.SVG_PANNING} { cursor: grabbing; }`,
   `.${CLS.WORLD} { transform-origin: 0 0; }`,
   `.${CLS.GRID_DOT} { fill: ${v(THEME_VAR.GRID)}; }`,
-  `.${CLS.GROUP_BOX} { stroke-dasharray: ${DRAW.GROUP_DASH}; stroke-width: ${DRAW.BORDER_W}; }`,
+  `.${CLS.GROUP_BOX} { stroke-dasharray: ${DRAW.GROUP_DASH}; stroke-width: ${DRAW.BORDER_W}; pointer-events: stroke; }`,
   `.${CLS.GROUP_LABEL} { fill: ${v(THEME_VAR.FG_MUTED)}; font-size: ${px(DRAW.FONT_SMALL)}; }`,
-  `.${CLS.EDGE} path { fill: none; stroke: ${v(THEME_VAR.EDGE)}; stroke-width: ${DRAW.EDGE_W}; }`,
+  `.${CLS.EDGE} path:not(.${CLS.EDGE_HIT}) { fill: none; stroke: ${v(THEME_VAR.EDGE)}; stroke-width: ${DRAW.EDGE_W}; }`,
+  `.${CLS.EDGE_HIT} { stroke: transparent; stroke-width: ${DRAW.EDGE_HIT_W}; fill: none; pointer-events: stroke; }`,
+  `.${CLS.EDGE}.${CLS.SELECTED} path:not(.${CLS.EDGE_HIT}) { stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.SELECTED_EDGE_W}; }`,
+  `.${CLS.GROUP}.${CLS.SELECTED} .${CLS.GROUP_BOX} { stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.FOCUS_W}; }`,
+  `.${CLS.DIMMED} { opacity: ${DRAW.DIMMED_OPACITY}; }`,
   `.${CLS.EDGE_LABEL} { fill: ${v(THEME_VAR.FG_MUTED)}; font-size: ${px(DRAW.FONT_SMALL)}; text-anchor: middle; dominant-baseline: central; }`,
   `.${CLS.CARD} { outline: none; }`,
   `.${CLS.CARD_BODY} { fill: ${v(THEME_VAR.CARD_BG)}; stroke: ${v(THEME_VAR.CARD_BORDER)}; stroke-width: ${DRAW.BORDER_W}; }`,
@@ -53,3 +67,23 @@ export const DIAGRAM_STYLE_RULES: readonly string[] = RULES;
 
 /** CSS embutido no `<svg>` do diagrama. */
 export const DIAGRAM_STYLESHEET: string = RULES.join('\n');
+
+const T = TOOLBAR_METRICS;
+
+const TOOLBAR_RULES: readonly string[] = [
+  `.${CLS.TOOLBAR} { position: absolute; top: ${px(T.OFFSET)}; left: ${px(T.OFFSET)}; z-index: ${T.Z_INDEX}; display: flex;` +
+    ` align-items: center; gap: ${px(T.GAP)}; padding: ${px(T.PADDING)}; border-radius: ${px(T.RADIUS)};` +
+    ` background: ${v(TOOLBAR_VAR.WIDGET_BG)}; box-shadow: 0 0 ${px(T.SHADOW_BLUR)} ${px(T.SHADOW_SPREAD)} ${v(TOOLBAR_VAR.WIDGET_SHADOW)};` +
+    ` color: ${v(THEME_VAR.FG)}; font-family: ${v(THEME_VAR.FONT_UI)}; font-size: ${v(TOOLBAR_VAR.FONT_SIZE_UI)}; }`,
+  `.${CLS.TOOLBAR_GROUP} { display: flex; align-items: center; gap: ${px(T.BUTTON_GAP)}; }`,
+  `.${CLS.TOOLBAR_BUTTON} { min-width: ${px(T.BUTTON_SIZE)}; height: ${px(T.BUTTON_SIZE)}; padding: 0 ${px(T.BUTTON_PAD_X)};` +
+    ` border: 0; border-radius: ${px(T.BUTTON_RADIUS)}; background: transparent; color: inherit; font: inherit; cursor: pointer; }`,
+  `.${CLS.TOOLBAR_BUTTON}:hover { background: ${v(TOOLBAR_VAR.TOOLBAR_HOVER)}; }`,
+  `.${CLS.TOOLBAR_BUTTON}:focus-visible { outline: ${px(DRAW.BORDER_W)} solid ${v(THEME_VAR.FOCUS)}; outline-offset: -${px(DRAW.BORDER_W)}; }`,
+  `.${CLS.TOOLBAR_BUTTON}.${CLS.TOOLBAR_ACTIVE} { background: ${v(TOOLBAR_VAR.BUTTON_BG)}; color: ${v(TOOLBAR_VAR.BUTTON_FG)}; }`,
+  `.${CLS.TOOLBAR_SEPARATOR} { align-self: stretch; width: ${px(DRAW.BORDER_W)}; margin: ${px(T.SEPARATOR_MARGIN)} 0; background: ${v(THEME_VAR.FG_MUTED)}; opacity: ${T.SEPARATOR_OPACITY}; }`,
+  `.${CLS.TOOLBAR_ZOOM} { min-width: ${px(T.ZOOM_MIN_W)}; text-align: center; color: ${v(THEME_VAR.FG_MUTED)}; }`,
+];
+
+/** CSS da barra (HTML, fora do `<svg>`): vai num `<style>` dentro da própria barra. */
+export const TOOLBAR_STYLESHEET: string = TOOLBAR_RULES.join('\n');

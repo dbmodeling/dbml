@@ -67,6 +67,7 @@ export class SceneRenderer {
   private tables: Item[] = [];
   private enums: Item[] = [];
   private index = new Map<string, SVGElement>();
+  private items = new Map<SVGElement, Item>();
   private lastView: { viewport: Viewport; size: Size } | undefined;
 
   constructor(private readonly doc: Document) {
@@ -120,6 +121,36 @@ export class SceneRenderer {
     return this.index.get(this.key(kind, id));
   }
 
+  /** Liga/desliga uma classe CSS num elemento já desenhado (seleção, modo foco). */
+  toggleClass(kind: NodeKind, id: string, cls: string, on: boolean): void {
+    this.elementFor(kind, id)?.classList.toggle(cls, on);
+  }
+
+  /**
+   * Move um cartão sem redesenhar a cena (arrasto). Atualiza a caixa usada no culling; grupos e rotas
+   * são refeitos por `replaceEdges` e no redesenho do fim do arrasto.
+   */
+  moveNode(kind: NodeKind, id: string, x: number, y: number): void {
+    const el = this.elementFor(kind, id);
+    if (!el) return;
+    el.setAttribute(ATTR.TRANSFORM, translate(x, y));
+    const item = this.items.get(el);
+    if (item) item.rect = { ...item.rect, x, y };
+  }
+
+  /** Troca só as arestas (arrasto: rotas novas a cada quadro, sem tocar nos cartões). */
+  replaceEdges(edges: readonly EdgeModel[]): void {
+    for (const item of this.edges) {
+      const key = this.key(NODE_KIND.EDGE, item.el.getAttribute(DATA.NAME) ?? '');
+      this.index.delete(key);
+      this.items.delete(item.el);
+    }
+    this.edges = [];
+    const els = edges.map((e) => this.drawEdge(e));
+    this.edgeLayer.replaceChildren(...els);
+    if (this.lastView) this.applyViewport(this.lastView.viewport, this.lastView.size);
+  }
+
   /** Redesenha a cena inteira. Mantém o foco no mesmo cartão e reaplica o último viewport. */
   render(model: SceneModel): void {
     const focused = this.focusedNode();
@@ -129,6 +160,7 @@ export class SceneRenderer {
     this.tables = [];
     this.enums = [];
     this.index.clear();
+    this.items.clear();
 
     const groupEls = model.groups.map((g) => this.drawGroup(g));
     const edgeEls = model.edges.map((e) => this.drawEdge(e));
@@ -168,7 +200,9 @@ export class SceneRenderer {
   }
 
   private track(items: Item[], el: SVGElement, rect: Rect, kind: NodeKind, id: string): SVGElement {
-    items.push({ el, rect, hidden: false });
+    const item: Item = { el, rect, hidden: false };
+    items.push(item);
+    this.items.set(el, item);
     this.index.set(this.key(kind, id), el);
     return el;
   }
@@ -212,6 +246,7 @@ export class SceneRenderer {
 
   private drawEdge(e: EdgeModel): SVGElement {
     const path = this.make(SVG_TAG.PATH, { [ATTR.D]: e.path });
+    const hit = this.make(SVG_TAG.PATH, { [ATTR.CLASS]: CLS.EDGE_HIT, [ATTR.D]: e.path });
     const el = this.make(SVG_TAG.G, {
       [ATTR.CLASS]: CLS.EDGE,
       [ATTR.ROLE]: ROLE.IMG,
@@ -221,6 +256,7 @@ export class SceneRenderer {
     });
     el.append(
       path,
+      hit,
       this.text(CLS.EDGE_LABEL, e.startLabel, e.startLabelPos.x, e.startLabelPos.y),
       this.text(CLS.EDGE_LABEL, e.endLabel, e.endLabelPos.x, e.endLabelPos.y)
     );

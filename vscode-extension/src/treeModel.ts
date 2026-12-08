@@ -1,9 +1,7 @@
-import { ELEMENT_KIND, type DiagramOutline, type DiagramSelection, type OutlineRef, type OutlineRefEnd } from '../shared/protocol.js';
+import { ELEMENT_KIND, type DiagramOutline, type DiagramSelection } from '../shared/protocol.js';
+import { refElementName, refLabel } from '../shared/outline.js';
 import {
   ENUMS_FOLDER_LABEL,
-  REF_ARROW,
-  REF_COLUMNS_JOIN,
-  REF_END_SEPARATOR,
   TREE_NODE_ID_SEPARATOR,
   TREE_NODE_KIND,
   type TreeNodeKind,
@@ -104,19 +102,7 @@ export function buildSchemaModel(outline: DiagramOutline): TreeModel {
   return makeModel(roots);
 }
 
-function refEndLabel(end: OutlineRefEnd): string {
-  const columns =
-    end.columns.length === 1 ? end.columns[0] : `(${end.columns.join(REF_COLUMNS_JOIN)})`;
-  return `${end.table}${REF_END_SEPARATOR}${columns}`;
-}
-
-/** Rótulo de uma ref: `orders.user_id → users.id`. */
-export function refLabel(ref: OutlineRef): string {
-  return `${refEndLabel(ref.from)} ${REF_ARROW} ${refEndLabel(ref.to)}`;
-}
-
-/** Nome com o qual o host pede ao diagrama para revelar a ref: o nome declarado, ou o próprio rótulo. */
-export const refElementName = (ref: OutlineRef): string => ref.name ?? refLabel(ref);
+export { refElementName, refLabel };
 
 /** Uma linha por ref. */
 export function buildRelationshipsModel(outline: DiagramOutline): TreeModel {

@@ -24,3 +24,18 @@ export function readSidecarViewport(layout: unknown): Viewport | undefined {
 export function withViewport(layout: unknown, viewport: Viewport): Record<string, unknown> {
   return { ...(isRecord(layout) ? layout : {}), [SIDECAR.VIEWPORT]: viewport.toLayout() };
 }
+
+/**
+ * Sidecar com as posições dos cartões trocadas (`tables[nome] = { x, y }`), preservando o resto de cada
+ * entrada (cores, etc.) e as tabelas que não foram informadas.
+ */
+export function withPositions(layout: unknown, positions: Readonly<Record<string, WorldPoint>>): Record<string, unknown> {
+  const base = isRecord(layout) ? layout : {};
+  const current = isRecord(base[SIDECAR.TABLES]) ? (base[SIDECAR.TABLES] as Record<string, unknown>) : {};
+  const tables: Record<string, unknown> = { ...current };
+  for (const [name, point] of Object.entries(positions)) {
+    const previous = isRecord(tables[name]) ? (tables[name] as Record<string, unknown>) : {};
+    tables[name] = { ...previous, x: Math.round(point.x), y: Math.round(point.y) };
+  }
+  return { ...base, [SIDECAR.TABLES]: tables };
+}

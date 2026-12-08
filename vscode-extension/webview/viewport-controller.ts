@@ -9,11 +9,16 @@ type GestureTarget = Pick<
 type KeyTarget = Pick<Window, 'addEventListener'>;
 
 const EDITABLE_TAGS: readonly string[] = ['INPUT', 'TEXTAREA', 'SELECT'];
+/** Elementos em que a barra de espaço significa "ativar" (botões da barra), não "mão". */
+const SPACE_ACTIVATED_TAGS: readonly string[] = [...EDITABLE_TAGS, 'BUTTON'];
 
-function isTypingTarget(target: EventTarget | null): boolean {
+const hasTag = (target: EventTarget | null, tags: readonly string[]): boolean => {
   const el = target as Partial<HTMLElement> | null;
-  return Boolean(el && (el.isContentEditable || (el.tagName && EDITABLE_TAGS.includes(el.tagName))));
-}
+  return Boolean(el && (el.isContentEditable || (el.tagName && tags.includes(el.tagName))));
+};
+
+/** Campo de texto: atalhos de canvas não valem enquanto o usuário digita. */
+export const isTypingTarget = (target: EventTarget | null): boolean => hasTag(target, EDITABLE_TAGS);
 
 /**
  * Pan e zoom por gestos: roda (pan), Ctrl/Meta+roda e pinça (zoom no cursor), arrastar com a
@@ -63,7 +68,7 @@ export class ViewportController {
   }
 
   private onKeyDown(e: KeyboardEvent): void {
-    if (e.key !== KEY_SPACE || isTypingTarget(e.target)) return;
+    if (e.key !== KEY_SPACE || hasTag(e.target, SPACE_ACTIVATED_TAGS)) return;
     e.preventDefault();
     this.setSpace(true);
   }

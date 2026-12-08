@@ -1,34 +1,57 @@
 import {
+  ACTION_ID,
   DIAGRAM_COMMAND,
   DIAGRAM_EVENT,
   DIAGRAM_PLACEHOLDER_CLASS,
   DIAGRAM_ROOT_ID,
+  ELEMENT_KIND,
   parseHostMessage,
+  type ActionId,
+  type DiagramOutline,
+  type DiagramSelection,
   type DiagramToHost,
   type DocumentSnapshot,
   type ExportImageFormat,
+  type ElementKind,
   type HostToDiagram,
   type ZoomValue,
 } from '../shared/protocol.js';
+import { ActionRegistry } from './actions.js';
+import { addEnum, addTable, deleteEnum, deleteRef, deleteTables, groupTables, ungroupTables, type EditCommand } from './commands.js';
 import {
   ATTR_CLASS,
   ATTR_ROLE,
+  ERROR_EDIT_PREFIX,
   ERROR_NO_PARSER,
   ERROR_RENDER_PREFIX,
+  INTERACTION,
   LOADING_TEXT,
+  NODE_KIND,
   PLACEHOLDER_TAG,
   ROLE_ALERT,
   ROLE_STATUS,
   VIEW,
   WINDOW_MESSAGE_EVENT,
   WINDOW_RESIZE_EVENT,
+  type Direction,
+  type NodeKind,
 } from './constants.js';
 import { browserExportEnv, exportDiagramImage, type ExportEnv } from './export.js';
 import { installThemeTokens, type ThemeDocument } from './theme-tokens.js';
 import { DiagramView } from './diagram-view.js';
-import { readSidecarViewport, withViewport } from './layout-sidecar.js';
+import { FocusMode } from './focus-mode.js';
+import { hitNode, InteractionController, type NodeMove } from './interaction-controller.js';
+import { KeyboardController } from './keyboard.js';
+import { readSidecarViewport, withPositions, withViewport } from './layout-sidecar.js';
+import { nextNode, type NavNode } from './navigation.js';
+import { buildDiagnostics, buildOutline, edgeSelectionName, findEdgeByName } from './outline.js';
+import { PatchQueue } from './patch-queue.js';
+import { boundsOfNode, cardPositions, enumPositionKey, type SceneModel } from './scene-model.js';
 import { ScenePipeline } from './scene-pipeline.js';
-import type { DbmParser, Size } from './scene-types.js';
+import type { DbmParser, Rect, Size, TextPatch, WorldPoint } from './scene-types.js';
+import { SelectionController, type SelectedNode } from './selection.js';
+import { Toolbar } from './toolbar.js';
+import { unionRects } from './viewport.js';
 
 /** API devolvida por `acquireVsCodeApi()` (só o que o componente usa). */
 export interface VsCodeApi {
@@ -54,21 +77,36 @@ function withoutType<T extends { type: string }>(message: T): Omit<T, 'type'> {
   return data;
 }
 
+type Channel = 'outline' | 'diagnostics' | 'status' | 'selection';
+const positionKey = (move: NodeMove): string => (move.kind === NODE_KIND.ENUM ? enumPositionKey(move.id) : move.id);
+const selectionKey = (s: DiagramSelection | null): string => (s ? `${s.kind}\u0000${s.name}` : '');
+
 /**
- * Raiz do diagrama no webview: fala o protocolo com o host, interpreta o DBML com o `dbml-wasm`
- * e entrega a cena ao `DiagramView` (SVG, pan/zoom, culling). Edição e seleção entram no ticket 06.
+ * Raiz do diagrama no webview: fala o protocolo com o host, interpreta o DBML com o `dbml-wasm`, entrega a
+ * cena ao `DiagramView` (SVG, pan/zoom, culling) e liga seleção, arrasto, teclado e barra ao mesmo
+ * `ActionRegistry`. Toda edição do DBML sai como `apply_patch` com patch do núcleo; mover cartões grava
+ * só o sidecar (`save_layout`).
  */
 export class DiagramApp {
   private currentPhase: DiagramPhase = DIAGRAM_PHASE.LOADING;
   private snapshot: DocumentSnapshot | undefined;
   private zoom: ZoomValue | undefined;
-  private actions: string[] = [];
-  /** Sidecar mais recente (do host, ou com o viewport que gravamos por cima). */
+  /** Sidecar mais recente (do host, ou com o viewport/posições que gravamos por cima). */
   private layoutData: unknown;
   private pipeline: ScenePipeline | undefined;
   private view: DiagramView | undefined;
+  private selection: SelectionController | undefined;
+  private toolbar: Toolbar | undefined;
   private mounted = false;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private statusTimer: ReturnType<typeof setTimeout> | undefined;
+  private outline: DiagramOutline | undefined;
+  private readonly sent = { outline: '', diagnostics: '', status: '', selection: '' };
+  private dragPositions: Record<string, WorldPoint> | undefined;
+  private pendingReveal: SelectedNode | undefined;
+  private readonly focus = new FocusMode();
+  private readonly registry: ActionRegistry;
+  private readonly queue: PatchQueue;
 
   constructor(
     private readonly root: HTMLElement,
@@ -77,7 +115,21 @@ export class DiagramApp {
     private readonly parser?: DbmParser,
     /** Ambiente da exportação de imagem (cores do tema e rasterização); padrão: o do navegador do webview. */
     private readonly exportEnv?: ExportEnv
-  ) {}
+  ) {
+    this.registry = new ActionRegistry(this.handlers());
+    this.queue = new PatchQueue({
+      apply: (source, command) => this.requireParser().apply_command(source, command),
+      state: {
+        read: () => (this.snapshot ? { source: this.snapshot.source, version: this.snapshot.version } : undefined),
+        write: (next) => {
+          if (this.snapshot) this.snapshot = { ...this.snapshot, ...next };
+        },
+      },
+      post: (message) => this.host.postMessage(message),
+      onApplied: () => this.draw(),
+      onError: (message) => console.error(ERROR_EDIT_PREFIX + message),
+    });
+  }
 
   get phase(): DiagramPhase {
     return this.currentPhase;
@@ -93,15 +145,20 @@ export class DiagramApp {
     return this.zoom;
   }
 
-  /** `run_action` recebidos e ainda não executados (a execução entra com as ações do diagrama). */
-  get pendingActions(): readonly string[] {
-    return this.actions;
+  /** Executa uma ação do diagrama: o mesmo caminho da barra, dos atalhos e do `run_action` do host. */
+  runAction(id: string): boolean {
+    return this.registry.run(id);
   }
 
   start(): void {
     // Ouve antes de avisar: o host pode responder ao `ready` de imediato.
     this.win.addEventListener(WINDOW_MESSAGE_EVENT, (event: MessageEvent) => this.onMessage(event.data));
     this.win.addEventListener(WINDOW_RESIZE_EVENT, () => this.view?.resize(this.measure()));
+    new KeyboardController(this.win, {
+      run: (id) => this.registry.run(id),
+      clearSelection: () => this.selection?.clear(),
+      navigate: (direction) => this.navigate(direction),
+    });
     this.showPlaceholder(LOADING_TEXT, ROLE_STATUS);
     this.host.postMessage({ command: DIAGRAM_COMMAND.READY });
   }
@@ -133,17 +190,21 @@ export class DiagramApp {
         this.view?.zoomTo(message.value);
         break;
       case DIAGRAM_EVENT.RUN_ACTION:
-        this.actions = [...this.actions, message.id];
+        this.registry.run(message.id);
         break;
       case DIAGRAM_EVENT.EXPORT_REQUEST:
         void this.exportImage(message.id, message.format);
         break;
       case DIAGRAM_EVENT.REVEAL:
+        this.reveal(message.kind, message.name);
+        break;
       case DIAGRAM_EVENT.RESULT:
-        // Tratados com a seleção (reveal) e com as edições (result).
+        this.queue.handleResult(message);
         break;
     }
   }
+
+  // --- desenho ---------------------------------------------------------------------------------
 
   private draw(): void {
     const source = this.snapshot?.source;
@@ -156,12 +217,17 @@ export class DiagramApp {
     try {
       this.pipeline ??= new ScenePipeline(parser);
       const model = this.pipeline.compute(source, this.layoutData);
-      this.view ??= new DiagramView(this.root.ownerDocument, this.win, this.measure(), () => this.scheduleViewportSave());
-      this.view.setScene(model, readSidecarViewport(this.layoutData));
+      const view = this.ensureView();
+      view.setScene(model, readSidecarViewport(this.layoutData));
       if (!this.mounted) {
-        this.root.replaceChildren(this.view.element);
+        this.root.replaceChildren(view.element as unknown as Node, this.toolbar!.element);
         this.mounted = true;
       }
+      this.selection?.refresh();
+      this.focus.apply(model, view.renderer);
+      this.toolbar?.setZoom(view.viewport.zoom);
+      this.publish();
+      this.consumePendingReveal();
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       if (this.mounted) console.error(ERROR_RENDER_PREFIX + reason);
@@ -178,21 +244,288 @@ export class DiagramApp {
     this.host.postMessage({ command: DIAGRAM_COMMAND.EXPORT_DATA, id, ...body });
   }
 
+  private ensureView(): DiagramView {
+    if (this.view) return this.view;
+    const view = new DiagramView(this.root.ownerDocument, this.win, this.measure(), () => this.onViewportChange());
+    this.view = view;
+    this.selection = new SelectionController(view.renderer, () => this.onSelectionChange());
+    new InteractionController(view.element, this.selection, {
+      zoom: () => view.viewport.zoom,
+      handActive: () => view.handActive,
+      position: (node) => this.positionOf(node),
+      onDragMove: (moves) => this.dragMove(moves),
+      onDragEnd: (moves) => this.dragEnd(moves),
+    });
+    this.toolbar = new Toolbar(this.root.ownerDocument, this.registry);
+    this.toolbar.setPressed(ACTION_ID.SELECT_TOOL, true);
+    return view;
+  }
+
   private measure(): Size {
     return { w: this.root.clientWidth || VIEW.FALLBACK_W, h: this.root.clientHeight || VIEW.FALLBACK_H };
   }
 
-  /** Pan/zoom do usuário viram `save_layout` (viewport no sidecar), agrupados por debounce. */
-  private scheduleViewportSave(): void {
-    clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => this.saveViewport(), VIEW.SAVE_DEBOUNCE_MS);
+  private requireParser(): DbmParser {
+    const parser = this.parser ?? this.win.DbModelingParser;
+    if (!parser) throw new Error(ERROR_NO_PARSER);
+    return parser;
   }
 
-  private saveViewport(): void {
+  private get scene(): SceneModel | undefined {
+    return this.view?.scene;
+  }
+
+  // --- publicação para o host (outline, diagnostics, status, seleção) -------------------------------
+
+  private post(message: DiagramToHost, channel: Channel, key: string): void {
+    if (this.sent[channel] === key) return;
+    this.sent[channel] = key;
+    this.host.postMessage(message);
+  }
+
+  /** `outline`, `diagnostics` e `status` depois de cada parse bem-sucedido (só quando mudam). */
+  private publish(): void {
+    const analysis = this.pipeline?.analysis;
+    if (!analysis) return;
+    const outline = buildOutline(analysis);
+    this.outline = outline;
+    this.post({ command: DIAGRAM_COMMAND.OUTLINE, ...outline }, 'outline', JSON.stringify(outline));
+    const diagnostics = buildDiagnostics(analysis);
+    this.post({ command: DIAGRAM_COMMAND.DIAGNOSTICS, diagnostics }, 'diagnostics', JSON.stringify(diagnostics));
+    this.publishStatus();
+  }
+
+  private publishStatus(): void {
+    if (!this.outline || !this.view) return;
+    const status = { tables: this.outline.tables.length, refs: this.outline.refs.length, zoom: this.view.viewport.zoom };
+    this.post({ command: DIAGRAM_COMMAND.STATUS, ...status }, 'status', JSON.stringify(status));
+  }
+
+  private onViewportChange(): void {
+    this.toolbar?.setZoom(this.view?.viewport.zoom ?? 1);
+    this.scheduleLayoutSave();
+    clearTimeout(this.statusTimer);
+    this.statusTimer = setTimeout(() => this.publishStatus(), INTERACTION.STATUS_DEBOUNCE_MS);
+  }
+
+  /** Pan/zoom e posições dos cartões viram `save_layout` (sidecar), agrupados por debounce. */
+  private scheduleLayoutSave(): void {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => this.saveLayout(), VIEW.SAVE_DEBOUNCE_MS);
+  }
+
+  private saveLayout(): void {
     if (!this.view) return;
     const layout = withViewport(this.layoutData, this.view.viewport);
     this.layoutData = layout;
     this.host.postMessage({ command: DIAGRAM_COMMAND.SAVE_LAYOUT, layout });
+  }
+
+  // --- seleção ---------------------------------------------------------------------------------
+
+  private toDiagramSelection(node: SelectedNode | undefined): DiagramSelection | null {
+    if (!node) return null;
+    switch (node.kind) {
+      case NODE_KIND.TABLE:
+        return { kind: ELEMENT_KIND.TABLE, name: node.id };
+      case NODE_KIND.ENUM:
+        return { kind: ELEMENT_KIND.ENUM, name: node.id };
+      case NODE_KIND.EDGE: {
+        const edge = this.scene?.edges.find((e) => e.id === node.id);
+        return edge ? { kind: ELEMENT_KIND.REF, name: edgeSelectionName(edge, this.outline) } : null;
+      }
+      default:
+        // Grupos não existem no protocolo (`ElementKind`): selecionam no canvas, mas o host vê "nada".
+        return null;
+    }
+  }
+
+  private onSelectionChange(): void {
+    const selection = this.toDiagramSelection(this.selection?.primary);
+    this.post({ command: DIAGRAM_COMMAND.SELECTION_CHANGED, selection }, 'selection', selectionKey(selection));
+    if (this.focus.active) {
+      const tables = this.selectedIds(NODE_KIND.TABLE);
+      if (tables.length > 0) this.focus.reseed(tables);
+      if (this.scene && this.view) this.focus.apply(this.scene, this.view.renderer);
+    }
+  }
+
+  private selectedIds(kind: NodeKind): string[] {
+    return (this.selection?.all ?? []).filter((n) => n.kind === kind).map((n) => n.id);
+  }
+
+  /** `reveal` do host: seleciona e centraliza. A seleção que o host já conhece não volta como eco. */
+  private reveal(kind: ElementKind, name: string): void {
+    const scene = this.scene;
+    if (!scene || !this.selection || !this.view) return;
+    let node: SelectedNode | undefined;
+    if (kind === ELEMENT_KIND.REF) {
+      const edge = findEdgeByName(name, scene.edges, this.outline);
+      node = edge ? { kind: NODE_KIND.EDGE, id: edge.id } : undefined;
+    } else {
+      const nodeKind = kind === ELEMENT_KIND.ENUM ? NODE_KIND.ENUM : NODE_KIND.TABLE;
+      node = this.view.renderer.elementFor(nodeKind, name) ? { kind: nodeKind, id: name } : undefined;
+    }
+    if (!node) return;
+    this.sent.selection = selectionKey({ kind, name });
+    this.selection.set([node]);
+    const bounds = boundsOfNode(scene, node.kind, node.id);
+    if (bounds) this.view.centerOn(bounds);
+  }
+
+  /** Seleciona e centraliza o cartão criado por um patch, assim que o texto novo é desenhado. */
+  private consumePendingReveal(): void {
+    const node = this.pendingReveal;
+    if (!node || !this.view || !this.scene) return;
+    this.pendingReveal = undefined;
+    if (!this.view.renderer.elementFor(node.kind, node.id)) return;
+    this.selection?.set([node]);
+    const bounds = boundsOfNode(this.scene, node.kind, node.id);
+    if (bounds) this.view.centerOn(bounds);
+  }
+
+  // --- teclado ---------------------------------------------------------------------------------
+
+  private navigate(direction: Direction): void {
+    const scene = this.scene;
+    const view = this.view;
+    if (!scene || !view || !this.selection) return;
+    const nodes: NavNode[] = [
+      ...scene.tables.map((t) => ({ kind: NODE_KIND.TABLE, id: t.id, x: t.x, y: t.y, w: t.w, h: t.h })),
+      ...scene.enums.map((e) => ({ kind: NODE_KIND.ENUM, id: e.id, x: e.x, y: e.y, w: e.w, h: e.h })),
+    ];
+    const focused = hitNode(this.root.ownerDocument.activeElement);
+    const from = focused && (focused.kind === NODE_KIND.TABLE || focused.kind === NODE_KIND.ENUM) ? focused : this.selection.primary;
+    const next = nextNode(nodes, from, direction);
+    if (!next) return;
+    this.selection.set([{ kind: next.kind, id: next.id }]);
+    view.renderer.elementFor(next.kind, next.id)?.focus();
+    const visible = view.viewport.visibleRect(this.measure());
+    const inside = next.x >= visible.x && next.y >= visible.y && next.x + next.w <= visible.x + visible.w && next.y + next.h <= visible.y + visible.h;
+    if (!inside) view.centerOn(next);
+  }
+
+  // --- arrasto ---------------------------------------------------------------------------------
+
+  private positionOf(node: SelectedNode): WorldPoint | undefined {
+    const scene = this.scene;
+    const card =
+      node.kind === NODE_KIND.TABLE ? scene?.tables.find((t) => t.id === node.id) : scene?.enums.find((e) => e.id === node.id);
+    return card ? { x: card.x, y: card.y } : undefined;
+  }
+
+  /** Quadro do arrasto: move só os cartões e re-roteia as arestas (`route_edges`), sem reparse. */
+  private dragMove(moves: readonly NodeMove[]): void {
+    const scene = this.scene;
+    const view = this.view;
+    if (!scene || !view || !this.pipeline) return;
+    const positions = (this.dragPositions ??= cardPositions(scene));
+    for (const move of moves) {
+      view.renderer.moveNode(move.kind, move.id, move.x, move.y);
+      positions[positionKey(move)] = { x: move.x, y: move.y };
+    }
+    view.renderer.replaceEdges(this.pipeline.routeEdges(positions));
+    this.selection?.refresh();
+    if (this.scene) this.focus.apply(this.scene, view.renderer);
+  }
+
+  /** Soltou: grava as posições no sidecar (nunca no DBML) e redesenha com grupos e rotas finais. */
+  private dragEnd(moves: readonly NodeMove[]): void {
+    const scene = this.scene;
+    if (!scene) return;
+    const positions = { ...cardPositions(scene), ...(this.dragPositions ?? {}) };
+    for (const move of moves) positions[positionKey(move)] = { x: move.x, y: move.y };
+    this.dragPositions = undefined;
+    this.layoutData = withPositions(this.layoutData, positions);
+    this.draw();
+    this.scheduleLayoutSave();
+  }
+
+  // --- ações -----------------------------------------------------------------------------------
+
+  private handlers(): Record<ActionId, () => void> {
+    return {
+      [ACTION_ID.SELECT_TOOL]: () => this.setTool(false),
+      [ACTION_ID.HAND_TOOL]: () => this.setTool(true),
+      [ACTION_ID.NEW_TABLE]: () => this.edit(addTable(), (created) => created.created_table, NODE_KIND.TABLE),
+      [ACTION_ID.NEW_ENUM]: () => this.edit(addEnum(), (created) => created.created_enum, NODE_KIND.ENUM),
+      [ACTION_ID.GROUP_SELECTION]: () => this.groupSelection(),
+      [ACTION_ID.DELETE_SELECTION]: () => this.deleteSelection(),
+      [ACTION_ID.RELAYOUT]: () => this.relayout(),
+      [ACTION_ID.FOCUS_MODE]: () => this.cycleFocus(),
+      [ACTION_ID.ZOOM_OUT]: () => this.view?.zoomBy(1 / VIEW.ZOOM_STEP),
+      [ACTION_ID.ZOOM_IN]: () => this.view?.zoomBy(VIEW.ZOOM_STEP),
+      [ACTION_ID.ZOOM_FIT]: () => this.view?.fit(),
+      [ACTION_ID.ZOOM_TO_SELECTION]: () => this.zoomToSelection(),
+    };
+  }
+
+  private setTool(hand: boolean): void {
+    this.view?.setHandTool(hand);
+    this.toolbar?.setPressed(ACTION_ID.SELECT_TOOL, !hand);
+    this.toolbar?.setPressed(ACTION_ID.HAND_TOOL, hand);
+  }
+
+  /** Comando semântico -> patch do núcleo -> `apply_patch`. `reveal` escolhe o que selecionar depois. */
+  private edit(
+    command: EditCommand,
+    created?: (patch: TextPatch) => string | undefined,
+    kind?: NodeKind
+  ): void {
+    this.queue.submit({
+      command,
+      after: (patch) => {
+        const id = created?.(patch);
+        if (id !== undefined && kind !== undefined) this.pendingReveal = { kind, id };
+      },
+    });
+  }
+
+  private groupSelection(): void {
+    const tables = this.selectedIds(NODE_KIND.TABLE);
+    if (tables.length > 0) this.edit(groupTables(tables));
+  }
+
+  private deleteSelection(): void {
+    const scene = this.scene;
+    const selected = this.selection?.all ?? [];
+    if (!scene || selected.length === 0) return;
+    const tables = this.selectedIds(NODE_KIND.TABLE);
+    if (tables.length > 0) this.edit(deleteTables(tables));
+    for (const id of this.selectedIds(NODE_KIND.ENUM)) this.edit(deleteEnum(id));
+    for (const id of this.selectedIds(NODE_KIND.EDGE)) {
+      const edge = scene.edges.find((e) => e.id === id);
+      if (edge) this.edit(deleteRef({ fromTable: edge.fromTable, fromCol: edge.fromCol, toTable: edge.toTable, toCol: edge.toCol }));
+    }
+    for (const name of this.selectedIds(NODE_KIND.GROUP)) {
+      const members = this.pipeline?.analysis?.schema.groups.find((g) => g.name === name)?.tables ?? [];
+      if (members.length > 0) this.edit(ungroupTables(members));
+    }
+  }
+
+  /** Auto-layout oficial do núcleo: só o sidecar muda (nenhum patch no DBML). */
+  private relayout(): void {
+    const source = this.snapshot?.source;
+    if (source === undefined || !this.pipeline || !this.view) return;
+    this.layoutData = withPositions(this.layoutData, this.pipeline.autoLayout(source));
+    this.draw();
+    this.view.fit();
+    this.scheduleLayoutSave();
+  }
+
+  private cycleFocus(): void {
+    this.focus.cycle(this.selectedIds(NODE_KIND.TABLE));
+    if (this.scene && this.view) this.focus.apply(this.scene, this.view.renderer);
+    this.toolbar?.setPressed(ACTION_ID.FOCUS_MODE, this.focus.active);
+  }
+
+  private zoomToSelection(): void {
+    const scene = this.scene;
+    if (!scene || !this.view) return;
+    const rects = (this.selection?.all ?? []).map((n) => boundsOfNode(scene, n.kind, n.id)).filter((r): r is Rect => r !== undefined);
+    const bounds = unionRects(rects);
+    if (bounds) this.view.fitRect(bounds);
+    else this.view.fit();
   }
 
   private showPlaceholder(text: string, role: string): void {

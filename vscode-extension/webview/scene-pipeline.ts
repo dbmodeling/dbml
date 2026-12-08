@@ -1,6 +1,6 @@
 import { readSidecarPositions } from './layout-sidecar.js';
-import { buildSceneModel, type SceneModel } from './scene-model.js';
-import type { DbmParser, LayoutMetrics, SceneSession, WorldPoint } from './scene-types.js';
+import { buildEdgeModels, buildSceneModel, type EdgeModel, type SceneModel } from './scene-model.js';
+import type { DbmParser, LayoutMetrics, SceneAnalysis, SceneSession, TextPatch, WorldPoint } from './scene-types.js';
 
 const qualified = (t: { name: string; schema?: string | null }): string => (t.schema ? `${t.schema}.${t.name}` : t.name);
 
@@ -12,8 +12,9 @@ export class ScenePipeline {
   private readonly session: SceneSession;
   private readonly metrics: LayoutMetrics;
   private readonly palette: string[];
+  private lastAnalysis: SceneAnalysis | undefined;
 
-  constructor(parser: DbmParser) {
+  constructor(private readonly parser: DbmParser) {
     this.session = new parser.Session();
     this.metrics = parser.layout_metrics();
     this.palette = parser.table_colors();
@@ -21,6 +22,7 @@ export class ScenePipeline {
 
   compute(source: string, layout: unknown): SceneModel {
     const analysis = this.session.analyze(source);
+    this.lastAnalysis = analysis;
     const saved = readSidecarPositions(layout);
     const missing = analysis.schema.tables.some((t) => !(qualified(t) in saved));
 
@@ -33,6 +35,26 @@ export class ScenePipeline {
     }
     const scene = this.session.compute_scene(source, positions);
     return buildSceneModel({ analysis, scene, metrics: this.metrics, palette: this.palette });
+  }
+
+  /** Análise da última chamada a `compute` (esquema e diagnósticos). */
+  get analysis(): SceneAnalysis | undefined {
+    return this.lastAnalysis;
+  }
+
+  /** Só as arestas para `positions`, sem reparse (a cada quadro do arrasto). */
+  routeEdges(positions: Record<string, WorldPoint>): EdgeModel[] {
+    return buildEdgeModels(this.session.route_edges(positions));
+  }
+
+  /** Posições do auto-layout oficial do núcleo, ignorando o sidecar (tabelas e enums). */
+  autoLayout(source: string): Record<string, WorldPoint> {
+    return this.session.compute_scene(source, null).positions;
+  }
+
+  /** Comando semântico -> patch textual mínimo. */
+  applyCommand(source: string, command: unknown): TextPatch {
+    return this.parser.apply_command(source, command);
   }
 
   dispose(): void {

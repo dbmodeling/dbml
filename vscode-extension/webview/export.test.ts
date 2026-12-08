@@ -145,16 +145,19 @@ describe('DiagramApp: export_request -> export_data', () => {
     const app = new DiagramApp(root as never, host, win as never, fakeParser().parser, exportEnv);
     app.start();
     const dispatch = (data: unknown) => (listeners.get('message') ?? []).forEach((l) => l({ data }));
-    return { host, dispatch };
+    /** Respostas `export_data` (o diagrama também posta ready/outline/status, que aqui não interessam). */
+    const exportReplies = () =>
+      host.postMessage.mock.calls.map(([m]) => m).filter((m) => m?.command === DIAGRAM_COMMAND.EXPORT_DATA);
+    return { host, dispatch, exportReplies };
   }
 
   it('responde ao pedido de PNG com o mesmo id e a imagem em base64', async () => {
-    const { host, dispatch } = setup(env({ rasterize: async () => 'UE5H' }));
+    const { dispatch, exportReplies } = setup(env({ rasterize: async () => 'UE5H' }));
     dispatch({ type: DIAGRAM_EVENT.INIT, ...snapshot });
     dispatch({ type: DIAGRAM_EVENT.EXPORT_REQUEST, id: 7, format: 'png' });
-    await vi.waitFor(() => expect(host.postMessage).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(exportReplies()).toHaveLength(1));
 
-    expect(host.postMessage).toHaveBeenLastCalledWith({
+    expect(exportReplies()[0]).toEqual({
       command: DIAGRAM_COMMAND.EXPORT_DATA,
       id: 7,
       format: 'png',
@@ -164,21 +167,21 @@ describe('DiagramApp: export_request -> export_data', () => {
   });
 
   it('SVG: o host recebe o texto com todos os cartões', async () => {
-    const { host, dispatch } = setup(env());
+    const { dispatch, exportReplies } = setup(env());
     dispatch({ type: DIAGRAM_EVENT.INIT, ...snapshot });
     dispatch({ type: DIAGRAM_EVENT.EXPORT_REQUEST, id: 8, format: 'svg' });
-    await vi.waitFor(() => expect(host.postMessage).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(exportReplies()).toHaveLength(1));
 
-    const reply = host.postMessage.mock.calls.at(-1)![0];
+    const reply = exportReplies()[0];
     expect(reply).toMatchObject({ command: DIAGRAM_COMMAND.EXPORT_DATA, id: 8, format: 'svg', encoding: EXPORT_ENCODING.TEXT });
     expect(count(reply.data, `class="${CLS.CARD}"`)).toBe(3);
   });
 
   it('antes do primeiro init, responde com erro em vez de ficar sem resposta', async () => {
-    const { host, dispatch } = setup(env());
+    const { dispatch, exportReplies } = setup(env());
     dispatch({ type: DIAGRAM_EVENT.EXPORT_REQUEST, id: 9, format: 'jpeg' });
-    await vi.waitFor(() => expect(host.postMessage).toHaveBeenCalledTimes(2));
-    expect(host.postMessage).toHaveBeenLastCalledWith({
+    await vi.waitFor(() => expect(exportReplies()).toHaveLength(1));
+    expect(exportReplies()[0]).toEqual({
       command: DIAGRAM_COMMAND.EXPORT_DATA,
       id: 9,
       format: 'jpeg',
@@ -187,12 +190,12 @@ describe('DiagramApp: export_request -> export_data', () => {
   });
 
   it('pedido malformado é ignorado', async () => {
-    const { host, dispatch } = setup(env());
+    const { dispatch, exportReplies } = setup(env());
     dispatch({ type: DIAGRAM_EVENT.INIT, ...snapshot });
     dispatch({ type: DIAGRAM_EVENT.EXPORT_REQUEST, id: 'x', format: 'png' });
     dispatch({ type: DIAGRAM_EVENT.EXPORT_REQUEST, id: 1, format: 'gif' });
     await Promise.resolve();
-    expect(host.postMessage).toHaveBeenCalledTimes(1);
+    expect(exportReplies()).toHaveLength(0);
   });
 });
 

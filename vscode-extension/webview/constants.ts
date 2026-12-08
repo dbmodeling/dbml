@@ -108,6 +108,15 @@ export const CLS = {
   ROW_TYPE: 'dbm-row-type',
   ENUM: 'dbm-enum',
   SELECTED: 'dbm-selected',
+  DIMMED: 'dbm-dimmed',
+  EDGE_HIT: 'dbm-edge-hit',
+  TOOLBAR: 'dbm-toolbar',
+  TOOLBAR_GROUP: 'dbm-toolbar-group',
+  TOOLBAR_BUTTON: 'dbm-toolbar-button',
+  TOOLBAR_SEPARATOR: 'dbm-toolbar-separator',
+  TOOLBAR_ZOOM: 'dbm-toolbar-zoom',
+  TOOLBAR_ACTIVE: 'is-active',
+  CODICON: 'codicon',
 } as const;
 
 /** Tipos de elemento desenhados (valores de `data-kind`). */
@@ -174,6 +183,11 @@ export const DRAW = {
   BORDER_W: 1,
   EDGE_W: 1.5,
   FOCUS_W: 2,
+  SELECTED_EDGE_W: 3,
+  /** Largura do traço invisível que facilita clicar numa aresta fina. */
+  EDGE_HIT_W: 12,
+  /** Opacidade dos elementos fora da vizinhança no modo foco. */
+  DIMMED_OPACITY: 0.25,
   TITLE_WEIGHT: 600,
 } as const;
 
@@ -220,6 +234,7 @@ export const EVENT = {
   KEY_DOWN: 'keydown',
   KEY_UP: 'keyup',
   BLUR: 'blur',
+  CLICK: 'click',
 } as const;
 
 /** Campos do viewport no sidecar (`<schema>.dbml.layout.json`), iguais aos do Desktop e do canvas-web. */
@@ -302,3 +317,111 @@ export const EXPORT_THEME_FALLBACK: Readonly<Record<string, string>> = {
   '--dbm-font-ui': 'sans-serif',
   '--dbm-font-code': 'monospace',
 };
+
+// --- Interação (seleção, arrasto, teclado, barra) ----------------------------------------------
+
+export const INTERACTION = {
+  /** Movimento mínimo (px de tela) para um clique virar arrasto. */
+  DRAG_THRESHOLD_PX: 4,
+  /** Quantos saltos de relação o modo foco mostra, em ordem de ciclo (0 = desligado). */
+  FOCUS_HOPS: [0, 1, 2] as readonly number[],
+  /** Agrupa mudanças rápidas de zoom antes de avisar o host (`status`). */
+  STATUS_DEBOUNCE_MS: 120,
+  /** Fator -> percentual exibido na barra. */
+  PERCENT: 100,
+} as const;
+
+/** `KeyboardEvent.key` / `.code` que o canvas trata. */
+export const KEY = {
+  ESCAPE: 'Escape',
+  DELETE: 'Delete',
+  BACKSPACE: 'Backspace',
+  ARROW_UP: 'ArrowUp',
+  ARROW_DOWN: 'ArrowDown',
+  ARROW_LEFT: 'ArrowLeft',
+  ARROW_RIGHT: 'ArrowRight',
+  DIGIT_1_CODE: 'Digit1',
+} as const;
+
+/** Direção de navegação por setas (vetor unitário no plano de tela). */
+export const DIRECTION = {
+  UP: { x: 0, y: -1 },
+  DOWN: { x: 0, y: 1 },
+  LEFT: { x: -1, y: 0 },
+  RIGHT: { x: 1, y: 0 },
+} as const;
+export type Direction = (typeof DIRECTION)[keyof typeof DIRECTION];
+
+/** Peso do desvio lateral ao escolher o cartão vizinho (quanto maior, mais "em linha reta"). */
+export const NAV_CROSS_AXIS_WEIGHT = 2;
+
+// --- HTML da barra de ferramentas --------------------------------------------------------------
+
+export const HTML_TAG = {
+  DIV: 'div',
+  BUTTON: 'button',
+  SPAN: 'span',
+  STYLE: 'style',
+} as const;
+
+export const HTML_ATTR = {
+  TITLE: 'title',
+  TYPE: 'type',
+  ARIA_PRESSED: 'aria-pressed',
+  ARIA_ORIENTATION: 'aria-orientation',
+  ARIA_LIVE: 'aria-live',
+  DATA_ACTION: 'data-action',
+} as const;
+
+export const ROLE_TOOLBAR = 'toolbar';
+export const ROLE_SEPARATOR = 'separator';
+export const BUTTON_TYPE = 'button';
+export const ORIENTATION_VERTICAL = 'vertical';
+export const ARIA_LIVE_POLITE = 'polite';
+export const ARIA_FALSE = 'false';
+export const TOOLBAR_LABEL = 'Ferramentas do diagrama';
+export const ZOOM_LABEL = 'Zoom';
+export const SHORTCUT_OPEN = ' (';
+export const SHORTCUT_CLOSE = ')';
+export const PERCENT_SIGN = '%';
+
+/** Mensagens de console (erros de edição não bloqueiam o diagrama). */
+export const ERROR_EDIT_PREFIX = 'Não foi possível editar o diagrama: ';
+
+// --- Edição: comandos semânticos do `dbml-wasm` (`apply_command`) ------------------------------
+
+export const EDIT_ACTION = {
+  ADD_TABLE: 'add_table',
+  DELETE_TABLES: 'delete_tables',
+  ADD_ENUM: 'add_enum',
+  DELETE_ENUM: 'delete_enum',
+  DELETE_REF: 'delete_ref',
+  GROUP_TABLES: 'group_tables',
+  UNGROUP_TABLES: 'ungroup_tables',
+} as const;
+
+/** `RefKind` do núcleo -> operador DBML (descrição da relação na árvore Relationships). */
+export const REF_KIND_OPERATOR: Readonly<Record<string, string>> = {
+  ManyToOne: '>',
+  OneToMany: '<',
+  OneToOne: '-',
+  ManyToMany: '<>',
+};
+
+/** Medidas da barra flutuante (px, exceto onde indicado). */
+export const TOOLBAR_METRICS = {
+  OFFSET: 8,
+  Z_INDEX: 2,
+  GAP: 6,
+  PADDING: 4,
+  RADIUS: 6,
+  SHADOW_BLUR: 8,
+  SHADOW_SPREAD: 2,
+  BUTTON_GAP: 2,
+  BUTTON_SIZE: 26,
+  BUTTON_PAD_X: 8,
+  BUTTON_RADIUS: 4,
+  SEPARATOR_MARGIN: 4,
+  SEPARATOR_OPACITY: 0.4,
+  ZOOM_MIN_W: 44,
+} as const;

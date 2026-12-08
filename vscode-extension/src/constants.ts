@@ -20,11 +20,8 @@ export const WEBVIEW_CANVAS_BUNDLE = 'canvas-web.js';
 export const WEBVIEW_DIAGRAM_BUNDLE = 'diagram.js';
 /** Codicons locais (CSP `font-src` com `cspSource`); o esbuild copia `codicon.css` + `codicon.ttf` para `dist/`. */
 export const WEBVIEW_CODICON_STYLE = 'codicon.css';
-/**
- * TODO(ticket 05): ligar (`true`) quando `@vscode/codicons` estiver em `devDependencies` e o esbuild
- * conseguir copiá-lo. Enquanto `false`, o HTML não referencia um CSS que não existe em `dist/`.
- */
-export const WEBVIEW_CODICONS_BUNDLED = false;
+/** Enquanto `false`, o HTML não referencia um CSS que não existe em `dist/`; definido em `shared/protocol.ts`. */
+export { WEBVIEW_CODICONS_BUNDLED } from '../shared/protocol.js';
 /** CSS base do webview novo: só variáveis `--vscode-*` (ADR 0012, D4). */
 export const WEBVIEW_PLACEHOLDER_PADDING_PX = 16;
 export const WEBVIEW_DIAGRAM_BASE_CSS = [
@@ -206,10 +203,8 @@ export const CONTEXT_KEY = {
   DIAGRAM_ACTIVE: 'dbmodeling.diagramActive',
 } as const;
 
-/** Id da ação do canvas disparada por "Nova tabela" (`run_action`). */
-export const ACTION_ID = {
-  NEW_TABLE: 'NewTable',
-} as const;
+/** Ids das ações do canvas (`run_action`); definidos em `shared/protocol.ts`, fonte única com o webview. */
+export { ACTION_ID } from '../shared/protocol.js';
 
 /** Nós das árvores Schema e Relationships. */
 export const TREE_NODE_KIND = {
@@ -224,9 +219,7 @@ export type TreeNodeKind = (typeof TREE_NODE_KIND)[keyof typeof TREE_NODE_KIND];
 /** Separador dos ids de nó (`<tipo>:<nome>`); o id estável mantém o estado expandido entre atualizações. */
 export const TREE_NODE_ID_SEPARATOR = ':';
 export const ENUMS_FOLDER_LABEL = 'Enums';
-export const REF_ARROW = '→';
-export const REF_END_SEPARATOR = '.';
-export const REF_COLUMNS_JOIN = ', ';
+export { REF_ARROW, REF_COLUMNS_JOIN, REF_END_SEPARATOR } from '../shared/outline.js';
 
 /** Ícones (codicons) dos nós das árvores. */
 export const TREE_ICON = {

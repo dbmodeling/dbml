@@ -31,11 +31,13 @@ function fakeParser() {
       };
       return scene;
     },
+    route_edges: () => [],
     free,
   };
   const parser: DbmParser = {
     layout_metrics: () => METRICS,
     table_colors: () => ['#111111'],
+    apply_command: () => ({ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, new_text: '' }),
     Session: function () {
       return session;
     } as unknown as DbmParser['Session'],

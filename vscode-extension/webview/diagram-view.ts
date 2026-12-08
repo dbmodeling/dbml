@@ -1,6 +1,6 @@
 import { SceneRenderer } from './scene-renderer.js';
 import type { SceneModel } from './scene-model.js';
-import type { Size } from './scene-types.js';
+import type { Rect, Size } from './scene-types.js';
 import { ZOOM_FIT } from '../shared/protocol.js';
 import { Viewport } from './viewport.js';
 import { ViewportController } from './viewport-controller.js';
@@ -36,9 +36,38 @@ export class DiagramView {
     return this.renderer.svg;
   }
 
-  /** Ferramenta Mão (toolbar, ticket 06). */
+  /** Ferramenta Mão (barra ou atalho H). */
   setHandTool(active: boolean): void {
     this.controller.setHandTool(active);
+  }
+
+  /** Mão da barra ou espaço seguro: o botão primário faz pan em vez de selecionar. */
+  get handActive(): boolean {
+    return this.controller.handActive;
+  }
+
+  /** Cena desenhada por último. */
+  get scene(): SceneModel | undefined {
+    return this.model;
+  }
+
+  /** Centraliza `rect` na janela, mantendo o zoom (revelar/selecionar a partir do host). */
+  centerOn(rect: Rect): void {
+    const { zoom } = this.viewport;
+    this.viewport.panX = this.size.w / 2 - (rect.x + rect.w / 2) * zoom;
+    this.viewport.panY = this.size.h / 2 - (rect.y + rect.h / 2) * zoom;
+    this.userMoved();
+  }
+
+  /** Enquadra `rect` na janela (zoom para a seleção). */
+  fitRect(rect: Rect): void {
+    this.viewport.fit(rect, this.size);
+    this.userMoved();
+  }
+
+  /** Multiplica o zoom por `factor` em torno do centro da janela. */
+  zoomBy(factor: number): void {
+    this.zoomTo(this.viewport.zoom * factor);
   }
 
   /**

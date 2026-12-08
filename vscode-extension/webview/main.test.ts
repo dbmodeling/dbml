@@ -31,6 +31,10 @@ const snapshot: DocumentSnapshot = {
   layout: null,
 };
 
+/** Mensagens que o webview mandou ao host com o `command` dado. */
+const sentOf = (host: { postMessage: { mock: { calls: unknown[][] } } }, command: string) =>
+  host.postMessage.mock.calls.map((c) => c[0] as { command: string }).filter((m) => m.command === command);
+
 const svgOf = (root: FakeElement) => root.children[0];
 const world = (root: FakeElement) => svgOf(root).byClass(CLS.WORLD)[0];
 const cards = (root: FakeElement) => svgOf(root).byClass(CLS.CARD);
@@ -73,11 +77,11 @@ describe('DiagramApp: protocolo', () => {
     expect(app.document).toBeUndefined();
   });
 
-  it('guarda ação recebida (execução fica para os próximos tickets)', () => {
+  it('run_action de id desconhecido é ignorado', () => {
     const { app, dispatch } = setup();
     app.start();
-    dispatch({ type: DIAGRAM_EVENT.RUN_ACTION, id: 'Relayout' });
-    expect(app.pendingActions).toEqual(['Relayout']);
+    dispatch({ type: DIAGRAM_EVENT.RUN_ACTION, id: 'Inexistente' });
+    expect(app.runAction('Inexistente')).toBe(false);
   });
 });
 
@@ -92,7 +96,7 @@ describe('DiagramApp: desenho', () => {
 
     expect(app.phase).toBe(DIAGRAM_PHASE.INITIALIZED);
     expect(app.document).toEqual(snapshot);
-    expect(root.children).toHaveLength(1);
+    expect(root.children).toHaveLength(2); // diagrama + barra de ferramentas
     expect(svgOf(root).tag).toBe('svg');
     expect(root.textContent).not.toContain(LOADING_TEXT);
     expect(cards(root).map((c) => c.attrs['data-name'])).toEqual(['a', 'b']);
@@ -104,7 +108,7 @@ describe('DiagramApp: desenho', () => {
     dispatch({ type: DIAGRAM_EVENT.INIT, ...snapshot });
     vi.advanceTimersByTime(VIEW.SAVE_DEBOUNCE_MS * 4);
     expect(world(root).style.transform).toMatch(/^translate\(/);
-    expect(host.postMessage).toHaveBeenCalledTimes(1); // só o `ready`
+    expect(sentOf(host, DIAGRAM_COMMAND.SAVE_LAYOUT)).toHaveLength(0);
   });
 
   it('abrir com viewport salvo no sidecar usa o viewport', () => {
@@ -158,9 +162,9 @@ describe('DiagramApp: desenho', () => {
     dispatch({ type: DIAGRAM_EVENT.INIT, ...snapshot, layout });
     svgOf(root).dispatch(EVENT.WHEEL, { deltaX: -10, deltaY: -20, deltaMode: 0 });
     svgOf(root).dispatch(EVENT.WHEEL, { deltaX: -10, deltaY: -20, deltaMode: 0 });
-    expect(host.postMessage).toHaveBeenCalledTimes(1);
+    expect(sentOf(host, DIAGRAM_COMMAND.SAVE_LAYOUT)).toHaveLength(0);
     vi.advanceTimersByTime(VIEW.SAVE_DEBOUNCE_MS);
-    expect(host.postMessage).toHaveBeenCalledTimes(2);
+    expect(sentOf(host, DIAGRAM_COMMAND.SAVE_LAYOUT)).toHaveLength(1);
     expect(host.postMessage).toHaveBeenLastCalledWith({
       command: DIAGRAM_COMMAND.SAVE_LAYOUT,
       layout: { ...layout, viewport: { zoom: 1, pan_x: 20, pan_y: 40 } },

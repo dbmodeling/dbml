@@ -28,6 +28,9 @@ export class FakeElement {
   get attributes(): Array<{ name: string; value: string }> {
     return Object.entries(this.attrs).map(([name, value]) => ({ name, value }));
   }
+  get parentNode(): FakeElement | null {
+    return this.parent ?? null;
+  }
   setAttribute(name: string, value: string | number): void {
     this.attrs[name] = String(value);
   }

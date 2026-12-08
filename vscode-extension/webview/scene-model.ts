@@ -1,4 +1,5 @@
-import { ENUM_KEY_PREFIX, LABEL, QUALIFIER_SEPARATOR } from './constants.js';
+import { refLabel } from '../shared/outline.js';
+import { ENUM_KEY_PREFIX, LABEL, NODE_KIND, QUALIFIER_SEPARATOR, type NodeKind } from './constants.js';
 import type {
   GroupBox,
   LayoutMetrics,
@@ -42,6 +43,12 @@ export interface GroupModel extends NodeBase {
 
 export interface EdgeModel {
   id: string;
+  fromTable: string;
+  fromCol: string;
+  toTable: string;
+  toCol: string;
+  /** `orders.user_id → users.id`: o mesmo texto que o host usa para pedir `reveal` de uma relação. */
+  refLabel: string;
   path: string;
   /** Caixa envolvente dos pontos da rota (usada no culling). */
   bounds: Rect;
@@ -94,6 +101,31 @@ function pointsBounds(points: readonly WorldPoint[]): Rect {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
+/** Rotas do núcleo -> modelos de aresta (também usado a cada quadro do arrasto, com `route_edges`). */
+export function buildEdgeModels(routed: readonly RoutedEdge[]): EdgeModel[] {
+  return routed
+    .filter((e) => e.points.length > 0)
+    .map((e) => ({
+      id: edgeKey(e),
+      fromTable: e.from_table,
+      fromCol: e.from_col,
+      toTable: e.to_table,
+      toCol: e.to_col,
+      refLabel: refLabel({
+        from: { table: e.from_table, columns: [e.from_col] },
+        to: { table: e.to_table, columns: [e.to_col] },
+        relation: e.cardinality,
+      }),
+      path: e.svg_path,
+      bounds: pointsBounds(e.points),
+      label: edgeLabel(e),
+      startLabel: e.start_label,
+      startLabelPos: e.start_label_pos,
+      endLabel: e.end_label,
+      endLabelPos: e.end_label_pos,
+    }));
+}
+
 /** Junta o esquema (colunas) e a cena geométrica (posições, rotas) num modelo só de dados. */
 export function buildSceneModel({ analysis, scene, metrics, palette }: BuildSceneInput): SceneModel {
   const schemaByName = new Map(analysis.schema.tables.map((t) => [qualifiedName(t), t]));
@@ -139,18 +171,7 @@ export function buildSceneModel({ analysis, scene, metrics, palette }: BuildScen
     label: groupLabel(g.name),
   }));
 
-  const edges: EdgeModel[] = scene.edges
-    .filter((e) => e.points.length > 0)
-    .map((e) => ({
-      id: edgeKey(e),
-      path: e.svg_path,
-      bounds: pointsBounds(e.points),
-      label: edgeLabel(e),
-      startLabel: e.start_label,
-      startLabelPos: e.start_label_pos,
-      endLabel: e.end_label,
-      endLabelPos: e.end_label_pos,
-    }));
+  const edges = buildEdgeModels(scene.edges);
 
   return {
     groups,
@@ -165,3 +186,26 @@ export function buildSceneModel({ analysis, scene, metrics, palette }: BuildScen
 
 /** Chave de posição de um enum no sidecar e em `SceneGeometry.positions`. */
 export const enumPositionKey = (name: string): string => `${ENUM_KEY_PREFIX}${name}`;
+
+/** Caixa (mundo) de um elemento da cena, para centralizar e enquadrar. */
+export function boundsOfNode(model: SceneModel, kind: NodeKind, id: string): Rect | undefined {
+  const byId = <T extends { id: string }>(list: readonly T[]): T | undefined => list.find((n) => n.id === id);
+  switch (kind) {
+    case NODE_KIND.TABLE:
+      return byId(model.tables);
+    case NODE_KIND.ENUM:
+      return byId(model.enums);
+    case NODE_KIND.GROUP:
+      return byId(model.groups);
+    case NODE_KIND.EDGE:
+      return byId(model.edges)?.bounds;
+  }
+}
+
+/** Posição de cada cartão (tabelas por nome qualificado, enums com o prefixo do sidecar). */
+export function cardPositions(model: SceneModel): Record<string, WorldPoint> {
+  const out: Record<string, WorldPoint> = {};
+  for (const t of model.tables) out[t.id] = { x: t.x, y: t.y };
+  for (const e of model.enums) out[enumPositionKey(e.id)] = { x: e.x, y: e.y };
+  return out;
+}

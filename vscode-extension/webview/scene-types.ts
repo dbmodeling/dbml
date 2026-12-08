@@ -56,10 +56,52 @@ export interface SchemaGroup {
   color?: string | null;
 }
 
-/** Retorno de `Session.analyze` / `parse_and_analyze` (só o que o desenho precisa). */
+export interface SchemaEndpoint {
+  schema?: string | null;
+  table: string;
+  column: string;
+  columns?: string[];
+}
+
+/** `kind` é o nome da variante Rust (`ManyToOne`, `OneToMany`, `OneToOne`, `ManyToMany`). */
+export interface SchemaRef {
+  from: SchemaEndpoint;
+  to: SchemaEndpoint;
+  kind: string;
+}
+
+export interface SchemaEnum {
+  schema?: string | null;
+  name: string;
+  values: { name: string }[];
+}
+
+/** Posição LSP (UTF-16), como o `dbml-wasm` devolve nos diagnósticos. */
+export interface TextPosition {
+  line: number;
+  character: number;
+}
+
+export interface AnalysisDiagnostic {
+  range: { start: TextPosition; end: TextPosition };
+  severity: string;
+  message: string;
+}
+
+/** Retorno de `Session.analyze` / `parse_and_analyze` (só o que o webview usa). */
 export interface SceneAnalysis {
-  schema: { tables: SchemaTable[]; groups: SchemaGroup[] };
-  diagnostics: unknown[];
+  schema: { tables: SchemaTable[]; groups: SchemaGroup[]; refs?: SchemaRef[]; enums?: SchemaEnum[] };
+  diagnostics: AnalysisDiagnostic[];
+}
+
+/** Retorno de `apply_command`: patch textual mínimo mais metadados de UI. */
+export interface TextPatch {
+  range: { start: TextPosition; end: TextPosition };
+  new_text: string;
+  updated_source?: string;
+  created_table?: string;
+  created_enum?: string;
+  should_relayout?: boolean;
 }
 
 export interface TableVisual {
@@ -118,6 +160,8 @@ export interface SceneGeometry {
 export interface SceneSession {
   analyze(source: string): SceneAnalysis;
   compute_scene(source: string, positions: Record<string, WorldPoint> | null | undefined): SceneGeometry;
+  /** Só as arestas, sem reparse: barato o bastante para rodar a cada quadro do arrasto. */
+  route_edges(positions: Record<string, WorldPoint>): RoutedEdge[];
   free(): void;
 }
 
@@ -125,5 +169,7 @@ export interface SceneSession {
 export interface DbmParser {
   layout_metrics(): LayoutMetrics;
   table_colors(): string[];
+  /** Comando semântico (`{ action, payload }`) -> patch textual mínimo. */
+  apply_command(source: string, command: unknown): TextPatch;
   Session: new () => SceneSession;
 }
