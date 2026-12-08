@@ -17,7 +17,7 @@ const INSPECTOR_RULES: readonly string[] = [
   `.${C.TOGGLE} { border: 0; border-radius: ${px(M.RADIUS)}; background: transparent; color: ${v(T.FG)}; cursor: pointer; padding: 0 ${px(M.GAP_XS)}; }`,
   `.${C.TOGGLE}:hover { background: ${v(T.TOOLBAR_HOVER)}; }`,
   `.${C.TOGGLE}:focus-visible { outline: ${px(M.BORDER_W)} solid ${v(T.FOCUS)}; }`,
-  `.${C.BODY} { flex: 1; overflow-y: auto; padding: ${px(M.PAD)}; display: flex; flex-direction: column; gap: ${px(M.GAP)}; }`,
+  `.${C.BODY} { flex: 1; height: 100%; box-sizing: border-box; overflow-y: auto; padding: ${px(M.PAD)}; display: flex; flex-direction: column; gap: ${px(M.GAP)}; }`,
   `.${C.EMPTY} { display: flex; flex-direction: column; gap: ${px(M.GAP)}; padding: ${px(M.PAD)} 0; }`,
   `.${C.EMPTY_TEXT} { margin: 0; color: ${v(T.FG_MUTED)}; line-height: 1.4; }`,
   `.${C.EMPTY_ACTIONS} { display: flex; flex-direction: column; align-items: stretch; gap: ${px(M.GAP_SM)}; }`,

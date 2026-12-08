@@ -218,6 +218,12 @@ export const INSPECTOR_TEXT = {
   REF_KIND_LABEL: 'Cardinalidade',
   REF_ON_DELETE_LABEL: 'On delete',
   REF_ON_UPDATE_LABEL: 'On update',
+  LINK_TABLE_LABEL: 'Nova relação (FK)',
+  LINK_TABLE_DESC: 'Cria uma referência para outra tabela.',
+  LINK_TABLE_PLACEHOLDER: 'Selecionar tabela destino…',
+  DELETE_TABLE: 'Excluir tabela',
+  DELETE_ENUM: 'Excluir enum',
+  DELETE_REF: 'Excluir relação',
 } as const;
 
 export const INSPECTOR_STATE_KEY = {

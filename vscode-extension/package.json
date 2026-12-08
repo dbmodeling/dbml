@@ -229,6 +229,12 @@
         "category": "DB Modeling"
       },
       {
+        "command": "dbmodeling.openProperties",
+        "title": "%command.openProperties.title%",
+        "icon": "$(layout-sidebar-right)",
+        "category": "DB Modeling"
+      },
+      {
         "command": "dbmodeling.selectTool",
         "title": "%command.selectTool.title%",
         "icon": "$(symbol-event)",
@@ -424,6 +430,11 @@
           "command": "dbmodeling.exportImage",
           "when": "activeCustomEditorId == dbmodeling.editor",
           "group": "navigation@30"
+        },
+        {
+          "command": "dbmodeling.openProperties",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "navigation@40"
         },
         {
           "command": "dbmodeling.openCanvas",

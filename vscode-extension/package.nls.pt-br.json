@@ -24,6 +24,7 @@
   "command.exportCode.title": "Exportar código...",
   "command.goToTable.title": "Ir para tabela...",
   "command.showShortcuts.title": "Atalhos de teclado",
+  "command.openProperties.title": "Abrir Propriedades",
   "command.selectTool.title": "Ferramenta Selecionar",
   "command.handTool.title": "Ferramenta Mão",
   "command.newEnum.title": "Novo enum",

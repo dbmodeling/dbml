@@ -4,9 +4,13 @@ import {
   addColumn,
   addEnumValue,
   addIndex,
+  addRef,
   deleteColumn,
+  deleteEnum,
   deleteEnumValue,
   deleteIndex,
+  deleteRef,
+  deleteTables,
   groupTables,
   renameColumn,
   renameEnum,
@@ -242,7 +246,29 @@ export class InspectorView {
     const columnsSection = this.renderColumnsSection(tableName, table.columns);
     const indexesSection = this.renderIndexesSection(tableName, table.indexes ?? [], table.columns);
 
-    this.element.replaceChildren(tableSection, columnsSection, indexesSection);
+    const actionsSection = createEl(this.doc, TAG.SECTION, C.SECTION);
+    const otherTables = schema.tables.map((t) => qualified(t)).filter((n) => n !== tableName);
+    if (otherTables.length > 0) {
+      actionsSection.append(
+        this.selectField(
+          'table-add-ref',
+          T.LINK_TABLE_LABEL,
+          T.LINK_TABLE_DESC,
+          '',
+          [{ value: '', label: T.LINK_TABLE_PLACEHOLDER }, ...otherTables.map((n) => ({ value: n, label: n }))],
+          (target) => {
+            if (target) this.callbacks.onCommand(addRef(tableName, target));
+          }
+        )
+      );
+    }
+    const delTableBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, T.DELETE_TABLE);
+    delTableBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
+    delTableBtn.setAttribute(A.DATA_ACTION, 'delete-table');
+    delTableBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteTables([tableName])));
+    actionsSection.append(delTableBtn);
+
+    this.element.replaceChildren(tableSection, columnsSection, indexesSection, actionsSection);
   }
 
   private colorField(tableName: string, current: string | null, palette: readonly string[]): HTMLElement {
@@ -555,6 +581,12 @@ export class InspectorView {
     });
     valuesSection.append(list);
 
+    const delEnumBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, T.DELETE_ENUM);
+    delEnumBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
+    delEnumBtn.setAttribute(A.DATA_ACTION, 'delete-enum');
+    delEnumBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteEnum(enumName)));
+    valuesSection.append(delEnumBtn);
+
     this.element.replaceChildren(enumSection, valuesSection);
   }
 
@@ -592,6 +624,12 @@ export class InspectorView {
         this.callbacks.onCommand(updateRef(ends, currentKind, currentDelete, next || null));
       })
     );
+
+    const delRefBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, T.DELETE_REF);
+    delRefBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
+    delRefBtn.setAttribute(A.DATA_ACTION, 'delete-ref');
+    delRefBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteRef(ends)));
+    section.append(delRefBtn);
 
     this.element.replaceChildren(section);
   }

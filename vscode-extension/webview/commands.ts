@@ -123,6 +123,11 @@ export interface RefEnds {
   toCol: string;
 }
 
+export const addRef = (fromTable: string, toTable: string): EditCommand => ({
+  action: EDIT_ACTION.ADD_REF,
+  payload: { from_table: fromTable, from_col: '', to_table: toTable, to_col: '' },
+});
+
 export const deleteRef = (ends: RefEnds): EditCommand => ({
   action: EDIT_ACTION.DELETE_REF,
   payload: { from_table: ends.fromTable, from_col: ends.fromCol, to_table: ends.toTable, to_col: ends.toCol },

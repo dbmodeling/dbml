@@ -43,6 +43,7 @@ export const COMMAND_ID = {
   SET_ZOOM: 'dbmodeling.setZoom',
   GO_TO_TABLE: 'dbmodeling.goToTable',
   SHOW_SHORTCUTS: 'dbmodeling.showShortcuts',
+  OPEN_PROPERTIES: 'dbmodeling.openProperties',
   /** Comando nativo do VS Code que abre o painel Problems. */
   SHOW_PROBLEMS: 'workbench.actions.view.problems',
   OPEN_WITH: 'vscode.openWith',
@@ -284,6 +285,7 @@ export const MANIFEST_COMMAND_IDS: readonly string[] = [
   COMMAND_ID.SET_ZOOM,
   COMMAND_ID.GO_TO_TABLE,
   COMMAND_ID.SHOW_SHORTCUTS,
+  COMMAND_ID.OPEN_PROPERTIES,
   TREE_COMMAND.FILTER_SCHEMA,
   DIAGRAM_ACTION_COMMAND.SELECT_TOOL,
   DIAGRAM_ACTION_COMMAND.HAND_TOOL,

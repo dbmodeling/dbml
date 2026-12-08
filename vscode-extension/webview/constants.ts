@@ -435,6 +435,7 @@ export const EDIT_ACTION = {
   DELETE_ENUM_VALUE: 'delete_enum_value',
   RENAME_ENUM_VALUE: 'rename_enum_value',
   REORDER_ENUM_VALUE: 'reorder_enum_value',
+  ADD_REF: 'add_ref',
   DELETE_REF: 'delete_ref',
   UPDATE_REF: 'update_ref',
   GROUP_TABLES: 'group_tables',

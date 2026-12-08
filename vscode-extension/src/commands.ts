@@ -6,6 +6,7 @@ import {
   DIAGRAM_ACTION_COMMAND,
   GO_TO_TABLE_TEXT,
   SHORTCUTS_FILTER,
+  VIEW_ID,
 } from './constants.js';
 import type { DiagramEditorStore } from './diagramStore.js';
 import type { DiagramPoster } from './treeViews.js';
@@ -90,6 +91,9 @@ export function registerDiagramCommands(
     vscode.commands.registerCommand(COMMAND_ID.GO_TO_TABLE, () => goToTable(store, poster)),
     vscode.commands.registerCommand(COMMAND_ID.SHOW_SHORTCUTS, () =>
       vscode.commands.executeCommand(BUILTIN_COMMAND.OPEN_KEYBINDINGS, SHORTCUTS_FILTER)
+    ),
+    vscode.commands.registerCommand(COMMAND_ID.OPEN_PROPERTIES, () =>
+      vscode.commands.executeCommand(BUILTIN_COMMAND.focusView(VIEW_ID.PROPERTIES))
     )
   );
 }
