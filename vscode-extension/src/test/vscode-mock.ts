@@ -163,6 +163,25 @@ export interface MockState {
   /** Documentos abertos que `openTextDocument(uri)` devolve, por URI. */
   textDocuments: Map<string, { uri: Uri; getText(): string; lineCount: number; lineAt(n: number): { range: { end: Position } } }>;
   progressCalls: Array<{ title?: string; location: unknown }>;
+  /** Editor de texto ativo (`window.activeTextEditor`) e os ouvintes de `onDidChangeActiveTextEditor`. */
+  activeTextEditor: MockTextEditor | undefined;
+  activeEditorListeners: Array<Listener<MockTextEditor | undefined>>;
+  /** Grupos de abas (`window.tabGroups`): cada aba tem `input` (`TabInputText`, `TabInputCustom`, ...). */
+  tabGroups: MockTabGroup[];
+  /** Chamadas a `showTextDocument(doc, options)`. */
+  textDocumentShows: Array<{ uri: Uri; options: unknown }>;
+}
+
+export interface MockTextEditor {
+  document: { uri: Uri };
+  viewColumn?: number;
+}
+export interface MockTab {
+  input: unknown;
+}
+export interface MockTabGroup {
+  tabs: MockTab[];
+  activeTab: MockTab | undefined;
 }
 
 export interface MockStatusBarItem {
@@ -215,6 +234,10 @@ function fresh(): MockState {
     shownDocuments: [],
     textDocuments: new Map(),
     progressCalls: [],
+    activeTextEditor: undefined,
+    activeEditorListeners: [],
+    tabGroups: [],
+    textDocumentShows: [],
   };
 }
 
@@ -354,7 +377,32 @@ export const languages = {
   },
 };
 
+export class TabInputText {
+  constructor(readonly uri: Uri) {}
+}
+export class TabInputCustom {
+  constructor(readonly uri: Uri, readonly viewType: string) {}
+}
+export class TabInputTextDiff {
+  constructor(readonly original: Uri, readonly modified: Uri) {}
+}
+
 export const window = {
+  get activeTextEditor() {
+    return mockState.activeTextEditor;
+  },
+  onDidChangeActiveTextEditor(l: Listener<MockTextEditor | undefined>) {
+    mockState.activeEditorListeners.push(l);
+    return { dispose: () => mockState.activeEditorListeners.splice(mockState.activeEditorListeners.indexOf(l), 1) };
+  },
+  tabGroups: {
+    get all() {
+      return mockState.tabGroups;
+    },
+    get activeTabGroup() {
+      return mockState.tabGroups[0] ?? { tabs: [], activeTab: undefined };
+    },
+  },
   createStatusBarItem(alignment: StatusBarAlignment, priority?: number): MockStatusBarItem {
     const item: MockStatusBarItem = {
       alignment,
@@ -409,8 +457,9 @@ export const window = {
     mockState.progressCalls.push(options);
     return task();
   },
-  async showTextDocument(doc: { uri: Uri }): Promise<void> {
+  async showTextDocument(doc: { uri: Uri }, options?: unknown): Promise<void> {
     mockState.shownDocuments.push(doc.uri);
+    mockState.textDocumentShows.push({ uri: doc.uri, options });
   },
   async showInformationMessage(message: string): Promise<undefined> {
     mockState.messages.infos.push(message);

@@ -302,6 +302,33 @@ describe('dbmodeling.connectDatabase', () => {
     expect(s.secretStores).toEqual([]);
   });
 
+  it('com o banco vindo da view Connections: pula o QuickPick de banco e usa a conexão guardada sem perguntar', async () => {
+    const s = setup();
+    s.secrets.set(`${CONNECTION_SECRET_KEY_PREFIX}postgres`, POSTGRES_URL);
+    answerPicks(RESULT_TARGET.NEW_DOCUMENT);
+    await mockState.commandHandlers.get(NATIVE_FLOW_COMMAND.CONNECT_DATABASE)!(SQL_DIALECT.POSTGRES);
+
+    expect(mockState.inputBoxCalls).toEqual([]);
+    expect(s.introspect.mock.calls[0][1]).toMatchObject({ dialect: SQL_DIALECT.POSTGRES, user: 'app', password: PASSWORD });
+    expect(mockState.quickPickCalls).toHaveLength(1);
+  });
+
+  it('o argumento do comando também pode ser o nó da árvore (ação inline do item)', async () => {
+    const s = setup();
+    s.secrets.set(`${CONNECTION_SECRET_KEY_PREFIX}postgres`, POSTGRES_URL);
+    answerPicks(RESULT_TARGET.NEW_DOCUMENT);
+    await mockState.commandHandlers.get(NATIVE_FLOW_COMMAND.CONNECT_DATABASE)!({ connection: { dialect: SQL_DIALECT.POSTGRES } });
+    expect(s.introspect).toHaveBeenCalledTimes(1);
+  });
+
+  it('argumento que não é um banco guardável é ignorado (comando da palette)', async () => {
+    setup();
+    answerPicks(undefined);
+    await mockState.commandHandlers.get(NATIVE_FLOW_COMMAND.CONNECT_DATABASE)!('lixo');
+    expect(mockState.quickPickCalls).toHaveLength(1);
+    expect(mockState.quickPickCalls[0].items.map((i: { id: string }) => i.id)).toContain(SQL_DIALECT.POSTGRES);
+  });
+
   it('roda dentro de uma notificação de progresso', async () => {
     setup();
     await connect(REMEMBER_CHOICE.NO, RESULT_TARGET.NEW_DOCUMENT);

@@ -1,7 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CONTEXT_KEY, TREE_COMMAND, VIEW_ID } from './constants.js';
+import {
+  COMMAND_ID,
+  CONTEXT_KEY,
+  DEFAULT_EDITOR_CONFIG,
+  DEFAULT_EDITOR_MODE,
+  DIAGRAM_ACTION_COMMAND,
+  NATIVE_FLOW_COMMAND,
+  TREE_COMMAND,
+  TREE_CONTEXT_VALUE,
+  VIEW_ID,
+  WHEN_CLAUSE,
+} from './constants.js';
 
 const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf-8'));
 
@@ -17,9 +28,10 @@ describe('manifesto da extensão', () => {
     expect(manifest.contributes.customEditors[0].priority).toBe('option');
   });
 
-  it('expõe dbmodeling.defaultEditor (text|canvas) com padrão text, só no nível do usuário', () => {
-    const prop = manifest.contributes.configuration.properties['dbmodeling.defaultEditor'];
-    expect(prop.enum).toEqual(['text', 'canvas']);
+  it('expõe dbmodeling.defaultEditor (text|canvas|both) com padrão text, só no nível do usuário', () => {
+    const prop = manifest.contributes.configuration.properties[DEFAULT_EDITOR_CONFIG.FULL_KEY];
+    expect(prop.enum).toEqual(Object.values(DEFAULT_EDITOR_MODE));
+    expect(prop.enumDescriptions).toHaveLength(prop.enum.length);
     expect(prop.default).toBe('text');
     expect(prop.scope).toBe('application');
   });
@@ -61,8 +73,42 @@ describe('manifesto da extensão', () => {
     const nls = (file: string): Record<string, string> =>
       JSON.parse(readFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), 'utf-8'));
 
-    it('ordem Schema, Relationships, Files, com os ids das constantes', () => {
-      expect(views.map((v) => v.id)).toEqual([VIEW_ID.SCHEMA, VIEW_ID.RELATIONSHIPS, VIEW_ID.FILES]);
+    it('ordem Schema, Relationships, Problems, Connections, com os ids das constantes', () => {
+      expect(views.map((v) => v.id)).toEqual([VIEW_ID.SCHEMA, VIEW_ID.RELATIONSHIPS, VIEW_ID.PROBLEMS, VIEW_ID.CONNECTIONS]);
+    });
+
+    it('a antiga view Files saiu do container e do manifesto (id, welcome, menus e comando de atualizar)', () => {
+      const text = JSON.stringify(manifest);
+      expect(text).not.toContain('dbmodeling.workspaceView');
+      expect(text).not.toContain('dbmodeling.refresh');
+      expect(text).not.toContain('view.files.name');
+    });
+
+    it('Problems e Connections têm welcome (com e sem diagrama; sem conexões, com o link de conectar)', () => {
+      const welcomes: Array<{ view: string; contents: string; when?: string }> = manifest.contributes.viewsWelcome;
+      const text = (view: string): string[] =>
+        welcomes.filter((w) => w.view === view).map((w) => nls('package.nls.json')[w.contents.replace(/%/g, '')]);
+      expect(text(VIEW_ID.PROBLEMS)).toHaveLength(2);
+      expect(welcomes.filter((w) => w.view === VIEW_ID.PROBLEMS).map((w) => w.when)).toEqual([
+        `!${CONTEXT_KEY.DIAGRAM_ACTIVE}`,
+        CONTEXT_KEY.DIAGRAM_ACTIVE,
+      ]);
+      const [connections] = text(VIEW_ID.CONNECTIONS);
+      expect(connections).toContain(`command:${NATIVE_FLOW_COMMAND.CONNECT_DATABASE}`);
+    });
+
+    it('Connections: "+" conectar no título e, em cada conexão, conectar e esquecer inline', () => {
+      const title = manifest.contributes.menus['view/title'].filter((m: { when: string }) => m.when.includes(VIEW_ID.CONNECTIONS));
+      expect(title.map((m: { command: string }) => m.command)).toEqual([NATIVE_FLOW_COMMAND.CONNECT_DATABASE]);
+      const item = manifest.contributes.menus['view/item/context'].filter((m: { when: string }) => m.when.includes(VIEW_ID.CONNECTIONS));
+      expect(item.map((m: { command: string }) => m.command)).toEqual([
+        NATIVE_FLOW_COMMAND.CONNECT_DATABASE,
+        TREE_COMMAND.FORGET_CONNECTION,
+      ]);
+      for (const m of item) {
+        expect(m.when).toContain(`viewItem == ${TREE_CONTEXT_VALUE.CONNECTION}`);
+        expect(m.group).toMatch(/^inline/);
+      }
     });
 
     it('toda view tem ícone codicon', () => {
@@ -95,6 +141,41 @@ describe('manifesto da extensão', () => {
         const dict = nls(file);
         for (const key of keys) expect(dict[key], `${file}: ${key}`).toBeTruthy();
       }
+    });
+  });
+
+  describe('editor/title do diagrama (ticket C)', () => {
+    const items: Array<{ command: string; when: string; group: string }> = manifest.contributes.menus['editor/title'];
+    const order = (group: string): number => Number(group.split('@')[1]);
+
+    it('os ícones visíveis, nessa ordem: DBML ao lado, ajustar, exportar imagem, Properties', () => {
+      const visible = items
+        .filter((m) => m.when === WHEN_CLAUSE.ACTIVE_DIAGRAM_EDITOR && m.group.startsWith('navigation'))
+        .sort((a, b) => order(a.group) - order(b.group))
+        .map((m) => m.command);
+      expect(visible).toEqual([
+        COMMAND_ID.OPEN_TEXT_BESIDE,
+        DIAGRAM_ACTION_COMMAND.ZOOM_FIT,
+        NATIVE_FLOW_COMMAND.EXPORT_IMAGE,
+        COMMAND_ID.OPEN_PROPERTIES,
+      ]);
+    });
+
+    it('o resto fica no menu "…" (grupos fora de navigation), só no editor de diagrama', () => {
+      const overflow = items.filter((m) => !m.group.startsWith('navigation'));
+      expect(overflow.length).toBeGreaterThan(0);
+      for (const m of overflow) expect(m.when, m.command).toBe(WHEN_CLAUSE.ACTIVE_DIAGRAM_EDITOR);
+    });
+
+    it('"Abrir no canvas" é só para o texto do .dbml: não aparece no diagrama (onde já se está)', () => {
+      const open = items.find((m) => m.command === COMMAND_ID.OPEN_CANVAS)!;
+      expect(open.when).toContain(WHEN_CLAUSE.DBML_RESOURCE);
+      expect(open.when).toContain('activeCustomEditorId != dbmodeling.editor');
+    });
+
+    it('Abrir DBML ao lado usa o ícone {} (json)', () => {
+      const command = manifest.contributes.commands.find((c: { command: string }) => c.command === COMMAND_ID.OPEN_TEXT_BESIDE);
+      expect(command.icon).toBe('$(json)');
     });
   });
 

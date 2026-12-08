@@ -1,11 +1,17 @@
-import { ELEMENT_KIND, type DiagramOutline, type DiagramSelection } from '../shared/protocol.js';
+import { ELEMENT_KIND, type DiagnosticMessage, type DiagramOutline, type DiagramSelection, type Range } from '../shared/protocol.js';
 import { refElementName, refLabel } from '../shared/outline.js';
+import { parseConnectionString } from './connectionString.js';
 import {
   ENUMS_FOLDER_LABEL,
+  PROBLEM_SEVERITY,
+  type ProblemSeverity,
+  SQL_DIALECT_LABEL,
   TREE_NODE_ID_SEPARATOR,
   TREE_NODE_KIND,
+  TREE_TEXT,
   type TreeNodeKind,
 } from './constants.js';
+import type { IntrospectRequest } from './introspect.js';
 
 /** Nó das árvores Schema/Relationships. Não depende da API `vscode`. */
 export interface TreeNode {
@@ -16,6 +22,10 @@ export interface TreeNode {
   readonly description?: string;
   /** Elemento do diagrama que este nó representa; ausente em grupos e na pasta de enums. */
   readonly element?: DiagramSelection;
+  /** Só nos nós de problema: severidade e intervalo (0-based) no texto. */
+  readonly problem?: { readonly severity: ProblemSeverity; readonly range: Range };
+  /** Só nos nós de conexão: o banco da conexão guardada. */
+  readonly connection?: { readonly dialect: IntrospectRequest['dialect'] };
   readonly children: readonly TreeNode[];
   parent?: TreeNode;
 }
@@ -64,7 +74,7 @@ export function buildSchemaModel(outline: DiagramOutline): TreeModel {
     id: nodeId(TREE_NODE_KIND.TABLE, table.name),
     kind: TREE_NODE_KIND.TABLE,
     label: table.name,
-    description: String(table.columns.length),
+    description: TREE_TEXT.columns(table.columns.length),
     element: { kind: ELEMENT_KIND.TABLE, name: table.name },
     children: [],
   });
@@ -81,6 +91,7 @@ export function buildSchemaModel(outline: DiagramOutline): TreeModel {
     id: nodeId(TREE_NODE_KIND.GROUP, g.name),
     kind: TREE_NODE_KIND.GROUP,
     label: g.name,
+    description: TREE_TEXT.tables((grouped.get(g.name) ?? []).length),
     children: grouped.get(g.name) ?? [],
   }));
   roots.push(...loose);
@@ -93,7 +104,7 @@ export function buildSchemaModel(outline: DiagramOutline): TreeModel {
         id: nodeId(TREE_NODE_KIND.ENUM, e.name),
         kind: TREE_NODE_KIND.ENUM,
         label: e.name,
-        description: String(e.values.length),
+        description: TREE_TEXT.values(e.values.length),
         element: { kind: ELEMENT_KIND.ENUM, name: e.name },
         children: [],
       })),
@@ -122,5 +133,53 @@ export function buildRelationshipsModel(outline: DiagramOutline): TreeModel {
       children: [],
     };
   });
+  return makeModel(roots);
+}
+
+const toSeverity = (value: string): ProblemSeverity =>
+  value === PROBLEM_SEVERITY.ERROR || value === PROBLEM_SEVERITY.WARNING ? value : PROBLEM_SEVERITY.INFO;
+
+/** Uma linha por diagnóstico do documento ativo, na ordem recebida. */
+export function buildProblemsModel(problems: readonly DiagnosticMessage[]): TreeModel {
+  const roots: TreeNode[] = problems.map((problem, index) => ({
+    id: nodeId(TREE_NODE_KIND.PROBLEM, String(index)),
+    kind: TREE_NODE_KIND.PROBLEM,
+    label: problem.message,
+    description: TREE_TEXT.problemLine(problem.range.start.line + 1),
+    problem: { severity: toSeverity(problem.severity), range: problem.range },
+    children: [],
+  }));
+  return makeModel(roots);
+}
+
+/** Conexão guardada no `SecretStorage`; a string de conexão nunca vai para o nó. */
+export interface SavedConnection {
+  readonly dialect: IntrospectRequest['dialect'];
+  readonly connectionString: string;
+}
+
+/** `usuario@host:porta/banco`, sem senha. */
+function connectionSummary(connection: SavedConnection): string {
+  try {
+    const request = parseConnectionString(connection.dialect, connection.connectionString);
+    const user = request.user ? `${request.user}@` : '';
+    const port = request.port === null ? '' : `:${request.port}`;
+    const database = request.database ? `/${request.database}` : '';
+    return `${user}${request.host}${port}${database}`;
+  } catch {
+    return TREE_TEXT.CONNECTION_INVALID;
+  }
+}
+
+/** Uma linha por banco com conexão guardada. */
+export function buildConnectionsModel(connections: readonly SavedConnection[]): TreeModel {
+  const roots: TreeNode[] = connections.map((connection) => ({
+    id: nodeId(TREE_NODE_KIND.CONNECTION, connection.dialect),
+    kind: TREE_NODE_KIND.CONNECTION,
+    label: SQL_DIALECT_LABEL[connection.dialect],
+    description: connectionSummary(connection),
+    connection: { dialect: connection.dialect },
+    children: [],
+  }));
   return makeModel(roots);
 }

@@ -3,14 +3,31 @@ import { DIAGRAM_EVENT, ELEMENT_KIND, type DiagramOutline, type HostToDiagram } 
 import {
   ACTION_ID,
   BUILTIN_COMMAND,
+  COMMAND_ID,
+  CONNECTION_SECRET_KEY_PREFIX,
   CONTEXT_KEY,
+  DEFAULT_TEXT_EDITOR_ID,
+  PROBLEM_ICON,
   TREE_COMMAND,
+  TREE_CONTEXT_VALUE,
   TREE_ICON,
   TREE_NODE_KIND,
+  TREE_TEXT,
   VIEW_ID,
 } from './constants.js';
 import { DiagramEditorStore } from './diagramStore.js';
-import { mockState, resetMock, ThemeIcon, TreeItemCollapsibleState, type MockTreeView } from './test/vscode-mock.js';
+import {
+  Diagnostic,
+  DiagnosticSeverity,
+  languages,
+  mockState,
+  Range,
+  resetMock,
+  ThemeIcon,
+  TreeItemCollapsibleState,
+  Uri,
+  type MockTreeView,
+} from './test/vscode-mock.js';
 import type { TreeNode } from './treeModel.js';
 import { registerTreeViews } from './treeViews.js';
 
@@ -30,20 +47,54 @@ interface Setup {
   posts: Array<{ editorId: string; message: HostToDiagram }>;
   schema: MockTreeView;
   relationships: MockTreeView;
+  problems: MockTreeView;
+  connections: MockTreeView;
+  /** Coleção de diagnósticos que o provider do editor expõe. */
+  diagnostics: ReturnType<typeof languages.createDiagnosticCollection>;
+  /** `SecretStorage` falso e o disparo do `onDidChange`. */
+  secrets: Map<string, string>;
+  fireSecretsChange(): void;
+}
+
+function fakeContext(secrets: Map<string, string>, changeListeners: Array<() => void>) {
+  return {
+    subscriptions: [] as Array<{ dispose(): void }>,
+    secrets: {
+      get: async (k: string) => secrets.get(k),
+      delete: async (k: string) => void secrets.delete(k),
+      onDidChange: (l: () => void) => {
+        changeListeners.push(l);
+        return { dispose() {} };
+      },
+    },
+  } as any;
 }
 
 function setup(): Setup {
   const store = new DiagramEditorStore();
   const posts: Setup['posts'] = [];
-  const context = { subscriptions: [] as Array<{ dispose(): void }> } as any;
-  registerTreeViews(context, store, {
-    postToEditor: async (editorId, message) => {
+  const secrets = new Map<string, string>();
+  const changeListeners: Array<() => void> = [];
+  const diagnostics = languages.createDiagnosticCollection('dbmodeling');
+  registerTreeViews(fakeContext(secrets, changeListeners), store, {
+    diagnostics,
+    postToEditor: async (editorId: string, message: HostToDiagram) => {
       posts.push({ editorId, message });
       return true;
     },
-  });
+  } as any);
   const view = (id: string) => mockState.treeViews.find((v) => v.id === id)!;
-  return { store, posts, schema: view(VIEW_ID.SCHEMA), relationships: view(VIEW_ID.RELATIONSHIPS) };
+  return {
+    store,
+    posts,
+    schema: view(VIEW_ID.SCHEMA),
+    relationships: view(VIEW_ID.RELATIONSHIPS),
+    problems: view(VIEW_ID.PROBLEMS),
+    connections: view(VIEW_ID.CONNECTIONS),
+    diagnostics,
+    secrets,
+    fireSecretsChange: () => changeListeners.forEach((l) => l()),
+  };
 }
 
 const provider = (v: MockTreeView) => v.options.treeDataProvider as {
@@ -64,8 +115,14 @@ function openActive(s: Setup, uri = 'file:///a.dbml', data: DiagramOutline = out
 beforeEach(() => resetMock());
 
 describe('registerTreeViews', () => {
-  it('cria as views Schema e Relationships com recolher tudo nativo', () => {
+  it('cria as views Schema, Relationships, Problems e Connections (nessa ordem), as duas primeiras com recolher tudo nativo', () => {
     const s = setup();
+    expect(mockState.treeViews.map((v) => v.id)).toEqual([
+      VIEW_ID.SCHEMA,
+      VIEW_ID.RELATIONSHIPS,
+      VIEW_ID.PROBLEMS,
+      VIEW_ID.CONNECTIONS,
+    ]);
     expect(s.schema.options.showCollapseAll).toBe(true);
     expect(s.relationships.options.showCollapseAll).toBe(true);
   });
@@ -96,7 +153,8 @@ describe('registerTreeViews', () => {
     expect(groupItem.collapsibleState).toBe(TreeItemCollapsibleState.Expanded);
     const tableItem = provider(s.schema).getTreeItem(table);
     expect(tableItem.iconPath).toEqual(new ThemeIcon(TREE_ICON[TREE_NODE_KIND.TABLE]));
-    expect(tableItem.description).toBe('1');
+    expect(tableItem.description).toBe('1 coluna');
+    expect(groupItem.description).toBe('1 tabela');
     expect(tableItem.collapsibleState).toBe(TreeItemCollapsibleState.None);
     expect(tableItem.id).toBe(table.id);
     const refItem = provider(s.relationships).getTreeItem(provider(s.relationships).getChildren()[0]);
@@ -253,7 +311,7 @@ describe('registerTreeViews', () => {
   });
 
   it('dispose remove a assinatura do store', () => {
-    const context = { subscriptions: [] as Array<{ dispose(): void }> } as any;
+    const context = fakeContext(new Map(), []);
     const store = new DiagramEditorStore();
     registerTreeViews(context, store, { postToEditor: async () => true });
     const before = mockState.treeViews.length;
@@ -263,5 +321,114 @@ describe('registerTreeViews', () => {
     store.setActive(id);
     store.setSelection(id, { kind: ELEMENT_KIND.TABLE, name: 'users' });
     expect(mockState.treeViews.slice(0, before).every((v) => v.revealed.length === 0)).toBe(true);
+  });
+
+  describe('Problems', () => {
+    const range = (line: number, character: number) => new Range(line, character, line, character + 3);
+    const publish = (s: Setup, uri: string, list: Diagnostic[]) => s.diagnostics.set(Uri.parse(uri), list);
+
+    it('mostra os diagnósticos do documento ativo, com ícone por severidade e linha 1-based', () => {
+      const s = setup();
+      publish(s, 'file:///a.dbml', [
+        new Diagnostic(range(4, 2), 'unexpected token', DiagnosticSeverity.Error),
+        new Diagnostic(range(0, 0), 'sem pk', DiagnosticSeverity.Warning),
+      ]);
+      publish(s, 'file:///b.dbml', [new Diagnostic(range(1, 0), 'de outro arquivo', DiagnosticSeverity.Error)]);
+      openActive(s, 'file:///a.dbml');
+      expect(labels(s.problems)).toEqual(['unexpected token', 'sem pk']);
+      const items = provider(s.problems).getChildren().map((n) => provider(s.problems).getTreeItem(n));
+      expect(items.map((i) => i.description)).toEqual([TREE_TEXT.problemLine(5), TREE_TEXT.problemLine(1)]);
+      expect(items.map((i) => i.iconPath)).toEqual([
+        new ThemeIcon(PROBLEM_ICON.error),
+        new ThemeIcon(PROBLEM_ICON.warning),
+      ]);
+    });
+
+    it('clicar abre a linha do problema no editor de texto (não no diagrama)', () => {
+      const s = setup();
+      publish(s, 'file:///a.dbml', [new Diagnostic(range(4, 2), 'unexpected token')]);
+      openActive(s, 'file:///a.dbml');
+      const item = provider(s.problems).getTreeItem(provider(s.problems).getChildren()[0]);
+      expect(item.command.command).toBe(COMMAND_ID.OPEN_WITH);
+      const [uri, editor, options] = item.command.arguments;
+      expect(uri.toString()).toBe('file:///a.dbml');
+      expect(editor).toBe(DEFAULT_TEXT_EDITOR_ID);
+      expect(options.selection).toEqual(range(4, 2));
+    });
+
+    it('sem editor ativo a view fica vazia', () => {
+      const s = setup();
+      publish(s, 'file:///a.dbml', [new Diagnostic(range(0, 0), 'x')]);
+      expect(labels(s.problems)).toEqual([]);
+    });
+
+    it('atualiza quando os diagnósticos mudam e quando o editor ativo troca', () => {
+      const s = setup();
+      let fired = 0;
+      provider(s.problems).onDidChangeTreeData(() => fired++);
+      const a = openActive(s, 'file:///a.dbml');
+      expect(labels(s.problems)).toEqual([]);
+      publish(s, 'file:///a.dbml', [new Diagnostic(range(0, 0), 'novo erro')]);
+      expect(labels(s.problems)).toEqual(['novo erro']);
+      expect(fired).toBeGreaterThan(1);
+      openActive(s, 'file:///b.dbml');
+      expect(labels(s.problems)).toEqual([]);
+      s.store.setActive(a);
+      expect(labels(s.problems)).toEqual(['novo erro']);
+    });
+  });
+
+  describe('Connections', () => {
+    const POSTGRES = 'postgres://app:s3cret@db.local:5432/shop';
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const children = (s: Setup) => Promise.resolve(provider(s.connections).getChildren());
+
+    it('lista as conexões guardadas pelo fluxo Conectar (uma por banco), sem expor a senha', async () => {
+      const s = setup();
+      s.secrets.set(`${CONNECTION_SECRET_KEY_PREFIX}postgres`, POSTGRES);
+      const nodes = await children(s);
+      expect(nodes.map((n) => [n.label, n.description])).toEqual([['PostgreSQL', 'app@db.local:5432/shop']]);
+      const item = provider(s.connections).getTreeItem(nodes[0]);
+      expect(item.iconPath).toEqual(new ThemeIcon(TREE_ICON[TREE_NODE_KIND.CONNECTION]));
+      expect(item.contextValue).toBe(TREE_CONTEXT_VALUE.CONNECTION);
+      expect(JSON.stringify(item)).not.toContain('s3cret');
+    });
+
+    it('sem conexões guardadas a árvore é vazia (a welcome oferece conectar)', async () => {
+      const s = setup();
+      expect(await children(s)).toEqual([]);
+    });
+
+    it('atualiza quando o SecretStorage muda', () => {
+      const s = setup();
+      let fired = 0;
+      provider(s.connections).onDidChangeTreeData(() => fired++);
+      s.fireSecretsChange();
+      expect(fired).toBe(1);
+    });
+
+    it('Esquecer pede confirmação (sem modal) e só então apaga o segredo', async () => {
+      const s = setup();
+      s.secrets.set(`${CONNECTION_SECRET_KEY_PREFIX}postgres`, POSTGRES);
+      const [node] = await children(s);
+      const forget = mockState.commandHandlers.get(TREE_COMMAND.FORGET_CONNECTION)!;
+
+      await forget(node);
+      expect(mockState.messages.warnings[0].items).toEqual([TREE_TEXT.FORGET_ACTION]);
+      expect(s.secrets.size).toBe(1);
+
+      mockState.warningAnswers.push(TREE_TEXT.FORGET_ACTION);
+      await forget(node);
+      await tick();
+      expect(s.secrets.size).toBe(0);
+    });
+
+    it('Esquecer ignora argumento que não é um nó de conexão', async () => {
+      const s = setup();
+      s.secrets.set(`${CONNECTION_SECRET_KEY_PREFIX}postgres`, POSTGRES);
+      await mockState.commandHandlers.get(TREE_COMMAND.FORGET_CONNECTION)!(undefined);
+      expect(mockState.messages.warnings).toEqual([]);
+      expect(s.secrets.size).toBe(1);
+    });
   });
 });

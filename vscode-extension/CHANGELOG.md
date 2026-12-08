@@ -5,7 +5,8 @@
 ### Added
 - Native VS Code UI layout for the DB Modeling extension (ADR 0012):
   - Dedicated SVG diagram webview (`dist/diagram.js`) following `--vscode-*` theme tokens across Light, Dark, and High Contrast themes.
-  - Native Activity Bar Tree Views (**Schema**, **Relationships**, **Files**) with bidirectional selection sync.
+  - Native Activity Bar Tree Views (**Schema**, **Relationships**, **Problems**, **Connections**) with bidirectional selection sync. The old **Files** view was replaced by the **Open DB Modeling** action (it lists the workspace schemas when there is more than one).
+  - `dbmodeling.defaultEditor` accepts `both`: opening a `.dbml` shows the text and the diagram as two tabs.
   - Native `editor/title` toolbar actions, Command Palette commands, non-colliding keybindings, and **Go to Table…** QuickPick.
   - Side-by-side native DBML text editor (**Open DBML Beside**), **Problems** diagnostics integration, and native Status Bar items (validity, counts, zoom QuickPick).
   - Native QuickPick/InputBox flows for **Import SQL DDL**, **Connect to Database** (using `SecretStorage`), and **Export** (DBML, SQL, Mermaid, PNG, JPEG, SVG).

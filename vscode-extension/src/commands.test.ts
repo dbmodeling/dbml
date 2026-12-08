@@ -81,10 +81,10 @@ describe('consistência manifesto ↔ constantes (ticket 08)', () => {
     }
   });
 
-  it('ícones principais de editor/title seguem a spec ($(code), $(screen-full), $(device-camera))', () => {
+  it('ícones principais de editor/title seguem a spec ($(json) = {}, $(screen-full), $(device-camera))', () => {
     const commands: Array<{ command: string; icon?: string }> = manifest.contributes.commands;
     const iconOf = (id: string) => commands.find((c) => c.command === id)?.icon;
-    expect(iconOf(COMMAND_ID.OPEN_TEXT_BESIDE)).toBe('$(code)');
+    expect(iconOf(COMMAND_ID.OPEN_TEXT_BESIDE)).toBe('$(json)');
     expect(iconOf(DIAGRAM_ACTION_COMMAND.ZOOM_FIT)).toBe('$(screen-full)');
     expect(iconOf(NATIVE_FLOW_COMMAND.EXPORT_IMAGE)).toBe('$(device-camera)');
   });

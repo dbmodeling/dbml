@@ -37,7 +37,6 @@ export const DIAGNOSTIC_COLLECTION_NAME = 'dbmodeling';
 export const COMMAND_ID = {
   OPEN_WORKBENCH: 'dbmodeling.openWorkbench',
   NEW_FILE: 'dbmodeling.newFile',
-  REFRESH: 'dbmodeling.refresh',
   OPEN_CANVAS: 'dbmodeling.openCanvas',
   OPEN_TEXT_BESIDE: 'dbmodeling.openTextBeside',
   SET_ZOOM: 'dbmodeling.setZoom',
@@ -51,6 +50,14 @@ export const COMMAND_ID = {
 
 /** Editor de texto padrão do VS Code (`vscode.openWith` com este id abre o `.dbml` como texto). */
 export const DEFAULT_TEXT_EDITOR_ID = 'default';
+
+/** Textos do comando "Abrir DB Modeling" (pt-BR). */
+export const WORKBENCH_TEXT = {
+  PICK_FILE_PLACEHOLDER: 'Qual esquema DBML abrir?',
+  NO_FILE_PLACEHOLDER: 'Nenhum esquema DBML encontrado',
+  CREATE_NEW: 'Criar novo esquema',
+  OPEN_SAMPLE: 'Abrir exemplo',
+} as const;
 
 /** Status bar: prioridades (maior = mais à esquerda). O atalho e a validade nunca aparecem juntos. */
 export const STATUS_BAR_PRIORITY = {
@@ -147,8 +154,10 @@ export type GitBaseErrorCode = (typeof GIT_BASE_ERROR)[keyof typeof GIT_BASE_ERR
 export const VIEW_ID = {
   SCHEMA: 'dbmodeling.schemaView',
   RELATIONSHIPS: 'dbmodeling.relationshipsView',
-  /** Antiga "Esquemas DBML": o id foi mantido para preservar o estado salvo pelo VS Code. */
-  FILES: 'dbmodeling.workspaceView',
+  /** Diagnósticos do documento ativo (Problems no container DB Modeling). */
+  PROBLEMS: 'dbmodeling.problemsView',
+  /** Conexões salvas pelo fluxo "Conectar ao banco". */
+  CONNECTIONS: 'dbmodeling.connectionsView',
   /** View Properties (fase 2, ticket 13). */
   PROPERTIES: 'dbmodeling.propertiesView',
 } as const;
@@ -157,6 +166,8 @@ export const VIEW_ID = {
 export const TREE_COMMAND = {
   NEW_TABLE: 'dbmodeling.newTable',
   FILTER_SCHEMA: 'dbmodeling.filterSchema',
+  /** Esquece a conexão salva do banco do item (ação inline da view Connections). */
+  FORGET_CONNECTION: 'dbmodeling.forgetConnection',
 } as const;
 
 /** Comandos internos do VS Code usados pelas views e menus. */
@@ -182,7 +193,6 @@ export const WHEN_CLAUSE = {
   ACTIVE_DIAGRAM_EDITOR: 'activeCustomEditorId == dbmodeling.editor',
   DIAGRAM_ACTIVE: 'dbmodeling.diagramActive',
   DBML_RESOURCE: 'resourceExtname == .dbml',
-  VIEW_FILES: 'view == dbmodeling.workspaceView',
   VIEW_SCHEMA_ACTIVE: 'view == dbmodeling.schemaView && dbmodeling.diagramActive',
 } as const;
 
@@ -220,6 +230,8 @@ export const TREE_NODE_KIND = {
   ENUMS_FOLDER: 'enums',
   ENUM: 'enum',
   REF: 'ref',
+  PROBLEM: 'problem',
+  CONNECTION: 'connection',
 } as const;
 export type TreeNodeKind = (typeof TREE_NODE_KIND)[keyof typeof TREE_NODE_KIND];
 
@@ -235,6 +247,42 @@ export const TREE_ICON = {
   [TREE_NODE_KIND.ENUMS_FOLDER]: 'symbol-enum',
   [TREE_NODE_KIND.ENUM]: 'symbol-enum-member',
   [TREE_NODE_KIND.REF]: 'references',
+  [TREE_NODE_KIND.PROBLEM]: 'info',
+  [TREE_NODE_KIND.CONNECTION]: 'database',
+} as const;
+
+/** Severidade de um diagnóstico (a mesma do `DiagnosticMessage`/`vscode.DiagnosticSeverity`, em texto). */
+export const PROBLEM_SEVERITY = {
+  ERROR: 'error',
+  WARNING: 'warning',
+  INFO: 'info',
+} as const;
+export type ProblemSeverity = (typeof PROBLEM_SEVERITY)[keyof typeof PROBLEM_SEVERITY];
+
+/** Ícones (codicons) dos nós de problema, por severidade. */
+export const PROBLEM_ICON: Readonly<Record<ProblemSeverity, string>> = {
+  [PROBLEM_SEVERITY.ERROR]: 'error',
+  [PROBLEM_SEVERITY.WARNING]: 'warning',
+  [PROBLEM_SEVERITY.INFO]: 'info',
+};
+
+/** `contextValue` dos itens, usado nos `when` de `view/item/context` do `package.json`. */
+export const TREE_CONTEXT_VALUE = {
+  CONNECTION: 'savedConnection',
+} as const;
+
+const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+/** Textos das árvores (pt-BR). */
+export const TREE_TEXT = {
+  tables: (count: number) => plural(count, 'tabela', 'tabelas'),
+  columns: (count: number) => plural(count, 'coluna', 'colunas'),
+  values: (count: number) => plural(count, 'valor', 'valores'),
+  /** Linha 1-based do problema. */
+  problemLine: (line: number) => `linha ${line}`,
+  CONNECTION_INVALID: 'string de conexão inválida',
+  FORGET_CONFIRM: (label: string) => `Esquecer a conexão salva de ${label}?`,
+  FORGET_ACTION: 'Esquecer',
 } as const;
 
 export const TLS_MODE = {
@@ -279,7 +327,6 @@ export const NATIVE_FLOW_COMMAND = {
 export const MANIFEST_COMMAND_IDS: readonly string[] = [
   COMMAND_ID.OPEN_WORKBENCH,
   COMMAND_ID.NEW_FILE,
-  COMMAND_ID.REFRESH,
   COMMAND_ID.OPEN_CANVAS,
   COMMAND_ID.OPEN_TEXT_BESIDE,
   COMMAND_ID.SET_ZOOM,
@@ -287,6 +334,7 @@ export const MANIFEST_COMMAND_IDS: readonly string[] = [
   COMMAND_ID.SHOW_SHORTCUTS,
   COMMAND_ID.OPEN_PROPERTIES,
   TREE_COMMAND.FILTER_SCHEMA,
+  TREE_COMMAND.FORGET_CONNECTION,
   DIAGRAM_ACTION_COMMAND.SELECT_TOOL,
   DIAGRAM_ACTION_COMMAND.HAND_TOOL,
   DIAGRAM_ACTION_COMMAND.NEW_TABLE,
@@ -309,6 +357,27 @@ export const MANIFEST_COMMAND_IDS: readonly string[] = [
 
 /** `viewType` do editor de diagrama (igual ao `customEditors` do `package.json`). */
 export const DIAGRAM_EDITOR_VIEW_TYPE = 'dbmodeling.editor';
+
+/** Configuração `dbmodeling.defaultEditor`: como um `.dbml` abre. */
+export const DEFAULT_EDITOR_CONFIG = {
+  SECTION: 'dbmodeling',
+  KEY: 'defaultEditor',
+  /** Chave completa, a mesma do `package.json` e do `affectsConfiguration`. */
+  FULL_KEY: 'dbmodeling.defaultEditor',
+} as const;
+export const DEFAULT_EDITOR_MODE = {
+  /** Só o texto (padrão): o diagrama é aberto pelo botão da barra de título. */
+  TEXT: 'text',
+  /** Só o diagrama (grava `workbench.editorAssociations`). */
+  CANVAS: 'canvas',
+  /** Texto e diagrama em duas abas do mesmo grupo (o texto fica ativo). */
+  BOTH: 'both',
+} as const;
+export type DefaultEditorMode = (typeof DEFAULT_EDITOR_MODE)[keyof typeof DEFAULT_EDITOR_MODE];
+/** Extensão dos arquivos que o diagrama abre. */
+export const DBML_EXTENSION = '.dbml';
+/** Esquemas de URI em que o modo "both" abre o diagrama (fora diffs do git, saídas e afins). */
+export const OPEN_BOTH_URI_SCHEMES: readonly string[] = ['file', 'untitled', 'vscode-vfs'];
 /** Meio do nome do arquivo temporário usado na gravação atômica. */
 export const TEMP_FILE_INFIX = '.tmp-';
 
@@ -344,6 +413,9 @@ export const DB_DIALECTS: readonly IntrospectRequest['dialect'][] = [
   SQL_DIALECT.SQLSERVER,
   SQL_DIALECT.SQLITE,
 ];
+
+/** Bancos com string de conexão guardável no `SecretStorage` (SQLite é só um arquivo, sem segredo). */
+export const SAVEABLE_DIALECTS: readonly IntrospectRequest['dialect'][] = DB_DIALECTS.filter((d) => d !== SQL_DIALECT.SQLITE);
 
 /** Esquemas de URL aceitos na string de conexão, por banco. */
 export const CONNECTION_URL_SCHEMES: Readonly<Record<IntrospectRequest['dialect'], readonly string[]>> = {

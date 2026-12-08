@@ -4,7 +4,7 @@ Official **DB Modeling** extension for Visual Studio Code. Provides visual, bidi
 
 ## Features
 
-- **Native VS Code UI & Theme:** Uses native Tree Views (**Schema**, **Relationships**, **Files**), Status Bar items (validity, table/ref counts, zoom QuickPick), Problems diagnostics, native commands/menus, and follows your active VS Code theme (`--vscode-*`, including Light, Dark, and High Contrast).
+- **Native VS Code UI & Theme:** Uses native Tree Views (**Schema**, **Relationships**, **Problems**, **Connections**), Status Bar items (validity, table/ref counts, zoom QuickPick), Problems diagnostics, native commands/menus, and follows your active VS Code theme (`--vscode-*`, including Light, Dark, and High Contrast).
 - **SVG Diagram Webview:** Crisp pan/zoom, viewport culling, drag positioning, focus mode, and compact canvas toolbar.
 - **Real-Time Bidirectional Sync:** Edit DBML side by side in VS Code's native text editor (`Open DBML Beside`) with shared Undo/Redo (`Ctrl+Z` / `Ctrl+Y`). Every visual edit generates a minimal textual patch via `dbml-wasm`.
 - **Native Import, Introspection & Export:** Import SQL DDL, connect to databases (with credentials stored in VS Code `SecretStorage`), and export to DBML, SQL (PostgreSQL, MySQL, SQLite, SQL Server, Oracle), Mermaid, PNG, JPEG, or SVG.
@@ -20,7 +20,7 @@ Official **DB Modeling** extension for Visual Studio Code. Provides visual, bidi
 
 ## Settings
 
-- `dbmodeling.defaultEditor` (`text` | `canvas`, default `text`): which editor opens `.dbml` files. The canvas is always one click away from the editor title bar. Source Control diffs and merge conflicts stay in the text editor.
+- `dbmodeling.defaultEditor` (`text` | `canvas` | `both`, default `text`): which editor opens `.dbml` files. With `both`, opening a `.dbml` shows two tabs, the text and the diagram. The canvas is always one click away from the editor title bar. Source Control diffs and merge conflicts stay in the text editor.
 - `dbmodeling.cliPath`: path to the `dbml` CLI used by **Connect to Database**. It is only read from your user settings (a workspace cannot set it), a path other than `dbml` asks for confirmation before first use, and the CLI must be version 0.1.4 or newer.
 
 ## Trust and virtual workspaces
