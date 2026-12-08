@@ -1,38 +1,39 @@
 # DB Modeling for VS Code
 
-Official **DB Modeling** extension for Visual Studio Code. Provides visual, bidirectional relational database modeling powered by **DBML (Database Markup Language)** with native VS Code UI integration.
+Design relational databases visually with **DBML (Database Markup Language)**, right inside VS Code. Edit the diagram or the text: both stay in sync, and every visual change becomes a small, readable edit in your `.dbml` file.
 
-## Features
+> Requires **VS Code 1.106 or newer**. This extension is in preview.
 
-- **Native VS Code UI & Theme:** Uses native Tree Views (**Schema**, **Relationships**, **Problems**, **Connections**), Status Bar items (validity, table/ref counts, zoom QuickPick), Problems diagnostics, native commands/menus, and follows your active VS Code theme (`--vscode-*`, including Light, Dark, and High Contrast).
-- **SVG Diagram Webview:** Crisp pan/zoom, viewport culling, drag positioning, focus mode, and compact canvas toolbar.
-- **Real-Time Bidirectional Sync:** Edit DBML side by side in VS Code's native text editor (`Open DBML Beside`) with shared Undo/Redo (`Ctrl+Z` / `Ctrl+Y`). Every visual edit generates a minimal textual patch via `dbml-wasm`.
-- **Native Import, Introspection & Export:** Import SQL DDL, connect to databases (with credentials stored in VS Code `SecretStorage`), and export to DBML, SQL (PostgreSQL, MySQL, SQLite, SQL Server, Oracle), Mermaid, PNG, JPEG, or SVG.
-- **Deterministic Layout Sidecar:** Preserves visual positions and colors in `<schema>.dbml.layout.json`.
+## Highlights
 
-> **Note:** The ACP AI agent panel and Git `HEAD` visual diff mode are planned for a future release of the VS Code extension.
+- **Text and diagram side by side.** Opening a `.dbml` file shows two tabs: the DBML text and the diagram. Edits in either one update the other instantly, with shared Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
+- **Properties panel in the Secondary Side Bar.** Select a table, column, enum or relationship to edit it: name, TableGroup, header color, note, column type (searchable list of SQL types and your enums), PK / FK / NOT NULL / UNIQUE, default, check, indexes, relationship cardinality and `ON DELETE` / `ON UPDATE`. Column presets add UUID or BigInt primary keys, timestamps and soft delete in one click.
+- **Draw relationships by dragging.** Drag from the handle on the right of a column to another table to create a relationship. Select several tables with a selection rectangle, rename a table with `F2` or a double-click, and add columns from the `+` on each card.
+- **Native VS Code look and feel.** The diagram follows your theme (Light, Dark and High Contrast). The **DB Modeling** Activity Bar shows **Schema** (tables grouped by TableGroup), **Relationships**, **Problems** and **Connections**, and the Status Bar shows validity, table and relationship counts, and zoom.
+- **Import, connect and export.** Import SQL DDL from a file or the clipboard, introspect a live database (credentials are kept in VS Code's `SecretStorage`), and export to DBML, SQL (PostgreSQL, MySQL, SQLite, SQL Server, Oracle), Mermaid, PNG, JPEG or SVG.
+- **Your DBML stays yours.** Positions and colors are saved in a `<schema>.dbml.layout.json` sidecar, so the `.dbml` file stays valid, plain DBML that works with any other DBML tool.
 
-## How to Use
+## Getting started
 
-1. Open any `.dbml` file in VS Code.
-2. Click the canvas icon in the editor title bar or run `DB Modeling: Open in Visual Canvas` from the Command Palette (`Ctrl+Shift+P`).
-3. Use `DB Modeling: Open DBML Beside` to edit text and diagram side by side, or `DB Modeling: Go to Table...` (`Ctrl+Shift+O` / `Cmd+Shift+O`) to jump directly to any table.
+1. Open a `.dbml` file. The text and the diagram open as two tabs.
+2. Click a table in the diagram to edit it in **Properties**. If you closed it, use the Properties button in the editor title bar or run **DB Modeling: Open Properties**.
+3. Use **DB Modeling: Go to Table…** (`Ctrl+Shift+O` / `Cmd+Shift+O`) to jump to any table, and the `…` menu in the editor title bar to export, auto-layout, import SQL or connect to a database.
+
+New to DBML? Run **Help: Get Started** and pick **Get Started with DB Modeling**.
 
 ## Settings
 
-- `dbmodeling.defaultEditor` (`text` | `canvas` | `both`, default `text`): which editor opens `.dbml` files. With `both`, opening a `.dbml` shows two tabs, the text and the diagram. The canvas is always one click away from the editor title bar. Source Control diffs and merge conflicts stay in the text editor.
+- `dbmodeling.defaultEditor` (`both` | `text` | `canvas`, default `both`): how `.dbml` files open. `both` shows the text and the diagram as two tabs; `text` opens only the text (the diagram is one click away in the editor title bar); `canvas` opens only the diagram. Source Control diffs and merge conflicts always stay in the text editor.
 - `dbmodeling.cliPath`: path to the `dbml` CLI used by **Connect to Database**. It is only read from your user settings (a workspace cannot set it), a path other than `dbml` asks for confirmation before first use, and the CLI must be version 0.1.4 or newer.
 
 ## Trust and virtual workspaces
 
-In untrusted workspaces the database connection (it runs the `dbml` CLI) is disabled; the canvas and the DBML editor keep working. In virtual workspaces and VS Code for the Web (vscode.dev) the canvas and editing work too, but **Connect to Database** is unavailable.
+In untrusted workspaces, **Connect to Database** (which runs the `dbml` CLI) is disabled; the diagram and the DBML editor keep working. In virtual workspaces and VS Code for the Web (vscode.dev), the diagram and editing work too, but **Connect to Database** is unavailable.
 
-## Development
+## Also available
 
-```sh
-cd vscode-extension
-npm install
-npm test          # vitest, with a lightweight mock of the `vscode` module
-npm run compile   # type-check
-npm run build     # esbuild bundles (extension host + webview)
-```
+DB Modeling is also a desktop app for Windows, macOS and Linux, and a local web server (`dbml run`). See the [project page](https://github.com/dbmodeling/dbml) for downloads.
+
+## Feedback
+
+Report bugs and request features in [GitHub Issues](https://github.com/dbmodeling/dbml/issues).
