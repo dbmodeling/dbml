@@ -21,21 +21,19 @@ function copyCodicons() {
 }
 
 async function main() {
-  const canvasWebSrc = path.resolve('../packages/canvas-web/dist/index.js');
   const wasmSrc = path.resolve('../packages/canvas-web/src/wasm/dbml_wasm_bg.wasm');
   const wasmJsSrc = path.resolve('../packages/canvas-web/src/wasm/dbml_wasm.js');
-  const missing = [canvasWebSrc, wasmSrc, wasmJsSrc].filter((file) => !fs.existsSync(file));
+  const missing = [wasmSrc, wasmJsSrc].filter((file) => !fs.existsSync(file));
   if (missing.length) {
-    throw new Error(`Missing build prerequisites:\n${missing.join('\n')}\nBuild Wasm and canvas-web first (from the repository root: ./scripts/sync-build.sh).`);
+    throw new Error(`Missing build prerequisites:\n${missing.join('\n')}\nBuild Wasm first (from the repository root: ./scripts/sync-build.sh).`);
   }
   // Garante existência de dist/
   if (!fs.existsSync('dist')) {
     fs.mkdirSync('dist', { recursive: true });
   }
-
-  // Copia o bundle do canvas web para a pasta dist da extensão
-  fs.copyFileSync(canvasWebSrc, 'dist/canvas-web.js');
-  console.log('✓ Bundle do canvas-web copiado para dist/canvas-web.js');
+  // Garante que nenhuma saída legada do canvas-web sobreviva em dist/
+  const legacyBundle = path.join('dist', 'canvas-web.js');
+  if (fs.existsSync(legacyBundle)) fs.unlinkSync(legacyBundle);
 
   // Gera o bundle Wasm embutido
   const wasmBuffer = fs.readFileSync(wasmSrc);

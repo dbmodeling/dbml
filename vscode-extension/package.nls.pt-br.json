@@ -33,5 +33,13 @@
   "command.zoomOut.title": "Diminuir zoom",
   "command.zoomIn.title": "Aumentar zoom",
   "command.zoomFit.title": "Ajustar à tela",
-  "command.zoomToSelection.title": "Zoom na seleção"
+  "command.zoomToSelection.title": "Zoom na seleção",
+  "walkthrough.title": "Primeiros passos no DB Modeling",
+  "walkthrough.description": "Modele bancos de dados relacionais visualmente com DBML e views nativas do VS Code.",
+  "walkthrough.step.openOrCreate.title": "Abra ou crie um esquema .dbml",
+  "walkthrough.step.openOrCreate.description": "Crie um novo esquema ou abra um arquivo `.dbml` existente no diagrama visual.\n[Novo esquema DBML](command:dbmodeling.newFile)",
+  "walkthrough.step.editBeside.title": "Edite o DBML lado a lado",
+  "walkthrough.step.editBeside.description": "Abra o editor de texto nativo ao lado do diagrama com Undo/Redo compartilhado e diagnósticos no painel Problems.\n[Abrir DBML ao lado](command:dbmodeling.openTextBeside)",
+  "walkthrough.step.importOrExport.title": "Importe SQL DDL ou exporte o esquema",
+  "walkthrough.step.importOrExport.description": "Importe SQL DDL existente, conecte a um banco ou exporte para SQL, Mermaid, PNG, JPEG ou SVG.\n[Importar SQL DDL](command:dbmodeling.importSql)"
 }

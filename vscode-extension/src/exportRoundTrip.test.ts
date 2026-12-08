@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DIAGRAM_COMMAND, DIAGRAM_EVENT, EXPORT_ENCODING, EXPORT_IMAGE_FORMAT, parseHostMessage } from '../shared/protocol.js';
-import { NATIVE_FLOW_MESSAGE, NATIVE_FLOW_TEXT, WEBVIEW_HTML_MODE } from './constants.js';
+import { NATIVE_FLOW_MESSAGE, NATIVE_FLOW_TEXT } from './constants.js';
 import { DbmlCustomEditorProvider } from './customEditor.js';
 import { ExportRequests } from './exportRequests.js';
 import { parseDiagramMessage } from './messages.js';
@@ -9,7 +9,7 @@ import { resetMock } from './test/vscode-mock.js';
 
 beforeEach(() => resetMock());
 
-const nativeEditor = () => openEditor(DbmlCustomEditorProvider, { htmlMode: WEBVIEW_HTML_MODE.NATIVE });
+const nativeEditor = () => openEditor(DbmlCustomEditorProvider);
 const requestOf = (posted: any[]) => posted.find((m) => m.type === DIAGRAM_EVENT.EXPORT_REQUEST);
 
 describe('export_request / export_data: protocolo', () => {

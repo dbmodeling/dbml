@@ -1,6 +1,5 @@
 import type * as vscode from 'vscode';
 import type { CliHost } from '../cliHost.js';
-import type { WebviewHtmlMode } from '../constants.js';
 import { nodeCliHost } from '../cliHost.node.js';
 import { DiagramEditorStore } from '../diagramStore.js';
 import { mockState, Uri } from './vscode-mock.js';
@@ -83,7 +82,7 @@ export function fakeContext(shared?: { workspaceState?: Map<string, unknown>; gl
 /** Monta provider + documento + painel falsos e já resolve o editor (equivale a abrir o `.dbml`). */
 export async function openEditor(
   Provider: typeof import('../customEditor.js').DbmlCustomEditorProvider,
-  opts: { text?: string; uri?: Uri; cli?: CliHost; reuse?: Harness; htmlMode?: WebviewHtmlMode; store?: DiagramEditorStore } = {}
+  opts: { text?: string; uri?: Uri; cli?: CliHost; reuse?: Harness; store?: DiagramEditorStore } = {}
 ): Promise<Harness> {
   // `reuse` simula recarregar a janela: o estado do workspace sobrevive, o resto é novo.
   const { context, workspaceState, globalState } = fakeContext(opts.reuse);
@@ -121,7 +120,7 @@ export async function openEditor(
   };
   const store = opts.store ?? new DiagramEditorStore();
   const logLines: string[] = [];
-  const provider = new (Provider as any)(context, opts.cli ?? nodeCliHost, undefined, opts.htmlMode, store, {
+  const provider = new (Provider as any)(context, opts.cli ?? nodeCliHost, undefined, store, {
     appendLine: (line: string) => logLines.push(line),
   });
   const diagnosticSets: Array<{ uri: Uri; list: unknown[] }> = [];

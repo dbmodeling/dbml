@@ -1,0 +1,17 @@
+# Changelog
+
+## Unreleased
+
+### Added
+- Native VS Code UI layout for the DB Modeling extension (ADR 0012):
+  - Dedicated SVG diagram webview (`dist/diagram.js`) following `--vscode-*` theme tokens across Light, Dark, and High Contrast themes.
+  - Native Activity Bar Tree Views (**Schema**, **Relationships**, **Files**) with bidirectional selection sync.
+  - Native `editor/title` toolbar actions, Command Palette commands, non-colliding keybindings, and **Go to Table…** QuickPick.
+  - Side-by-side native DBML text editor (**Open DBML Beside**), **Problems** diagnostics integration, and native Status Bar items (validity, counts, zoom QuickPick).
+  - Native QuickPick/InputBox flows for **Import SQL DDL**, **Connect to Database** (using `SecretStorage`), and **Export** (DBML, SQL, Mermaid, PNG, JPEG, SVG).
+  - Properties inspector generating minimal CST-preserving DBML patches via `dbml-wasm`.
+  - Native Getting Started walkthrough (`contributes.walkthroughs`).
+
+### Removed
+- Removed the embedded `canvas-web` workbench (`dist/canvas-web.js`, `mountWorkbench`, `DbModelingCanvasLib`, `VsCodeTransport`) and legacy webview-only handlers (`save_session`, `save_guide_state`, `check_cli`, `git_base`, `acp_command`, `open_file`, `new_file`).
+- ACP agent and Git `HEAD` visual diff are deferred to a future extension release.

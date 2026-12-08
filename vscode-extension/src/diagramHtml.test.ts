@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { WEBVIEW_HTML_MODE, ACTIVE_WEBVIEW_HTML_MODE } from './constants.js';
 import { buildDiagramHtml } from './diagramHtml.js';
 import { DbmlCustomEditorProvider } from './customEditor.js';
 import { openEditor, WEBVIEW_CSP_SOURCE } from './test/harness.js';
@@ -51,20 +50,12 @@ describe('buildDiagramHtml', () => {
   });
 });
 
-describe('seleção do HTML do webview', () => {
-  it('por padrão a extensão publicada continua no workbench antigo', async () => {
-    expect(ACTIVE_WEBVIEW_HTML_MODE).toBe(WEBVIEW_HTML_MODE.LEGACY);
+describe('HTML do webview no editor customizado', () => {
+  it('usa sempre diagram.js e a cspSource do webview, sem nenhum vestígio do canvas-web', async () => {
     resetMock();
     const h = await openEditor(DbmlCustomEditorProvider);
-    expect(h.html()).toContain('mountWorkbench');
-    expect(h.html()).toContain('canvas-web.js');
-  });
-
-  it('o modo novo usa diagram.js e a cspSource do webview', async () => {
-    resetMock();
-    const h = await openEditor(DbmlCustomEditorProvider, { htmlMode: WEBVIEW_HTML_MODE.NATIVE });
     expect(h.html()).toContain('diagram.js');
-    expect(h.html()).not.toMatch(/canvas-web|mountWorkbench/);
+    expect(h.html()).not.toMatch(/canvas-web|mountWorkbench|DbModelingCanvasLib|VsCodeTransport/);
     expect(h.html()).toContain(`font-src ${WEBVIEW_CSP_SOURCE}`);
   });
 });

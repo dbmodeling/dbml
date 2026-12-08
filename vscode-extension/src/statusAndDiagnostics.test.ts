@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DIAGRAM_COMMAND, DIAGRAM_EVENT, ZOOM_FIT } from '../shared/protocol.js';
-import { COMMAND_ID, DEFAULT_TEXT_EDITOR_ID, STATUS_BAR_TEXT, WEBVIEW_HTML_MODE, ZOOM_PICK_ITEMS } from './constants.js';
+import { COMMAND_ID, DEFAULT_TEXT_EDITOR_ID, STATUS_BAR_TEXT, ZOOM_PICK_ITEMS } from './constants.js';
 import { DbmlCustomEditorProvider } from './customEditor.js';
 import { DiagramEditorStore } from './diagramStore.js';
 import { registerStatusAndDiagnostics } from './statusAndDiagnostics.js';
@@ -16,7 +16,7 @@ const DOC_URI = 'file:///ws/schema.dbml';
 /** Abre um editor NATIVE com a coleção de diagnósticos real do mock e a status bar registrada. */
 async function setup() {
   const store = new DiagramEditorStore();
-  const h = await openEditor(DbmlCustomEditorProvider, { htmlMode: WEBVIEW_HTML_MODE.NATIVE, store });
+  const h = await openEditor(DbmlCustomEditorProvider, { store });
   const collection: any = vscode.languages.createDiagnosticCollection('dbmodeling');
   h.provider.diagnostics = collection;
   const { context } = fakeContext();

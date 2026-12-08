@@ -539,7 +539,43 @@
           "when": "dbmodeling.diagramActive"
         }
       ]
-    }
+    },
+    "walkthroughs": [
+      {
+        "id": "dbmodeling.gettingStarted",
+        "title": "%walkthrough.title%",
+        "description": "%walkthrough.description%",
+        "steps": [
+          {
+            "id": "openOrCreate",
+            "title": "%walkthrough.step.openOrCreate.title%",
+            "description": "%walkthrough.step.openOrCreate.description%",
+            "media": {
+              "image": "media/icon.png",
+              "altText": "DB Modeling"
+            }
+          },
+          {
+            "id": "editBeside",
+            "title": "%walkthrough.step.editBeside.title%",
+            "description": "%walkthrough.step.editBeside.description%",
+            "media": {
+              "image": "media/icon.png",
+              "altText": "DB Modeling"
+            }
+          },
+          {
+            "id": "importOrExport",
+            "title": "%walkthrough.step.importOrExport.title%",
+            "description": "%walkthrough.step.importOrExport.description%",
+            "media": {
+              "image": "media/icon.png",
+              "altText": "DB Modeling"
+            }
+          }
+        ]
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run build",

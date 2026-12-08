@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RECONNECT_MAX_MS, VsCodeTransport, WebSocketTransport, reconnectDelay } from '../src/transport';
+import { RECONNECT_MAX_MS, WebSocketTransport, reconnectDelay } from '../src/transport';
 import type { DocumentMetadata, TextPatch } from '../src/types';
 
 class FakeSocket {
@@ -174,89 +174,6 @@ describe('WebSocketTransport reconexão', () => {
     expect(FakeSocket.instances).toHaveLength(1);
     setHidden(false);
     expect(FakeSocket.instances).toHaveLength(2);
-  });
-});
-
-describe('VsCodeTransport versão do documento (#51)', () => {
-  const posted: Array<Record<string, unknown>> = [];
-  const patch: TextPatch = {
-    range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-    byte_start: 0,
-    byte_end: 0,
-    new_text: 'x',
-    expected_source: 'a',
-  };
-  const fromHost = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data }));
-  const lastPosted = () => posted[posted.length - 1];
-  let transport: VsCodeTransport;
-
-  beforeEach(() => {
-    posted.length = 0;
-    vi.stubGlobal('acquireVsCodeApi', () => ({
-      postMessage: (m: Record<string, unknown>) => posted.push(m),
-      getState: () => null,
-      setState: () => {},
-    }));
-    transport = new VsCodeTransport();
-  });
-  afterEach(() => {
-    transport.close();
-    vi.unstubAllGlobals();
-  });
-
-  it('envia a versão do último update como base_version e adota a do result', async () => {
-    fromHost({ type: 'update', source: 'a', version: 3 });
-    const first = transport.sendPatch(patch);
-    expect(lastPosted()).toMatchObject({ command: 'apply_patch', base_version: 3 });
-    fromHost({ type: 'result', id: lastPosted().id, version: 4 });
-    await first;
-    void transport.saveDocument('a').catch(() => {});
-    expect(lastPosted()).toMatchObject({ command: 'save_document', base_version: 4, expected_source: 'a' });
-  });
-
-  it('o update que o host reenvia ao rejeitar atualiza a versão e chega ao callback; o erro do result segue', async () => {
-    const updates: Array<{ source: string; meta?: DocumentMetadata }> = [];
-    transport.onDocumentUpdated((source, _layout, meta) => updates.push({ source, meta }));
-    fromHost({ type: 'update', source: 'a', version: 3 });
-    updates.length = 0;
-
-    const sending = transport.sendPatch(patch);
-    const id = lastPosted().id;
-    fromHost({ type: 'update', source: 'digitado no editor', version: 5 });
-    fromHost({ type: 'result', id, error: 'Document version changed (webview has 3, current is 5)' });
-
-    await expect(sending).rejects.toThrow(/version changed/);
-    expect(updates).toHaveLength(1);
-    expect(updates[0]).toMatchObject({ source: 'digitado no editor', meta: { version: 5 } });
-    void transport.sendPatch(patch).catch(() => {});
-    expect(lastPosted().base_version).toBe(5);
-  });
-
-  it('versão mais velha (update ou result atrasado) não faz a versão recuar', () => {
-    fromHost({ type: 'update', source: 'a', version: 9 });
-    fromHost({ type: 'update', source: 'a', version: 7 });
-    fromHost({ type: 'result', id: 123, version: 8 });
-    void transport.sendPatch(patch).catch(() => {});
-    expect(lastPosted().base_version).toBe(9);
-  });
-
-  it('sem versão conhecida recusa o patch', async () => {
-    await expect(transport.sendPatch(patch)).rejects.toThrow(/not synced/i);
-    expect(posted).toHaveLength(0);
-  });
-
-  it('aplica delta incremental sem reenviar o documento inteiro (#111)', () => {
-    const updates: Array<{ source: string; version?: number }> = [];
-    transport.onDocumentUpdated((source, _layout, meta) => updates.push({ source, version: meta?.version }));
-    fromHost({ type: 'update', source: 'Table users { id int }', version: 1 });
-    fromHost({
-      type: 'delta',
-      version: 2,
-      saved: false,
-      documentId: 'file:///a.dbml',
-      changes: [{ rangeOffset: 6, rangeLength: 5, text: 'accounts' }],
-    });
-    expect(updates[updates.length - 1]).toEqual({ source: 'Table accounts { id int }', version: 2 });
   });
 });
 

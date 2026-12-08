@@ -7,7 +7,6 @@ import {
   ZOOM_FIT,
   type DiagramOutline,
 } from '../shared/protocol.js';
-import { WEBVIEW_HTML_MODE } from './constants.js';
 import { DbmlCustomEditorProvider } from './customEditor.js';
 import { DiagramEditorStore, STORE_CHANGE, type StoreChange } from './diagramStore.js';
 import { parseDiagramMessage } from './messages.js';
@@ -24,7 +23,7 @@ const outline: DiagramOutline = {
 };
 
 const nativeEditor = (opts: Parameters<typeof openEditor>[1] = {}) =>
-  openEditor(DbmlCustomEditorProvider, { ...opts, htmlMode: WEBVIEW_HTML_MODE.NATIVE });
+  openEditor(DbmlCustomEditorProvider, opts);
 
 const patchFor = (version: number, from: string, to: string, ch: number) => ({
   command: DIAGRAM_COMMAND.APPLY_PATCH,
@@ -56,13 +55,6 @@ describe('host NATIVE: ready -> init', () => {
     });
     expect(parseHostMessage(init)).not.toBeNull();
     expect(h.posted.some((m) => m.type === DIAGRAM_EVENT.UPDATE)).toBe(false);
-  });
-
-  it('LEGACY continua respondendo ready com update (não init)', async () => {
-    const h = await openEditor(DbmlCustomEditorProvider, { text: 'x' });
-    await h.send({ command: DIAGRAM_COMMAND.READY });
-    expect(h.posted.some((m) => m.type === DIAGRAM_EVENT.UPDATE)).toBe(true);
-    expect(h.posted.some((m) => m.type === DIAGRAM_EVENT.INIT)).toBe(false);
   });
 });
 

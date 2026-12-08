@@ -2,7 +2,7 @@
  * Constantes compartilhadas da extensão VS Code (sem strings/números mágicos em TS ou HTML).
  */
 
-import { DIAGRAM_COMMAND, DIAGRAM_EVENT, DIAGRAM_PLACEHOLDER_CLASS, DIAGRAM_ROOT_ID, ZOOM_FIT, type ZoomValue } from '../shared/protocol.js';
+import { DIAGRAM_COMMAND, DIAGRAM_PLACEHOLDER_CLASS, DIAGRAM_ROOT_ID, ZOOM_FIT, type ZoomValue } from '../shared/protocol.js';
 import type { IntrospectRequest, TlsMode } from './introspect.js';
 
 export const CSP_NONCE_BYTES = 16;
@@ -13,10 +13,8 @@ export const HEX_PAD_CHAR = '0';
 export const WEBVIEW_HTML_LANG = 'pt-BR';
 export const WEBVIEW_TITLE = 'DB Modeling';
 export const WEBVIEW_APP_ROOT_ID = DIAGRAM_ROOT_ID;
-export const WEBVIEW_BG_COLOR = '#0a0b0c';
 export const WEBVIEW_DIST_DIR = 'dist';
 export const WEBVIEW_WASM_BUNDLE = 'dbml-wasm.bundle.js';
-export const WEBVIEW_CANVAS_BUNDLE = 'canvas-web.js';
 export const WEBVIEW_DIAGRAM_BUNDLE = 'diagram.js';
 /** Codicons locais (CSP `font-src` com `cspSource`); o esbuild copia `codicon.css` + `codicon.ttf` para `dist/`. */
 export const WEBVIEW_CODICON_STYLE = 'codicon.css';
@@ -30,17 +28,6 @@ export const WEBVIEW_DIAGRAM_BASE_CSS = [
   'font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); }',
   `.${DIAGRAM_PLACEHOLDER_CLASS} { padding: ${WEBVIEW_PLACEHOLDER_PADDING_PX}px; color: var(--vscode-descriptionForeground); }`,
 ].join(' ');
-
-/**
- * Transição (design D9): qual HTML o editor customizado usa. O ticket 12 remove o modo `LEGACY`
- * e esta constante. Interna de propósito: não existe setting público para o workbench antigo.
- */
-export const WEBVIEW_HTML_MODE = {
-  LEGACY: 'legacy',
-  NATIVE: 'native',
-} as const;
-export type WebviewHtmlMode = (typeof WEBVIEW_HTML_MODE)[keyof typeof WEBVIEW_HTML_MODE];
-export const ACTIVE_WEBVIEW_HTML_MODE: WebviewHtmlMode = WEBVIEW_HTML_MODE.LEGACY;
 
 /** Nome da `DiagnosticCollection` do DBML (Problems). */
 export const DIAGNOSTIC_COLLECTION_NAME = 'dbmodeling';
@@ -102,44 +89,17 @@ export const EDITOR_ID_SEPARATOR = '#';
 /** Comandos que mexem no documento/sidecar: executam em fila, na ordem de chegada. */
 export const SERIALIZED_COMMANDS: readonly string[] = [
   DIAGRAM_COMMAND.APPLY_PATCH,
-  'save_document',
   DIAGRAM_COMMAND.SAVE_LAYOUT,
 ];
 /** Comandos que, com `id`, recebem um `result` de confirmação. */
 export const ACKNOWLEDGED_COMMANDS: readonly string[] = [
   DIAGRAM_COMMAND.APPLY_PATCH,
-  'save_document',
   DIAGRAM_COMMAND.SAVE_LAYOUT,
-  'open_file',
-  'check_cli',
   DIAGRAM_COMMAND.EXPORT_FILE,
 ];
 
-export const DELTA_OVERHEAD_BYTES = 24;
-export const DELTA_SIZE_RATIO = 0.5;
 export const TEXT_CHANGE_DEBOUNCE_MS = 80;
 export const MAX_SESSION_SELECTION = 500;
-export const MAX_GUIDE_VERSION_LEN = 32;
-
-export const GLOBAL_STATE_KEY = {
-  ONBOARDING_DONE: 'dbmodeling.onboardingDone',
-  LAST_SEEN_VERSION: 'dbmodeling.lastSeenVersion',
-} as const;
-
-export const WEBVIEW_COMMAND = {
-  SAVE_GUIDE_STATE: 'save_guide_state',
-  GIT_BASE: 'git_base',
-  ACP_COMMAND: 'acp_command',
-} as const;
-
-export const WEBVIEW_OUTBOUND_TYPE = {
-  UPDATE: DIAGRAM_EVENT.UPDATE,
-  DELTA: 'delta',
-  RESULT: DIAGRAM_EVENT.RESULT,
-  WORKSPACE_FILES: 'workspace_files',
-  GIT_BASE_RESULT: 'git_base_result',
-  ACP_EVENT: 'acp_event',
-} as const;
 
 /** Constantes do host ACP (Agent Client Protocol) na extensão VS Code. */
 export const ACP_CLIENT_NAME = 'db-modeling-vscode';
