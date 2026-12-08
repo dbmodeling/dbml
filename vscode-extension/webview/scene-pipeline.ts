@@ -1,0 +1,41 @@
+import { readSidecarPositions } from './layout-sidecar.js';
+import { buildSceneModel, type SceneModel } from './scene-model.js';
+import type { DbmParser, LayoutMetrics, SceneSession, WorldPoint } from './scene-types.js';
+
+const qualified = (t: { name: string; schema?: string | null }): string => (t.schema ? `${t.schema}.${t.name}` : t.name);
+
+/**
+ * Texto DBML + sidecar -> `SceneModel`, só com o núcleo Wasm: análise, auto-layout de fallback,
+ * roteamento de arestas (dentro de `compute_scene`) e métricas/paleta canônicas.
+ */
+export class ScenePipeline {
+  private readonly session: SceneSession;
+  private readonly metrics: LayoutMetrics;
+  private readonly palette: string[];
+
+  constructor(parser: DbmParser) {
+    this.session = new parser.Session();
+    this.metrics = parser.layout_metrics();
+    this.palette = parser.table_colors();
+  }
+
+  compute(source: string, layout: unknown): SceneModel {
+    const analysis = this.session.analyze(source);
+    const saved = readSidecarPositions(layout);
+    const missing = analysis.schema.tables.some((t) => !(qualified(t) in saved));
+
+    let positions: Record<string, WorldPoint> | null = saved;
+    if (Object.keys(saved).length === 0) {
+      positions = null;
+    } else if (missing) {
+      // Sidecar parcial (tabela nova): o auto-layout cobre as que faltam; as salvas valem sempre.
+      positions = { ...this.session.compute_scene(source, null).positions, ...saved };
+    }
+    const scene = this.session.compute_scene(source, positions);
+    return buildSceneModel({ analysis, scene, metrics: this.metrics, palette: this.palette });
+  }
+
+  dispose(): void {
+    this.session.free();
+  }
+}

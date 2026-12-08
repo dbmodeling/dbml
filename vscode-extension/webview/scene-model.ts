@@ -1,0 +1,167 @@
+import { ENUM_KEY_PREFIX, LABEL, QUALIFIER_SEPARATOR } from './constants.js';
+import type {
+  GroupBox,
+  LayoutMetrics,
+  Rect,
+  RoutedEdge,
+  SceneAnalysis,
+  SceneGeometry,
+  SchemaTable,
+  WorldPoint,
+} from './scene-types.js';
+import { unionRects } from './viewport.js';
+
+export interface RowModel {
+  name: string;
+  type: string;
+  pk: boolean;
+  fk: boolean;
+}
+
+interface NodeBase extends Rect {
+  /** Chave única do elemento (nome qualificado da tabela/enum, nome do grupo, chave da aresta). */
+  id: string;
+  /** Texto do `aria-label`. */
+  label: string;
+}
+
+export interface TableModel extends NodeBase {
+  name: string;
+  color: string;
+  count: number;
+  rows: RowModel[];
+}
+
+export interface EnumModel extends NodeBase {
+  values: string[];
+}
+
+export interface GroupModel extends NodeBase {
+  color: string;
+}
+
+export interface EdgeModel {
+  id: string;
+  path: string;
+  /** Caixa envolvente dos pontos da rota (usada no culling). */
+  bounds: Rect;
+  label: string;
+  startLabel: string;
+  startLabelPos: WorldPoint;
+  endLabel: string;
+  endLabelPos: WorldPoint;
+}
+
+/** Cena pronta para desenhar: dados puros, sem DOM. */
+export interface SceneModel {
+  groups: GroupModel[];
+  tables: TableModel[];
+  enums: EnumModel[];
+  edges: EdgeModel[];
+  /** Limites de tudo que é desenhado (para "ajustar à tela"); `undefined` com cena vazia. */
+  bounds: Rect | undefined;
+  metrics: LayoutMetrics;
+  /** Distância do topo do cartão até o topo da primeira linha. */
+  rowTop: number;
+}
+
+export interface BuildSceneInput {
+  analysis: SceneAnalysis;
+  scene: SceneGeometry;
+  metrics: LayoutMetrics;
+  /** `table_colors()`: cor de cabeçalho usada quando a tabela não tem cor nem grupo. */
+  palette: readonly string[];
+}
+
+export const columnsLabel = (count: number): string =>
+  `${count} ${count === 1 ? LABEL.COLUMN_ONE : LABEL.COLUMN_MANY}`;
+export const valuesLabel = (count: number): string => `${count} ${count === 1 ? LABEL.VALUE_ONE : LABEL.VALUE_MANY}`;
+export const tableLabel = (name: string, columns: number): string => `${LABEL.TABLE} ${name}, ${columnsLabel(columns)}`;
+export const enumLabel = (name: string, values: number): string => `${LABEL.ENUM} ${name}, ${valuesLabel(values)}`;
+const groupLabel = (name: string): string => `${LABEL.GROUP} ${name}`;
+const edgeKey = (e: RoutedEdge): string =>
+  `${e.from_table}${QUALIFIER_SEPARATOR}${e.from_col}->${e.to_table}${QUALIFIER_SEPARATOR}${e.to_col}`;
+const edgeLabel = (e: RoutedEdge): string =>
+  `${LABEL.RELATION} ${e.from_table}${QUALIFIER_SEPARATOR}${e.from_col} ${LABEL.TO} ${e.to_table}${QUALIFIER_SEPARATOR}${e.to_col}, ${e.cardinality}`;
+
+const qualifiedName = (t: SchemaTable): string => (t.schema ? `${t.schema}${QUALIFIER_SEPARATOR}${t.name}` : t.name);
+
+function pointsBounds(points: readonly WorldPoint[]): Rect {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+/** Junta o esquema (colunas) e a cena geométrica (posições, rotas) num modelo só de dados. */
+export function buildSceneModel({ analysis, scene, metrics, palette }: BuildSceneInput): SceneModel {
+  const schemaByName = new Map(analysis.schema.tables.map((t) => [qualifiedName(t), t]));
+  const groupColor = new Map<string, string>(scene.groups.map((g: GroupBox) => [g.name, g.color]));
+
+  const tables: TableModel[] = scene.tables.map((visual, index) => {
+    const columns = schemaByName.get(visual.name)?.columns ?? [];
+    const fkColumns = new Set(visual.fk_columns);
+    const rows = columns.map((c) => ({ name: c.name, type: c.ty, pk: c.pk, fk: Boolean(c.fk) || fkColumns.has(c.name) }));
+    const color =
+      visual.tint ?? (visual.group ? groupColor.get(visual.group) : undefined) ?? palette[index % Math.max(1, palette.length)] ?? '';
+    return {
+      id: visual.name,
+      name: visual.name,
+      x: visual.x,
+      y: visual.y,
+      w: visual.w,
+      h: visual.h,
+      color,
+      count: rows.length,
+      rows,
+      label: tableLabel(visual.name, rows.length),
+    };
+  });
+
+  const enums: EnumModel[] = (scene.enums ?? []).map((e) => ({
+    id: e.name,
+    x: e.x,
+    y: e.y,
+    w: e.w,
+    h: e.h,
+    values: e.values,
+    label: enumLabel(e.name, e.values.length),
+  }));
+
+  const groups: GroupModel[] = scene.groups.map((g) => ({
+    id: g.name,
+    x: g.x,
+    y: g.y,
+    w: g.w,
+    h: g.h,
+    color: g.color,
+    label: groupLabel(g.name),
+  }));
+
+  const edges: EdgeModel[] = scene.edges
+    .filter((e) => e.points.length > 0)
+    .map((e) => ({
+      id: edgeKey(e),
+      path: e.svg_path,
+      bounds: pointsBounds(e.points),
+      label: edgeLabel(e),
+      startLabel: e.start_label,
+      startLabelPos: e.start_label_pos,
+      endLabel: e.end_label,
+      endLabelPos: e.end_label_pos,
+    }));
+
+  return {
+    groups,
+    tables,
+    enums,
+    edges,
+    bounds: unionRects([...groups, ...tables, ...enums]),
+    metrics,
+    rowTop: metrics.header_h + metrics.row_top_offset,
+  };
+}
+
+/** Chave de posição de um enum no sidecar e em `SceneGeometry.positions`. */
+export const enumPositionKey = (name: string): string => `${ENUM_KEY_PREFIX}${name}`;

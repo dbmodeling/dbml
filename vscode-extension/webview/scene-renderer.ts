@@ -1,0 +1,318 @@
+import {
+  ATTR,
+  CLS,
+  CSS_DISPLAY_NONE,
+  CSS_DISPLAY_SHOWN,
+  DATA,
+  DRAW,
+  GRID_PATTERN_ID,
+  GRID_PATTERN_REF,
+  LABEL,
+  MARK,
+  NODE_KIND,
+  PATTERN_UNITS_USER_SPACE,
+  ROLE,
+  SIZE_FULL,
+  SVG_NS,
+  SVG_TAG,
+  TABINDEX_FOCUSABLE,
+  TEXT_ANCHOR_END,
+  VIEW,
+  type NodeKind,
+} from './constants.js';
+import type { EdgeModel, EnumModel, GroupModel, SceneModel, TableModel } from './scene-model.js';
+import type { Rect, Size } from './scene-types.js';
+import { DIAGRAM_STYLESHEET } from './styles.js';
+import { rectsIntersect, type Viewport } from './viewport.js';
+
+type Attrs = Record<string, string | number>;
+
+/** Elemento desenhado + sua caixa em coordenadas de mundo (para o culling). */
+interface Item {
+  el: SVGElement;
+  rect: Rect;
+  hidden: boolean;
+}
+
+export interface VisibilityCount {
+  total: number;
+  visible: number;
+}
+
+export interface RenderStats {
+  tables: VisibilityCount;
+  enums: VisibilityCount;
+  edges: VisibilityCount;
+  groups: VisibilityCount;
+}
+
+const translate = (x: number, y: number): string => `translate(${x}, ${y})`;
+
+/**
+ * Desenha a cena em SVG. Só desenha: não conhece o host, o protocolo nem seleção.
+ * Cores vêm de classes CSS que usam `--dbm-*` (`styles.ts`); só cores de dados (cabeçalho, grupo)
+ * entram como atributos. Métricas vêm do modelo (`layout_metrics()` do núcleo).
+ */
+export class SceneRenderer {
+  readonly svg: SVGSVGElement;
+  private readonly world: SVGGElement;
+  private readonly groupLayer: SVGGElement;
+  private readonly edgeLayer: SVGGElement;
+  private readonly nodeLayer: SVGGElement;
+  private readonly gridPattern: SVGElement;
+  private readonly gridDot: SVGElement;
+
+  private groups: Item[] = [];
+  private edges: Item[] = [];
+  private tables: Item[] = [];
+  private enums: Item[] = [];
+  private index = new Map<string, SVGElement>();
+  private lastView: { viewport: Viewport; size: Size } | undefined;
+
+  constructor(private readonly doc: Document) {
+    this.svg = this.make(SVG_TAG.SVG, {
+      [ATTR.CLASS]: CLS.SVG,
+      [ATTR.ROLE]: ROLE.GROUP,
+      [ATTR.ARIA_LABEL]: LABEL.DIAGRAM,
+    }) as SVGSVGElement;
+
+    const style = this.make(SVG_TAG.STYLE);
+    style.textContent = DIAGRAM_STYLESHEET;
+
+    this.gridDot = this.make(SVG_TAG.CIRCLE, { [ATTR.CLASS]: CLS.GRID_DOT, [ATTR.R]: DRAW.GRID_DOT_R });
+    this.gridPattern = this.make(SVG_TAG.PATTERN, {
+      [ATTR.ID]: GRID_PATTERN_ID,
+      [ATTR.PATTERN_UNITS]: PATTERN_UNITS_USER_SPACE,
+      [ATTR.WIDTH]: DRAW.GRID_SIZE,
+      [ATTR.HEIGHT]: DRAW.GRID_SIZE,
+    });
+    this.gridPattern.appendChild(this.gridDot);
+    const defs = this.make(SVG_TAG.DEFS);
+    defs.appendChild(this.gridPattern);
+
+    const gridFill = this.make(SVG_TAG.RECT, {
+      [ATTR.CLASS]: CLS.GRID,
+      [ATTR.WIDTH]: SIZE_FULL,
+      [ATTR.HEIGHT]: SIZE_FULL,
+      [ATTR.FILL]: GRID_PATTERN_REF,
+    });
+
+    this.groupLayer = this.make(SVG_TAG.G) as SVGGElement;
+    this.edgeLayer = this.make(SVG_TAG.G) as SVGGElement;
+    this.nodeLayer = this.make(SVG_TAG.G) as SVGGElement;
+    this.world = this.make(SVG_TAG.G, { [ATTR.CLASS]: CLS.WORLD }) as SVGGElement;
+    this.world.append(this.groupLayer, this.edgeLayer, this.nodeLayer);
+
+    this.svg.append(style, defs, gridFill, this.world);
+  }
+
+  /** Contagem de elementos (total e visíveis após o último culling). */
+  get stats(): RenderStats {
+    const count = (items: Item[]): VisibilityCount => ({
+      total: items.length,
+      visible: items.reduce((n, i) => n + (i.hidden ? 0 : 1), 0),
+    });
+    return { tables: count(this.tables), enums: count(this.enums), edges: count(this.edges), groups: count(this.groups) };
+  }
+
+  /** Localiza o elemento de um cartão/grupo/relação (para foco, seleção e revelar). */
+  elementFor(kind: NodeKind, id: string): SVGElement | undefined {
+    return this.index.get(this.key(kind, id));
+  }
+
+  /** Redesenha a cena inteira. Mantém o foco no mesmo cartão e reaplica o último viewport. */
+  render(model: SceneModel): void {
+    const focused = this.focusedNode();
+
+    this.groups = [];
+    this.edges = [];
+    this.tables = [];
+    this.enums = [];
+    this.index.clear();
+
+    const groupEls = model.groups.map((g) => this.drawGroup(g));
+    const edgeEls = model.edges.map((e) => this.drawEdge(e));
+    const nodeEls = [...model.tables.map((t) => this.drawTable(t, model)), ...model.enums.map((e) => this.drawEnum(e, model))];
+    this.groupLayer.replaceChildren(...groupEls);
+    this.edgeLayer.replaceChildren(...edgeEls);
+    this.nodeLayer.replaceChildren(...nodeEls);
+
+    if (this.lastView) this.applyViewport(this.lastView.viewport, this.lastView.size);
+    if (focused) this.elementFor(focused.kind, focused.id)?.focus();
+  }
+
+  /** Aplica pan/zoom ao grupo raiz e faz o culling por viewport. */
+  applyViewport(viewport: Viewport, size: Size): void {
+    this.lastView = { viewport, size };
+    this.world.style.transform = viewport.cssTransform();
+
+    const tile = DRAW.GRID_SIZE * viewport.zoom;
+    this.gridPattern.setAttribute(ATTR.X, String(viewport.panX));
+    this.gridPattern.setAttribute(ATTR.Y, String(viewport.panY));
+    this.gridPattern.setAttribute(ATTR.WIDTH, String(tile));
+    this.gridPattern.setAttribute(ATTR.HEIGHT, String(tile));
+    this.gridDot.setAttribute(ATTR.CX, String(tile / 2));
+    this.gridDot.setAttribute(ATTR.CY, String(tile / 2));
+
+    const visible = viewport.visibleRect(size, VIEW.CULL_MARGIN_PX);
+    for (const items of [this.groups, this.edges, this.tables, this.enums]) this.cull(items, visible);
+  }
+
+  private cull(items: Item[], visible: Rect): void {
+    for (const item of items) {
+      const hide = !rectsIntersect(item.rect, visible);
+      if (hide === item.hidden) continue;
+      item.hidden = hide;
+      item.el.style.display = hide ? CSS_DISPLAY_NONE : CSS_DISPLAY_SHOWN;
+    }
+  }
+
+  private track(items: Item[], el: SVGElement, rect: Rect, kind: NodeKind, id: string): SVGElement {
+    items.push({ el, rect, hidden: false });
+    this.index.set(this.key(kind, id), el);
+    return el;
+  }
+
+  private key(kind: NodeKind, id: string): string {
+    return `${kind}\u0000${id}`;
+  }
+
+  private focusedNode(): { kind: NodeKind; id: string } | undefined {
+    const active = this.doc.activeElement;
+    if (!active || !this.svg.contains(active)) return undefined;
+    const kind = active.getAttribute(DATA.KIND) as NodeKind | null;
+    const id = active.getAttribute(DATA.NAME);
+    return kind && id !== null ? { kind, id } : undefined;
+  }
+
+  // --- desenho ---------------------------------------------------------------------------------
+
+  private drawGroup(g: GroupModel): SVGElement {
+    const box = this.make(SVG_TAG.RECT, {
+      [ATTR.CLASS]: CLS.GROUP_BOX,
+      [ATTR.WIDTH]: g.w,
+      [ATTR.HEIGHT]: g.h,
+      [ATTR.RX]: DRAW.GROUP_RADIUS,
+      [ATTR.FILL]: g.color,
+      [ATTR.FILL_OPACITY]: DRAW.GROUP_FILL_OPACITY,
+      [ATTR.STROKE]: g.color,
+    });
+    const label = this.text(CLS.GROUP_LABEL, g.id, DRAW.GROUP_LABEL_X, DRAW.GROUP_LABEL_Y);
+    const el = this.make(SVG_TAG.G, {
+      [ATTR.CLASS]: CLS.GROUP,
+      [ATTR.TRANSFORM]: translate(g.x, g.y),
+      [ATTR.ROLE]: ROLE.GROUP,
+      [ATTR.ARIA_LABEL]: g.label,
+      [DATA.KIND]: NODE_KIND.GROUP,
+      [DATA.NAME]: g.id,
+    });
+    el.append(box, label);
+    return this.track(this.groups, el, g, NODE_KIND.GROUP, g.id);
+  }
+
+  private drawEdge(e: EdgeModel): SVGElement {
+    const path = this.make(SVG_TAG.PATH, { [ATTR.D]: e.path });
+    const el = this.make(SVG_TAG.G, {
+      [ATTR.CLASS]: CLS.EDGE,
+      [ATTR.ROLE]: ROLE.IMG,
+      [ATTR.ARIA_LABEL]: e.label,
+      [DATA.KIND]: NODE_KIND.EDGE,
+      [DATA.NAME]: e.id,
+    });
+    el.append(
+      path,
+      this.text(CLS.EDGE_LABEL, e.startLabel, e.startLabelPos.x, e.startLabelPos.y),
+      this.text(CLS.EDGE_LABEL, e.endLabel, e.endLabelPos.x, e.endLabelPos.y)
+    );
+    return this.track(this.edges, el, e.bounds, NODE_KIND.EDGE, e.id);
+  }
+
+  private drawTable(t: TableModel, model: SceneModel): SVGElement {
+    const { metrics } = model;
+    const el = this.card(CLS.CARD, NODE_KIND.TABLE, t, t.label);
+    el.append(
+      ...this.cardChrome(t, t.name, String(t.count), t.color, metrics.header_h),
+      ...t.rows.map((r, i) => this.drawRow(i, model, r.name, r.type, r.pk ? MARK.PK : r.fk ? MARK.FK : '', t.w))
+    );
+    return this.track(this.tables, el, t, NODE_KIND.TABLE, t.id);
+  }
+
+  private drawEnum(e: EnumModel, model: SceneModel): SVGElement {
+    const el = this.card(`${CLS.CARD} ${CLS.ENUM}`, NODE_KIND.ENUM, e, e.label);
+    el.append(
+      ...this.cardChrome(e, e.id, String(e.values.length), undefined, model.metrics.header_h),
+      ...e.values.map((value, i) => this.drawRow(i, model, value, '', '', e.w))
+    );
+    return this.track(this.enums, el, e, NODE_KIND.ENUM, e.id);
+  }
+
+  /** `<g>` focável do cartão, já posicionado no mundo. */
+  private card(cls: string, kind: NodeKind, node: Rect & { id: string }, label: string): SVGElement {
+    return this.make(SVG_TAG.G, {
+      [ATTR.CLASS]: cls,
+      [ATTR.TRANSFORM]: translate(node.x, node.y),
+      [ATTR.ROLE]: ROLE.GROUP,
+      [ATTR.TABINDEX]: TABINDEX_FOCUSABLE,
+      [ATTR.ARIA_LABEL]: label,
+      [DATA.KIND]: kind,
+      [DATA.NAME]: node.id,
+    });
+  }
+
+  /** Corpo, faixa de cor, título, contagem e separador do cabeçalho. */
+  private cardChrome(node: Rect, title: string, count: string, color: string | undefined, headerH: number): SVGElement[] {
+    const body = this.make(SVG_TAG.RECT, {
+      [ATTR.CLASS]: CLS.CARD_BODY,
+      [ATTR.WIDTH]: node.w,
+      [ATTR.HEIGHT]: node.h,
+      [ATTR.RX]: DRAW.CARD_RADIUS,
+    });
+    const out = [body];
+    if (color) {
+      out.push(
+        this.make(SVG_TAG.RECT, {
+          [ATTR.CLASS]: CLS.CARD_STRIPE,
+          [ATTR.WIDTH]: node.w,
+          [ATTR.HEIGHT]: DRAW.STRIPE_H,
+          [ATTR.RX]: DRAW.CARD_RADIUS,
+          [ATTR.FILL]: color,
+        })
+      );
+    }
+    out.push(
+      this.text(CLS.CARD_TITLE, title, DRAW.CARD_PAD_X, headerH / 2),
+      this.text(CLS.CARD_COUNT, count, node.w - DRAW.CARD_PAD_X, headerH / 2, TEXT_ANCHOR_END),
+      this.make(SVG_TAG.PATH, { [ATTR.CLASS]: CLS.CARD_SEPARATOR, [ATTR.D]: `M 0 ${headerH} H ${node.w}` })
+    );
+    return out;
+  }
+
+  private drawRow(index: number, model: SceneModel, name: string, type: string, mark: string, width: number): SVGElement {
+    const { row_h } = model.metrics;
+    const row = this.make(SVG_TAG.G, {
+      [ATTR.CLASS]: CLS.ROW,
+      [ATTR.TRANSFORM]: translate(0, model.rowTop + index * row_h),
+    });
+    const mid = row_h / 2;
+    row.append(
+      this.text(CLS.ROW_MARK, mark, DRAW.CARD_PAD_X, mid),
+      this.text(CLS.ROW_NAME, name, DRAW.CARD_PAD_X + DRAW.MARK_W, mid),
+      this.text(CLS.ROW_TYPE, type, width - DRAW.CARD_PAD_X, mid, TEXT_ANCHOR_END)
+    );
+    return row;
+  }
+
+  private text(cls: string, content: string, x: number, y: number, anchor?: string): SVGElement {
+    const attrs: Attrs = { [ATTR.CLASS]: cls, [ATTR.X]: x, [ATTR.Y]: y };
+    if (anchor) attrs[ATTR.TEXT_ANCHOR] = anchor;
+    const el = this.make(SVG_TAG.TEXT, attrs);
+    el.textContent = content;
+    return el;
+  }
+
+  private make(tag: string, attrs: Attrs = {}): SVGElement {
+    const el = this.doc.createElementNS(SVG_NS, tag) as SVGElement;
+    for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
+    return el;
+  }
+}

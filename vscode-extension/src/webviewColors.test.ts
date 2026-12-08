@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 const WEBVIEW_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'webview');
 const SOURCE_EXT = /\.(ts|css)$/;
 const TEST_FILE = /\.test\.ts$/;
+/** Pasta de dublês de teste (`webview/test/`): dados falsos, fora do bundle. */
+const TEST_HELPERS_DIR = 'test';
 /**
  * Módulos autorizados a ter cor literal. Vazio de propósito: a paleta das tabelas vem do wasm
  * (`table_colors`) em runtime e as demais cores vêm de `--vscode-*`.
@@ -23,7 +25,7 @@ export function findLiteralColors(source: string): string[] {
 function listSources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) return listSources(full);
+    if (entry.isDirectory()) return entry.name === TEST_HELPERS_DIR ? [] : listSources(full);
     return SOURCE_EXT.test(entry.name) && !TEST_FILE.test(entry.name) ? [full] : [];
   });
 }
