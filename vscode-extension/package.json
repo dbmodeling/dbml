@@ -17,7 +17,7 @@
   },
   "homepage": "https://github.com/dbmodeling/dbml#readme",
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.106.0"
   },
   "categories": [
     "Programming Languages",
@@ -103,7 +103,7 @@
           "icon": "media/mark.svg"
         }
       ],
-      "panel": [
+      "secondarySidebar": [
         {
           "id": "dbmodeling-properties",
           "title": "%view.properties.name%",

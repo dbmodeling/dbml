@@ -167,6 +167,8 @@ export const BUILTIN_COMMAND = {
   /** Abre o editor de atalhos do VS Code já filtrado. */
   OPEN_KEYBINDINGS: 'workbench.action.openGlobalKeybindings',
   focusView: (viewId: string) => `${viewId}.focus`,
+  /** Devolve o foco ao editor ativo (usado depois de abrir uma view só para mostrá-la). */
+  FOCUS_ACTIVE_EDITOR_GROUP: 'workbench.action.focusActiveEditorGroup',
 } as const;
 
 /** Filtro aplicado ao abrir os atalhos de teclado da extensão. */

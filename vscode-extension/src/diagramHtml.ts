@@ -12,6 +12,8 @@ export interface DiagramHtmlInput {
   diagramScriptUri: string;
   /** CSS dos codicons empacotado localmente; omitido enquanto o pacote não está no `dist/`. */
   codiconStyleUri?: string;
+  /** Idioma do VS Code (`vscode.env.language`) para `<html lang>`; o webview escolhe os textos por ele. */
+  lang?: string;
 }
 
 export function buildDiagramHtml({
@@ -20,6 +22,7 @@ export function buildDiagramHtml({
   wasmScriptUri,
   diagramScriptUri,
   codiconStyleUri,
+  lang = WEBVIEW_HTML_LANG,
 }: DiagramHtmlInput): string {
   const csp = [
     "default-src 'none'",
@@ -31,7 +34,7 @@ export function buildDiagramHtml({
   ].join('; ');
 
   return `<!DOCTYPE html>
-<html lang="${WEBVIEW_HTML_LANG}">
+<html lang="${escapeAttr(lang)}">
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="${csp}">
@@ -45,4 +48,11 @@ ${codiconStyleUri ? `  <link rel="stylesheet" href="${codiconStyleUri}">\n` : ''
   <script nonce="${nonce}" src="${diagramScriptUri}"></script>
 </body>
 </html>`;
+}
+
+/** O idioma vem do host, mas vai para um atributo HTML: só letras, dígitos e hífen passam. */
+const LANG_FORBIDDEN_CHARS = /[^A-Za-z0-9-]/g;
+
+function escapeAttr(value: string): string {
+  return value.replace(LANG_FORBIDDEN_CHARS, '');
 }

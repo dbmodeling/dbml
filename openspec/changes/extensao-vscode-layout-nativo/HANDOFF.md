@@ -42,7 +42,7 @@ Verificação no HEAD atual:
 1. Instalar `@vscode/codicons` (`cd vscode-extension && npm i -D -E @vscode/codicons`) e virar `WEBVIEW_CODICONS_BUNDLED = true` em `vscode-extension/shared/protocol.ts`.
 2. Teste manual no VS Code real seguindo `issues/checklist-manual.md` (4 temas, teclado, 300 tabelas no paint real do SVG, Windows/macOS).
 3. Aprovar o ajuste da regra de sincronia no `CLAUDE.md` / `AGENTS.md` (ADR 0012).
-4. **Decisão registrada (ticket 13):** `engines.vscode` foi mantido em `^1.85.0`; a view `dbmodeling.propertiesView` foi contribuída no container de painel (`viewsContainers.panel`) como fallback compatível, podendo ser arrastada pelo usuário para a Secondary Sidebar sem exigir subida do mínimo.
+4. **Decisão do ticket 13 superada (2026-12-08, ticket A de `.scratch/vscode-figma-gaps/`):** a view `dbmodeling.propertiesView` agora fica em `viewsContainers.secondarySidebar` e `engines.vscode` subiu para `^1.106.0`. Ver a seção "Properties funcional e na Secondary Sidebar".
 
 ## Decisões tomadas durante a implementação
 - **Discriminante das mensagens:** o webview manda `command` e o host manda `type`. A spec fala só em `type`, mas trocar quebraria o LEGACY. Reavaliar no ticket 12, quando o LEGACY sair.
@@ -90,3 +90,32 @@ Verificação no HEAD atual:
 - Um code review só no fim, não por ticket.
 - Testes em Windows e macOS são manuais, feitos pelo usuário depois.
 - O usuário pediu Sonnet para implementar os tickets. Opus só em `medium`, e só para o review.
+
+## Properties funcional e na Secondary Sidebar (ticket A, 2026-12-08)
+
+### Causa raiz do "clicar na tabela não mostra propriedades"
+`WebviewPanel.active` não significa "é o editor ativo", significa "tem o foco". No código do VS Code, `updateWebviewViewStates` calcula `active` a partir da *webview ativa* (a que tem o foco); ao focar a view Properties (outra webview) ou qualquer árvore, o diagrama recebe `active: false`. O `customEditor.ts` tratava isso com `store.setActive(undefined)`, então o Properties perdia o documento e voltava ao "Selecione uma tabela...". O mesmo erro fazia o Schema/Relationships voltarem ao estado "nenhum diagrama aberto" ao clicar neles.
+
+Correção:
+- `customEditor.ts` só marca o diagrama como ativo (`active === true`); não limpa mais ao perder o foco.
+- Novo `src/activeDiagram.ts` (`registerActiveDiagramTracking`, chamado em `activation.ts`): limpa o ativo só quando a aba ativa do grupo ativo (`window.tabGroups`) passa a ser outra coisa que não o `dbmodeling.editor`. Sem aba ativa, não limpa. O fechamento do diagrama continua limpando em `DiagramEditorStore.unregister`.
+- Efeito colateral aceito: com o foco fora do diagrama, a status bar continua mostrando as contagens do último diagrama ativo (é o comportamento normal de uma status bar de editor).
+
+### Revelar a view ao selecionar
+`PropertiesViewProvider` assina o store no construtor (não no `resolveWebviewView`, porque com o container fechado a view nem existe). Seleção não vazia do editor ativo:
+- view já criada: `view.show(true)` (`preserveFocus`);
+- view não criada: o único jeito de abri-la é o comando `dbmodeling.propertiesView.focus`, que rouba o foco, então logo depois roda `workbench.action.focusActiveEditorGroup` para devolvê-lo ao diagrama.
+Limitação: se o usuário fechar a Secondary Sidebar, a próxima seleção a reabre. É o que o ticket pede ("revelar se estiver oculta").
+
+### Secondary Sidebar
+- O contribution point `viewsContainers.secondarySidebar` entrou no **VS Code 1.106** (release notes de outubro de 2025, seção "View containers in Secondary Side Bar"). Confirmado também no schema do VS Code 1.149 instalado (`activitybar`, `panel`, `secondarySidebar`).
+- `engines.vscode` foi de `^1.85.0` para `^1.106.0`. Não há fallback: o container `panel` saiu do manifesto. Quem estiver em VS Code < 1.106 não consegue instalar a extensão (o Marketplace filtra por `engines`); a alternativa seria manter o `panel` e deixar o usuário arrastar a view, o que a spec rejeitou.
+- `@types/vscode` ficou em `1.85.0`: `npm install` é bloqueado por hook para agentes e o pacote 1.106+ não está em `node_modules`. Nada do que a extensão usa exige tipos mais novos (`tabGroups` existe desde 1.67). O `vsce package` só exige `@types/vscode <= engines`, que continua valendo. O tarball `@types/vscode-1.145.0.tgz` já está no cache do npm do mantenedor: `cd vscode-extension && npm i -D -E @types/vscode@1.106.0` e depois alinhar o pin.
+- Teste de manifesto novo: a view fica num container `secondarySidebar`, o `panel` não existe e `engines >= 1.106`.
+
+### Conteúdo do formulário (tela 1 e 3 do Figma)
+- `webview/inspector.ts`: cabeçalho da tabela (ícone `codicon-table`, nome editável e o tipo "table"), campo Group com a descrição "TableGroup this table belongs to.", Header color com uma amostra por cor de `TABLE_COLORS` (`table_colors()` do Wasm), Note, lista COLUMNS com contagem, ícone de chave só nas PK, linha inteira selecionável (botão, com `aria-pressed`) e botão primário "Add column". O campo "Nome" separado virou o nome do cabeçalho (mesmo `data-field="table-name"`). Seção de índices, "Nova relação (FK)" e excluir tabela ficam como estavam.
+- Estado vazio (tela 3): texto, botão primário "New table" e link "Import SQL DDL" (já existia; só mudou o texto por idioma).
+- **i18n do webview:** `webview/inspector-i18n.ts` tem `INSPECTOR_TEXT_EN`; `INSPECTOR_TEXT` (pt-BR) continua sendo a referência das chaves (tipo `InspectorText`). O host passa `vscode.env.language` em `<html lang>` (`buildDiagramHtml({ lang })`, saneado) e `properties.ts` escolhe com `inspectorTextFor(document.documentElement.lang)`: `pt*` usa pt-BR, o resto inglês. O manifesto continua em `package.nls*.json` (o nome da view já estava lá).
+- Pendente de i18n: rótulos de `REF_KINDS`, `REF_ACTIONS`, `INDEX_TYPES` (`(Padrão)`) e `COLUMN_FLAGS` (aria-labels) ainda são pt-BR fixos; são opções de selects e cabem num próximo passo.
+- Enum e Ref ainda usam o cabeçalho antigo (seção com título); só a tabela ganhou o cabeçalho do Figma.

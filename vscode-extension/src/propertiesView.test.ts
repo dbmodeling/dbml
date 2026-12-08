@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode';
 import { DIAGRAM_COMMAND, DIAGRAM_EVENT, ELEMENT_KIND, type HostToProperties } from '../shared/protocol.js';
-import { NATIVE_FLOW_COMMAND, TREE_COMMAND, VIEW_ID, WEBVIEW_PROPERTIES_BUNDLE } from './constants.js';
+import { BUILTIN_COMMAND, NATIVE_FLOW_COMMAND, TREE_COMMAND, VIEW_ID, WEBVIEW_PROPERTIES_BUNDLE } from './constants.js';
 import { DiagramEditorStore } from './diagramStore.js';
 import { registerPropertiesView } from './propertiesView.js';
 import { fakeContext } from './test/harness.js';
@@ -27,7 +27,9 @@ function createFakeWebviewView() {
   const posted: HostToProperties[] = [];
   let receive: (m: unknown) => void = () => {};
   let disposeCb: () => void = () => {};
+  const shown: boolean[] = [];
   const view = {
+    show: (preserveFocus?: boolean) => void shown.push(Boolean(preserveFocus)),
     webview: {
       options: {},
       html: '',
@@ -49,6 +51,7 @@ function createFakeWebviewView() {
   };
   return {
     view: view as unknown as vscode.WebviewView,
+    shown,
     posted,
     send: async (msg: unknown) => {
       receive(msg);
@@ -73,6 +76,14 @@ describe('PropertiesViewProvider (ticket 13)', () => {
     provider.resolveWebviewView(wv.view);
     expect(wv.view.webview.html).toContain(WEBVIEW_PROPERTIES_BUNDLE);
     expect(wv.view.webview.html).not.toContain('canvas-web');
+  });
+
+  it('o idioma do VS Code vai no <html lang> para o webview escolher os textos', () => {
+    const { context } = fakeContext();
+    const provider = registerPropertiesView(context, new DiagramEditorStore());
+    const wv = createFakeWebviewView();
+    provider.resolveWebviewView(wv.view);
+    expect(wv.view.webview.html).toContain('<html lang="en">');
   });
 
   it('seleção no diagrama atualiza a view e edição na view aplica apply_patch no documento ativo', async () => {
@@ -182,5 +193,66 @@ describe('PropertiesViewProvider (ticket 13)', () => {
     await wv.send({ command: DIAGRAM_COMMAND.IMPORT_SQL });
     expect(mockState.executed).toContainEqual({ command: TREE_COMMAND.NEW_TABLE, args: [] });
     expect(mockState.executed).toContainEqual({ command: NATIVE_FLOW_COMMAND.IMPORT_SQL, args: [] });
+  });
+
+  describe('revelar a view ao selecionar (sem roubar o foco)', () => {
+    const select = (store: DiagramEditorStore, kind = ELEMENT_KIND.TABLE) => {
+      registerDoc('file:///ws/a.dbml', 'Table users { id int }', 1);
+      const editorId = store.register('file:///ws/a.dbml');
+      store.setActive(editorId);
+      store.setSelection(editorId, { kind, name: 'users' });
+    };
+
+    it('com a view já criada, mostra com preserveFocus', () => {
+      const { context } = fakeContext();
+      const store = new DiagramEditorStore();
+      const provider = registerPropertiesView(context, store);
+      const wv = createFakeWebviewView();
+      provider.resolveWebviewView(wv.view);
+
+      select(store);
+      expect(wv.shown).toEqual([true]);
+      expect(mockState.executed).toHaveLength(0);
+    });
+
+    it('seleção vazia não revela a view', async () => {
+      const { context } = fakeContext();
+      const store = new DiagramEditorStore();
+      const provider = registerPropertiesView(context, store);
+      const wv = createFakeWebviewView();
+      provider.resolveWebviewView(wv.view);
+
+      select(store);
+      wv.shown.length = 0;
+      store.setSelection(store.active!.editorId, null);
+      expect(wv.shown).toEqual([]);
+    });
+
+    it('com a view ainda não criada (container fechado), abre pelo comando focus e devolve o foco ao editor', async () => {
+      const { context } = fakeContext();
+      const store = new DiagramEditorStore();
+      registerPropertiesView(context, store);
+
+      select(store);
+      await new Promise((r) => setImmediate(r));
+      expect(mockState.executed.map((c) => c.command)).toEqual([
+        BUILTIN_COMMAND.focusView(VIEW_ID.PROPERTIES),
+        BUILTIN_COMMAND.FOCUS_ACTIVE_EDITOR_GROUP,
+      ]);
+    });
+
+    it('mudar a seleção de outro editor que não é o ativo não revela', () => {
+      const { context } = fakeContext();
+      const store = new DiagramEditorStore();
+      const provider = registerPropertiesView(context, store);
+      const wv = createFakeWebviewView();
+      provider.resolveWebviewView(wv.view);
+
+      const active = store.register('file:///ws/a.dbml');
+      const other = store.register('file:///ws/b.dbml');
+      store.setActive(active);
+      store.setSelection(other, { kind: ELEMENT_KIND.TABLE, name: 'x' });
+      expect(wv.shown).toEqual([]);
+    });
   });
 });

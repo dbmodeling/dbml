@@ -12,6 +12,9 @@ export const INSPECTOR_METRICS = {
   BORDER_W: 1,
   RADIUS: 2,
   SWATCH_SIZE: 18,
+  ICON_SIZE: 16,
+  COUNT_RADIUS: 8,
+  COUNT_PAD_X: 6,
   PAD: 12,
   GAP: 10,
   GAP_SM: 6,
@@ -61,6 +64,19 @@ export const INSPECTOR_CLS = {
   SUBFORM: 'dbm-inspector-subform',
   INLINE_ROW: 'dbm-inspector-inline-row',
   SUMMARY: 'dbm-inspector-summary',
+  ENTITY_HEADER: 'dbm-inspector-entity-header',
+  ENTITY_ICON: 'dbm-inspector-entity-icon',
+  ENTITY_NAME: 'dbm-inspector-entity-name',
+  ENTITY_KIND: 'dbm-inspector-entity-kind',
+  COUNT: 'dbm-inspector-count',
+  COLUMN_ROW: 'dbm-inspector-column-row',
+  COLUMN_SELECT: 'dbm-inspector-column-select',
+  COLUMN_NAME: 'dbm-inspector-column-name',
+  COLUMN_TYPE: 'dbm-inspector-column-type',
+  COLUMN_PK: 'dbm-inspector-column-pk',
+  CODICON: 'codicon',
+  ICON_TABLE: 'codicon-table',
+  ICON_KEY: 'codicon-key',
 } as const;
 
 export const INSPECTOR_ATTR = {
@@ -169,20 +185,18 @@ export const INSPECTOR_TEXT = {
   EMPTY_HELP: 'Selecione uma tabela, enum ou relação no diagrama para editar suas propriedades.',
   EMPTY_NEW_TABLE: 'Nova tabela',
   EMPTY_IMPORT_SQL: 'Importar SQL DDL',
-  TABLE_SECTION: 'Tabela',
   TABLE_NAME_LABEL: 'Nome',
-  TABLE_NAME_DESC: 'Identificador da tabela no DBML.',
   TABLE_GROUP_LABEL: 'Grupo',
+  TABLE_KIND: 'tabela',
   TABLE_GROUP_DESC: 'TableGroup ao qual a tabela pertence.',
   TABLE_GROUP_NONE: '(Sem grupo)',
   TABLE_COLOR_LABEL: 'Cor do cabeçalho',
-  TABLE_COLOR_DESC: 'Faixa colorida no topo do cartão.',
   TABLE_COLOR_DEFAULT: 'Padrão',
   TABLE_NOTE_LABEL: 'Nota',
-  TABLE_NOTE_DESC: 'Documentação da tabela.',
   TABLE_NOTE_PLACEHOLDER: 'Descrição da tabela…',
   COLUMNS_SECTION: 'Colunas',
-  ADD_COLUMN: '+ Coluna',
+  ADD_COLUMN: 'Adicionar coluna',
+  COLUMN_PK_LABEL: 'Chave primária',
   DELETE_COLUMN: 'Remover coluna',
   COLUMN_SECTION: 'Coluna selecionada',
   COLUMN_NAME_LABEL: 'Nome da coluna',
@@ -225,6 +239,9 @@ export const INSPECTOR_TEXT = {
   DELETE_ENUM: 'Excluir enum',
   DELETE_REF: 'Excluir relação',
 } as const;
+
+/** Forma de um dicionário de textos do Properties; `INSPECTOR_TEXT` (pt-BR) é a referência das chaves. */
+export type InspectorText = { readonly [K in keyof typeof INSPECTOR_TEXT]: string };
 
 export const INSPECTOR_STATE_KEY = {
   WIDTH: 'inspectorWidth',

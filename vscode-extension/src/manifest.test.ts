@@ -98,6 +98,20 @@ describe('manifesto da extensão', () => {
     });
   });
 
+  it('a view Properties fica na Secondary Sidebar, em container próprio', () => {
+    const containers = manifest.contributes.viewsContainers;
+    const container = containers.secondarySidebar?.find((c: { id: string }) => manifest.contributes.views[c.id]);
+    expect(container, 'container na secondarySidebar com views').toBeDefined();
+    const view = manifest.contributes.views[container.id].find((v: { id: string }) => v.id === VIEW_ID.PROPERTIES);
+    expect(view?.type).toBe('webview');
+    expect(containers.panel ?? []).toHaveLength(0);
+  });
+
+  it('a versão mínima do VS Code suporta viewsContainers.secondarySidebar (>= 1.106)', () => {
+    const [major, minor] = String(manifest.engines.vscode).replace(/^[^\d]*/, '').split('.').map(Number);
+    expect(major > 1 || minor >= 106).toBe(true);
+  });
+
   it('a versão mínima do VS Code suporta eventos de ativação implícitos (>= 1.74)', () => {
     const [major, minor] = String(manifest.engines.vscode).replace(/^[^\d]*/, '').split('.').map(Number);
     expect(major > 1 || minor >= 74).toBe(true);

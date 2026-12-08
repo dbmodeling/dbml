@@ -125,6 +125,8 @@ export class FakeElement {
 
 export class FakeDocument {
   activeElement: FakeElement | null = null;
+  /** `<html>`: só o idioma, que o Properties usa para escolher os textos. */
+  documentElement = { lang: '' };
   createElementNS(_ns: string, tag: string): FakeElement {
     return new FakeElement(tag, this);
   }
