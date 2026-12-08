@@ -24,12 +24,11 @@ export function associationsFor(current: unknown, mode: DefaultEditor): Record<s
   return map;
 }
 
-/** Modo escolhido pelo usuário (só o nível do usuário vale; valor desconhecido cai em "text"). */
+/** Modo escolhido pelo usuário (nível do usuário, senão o padrão do manifesto; valor desconhecido cai em "text"). */
 export function readDefaultEditor(): DefaultEditor {
   const info = vscode.workspace.getConfiguration(DEFAULT_EDITOR_CONFIG.SECTION).inspect<string>(DEFAULT_EDITOR_CONFIG.KEY);
-  return info?.globalValue === DEFAULT_EDITOR_MODE.CANVAS || info?.globalValue === DEFAULT_EDITOR_MODE.BOTH
-    ? info.globalValue
-    : DEFAULT_EDITOR_MODE.TEXT;
+  const value = info?.globalValue ?? info?.defaultValue;
+  return value === DEFAULT_EDITOR_MODE.CANVAS || value === DEFAULT_EDITOR_MODE.BOTH ? value : DEFAULT_EDITOR_MODE.TEXT;
 }
 
 /** Reflete `dbmodeling.defaultEditor` em `workbench.editorAssociations` (usuário). */

@@ -75,6 +75,11 @@ describe('syncDefaultEditor', () => {
     expect(mockState.configUpdates).toHaveLength(0);
   });
 
+  it('sem valor do usuário vale o padrão do manifesto ("both", como no protótipo)', () => {
+    mockState.config['dbmodeling.defaultEditor'] = { defaultValue: 'both' };
+    expect(readDefaultEditor()).toBe('both');
+  });
+
   it('valor desconhecido cai em "text"', async () => {
     mockState.config['dbmodeling.defaultEditor'] = { defaultValue: 'text', globalValue: 'banana' };
     await syncDefaultEditor();

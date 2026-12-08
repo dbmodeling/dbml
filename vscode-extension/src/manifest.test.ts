@@ -28,11 +28,11 @@ describe('manifesto da extensão', () => {
     expect(manifest.contributes.customEditors[0].priority).toBe('option');
   });
 
-  it('expõe dbmodeling.defaultEditor (text|canvas|both) com padrão text, só no nível do usuário', () => {
+  it('expõe dbmodeling.defaultEditor (text|canvas|both) com padrão both (texto + diagrama), só no nível do usuário', () => {
     const prop = manifest.contributes.configuration.properties[DEFAULT_EDITOR_CONFIG.FULL_KEY];
     expect(prop.enum).toEqual(Object.values(DEFAULT_EDITOR_MODE));
     expect(prop.enumDescriptions).toHaveLength(prop.enum.length);
-    expect(prop.default).toBe('text');
+    expect(prop.default).toBe(DEFAULT_EDITOR_MODE.BOTH);
     expect(prop.scope).toBe('application');
   });
 

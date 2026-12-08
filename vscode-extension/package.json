@@ -58,7 +58,7 @@
             "Abre .dbml no canvas visual por padrão (grava workbench.editorAssociations nas configurações do usuário).",
             "Abre .dbml como duas abas: o texto e, ao lado dele no mesmo grupo, o diagrama (diffs e conflitos do Source Control continuam só em texto)."
           ],
-          "default": "text",
+          "default": "both",
           "scope": "application",
           "description": "Editor padrão para arquivos .dbml."
         },
