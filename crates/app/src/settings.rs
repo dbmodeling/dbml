@@ -31,6 +31,8 @@ pub struct Settings {
     pub collab_display_name: String,
     /// URL opcional do servidor relay E2EE para salas colaborativas.
     pub collab_relay_url: String,
+    /// Segredo opcional do relay (`dbml relay --secret`); vazio = sem `Authorization`.
+    pub collab_relay_secret: String,
 }
 
 impl Default for Settings {
@@ -55,6 +57,7 @@ impl Default for Settings {
             acp_label: String::new(),
             collab_display_name: String::new(),
             collab_relay_url: String::new(),
+            collab_relay_secret: String::new(),
         }
     }
 }
@@ -171,6 +174,12 @@ fn parse(text: &str) -> Settings {
                     s.collab_relay_url = v.to_string();
                 }
             }
+            Some((crate::constants::SETTING_COLLAB_RELAY_SECRET, v)) => {
+                let v = v.trim();
+                if v.len() <= crate::constants::COLLAB_MAX_RELAY_SECRET_LEN {
+                    s.collab_relay_secret = v.to_string();
+                }
+            }
             _ => {}
         }
     }
@@ -238,8 +247,17 @@ fn serialize(s: &Settings) -> String {
             s.collab_relay_url.trim()
         )
     };
+    let collab_secret = if s.collab_relay_secret.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{}={}\n",
+            crate::constants::SETTING_COLLAB_RELAY_SECRET,
+            s.collab_relay_secret.trim()
+        )
+    };
     format!(
-        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}{collab_name}{collab_relay}",
+        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}{collab_name}{collab_relay}{collab_secret}",
         s.sidebar_w.round(),
         s.editor_w.round(),
         s.inspector_w.round(),
@@ -352,5 +370,21 @@ mod tests {
         assert_eq!(again.acp_command, "gemini");
         assert_eq!(again.acp_args, "--experimental-acp");
         assert_eq!(again.acp_label, "Gemini CLI");
+    }
+
+    #[test]
+    fn collab_relay_secret_is_optional_and_roundtrips() {
+        assert_eq!(parse("").collab_relay_secret, "");
+        assert!(!serialize(&Settings::default()).contains("collab_relay_secret"));
+        let saved = serialize(&Settings {
+            collab_relay_secret: "s3gredo".to_string(),
+            ..Settings::default()
+        });
+        assert_eq!(parse(&saved).collab_relay_secret, "s3gredo");
+        let too_long = format!(
+            "collab_relay_secret={}\n",
+            "x".repeat(crate::constants::COLLAB_MAX_RELAY_SECRET_LEN + 1)
+        );
+        assert_eq!(parse(&too_long).collab_relay_secret, "");
     }
 }

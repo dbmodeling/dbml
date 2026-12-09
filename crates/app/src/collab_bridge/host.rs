@@ -17,27 +17,29 @@ use collab::constants::{
     FRAME_SYNC_STEP1, FRAME_SYNC_UPDATE, MAX_AWARENESS_PER_SEC, MAX_ROOM_PEERS,
     MAX_ROUTED_FRAME_BYTES, MAX_SYNC_PER_SEC, MAX_WS_PER_IP, PEER_SEND_QUEUE_CAPACITY,
     PROTOCOL_VERSION, WS_CLOSE_ROOM_CLOSED, WS_CLOSE_ROOM_FULL, WS_CLOSE_SLOW_CONSUMER,
-    WS_CLOSE_UNAUTHORIZED,
+    WS_CLOSE_UNAUTHORIZED, WS_PING_INTERVAL_MS, WS_PONG_TIMEOUT_MS,
 };
 use collab::{
     CollabDoc, ControlMessage, DecodedFrame, NonceGenerator, PeerAwareness, PeerInfo, PeerRole,
     RoomKey, clamp_display_name, constant_time_eq, decode_frame, decode_routed_frame,
-    encode_control_frame, encode_data_frame, encode_routed_frame, peer_color_for_index, sha256_hex,
+    encode_awareness_frame, encode_control_frame, encode_data_frame, encode_routed_frame,
+    max_bytes_for_tag, peer_color_for_index, sha256_hex,
 };
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpListener;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::sync::apply_local_edit;
 use super::{
-    BridgeCommand, CollabEvent, CollabFailure, CollabHostMode, DisconnectReason, EventSink,
-    FailureKind, RemotePeerView, RoomCreds, local_table_pos,
+    AwarenessDraft, BridgeCommand, CollabEvent, CollabFailure, CollabHostMode, DisconnectReason,
+    EventSink, FailureKind, RemotePeerView, RoomCreds, local_external_source, local_style,
+    local_table_pos,
 };
 use crate::constants::{
-    COLLAB_ACTOR_QUEUE_PER_PEER, COLLAB_BIND_ANY, COLLAB_BIND_LOOPBACK, COLLAB_LAN_PROBE_ADDR,
-    COLLAB_LOOPBACK_HOST, COLLAB_REASON_ROOM_CLOSED, COLLAB_REASON_ROOM_FULL,
-    COLLAB_REASON_ROOM_NOT_FOUND, COLLAB_REASON_SLOW_CONSUMER, COLLAB_REASON_UNAUTHORIZED,
-    COLLAB_ROUTE_WS_ROOM, COLLAB_SCHEME_HTTP,
+    COLLAB_ACTOR_QUEUE_PER_PEER, COLLAB_BIND_ANY, COLLAB_BIND_LOOPBACK, COLLAB_HOST_PEER_ID,
+    COLLAB_LAN_PROBE_ADDR, COLLAB_LOOPBACK_HOST, COLLAB_PONG_SIGNAL_CAP, COLLAB_REASON_ROOM_CLOSED,
+    COLLAB_REASON_ROOM_FULL, COLLAB_REASON_ROOM_NOT_FOUND, COLLAB_REASON_SLOW_CONSUMER,
+    COLLAB_REASON_UNAUTHORIZED, COLLAB_ROUTE_WS_ROOM, COLLAB_SCHEME_HTTP, COLLAB_STOP_FLUSH_MS,
 };
 
 /// IP da interface de saída (LAN), sem enviar pacotes. `None` se só houver loopback.
@@ -161,6 +163,7 @@ pub(crate) struct HostSetup {
     doc: CollabDoc,
     nonces: NonceGenerator,
     mode: CollabHostMode,
+    display_name: String,
 }
 
 impl HostSetup {
@@ -169,6 +172,7 @@ impl HostSetup {
         doc: CollabDoc,
         nonces: NonceGenerator,
         mode: CollabHostMode,
+        display_name: &str,
     ) -> Self {
         Self {
             hashes: TokenHashes {
@@ -184,6 +188,7 @@ impl HostSetup {
             doc,
             nonces,
             mode,
+            display_name: clamp_display_name(display_name),
         }
     }
 
@@ -238,6 +243,11 @@ pub(crate) struct HostRoom {
     pub peers: HashMap<String, PeerEntry>,
     next_index: usize,
     acked_seq: u64,
+    /// O próprio Host como participante (anunciado no `Welcome`, dono da presença local).
+    pub host_info: PeerInfo,
+    awareness_seq: u64,
+    /// Última presença do Host, reenviada a quem entra depois.
+    host_awareness: Option<AwarenessDraft>,
     pub sink: Arc<EventSink>,
 }
 
@@ -247,6 +257,7 @@ impl HostRoom {
         doc: CollabDoc,
         room_key: RoomKey,
         nonces: NonceGenerator,
+        display_name: &str,
         sink: Arc<EventSink>,
     ) -> Self {
         Self {
@@ -255,8 +266,17 @@ impl HostRoom {
             room_key,
             nonces,
             peers: HashMap::new(),
-            next_index: 0,
+            // índice 0 (cor) é do Host; convidados começam no 1
+            next_index: 1,
             acked_seq: 0,
+            host_info: PeerInfo {
+                peer_id: COLLAB_HOST_PEER_ID.to_string(),
+                display_name: clamp_display_name(display_name),
+                color: peer_color_for_index(0).to_string(),
+                role: PeerRole::Host,
+            },
+            awareness_seq: 0,
+            host_awareness: None,
             sink,
         }
     }
@@ -291,6 +311,22 @@ impl HostRoom {
                 }
                 false
             }
+            BridgeCommand::PushExternalSource { text, seq } => {
+                self.acked_seq = self.acked_seq.max(seq);
+                if let Some(frame) =
+                    local_external_source(&self.doc, &text).and_then(|u| self.encode_update(&u))
+                {
+                    self.broadcast(None, &frame);
+                }
+                let current = self.doc.dbml_text();
+                if current != text {
+                    self.sink.emit(CollabEvent::RemoteDbml {
+                        text: current,
+                        acked_seq: self.acked_seq,
+                    });
+                }
+                false
+            }
             BridgeCommand::PushTablePos { table, x, y } => {
                 if let Some(frame) =
                     local_table_pos(&self.doc, &table, x, y).and_then(|u| self.encode_update(&u))
@@ -299,18 +335,53 @@ impl HostRoom {
                 }
                 false
             }
-            BridgeCommand::Stop { reason } => {
-                if let Ok(closed) = encode_control_frame(&ControlMessage::RoomClosed { reason }) {
-                    for entry in self.peers.values() {
-                        let _ = entry.writer.try_send(HostOutbound::Binary(closed.clone()));
-                        let _ = entry.writer.try_send(HostOutbound::Close {
-                            code: WS_CLOSE_ROOM_CLOSED,
-                            reason: COLLAB_REASON_ROOM_CLOSED,
-                        });
-                    }
+            BridgeCommand::PushStyle(change) => {
+                if let Some(frame) = self.encode_update(&local_style(&self.doc, &change)) {
+                    self.broadcast(None, &frame);
                 }
+                false
+            }
+            BridgeCommand::PushAwareness(draft) => {
+                self.publish_host_awareness(&draft);
+                false
+            }
+            BridgeCommand::Stop { reason } => {
+                self.close_all(&reason);
                 true
             }
+        }
+    }
+
+    /// Avisa todos com `RoomClosed` + Close 4410. O envio espera vaga na fila (com prazo) numa
+    /// task própria: fila cheia não faz o aviso se perder nem trava o ator.
+    fn close_all(&mut self, reason: &str) {
+        let closed = encode_control_frame(&ControlMessage::RoomClosed {
+            reason: reason.to_string(),
+        })
+        .ok();
+        let runtime = tokio::runtime::Handle::try_current().ok();
+        for (_, entry) in self.peers.drain() {
+            let writer = entry.writer;
+            let closed = closed.clone();
+            let close = HostOutbound::Close {
+                code: WS_CLOSE_ROOM_CLOSED,
+                reason: COLLAB_REASON_ROOM_CLOSED,
+            };
+            let Some(rt) = &runtime else {
+                // sem runtime (testes síncronos): melhor esforço imediato
+                if let Some(frame) = closed {
+                    let _ = writer.try_send(HostOutbound::Binary(frame));
+                }
+                let _ = writer.try_send(close);
+                continue;
+            };
+            rt.spawn(async move {
+                let wait = Duration::from_millis(COLLAB_STOP_FLUSH_MS);
+                if let Some(frame) = closed {
+                    let _ = writer.send_timeout(HostOutbound::Binary(frame), wait).await;
+                }
+                let _ = writer.send_timeout(close, wait).await;
+            });
         }
     }
 
@@ -335,7 +406,9 @@ impl HostRoom {
                     color,
                     role,
                 };
-                let existing: Vec<PeerInfo> = self.peers.values().map(|e| e.info.clone()).collect();
+                let existing: Vec<PeerInfo> = std::iter::once(self.host_info.clone())
+                    .chain(self.peers.values().map(|e| e.info.clone()))
+                    .collect();
                 self.peers.insert(
                     id.clone(),
                     PeerEntry {
@@ -353,6 +426,14 @@ impl HostRoom {
                 }
                 let _ = reply.send(Ok((info, existing)));
                 self.emit_views();
+                // presença já conhecida (Host e demais) para quem acabou de entrar; o writer só
+                // começa a drenar depois do `Welcome`, então ela chega na ordem certa
+                let catchup = self.presence_catchup(&id);
+                if let Some(entry) = self.peers.get(&id) {
+                    for frame in catchup {
+                        let _ = entry.writer.try_send(HostOutbound::Binary(frame));
+                    }
+                }
             }
             HostActorMsg::Leave { peer_id } => {
                 if self.peers.remove(&peer_id).is_some() {
@@ -379,13 +460,7 @@ impl HostRoom {
         let Some(entry) = self.peers.get_mut(peer_id) else {
             return;
         };
-        let now = Instant::now();
-        let allowed = match bytes.first().map(|t| t & !FRAME_ENCRYPTED_FLAG) {
-            Some(FRAME_AWARENESS) => entry.awareness_limit.allow_at(now),
-            Some(FRAME_SYNC_STEP1 | FRAME_SYNC_UPDATE) => entry.sync_limit.allow_at(now),
-            _ => true,
-        };
-        if !allowed {
+        if !peer_frame_allowed(entry, &bytes, Instant::now()) {
             return;
         }
         let role = entry.info.role;
@@ -396,9 +471,9 @@ impl HostRoom {
             DecodedFrame::SyncStep1(payload) => {
                 if let Ok(step2) = self.doc.handle_sync_step1(&payload)
                     && let Some(frame) = self.encode_update(&step2)
-                    && let Some(entry) = self.peers.get(peer_id)
                 {
-                    let _ = entry.writer.try_send(HostOutbound::Binary(frame));
+                    // o `SyncStep2` não pode se perder: fila cheia = peer lento (4008 + PeerLeft)
+                    self.send_reliable(peer_id, frame);
                 }
             }
             DecodedFrame::SyncUpdate(payload) => {
@@ -413,7 +488,74 @@ impl HostRoom {
                 }
             }
             DecodedFrame::Awareness(aw) => self.relay_awareness(peer_id, aw, &bytes),
+            // controle depois do hello é descartado pela política acima
             DecodedFrame::Control(_) => {}
+        }
+    }
+
+    /// Envia a um peer um frame que não pode ser descartado; fila cheia = peer lento.
+    fn send_reliable(&mut self, peer_id: &str, frame: Vec<u8>) {
+        let Some(entry) = self.peers.get(peer_id) else {
+            return;
+        };
+        if entry.writer.try_send(HostOutbound::Binary(frame)).is_err() {
+            self.drop_slow_peer(peer_id);
+        }
+    }
+
+    /// Desconecta um peer lento (Close 4008) e avisa os demais com `PeerLeft`.
+    fn drop_slow_peer(&mut self, peer_id: &str) {
+        let Some(entry) = self.peers.remove(peer_id) else {
+            return;
+        };
+        let _ = entry.writer.try_send(HostOutbound::Close {
+            code: WS_CLOSE_SLOW_CONSUMER,
+            reason: COLLAB_REASON_SLOW_CONSUMER,
+        });
+        if let Ok(left) = encode_control_frame(&ControlMessage::PeerLeft {
+            peer_id: peer_id.to_string(),
+        }) {
+            self.broadcast(None, &left);
+        }
+        self.emit_views();
+    }
+
+    /// Presença envelopada com a origem `origin`, recifrada com nonce novo.
+    fn routed_awareness(&self, origin: &str, packet: &PeerAwareness) -> Option<Vec<u8>> {
+        let frame =
+            encode_awareness_frame(packet, &self.room_id, Some(&self.room_key), &self.nonces)
+                .ok()?;
+        encode_routed_frame(origin, &frame).ok()
+    }
+
+    /// Última presença do Host e dos demais peers (menos `new_peer`), para quem acabou de entrar.
+    pub(crate) fn presence_catchup(&self, new_peer: &str) -> Vec<Vec<u8>> {
+        let host = self.host_awareness.as_ref().and_then(|draft| {
+            let packet = draft.to_packet(&self.host_info, self.awareness_seq);
+            self.routed_awareness(&self.host_info.peer_id, &packet)
+        });
+        let others = self
+            .peers
+            .iter()
+            .filter(|(id, _)| id.as_str() != new_peer)
+            .filter_map(|(id, e)| self.routed_awareness(id, e.awareness.as_ref()?));
+        host.into_iter().chain(others).collect()
+    }
+
+    /// Presença do próprio Host: `seq` monotônico, envelopada com a origem `host`.
+    fn publish_host_awareness(&mut self, draft: &AwarenessDraft) {
+        self.awareness_seq += 1;
+        self.host_awareness = Some(draft.clone());
+        let packet = draft.to_packet(&self.host_info, self.awareness_seq);
+        let Ok(frame) =
+            encode_awareness_frame(&packet, &self.room_id, Some(&self.room_key), &self.nonces)
+        else {
+            return;
+        };
+        if let Ok(routed) = encode_routed_frame(&self.host_info.peer_id, &frame) {
+            for entry in self.peers.values() {
+                let _ = entry.writer.try_send(HostOutbound::Binary(routed.clone()));
+            }
         }
     }
 
@@ -495,11 +637,32 @@ impl HostRoom {
     }
 }
 
+/// Política de frames por peer (espelha `check_peer_frame_policy` da CLI): tamanho máximo por tag,
+/// limite de taxa de sync/presença e descarte de qualquer outro frame (controle após o hello,
+/// roteado aninhado, tag desconhecida).
+pub(crate) fn peer_frame_allowed(entry: &mut PeerEntry, bytes: &[u8], now: Instant) -> bool {
+    let Some(&header) = bytes.first() else {
+        return false;
+    };
+    let raw_tag = header & !FRAME_ENCRYPTED_FLAG;
+    match max_bytes_for_tag(raw_tag) {
+        Ok(max) if bytes.len() <= max => {}
+        _ => return false,
+    }
+    match raw_tag {
+        FRAME_AWARENESS => entry.awareness_limit.allow_at(now),
+        FRAME_SYNC_STEP1 | FRAME_SYNC_UPDATE => entry.sync_limit.allow_at(now),
+        _ => false,
+    }
+}
+
 #[derive(Clone)]
 struct EmbeddedWsState {
     hashes: TokenHashes,
     actor_tx: mpsc::Sender<HostActorMsg>,
     ip_slots: IpSlots,
+    /// Vira `true` quando o Host encerra: sockets ainda abertos fecham.
+    shutdown: watch::Receiver<bool>,
 }
 
 pub(crate) async fn run_embedded_host(
@@ -526,10 +689,12 @@ pub(crate) async fn run_embedded_host(
 
     let (actor_tx, mut actor_rx) =
         mpsc::channel::<HostActorMsg>(MAX_ROOM_PEERS * COLLAB_ACTOR_QUEUE_PER_PEER);
+    let (stop_tx, stop_rx) = watch::channel(false);
     let ws_state = EmbeddedWsState {
         hashes: setup.hashes.clone(),
         actor_tx,
         ip_slots: IpSlots::default(),
+        shutdown: stop_rx,
     };
     let app = Router::new()
         .route(COLLAB_ROUTE_WS_ROOM, get(embedded_ws_handler))
@@ -558,6 +723,7 @@ pub(crate) async fn run_embedded_host(
         setup.doc,
         setup.room_key,
         setup.nonces,
+        &setup.display_name,
         sink,
     );
     loop {
@@ -574,6 +740,7 @@ pub(crate) async fn run_embedded_host(
             }
         }
     }
+    let _ = stop_tx.send(true);
     let _ = shutdown_tx.send(());
 }
 
@@ -635,7 +802,7 @@ async fn handle_embedded_socket(mut socket: WebSocket, state: EmbeddedWsState) {
         return;
     };
 
-    let (writer_tx, mut writer_rx) = mpsc::channel::<HostOutbound>(PEER_SEND_QUEUE_CAPACITY);
+    let (writer_tx, writer_rx) = mpsc::channel::<HostOutbound>(PEER_SEND_QUEUE_CAPACITY);
     let (reply_tx, reply_rx) = oneshot::channel();
     if state
         .actor_tx
@@ -675,49 +842,106 @@ async fn handle_embedded_socket(mut socket: WebSocket, state: EmbeddedWsState) {
         return;
     }
 
+    run_peer_session(socket, &state, peer_info.peer_id, writer_rx).await;
+}
+
+/// Sessão de um peer autenticado (espelha `run_peer_session` da CLI): o escritor manda Ping a
+/// cada [`WS_PING_INTERVAL_MS`] e encerra sem Pong em [`WS_PONG_TIMEOUT_MS`]; o leitor termina
+/// quando o escritor termina (timeout, erro de envio, Close) ou quando o Host encerra, e então o
+/// slot do IP é liberado e os demais recebem `PeerLeft`.
+async fn run_peer_session(
+    socket: WebSocket,
+    state: &EmbeddedWsState,
+    peer_id: String,
+    mut writer_rx: mpsc::Receiver<HostOutbound>,
+) {
     let (mut ws_tx, mut ws_rx) = socket.split();
-    let writer_task = tokio::spawn(async move {
-        while let Some(out) = writer_rx.recv().await {
-            match out {
-                HostOutbound::Binary(bytes) => {
-                    if ws_tx.send(Message::Binary(bytes.into())).await.is_err() {
+    let (pong_tx, mut pong_rx) = mpsc::channel::<()>(COLLAB_PONG_SIGNAL_CAP);
+    let mut writer_task = tokio::spawn(async move {
+        let mut ping_interval = tokio::time::interval(Duration::from_millis(WS_PING_INTERVAL_MS));
+        ping_interval.tick().await;
+        let mut awaiting_pong: Option<Instant> = None;
+        loop {
+            tokio::select! {
+                out = writer_rx.recv() => match out {
+                    Some(HostOutbound::Binary(bytes)) => {
+                        if ws_tx.send(Message::Binary(bytes.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(HostOutbound::Close { code, reason }) => {
+                        let _ = ws_tx
+                            .send(Message::Close(Some(CloseFrame {
+                                code,
+                                reason: reason.into(),
+                            })))
+                            .await;
                         break;
                     }
-                }
-                HostOutbound::Close { code, reason } => {
-                    let _ = ws_tx
-                        .send(Message::Close(Some(CloseFrame {
-                            code,
-                            reason: reason.into(),
-                        })))
-                        .await;
-                    break;
+                    None => break,
+                },
+                _ = pong_rx.recv() => awaiting_pong = None,
+                _ = ping_interval.tick() => {
+                    if awaiting_pong.is_some_and(|sent| {
+                        sent.elapsed() >= Duration::from_millis(WS_PONG_TIMEOUT_MS)
+                    }) {
+                        break;
+                    }
+                    if ws_tx.send(Message::Ping(Vec::new().into())).await.is_err() {
+                        break;
+                    }
+                    awaiting_pong = Some(Instant::now());
                 }
             }
         }
     });
 
-    while let Some(Ok(Message::Binary(bytes))) = ws_rx.next().await {
-        if state
-            .actor_tx
-            .send(HostActorMsg::Inbound {
-                peer_id: peer_info.peer_id.clone(),
-                bytes: bytes.to_vec(),
-            })
-            .await
-            .is_err()
-        {
-            break;
+    let stopped = host_stopped(state.shutdown.clone());
+    tokio::pin!(stopped);
+    loop {
+        let msg = tokio::select! {
+            incoming = ws_rx.next() => match incoming {
+                Some(Ok(msg)) => msg,
+                _ => break,
+            },
+            _ = &mut writer_task => break,
+            () = &mut stopped => {
+                // deixa o `RoomClosed` + Close já enfileirados saírem antes de cortar
+                let flush = Duration::from_millis(COLLAB_STOP_FLUSH_MS);
+                let _ = tokio::time::timeout(flush, &mut writer_task).await;
+                break;
+            }
+        };
+        match msg {
+            Message::Binary(bytes) => {
+                let inbound = HostActorMsg::Inbound {
+                    peer_id: peer_id.clone(),
+                    bytes: bytes.to_vec(),
+                };
+                if state.actor_tx.send(inbound).await.is_err() {
+                    break;
+                }
+            }
+            Message::Pong(_) => {
+                let _ = pong_tx.try_send(());
+            }
+            Message::Close(_) => break,
+            // Ping é respondido pelo próprio tungstenite; Text não faz parte do protocolo
+            Message::Text(_) | Message::Ping(_) => {}
         }
     }
 
     writer_task.abort();
-    let _ = state
-        .actor_tx
-        .send(HostActorMsg::Leave {
-            peer_id: peer_info.peer_id,
-        })
-        .await;
+    let _ = state.actor_tx.send(HostActorMsg::Leave { peer_id }).await;
+}
+
+/// Resolve quando o Host encerra (ou o sinal some).
+async fn host_stopped(mut rx: watch::Receiver<bool>) {
+    while !*rx.borrow_and_update() {
+        if rx.changed().await.is_err() {
+            return;
+        }
+    }
 }
 
 async fn close_embedded(

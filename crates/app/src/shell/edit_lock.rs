@@ -55,9 +55,86 @@ pub(crate) fn gate_patch(
     f(text).filter(|n| n != text)
 }
 
+/// Aviso quando, em sala, passos de desfazer/refazer que só mudariam o texto são descartados
+/// (chave i18n).
+pub(crate) const ROOM_TEXT_UNDO_NOTICE: &str = "Na sala ao vivo, desfazer/refazer só de texto foi descartado (as edições dos outros seriam perdidas)";
+
+/// Passo de desfazer/refazer dentro de uma sala ao vivo.
+#[derive(Debug, PartialEq)]
+pub(crate) enum RoomHistoryStep {
+    /// Aplica posições/arestas/seleção do alvo mantendo o texto ATUAL.
+    Apply(crate::history::DocSnapshot),
+    /// A entrada só mudaria o texto: não aplica (é descartada do histórico, com aviso).
+    TextOnly,
+}
+
+/// Em sala, o snapshot nunca reescreve o texto (apagaria edições de peers): o texto atual é
+/// mantido e só o resto do estado volta. Entrada que muda apenas o texto vira `TextOnly`.
+/// `true` quando, em sala, a entrada `target` só mudaria o texto (seria recusada).
+pub(crate) fn is_room_text_only(
+    current: &crate::history::DocSnapshot,
+    target: &crate::history::DocSnapshot,
+) -> bool {
+    *target.pos == *current.pos
+        && target.edges == current.edges
+        && target.selected == current.selected
+        && target.selected_enum == current.selected_enum
+        && target.multi == current.multi
+        && target.text != current.text
+}
+
+pub(crate) fn room_history_step(
+    current: &crate::history::DocSnapshot,
+    target: crate::history::DocSnapshot,
+) -> RoomHistoryStep {
+    if is_room_text_only(current, &target) {
+        return RoomHistoryStep::TextOnly;
+    }
+    RoomHistoryStep::Apply(crate::history::DocSnapshot {
+        text: current.text.clone(),
+        ..target
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{EditLock, VIEWER_READ_ONLY_NOTICE, gate_patch};
+    use super::{
+        EditLock, RoomHistoryStep, VIEWER_READ_ONLY_NOTICE, gate_patch, room_history_step,
+    };
+    use crate::history::DocSnapshot;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    fn snap(text: &str, x: f32) -> DocSnapshot {
+        DocSnapshot {
+            text: Arc::from(text),
+            pos: Arc::new(HashMap::from([("a".to_string(), (x, 0.0))])),
+            edges: diagram_export::EdgeStyles::default(),
+            selected: None,
+            selected_enum: None,
+            multi: Vec::new(),
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn room_undo_keeps_current_text_and_restores_positions() {
+        let current = snap("texto com edição do peer", 50.0);
+        let target = snap("texto antigo", 10.0);
+        let RoomHistoryStep::Apply(applied) = room_history_step(&current, target) else {
+            panic!("posição muda: deve aplicar");
+        };
+        assert_eq!(applied.text.as_ref(), "texto com edição do peer");
+        assert_eq!(applied.pos.get("a"), Some(&(10.0, 0.0)));
+    }
+
+    #[::core::prelude::v1::test]
+    fn room_undo_of_text_only_entry_is_refused() {
+        let current = snap("novo", 10.0);
+        assert_eq!(
+            room_history_step(&current, snap("antigo", 10.0)),
+            RoomHistoryStep::TextOnly
+        );
+    }
 
     const SRC: &str = "Table a {\n  id int\n}\n";
 

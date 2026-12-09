@@ -23,12 +23,15 @@ use super::tests::{
 };
 use crate::constants::{HEADER_X_FORWARDED_FOR, ROUTE_API_RELAY_ROOMS};
 use crate::room::{
-    RecentFlushRing, RoomCommand, RoomHandle, RoomHub, RoomTokenHashes, forwarded_client_ip, http,
+    HostRoomInfo, RecentFlushRing, RoomCommand, RoomHandle, RoomHub, RoomTokenHashes,
+    forwarded_client_ip, http,
 };
 use crate::state::{AppState, DocState, INITIAL_VERSION, atomic_write, compute_hash};
 
 /// Prazo para o servidor liberar recursos depois que o escritor do peer encerra.
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(3);
+/// Prazo para o watcher reentregar a edição à sala depois que o mailbox é liberado.
+const RETRY_DELIVERY_TIMEOUT: Duration = Duration::from_secs(5);
 /// Capacidade mínima do mailbox para simular a fila cheia.
 const TINY_MAILBOX: usize = 1;
 
@@ -171,6 +174,58 @@ async fn switch_file_closes_room_bound_to_another_file() {
     assert_eq!(state.rooms.room_count(), 0);
 }
 
+/// Sala aberta com caminho não canônico (`dir/./a.dbml`) não é fechada ao reabrir o mesmo arquivo.
+#[tokio::test]
+async fn switch_file_keeps_room_opened_with_non_canonical_path() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dir_path = tokio::fs::canonicalize(dir.path()).await.expect("canon");
+    let room_file = dir_path.join("a.dbml");
+    tokio::fs::write(&room_file, "Table a {}\n")
+        .await
+        .expect("a");
+
+    let state = AppState::new(dir_path.clone()).await.expect("state");
+    tokio::fs::create_dir(dir_path.join("sub"))
+        .await
+        .expect("sub");
+    let non_canonical = dir_path.join("sub").join("..").join("a.dbml");
+    assert_ne!(non_canonical, room_file);
+    state
+        .rooms
+        .start_host_room(
+            "http://127.0.0.1:0",
+            "Table a {}\n",
+            &SidecarLayoutSnapshot::default(),
+            non_canonical,
+            dir_path.join("a.layout.json"),
+            None,
+        )
+        .expect("start room");
+
+    state.switch_file(room_file).await.expect("switch a");
+    assert!(state.rooms.active_host_info().is_some());
+    state.rooms.stop_room(
+        &state.rooms.active_host_info().expect("info").room_id,
+        "fim",
+    );
+}
+
+#[tokio::test]
+async fn same_file_compares_canonical_paths_on_both_sides() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dir_path = tokio::fs::canonicalize(dir.path()).await.expect("canon");
+    let file = dir_path.join("a.dbml");
+    let other = dir_path.join("b.dbml");
+    tokio::fs::write(&file, "").await.expect("a");
+    tokio::fs::write(&other, "").await.expect("b");
+    tokio::fs::create_dir(dir_path.join("sub"))
+        .await
+        .expect("sub");
+    let detour = dir_path.join("sub").join("..").join("a.dbml");
+    assert!(crate::room::same_file(&file, &detour).await);
+    assert!(!crate::room::same_file(&file, &other).await);
+}
+
 // ---- item 2: CloseRoom não se perde com o mailbox cheio ----
 
 #[tokio::test]
@@ -238,25 +293,74 @@ async fn writer_exit_releases_peer_and_ip_slot_even_if_client_stays_silent() {
     }
 }
 
+/// Peer removido pelo actor (como no consumidor lento) sem que o `Close(4008)` seja entregue:
+/// o escritor precisa terminar porque a sessão não guarda nenhum `Sender` próprio.
+#[tokio::test]
+async fn peer_removed_by_actor_without_close_frame_releases_socket_and_ip_slot() {
+    let hub = RoomHub::default();
+    hub.register_relay_room(
+        "room-zombie".into(),
+        RoomTokenHashes::from_plaintext("h", "e", "v"),
+    )
+    .expect("register");
+    let addr = spawn_relay_server(hub.clone()).await;
+    let (mut ws, welcome) = connect_and_hello(addr, "room-zombie", "e", "Zombie").await;
+    let ControlMessage::Welcome { peer_id, .. } = welcome else {
+        panic!("esperava Welcome");
+    };
+    assert!(!hub.ip_counts.lock().expect("lock").is_empty());
+
+    let room = hub.get_room("room-zombie").expect("room");
+    room.tx
+        .send(RoomCommand::LeavePeer { peer_id })
+        .await
+        .expect("leave");
+
+    let deadline = tokio::time::Instant::now() + RELEASE_TIMEOUT;
+    while !hub.ip_counts.lock().expect("lock").is_empty() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "slot do IP preso: peer zumbi após remoção pelo actor"
+        );
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+    // O socket do servidor fecha: o cliente enxerga o fim do fluxo (Close, erro ou EOF).
+    let end = tokio::time::timeout(RELEASE_TIMEOUT, async {
+        loop {
+            match ws.next().await {
+                None | Some(Err(_) | Ok(WsMsg::Close(_))) => break,
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await;
+    assert!(end.is_ok(), "socket do servidor continuou aberto");
+}
+
 // ---- itens 4 e 8: IP real do cliente e --trust-proxy ----
 
 #[test]
-fn forwarded_client_ip_uses_first_valid_entry() {
-    let first = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7));
+fn forwarded_client_ip_uses_last_entry_added_by_trusted_proxy() {
+    let last = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2));
+    // Entradas anteriores são do cliente (falsificáveis): só a última vale.
     assert_eq!(
         forwarded_client_ip(&headers_with_forwarded("203.0.113.7, 10.0.0.1, 10.0.0.2")),
-        Some(first)
+        Some(last)
+    );
+    assert_eq!(
+        forwarded_client_ip(&headers_with_forwarded("6.6.6.6, 203.0.113.7")),
+        Some(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7)))
     );
     assert_eq!(
         forwarded_client_ip(&headers_with_forwarded("  203.0.113.7  ")),
-        Some(first)
+        Some(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7)))
     );
     assert_eq!(
         forwarded_client_ip(&headers_with_forwarded("2001:db8::1")),
         Some("2001:db8::1".parse().expect("ipv6"))
     );
     assert_eq!(
-        forwarded_client_ip(&headers_with_forwarded("lixo, 1.2.3.4")),
+        forwarded_client_ip(&headers_with_forwarded("1.2.3.4, lixo")),
         None
     );
     assert_eq!(forwarded_client_ip(&HeaderMap::new()), None);
@@ -443,4 +547,65 @@ async fn host_self_write_bumps_version_and_notifies_classic_clients() {
     );
     assert_eq!(state.doc.read().await.version, INITIAL_VERSION + 1);
     hub.stop_room(&info.room_id, "fim");
+}
+
+// ---- watcher: entrega à sala com mailbox cheio é reagendada sem novo evento de FS ----
+
+#[tokio::test]
+async fn watcher_retries_room_delivery_after_mailbox_stays_full() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dir_path = tokio::fs::canonicalize(dir.path()).await.expect("canon");
+    let room_file = dir_path.join("a.dbml");
+    let text = "Table a {\n  id int\n}\n";
+    tokio::fs::write(&room_file, text).await.expect("a");
+
+    let hub = RoomHub::default();
+    let state = watcher_state(&dir_path, &room_file, &hub);
+    crate::watcher::start_file_watcher(state).expect("watcher");
+
+    // Actor "parado": mailbox de 1 vaga já ocupada, então o envio do watcher estoura o prazo.
+    let (tx, mut rx) = mpsc::channel(TINY_MAILBOX);
+    let room_id = "room-retry".to_string();
+    hub.insert_room(RoomHandle {
+        room_id: room_id.clone(),
+        tokens: Arc::new(RoomTokenHashes::from_plaintext("h", "e", "v")),
+        tx: tx.clone(),
+        is_relay: false,
+        recent_hashes: Some(Arc::new(RecentFlushRing::default())),
+        dbml_path: Some(room_file.clone()),
+    })
+    .expect("insert");
+    *hub.active_host_room.lock().expect("lock") = Some(HostRoomInfo {
+        room_id,
+        editor_url: String::new(),
+        viewer_url: String::new(),
+        host_token: String::new(),
+        key: String::new(),
+        relay: None,
+    });
+    let (reply, _reply_rx) = tokio::sync::oneshot::channel();
+    tx.try_send(RoomCommand::Snapshot { reply }).expect("fill");
+
+    let edited = format!("{text}// externo\n");
+    atomic_write(&room_file, &edited).await.expect("write");
+
+    // Só libera o mailbox depois do prazo do watcher: não há mais nenhum evento de FS.
+    tokio::time::sleep(
+        Duration::from_millis(crate::constants::WATCHER_ROOM_SEND_TIMEOUT_MS) + WATCHER_QUIET,
+    )
+    .await;
+    assert!(matches!(
+        rx.recv().await,
+        Some(RoomCommand::Snapshot { .. })
+    ));
+    let delivered = tokio::time::timeout(RETRY_DELIVERY_TIMEOUT, async {
+        loop {
+            if let Some(RoomCommand::ExternalSourceUpdate { source }) = rx.recv().await {
+                break source;
+            }
+        }
+    })
+    .await
+    .expect("edição externa nunca foi reentregue à sala");
+    assert_eq!(delivered, edited);
 }

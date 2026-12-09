@@ -14,7 +14,9 @@ pub use crypto::{
     NonceGenerator, RoomKey, build_aad, constant_time_eq, generate_js_safe_client_id,
     generate_random_token, generate_room_id, nonce_from_parts, sha256_hex,
 };
-pub use doc::{CollabDoc, GroupLayout, SidecarLayoutSnapshot, TablePos};
+pub use doc::{
+    AppliedSync, CollabDoc, GroupLayout, SidecarLayoutSnapshot, TablePos, normalize_eol,
+};
 pub use error::CollabError;
 pub use protocol::{
     ControlMessage, DecodedFrame, InviteLink, PeerAwareness, PeerCursor, PeerInfo, PeerRole,

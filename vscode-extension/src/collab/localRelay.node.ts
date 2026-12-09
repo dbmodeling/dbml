@@ -33,6 +33,8 @@ export function launchLocalRelay(cliPath: string): Promise<LocalRelay> {
     let settled = false;
     let output = '';
     const exitListeners = new Set<() => void>();
+    /** O relay já saiu depois de anunciar a porta (ouvintes registrados tarde são avisados na hora). */
+    let exitedAfterPort = false;
     /** Mantém só o rabo da saída: depois de achar a porta nada mais é lido, e antes dela cabe pouco. */
     const append = (chunk: Buffer): void => {
       if (settled) return;
@@ -61,7 +63,8 @@ export function launchLocalRelay(cliPath: string): Promise<LocalRelay> {
         lanHost: lanAddress(),
         stop,
         onExit: (listener) => {
-          exitListeners.add(listener);
+          if (exitedAfterPort) listener();
+          else exitListeners.add(listener);
         },
       });
     });
@@ -73,6 +76,7 @@ export function launchLocalRelay(cliPath: string): Promise<LocalRelay> {
         return;
       }
       // Depois da porta: o relay caiu com a sala em uso; a sessão precisa saber.
+      exitedAfterPort = true;
       for (const listener of exitListeners) listener();
     });
   });

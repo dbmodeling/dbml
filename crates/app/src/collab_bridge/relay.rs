@@ -62,15 +62,31 @@ fn agent() -> Agent {
     }
 }
 
-/// Registra a sala no relay. `Err` traz o status/erro para a UI.
-pub(crate) fn register_room(origin: &str, body: &RelayRegistration) -> Result<(), String> {
+/// Valor do cabeçalho `Authorization` do registro: `Bearer <secret>` quando o relay roda com
+/// `--secret`; `None` sem segredo (vazio conta como ausente).
+pub(crate) fn registration_auth_header(secret: Option<&str>) -> Option<String> {
+    secret
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("{COLLAB_HTTP_BEARER_PREFIX}{s}"))
+}
+
+/// Registra a sala no relay (com `Authorization: Bearer <secret>` se houver segredo). `Err` traz
+/// o status/erro para a UI.
+pub(crate) fn register_room(
+    origin: &str,
+    body: &RelayRegistration,
+    secret: Option<&str>,
+) -> Result<(), String> {
     let json = serde_json::to_string(body).map_err(|e| e.to_string())?;
     let url = format!("{origin}{COLLAB_API_RELAY_ROOMS}");
-    let res = agent()
+    let mut req = agent()
         .post(&url)
-        .header(COLLAB_HTTP_CONTENT_TYPE, COLLAB_HTTP_JSON)
-        .send(json)
-        .map_err(|e| e.to_string())?;
+        .header(COLLAB_HTTP_CONTENT_TYPE, COLLAB_HTTP_JSON);
+    if let Some(auth) = registration_auth_header(secret) {
+        req = req.header(COLLAB_HTTP_AUTHORIZATION, auth);
+    }
+    let res = req.send(json).map_err(|e| e.to_string())?;
     let status = res.status().as_u16();
     if status == COLLAB_HTTP_STATUS_CREATED {
         Ok(())

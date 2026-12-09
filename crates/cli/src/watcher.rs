@@ -1,4 +1,8 @@
-use crate::constants::{WATCHER_DEBOUNCE_MS, WATCHER_ROOM_SEND_TIMEOUT_MS, WS_MSG_EXTERNAL_CHANGE};
+use crate::constants::{
+    WATCHER_DEBOUNCE_MS, WATCHER_ROOM_RETRY_DELAY_MS, WATCHER_ROOM_SEND_TIMEOUT_MS,
+    WS_MSG_EXTERNAL_CHANGE,
+};
+use crate::room::same_file;
 use crate::state::{AppState, DocState, compute_hash, is_atomic_write_leftover};
 use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
 use std::time::Duration;
@@ -15,6 +19,32 @@ pub(crate) fn is_relevant(event: &notify::Event, active: &std::path::Path) -> bo
                     .and_then(|n| n.to_str())
                     .is_some_and(is_atomic_write_leftover)
         })
+}
+
+/// O que acordou o laço do watcher.
+enum Wake {
+    /// Evento do FS (`None` = canal fechado).
+    Event(Option<notify::Result<notify::Event>>),
+    /// Hora de reentregar à sala uma edição externa que não coube no mailbox.
+    Retry,
+}
+
+/// Arquivo da sala quando ele NÃO é o ativo (o Host navegou em outro arquivo); comparação canônica.
+async fn room_only_path(state: &AppState, active: &std::path::Path) -> Option<std::path::PathBuf> {
+    let path = state.rooms.active_host_handle()?.dbml_path?;
+    (!same_file(&path, active).await).then_some(path)
+}
+
+/// Reconcilia o documento ativo e o arquivo da sala com o disco; `true` se alguma entrega à sala
+/// deve ser tentada de novo.
+async fn reconcile(state: &AppState) -> bool {
+    let active = state.doc.read().await.file_path.clone();
+    let room_path = room_only_path(state, &active).await;
+    let mut retry = sync_active_document(state).await;
+    if let Some(path) = room_path {
+        retry |= sync_room_file(state, &path).await;
+    }
+    retry
 }
 
 /// Starts a background filesystem watcher for external edits to the active `.dbml` file.
@@ -41,38 +71,39 @@ pub fn start_file_watcher(state: AppState) -> anyhow::Result<()> {
     let mut shutdown = lifecycle.subscribe();
     lifecycle.spawn(async move {
         let _watcher = watcher;
+        // Instante da próxima reentrega à sala (mailbox cheio por tempo demais): sem isso a edição
+        // externa ficaria pendente até algum outro evento de FS acontecer.
+        let mut retry_at: Option<tokio::time::Instant> = None;
         loop {
-            let event = tokio::select! {
-                event = rx.recv() => event,
+            let wake = tokio::select! {
+                event = rx.recv() => Wake::Event(event),
+                () = tokio::time::sleep_until(retry_at.unwrap_or_else(tokio::time::Instant::now)),
+                    if retry_at.is_some() => Wake::Retry,
                 _ = shutdown.changed() => break,
             };
-            let Some(event) = event else { break };
-            let event = match event {
-                Ok(event) => event,
-                Err(error) => {
+            match wake {
+                Wake::Event(None) => break,
+                Wake::Event(Some(Err(error))) => {
                     eprintln!("Watcher error: {error}");
                     continue;
                 }
-            };
-            let active = state.doc.read().await.file_path.clone();
-            let room_path = state
-                .rooms
-                .active_host_handle()
-                .and_then(|room| room.dbml_path)
-                .filter(|path| *path != active);
-            let room_relevant = room_path
-                .as_deref()
-                .is_some_and(|path| is_relevant(&event, path));
-            if !is_relevant(&event, &active) && !room_relevant {
-                continue;
+                Wake::Event(Some(Ok(event))) => {
+                    let active = state.doc.read().await.file_path.clone();
+                    let room_path = room_only_path(&state, &active).await;
+                    let room_relevant = room_path
+                        .as_deref()
+                        .is_some_and(|path| is_relevant(&event, path));
+                    if !is_relevant(&event, &active) && !room_relevant {
+                        continue;
+                    }
+                    tokio::time::sleep(Duration::from_millis(WATCHER_DEBOUNCE_MS)).await;
+                    while rx.try_recv().is_ok() {}
+                }
+                Wake::Retry => {}
             }
-            tokio::time::sleep(Duration::from_millis(WATCHER_DEBOUNCE_MS)).await;
-            while rx.try_recv().is_ok() {}
-
-            sync_active_document(&state).await;
-            if let Some(path) = room_path {
-                sync_room_file(&state, &path).await;
-            }
+            retry_at = reconcile(&state).await.then(|| {
+                tokio::time::Instant::now() + Duration::from_millis(WATCHER_ROOM_RETRY_DELAY_MS)
+            });
         }
     });
 
@@ -114,21 +145,24 @@ fn broadcast_external_change(state: &AppState, doc: &DocState, source: &str) {
 }
 
 /// Reconcilia o documento ativo com o disco (edição externa ou gravação do Host da sala).
-async fn sync_active_document(state: &AppState) {
+/// Devolve `true` se a entrega à sala estourou o prazo e precisa ser reagendada.
+async fn sync_active_document(state: &AppState) -> bool {
     let mut doc = state.doc.write().await;
     let path = doc.file_path.clone();
     let Ok(source) = tokio::fs::read_to_string(&path).await else {
-        return;
+        return false;
     };
     let hash = compute_hash(&source);
     if hash == doc.last_saved_hash {
-        return;
+        return false;
     }
     // Só a sala cujo arquivo é o ativo recebe a edição: o actor grava sempre no arquivo fixado.
-    let room = state
-        .rooms
-        .active_host_handle()
-        .filter(|room| room.dbml_path.as_deref() == Some(path.as_path()));
+    let mut room = state.rooms.active_host_handle();
+    if let Some(candidate) = &room
+        && !candidate.is_bound_to(&path).await
+    {
+        room = None;
+    }
     if let Some(room) = room {
         if room
             .recent_hashes
@@ -143,10 +177,10 @@ async fn sync_active_document(state: &AppState) {
                 doc.version += 1;
                 broadcast_external_change(state, &doc, &source);
             }
-            return;
+            return false;
         }
         if matches!(deliver_to_room(&room, &source).await, RoomDelivery::Retry) {
-            return;
+            return true;
         }
     }
     // Alteração externa: vence sobre edições ainda não gravadas (o cliente reconcilia).
@@ -155,20 +189,21 @@ async fn sync_active_document(state: &AppState) {
     doc.content.clone_from(&source);
     doc.version += 1;
     broadcast_external_change(state, &doc, &source);
+    false
 }
 
 /// Edição externa no arquivo da sala quando ele NÃO é o ativo (o Host navegou em outro arquivo):
 /// só o CRDT da sala é atualizado; o documento ativo e o `/ws` clássico não são tocados.
-async fn sync_room_file(state: &AppState, path: &std::path::Path) {
-    let Some(room) = state
-        .rooms
-        .active_host_handle()
-        .filter(|room| room.dbml_path.as_deref() == Some(path))
-    else {
-        return;
+/// Devolve `true` se a entrega precisa ser reagendada.
+async fn sync_room_file(state: &AppState, path: &std::path::Path) -> bool {
+    let Some(room) = state.rooms.active_host_handle() else {
+        return false;
     };
+    if !room.is_bound_to(path).await {
+        return false;
+    }
     let Ok(source) = tokio::fs::read_to_string(path).await else {
-        return;
+        return false;
     };
     let hash = compute_hash(&source);
     if room
@@ -176,9 +211,9 @@ async fn sync_room_file(state: &AppState, path: &std::path::Path) {
         .as_ref()
         .is_some_and(|ring| ring.contains(hash))
     {
-        return;
+        return false;
     }
-    let _ = deliver_to_room(&room, &source).await;
+    matches!(deliver_to_room(&room, &source).await, RoomDelivery::Retry)
 }
 
 #[cfg(test)]

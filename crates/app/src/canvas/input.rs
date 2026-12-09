@@ -177,6 +177,8 @@ impl Diagram {
         cx: &mut Context<Self>,
     ) {
         let now = self.to_world(e.position);
+        // só registra: a ponte da sala lê a cada tick (sem re-render por movimento)
+        self.local_cursor = Some(now);
         if self.drag_move(now, e.position) {
             cx.notify();
         }

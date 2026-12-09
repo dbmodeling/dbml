@@ -469,6 +469,9 @@ pub const ACP_QUICK_PROMPTS: [&str; 3] = [
 /// Chaves de persistência de colaboração em `settings.txt`.
 pub const SETTING_COLLAB_DISPLAY_NAME: &str = "collab_display_name";
 pub const SETTING_COLLAB_RELAY_URL: &str = "collab_relay_url";
+/// Segredo opcional do relay (`dbml relay --secret`), enviado como `Bearer` no registro da sala.
+pub const SETTING_COLLAB_RELAY_SECRET: &str = "collab_relay_secret";
+pub const COLLAB_MAX_RELAY_SECRET_LEN: usize = 256;
 pub const COLLAB_MAX_RELAY_URL_LEN: usize = 512;
 
 /// IDs de UI e dimensões do Modo Ao Vivo no Desktop GPUI.
@@ -556,3 +559,13 @@ pub const COLLAB_REASON_SLOW_CONSUMER: &str = "Slow consumer";
 pub const COLLAB_REASON_UNAUTHORIZED: &str = "Unauthorized";
 pub const COLLAB_REASON_ROOM_FULL: &str = "Room full";
 pub const COLLAB_REASON_ROOM_NOT_FOUND: &str = "Room not found";
+/// Rótulos dos papéis na lista de participantes (nomes do protocolo, iguais em todos os idiomas).
+pub const COLLAB_ROLE_HOST: &str = "Host";
+pub const COLLAB_ROLE_EDITOR: &str = "Editor";
+pub const COLLAB_ROLE_VIEWER: &str = "Viewer";
+/// `peer_id` do Host embutido do Desktop (anunciado no `Welcome`, origem da presença dele).
+pub const COLLAB_HOST_PEER_ID: &str = "host";
+/// Prazo para o aviso `RoomClosed` + Close sair da fila de cada peer quando o Host encerra.
+pub const COLLAB_STOP_FLUSH_MS: u64 = 1_000;
+/// Capacidade do canal leitor→escritor que sinaliza `Pong` recebido.
+pub const COLLAB_PONG_SIGNAL_CAP: usize = 4;

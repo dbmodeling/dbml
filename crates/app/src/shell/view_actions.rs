@@ -380,6 +380,7 @@ impl Shell {
             acp_label: self.acp_label.clone(),
             collab_display_name: self.collab_display_name.clone(),
             collab_relay_url: self.collab_relay_url.clone(),
+            collab_relay_secret: self.collab_relay_secret.clone(),
         });
     }
 

@@ -102,6 +102,71 @@ pub fn save_positions(
     atomic_write_sync(&p, &json)
 }
 
+/// Estilo do layout no sidecar (`colors` de tabela e `groups` com `color`/`collapsed`, mesmo
+/// formato do Web e do VS Code), num snapshot só com esses campos. Ausente ou ilegível = vazio.
+pub fn load_style(dbml: &Path) -> collab::SidecarLayoutSnapshot {
+    let Some(v) = std::fs::read_to_string(sidecar_path(dbml))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return collab::SidecarLayoutSnapshot::default();
+    };
+    let field = |key: &str| v.get(key).cloned().unwrap_or(serde_json::Value::Null);
+    collab::SidecarLayoutSnapshot {
+        tables: BTreeMap::new(),
+        colors: serde_json::from_value(field("colors")).unwrap_or_default(),
+        groups: serde_json::from_value(field("groups")).unwrap_or_default(),
+    }
+}
+
+/// Grava `colors` e `groups` de `style` no sidecar (vazios removem a chave), preservando as
+/// demais chaves. Sidecar existente que não é objeto JSON não é sobrescrito (erro).
+pub fn save_style(dbml: &Path, style: &collab::SidecarLayoutSnapshot) -> std::io::Result<()> {
+    let _guard = SIDECAR_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let p = sidecar_path(dbml);
+    let empty = style.colors.is_empty() && style.groups.is_empty();
+    let mut v = match std::fs::read_to_string(&p) {
+        Ok(t) => serde_json::from_str(&t).map_err(std::io::Error::other)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if empty {
+                return Ok(());
+            }
+            serde_json::Value::Object(serde_json::Map::new())
+        }
+        Err(e) => return Err(e),
+    };
+    let obj = v.as_object_mut().ok_or_else(|| {
+        std::io::Error::other(crate::i18n::t("sidecar de layout não é um objeto JSON"))
+    })?;
+    for (key, value) in [
+        (
+            "colors",
+            (!style.colors.is_empty())
+                .then(|| serde_json::to_value(&style.colors))
+                .transpose(),
+        ),
+        (
+            "groups",
+            (!style.groups.is_empty())
+                .then(|| serde_json::to_value(&style.groups))
+                .transpose(),
+        ),
+    ] {
+        match value.map_err(std::io::Error::other)? {
+            Some(value) => {
+                obj.insert(key.into(), value);
+            }
+            None => {
+                obj.remove(key);
+            }
+        }
+    }
+    let json = serde_json::to_string_pretty(&v).map_err(std::io::Error::other)?;
+    atomic_write_sync(&p, &json)
+}
+
 /// `edges` do sidecar; ausente ou ilegível = sem estilos.
 pub fn load_edges(dbml: &Path) -> diagram_export::EdgeStyles {
     std::fs::read_to_string(sidecar_path(dbml))

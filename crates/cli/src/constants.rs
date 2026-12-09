@@ -116,6 +116,8 @@ pub const RELAY_ROOM_NOT_FOUND_MSG: &str = "Room not found";
 pub const ROOM_CLOSE_SEND_TIMEOUT_MS: u64 = 5_000;
 /// Tempo máximo, em ms, que o watcher espera para entregar uma edição externa ao actor da sala.
 pub const WATCHER_ROOM_SEND_TIMEOUT_MS: u64 = 2_000;
+/// Espera, em ms, antes de o watcher reentregar à sala uma edição externa cujo envio estourou o prazo.
+pub const WATCHER_ROOM_RETRY_DELAY_MS: u64 = 500;
 /// Variável de ambiente que liga `--trust-proxy` no `dbml relay`.
 pub const ENV_RELAY_TRUST_PROXY: &str = "DBML_RELAY_TRUST_PROXY";
 /// Cabeçalho com a cadeia de IPs de clientes preenchido por proxies reversos.

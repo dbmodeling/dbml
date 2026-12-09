@@ -166,6 +166,21 @@ describe('TextBinding (Y.Text ↔ TextDocument)', () => {
       expect(shared.localWrites).toBe(0);
     });
 
+    it('Y.Text com CRLF (cliente antigo): offsets de escrita são calculados sobre o texto bruto', async () => {
+      const { doc, shared, binding } = bind('a\nb\nc', 'a\r\nb\r\nc', { hydrated: true });
+      doc.type(4, 4, 'X');
+      expect(shared.value).toBe('a\r\nb\r\nXc');
+      await binding.idle();
+      expect(shared.localWrites).toBe(1);
+    });
+
+    it('Y.Text com CRLF: apagar uma quebra de linha remove o \\r\\n inteiro', async () => {
+      const { doc, shared, binding } = bind('a\nb', 'a\r\nb', { hydrated: true });
+      doc.type(1, 2, '');
+      expect(shared.value).toBe('ab');
+      await binding.idle();
+    });
+
     it('Y.Text com \\r vindo de outro peer não gera laço nem eco', async () => {
       const { doc, binding } = bind('a\nb', 'a\r\nb', { hydrated: true });
       binding.handleRemoteChange();

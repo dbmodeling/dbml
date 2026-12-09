@@ -334,7 +334,7 @@ impl AppState {
         // A sala do Host é presa ao arquivo em que começou: trocar de arquivo a encerra, senão o
         // actor continuaria gravando no arquivo antigo enquanto o shell edita outro.
         if let Some(room) = self.rooms.active_host_handle()
-            && room.dbml_path.as_deref() != Some(canonical.as_path())
+            && !room.is_bound_to(&canonical).await
         {
             self.rooms.stop_room(
                 &room.room_id,

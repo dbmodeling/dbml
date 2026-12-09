@@ -517,3 +517,49 @@ fn invite_link_without_key_is_rejected() {
     ));
     assert!(InviteLink::parse("#room=r1&t=tok&k=curta").is_err());
 }
+
+// ---- Hidratação só no SyncStep2 ----
+
+#[test]
+fn apply_sync_message_reports_step2_vs_update() {
+    use crate::doc::AppliedSync;
+    let host = CollabDoc::from_initial("Table a {}", &SidecarLayoutSnapshot::default()).unwrap();
+    let peer = CollabDoc::with_client_id(77);
+    let step2 = host
+        .handle_sync_step1(&peer.encode_sync_step1())
+        .expect("step2");
+    let update = host.apply_text_patch(0, 0, "// x\n", ORIGIN_LOCAL);
+    assert_eq!(
+        peer.apply_sync_message(&update).expect("update"),
+        AppliedSync::Update
+    );
+    assert_eq!(
+        peer.apply_sync_message(&step2).expect("step2"),
+        AppliedSync::Step2
+    );
+    assert_eq!(peer.dbml_text(), "// x\nTable a {}");
+    assert!(peer.apply_sync_message(&peer.encode_sync_step1()).is_err());
+}
+
+// ---- EOL normalizado para LF no Y.Text ----
+
+#[test]
+fn from_initial_and_external_source_normalize_crlf_to_lf() {
+    let doc = CollabDoc::from_initial(
+        "Table a {\r\n  id int\r\n}\rRef x\r\n",
+        &SidecarLayoutSnapshot::default(),
+    )
+    .unwrap();
+    assert_eq!(doc.dbml_text(), "Table a {\n  id int\n}\nRef x\n");
+    // mesmo conteúdo só com CRLF: nada muda
+    assert!(
+        doc.sync_external_source("Table a {\r\n  id int\r\n}\r\nRef x\r\n")
+            .is_none()
+    );
+    assert!(
+        doc.sync_external_source("Table a {\r\n  id int\r\n  n text\r\n}\r\nRef x\r\n")
+            .is_some()
+    );
+    assert_eq!(doc.dbml_text(), "Table a {\n  id int\n  n text\n}\nRef x\n");
+    assert_eq!(crate::doc::normalize_eol("a\r\nb\rc\n"), "a\nb\nc\n");
+}

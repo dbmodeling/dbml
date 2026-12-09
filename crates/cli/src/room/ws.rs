@@ -71,7 +71,9 @@ async fn handle_room_socket(mut socket: WebSocket, room: RoomHandle, _ip_guard: 
     let join_cmd = RoomCommand::JoinPeer {
         role,
         display_name,
-        writer: writer_tx.clone(),
+        // O único `Sender` do peer vai para o actor (sem clone guardado aqui): ao removê-lo, o actor
+        // o descarta, o escritor termina e a sessão encerra mesmo sem o `Close` ter sido entregue.
+        writer: writer_tx,
         reply: reply_tx,
     };
 

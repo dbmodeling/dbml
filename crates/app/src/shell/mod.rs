@@ -10,7 +10,7 @@ mod collab_panel;
 mod connect_dialog;
 mod dialog_chrome;
 mod documents;
-mod edit_lock;
+pub(crate) mod edit_lock;
 mod editing;
 mod editing_ops;
 mod export;
@@ -166,13 +166,22 @@ pub struct Shell {
     collab_host_mode: crate::collab_bridge::CollabHostMode,
     collab_display_name: String,
     collab_relay_url: String,
+    /// Segredo opcional do relay (`Authorization: Bearer` no registro da sala).
+    collab_relay_secret: String,
     collab_bridge: crate::collab_bridge::CollabBridge,
     collab_peers: Vec<crate::collab_bridge::RemotePeerView>,
     collab_host_disconnected: bool,
     collab_name_input: Option<Entity<InputState>>,
     collab_join_input: Option<Entity<InputState>>,
     collab_relay_input: Option<Entity<InputState>>,
+    collab_secret_input: Option<Entity<InputState>>,
+    /// Último estilo da sala (cores de tabela, cor/collapse de grupo) conhecido pela aba ligada.
+    collab_style: collab::SidecarLayoutSnapshot,
     collab_poll_task: Option<Task<()>>,
+    /// `Doc::id` da aba ligada à sala: só ela recebe texto remoto e publica edições.
+    collab_doc_id: Option<u64>,
+    /// Tentativa de reconexão em andamento (exibida no popover).
+    collab_reconnecting: Option<u32>,
 }
 
 impl Focusable for Shell {

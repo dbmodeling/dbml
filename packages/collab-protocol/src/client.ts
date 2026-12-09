@@ -360,7 +360,8 @@ export interface CollabClientOptions {
  *   `Welcome` com papel `host`).
  * - **Reconexão:** a cada `Welcome`, quem pode editar e já está hidratado empurra o estado completo
  *   (edições feitas offline) além do `SyncStep1`.
- * - **Layout:** publique cor/grupo com `setTableColor`, `setGroupColor` e `setGroupCollapsed`;
+ * - **Layout:** publique posição/cor/grupo com `setTablePos`, `setTableColor`, `setGroupColor` e
+ *   `setGroupCollapsed` (todas devolvem `false` e não publicam sem permissão ou antes de hidratar);
  *   `onLayoutChange` só dispara quando os maps de layout mudam por origem remota.
  * - **Fechamento:** `closeInfo()` expõe código/razão quando o transporte desiste (4409, 4401, 4410
  *   ou tentativas de reconexão esgotadas).
@@ -525,17 +526,30 @@ export class CollabClient {
     return true;
   }
 
-  /** Atomically sets `pos:<tableKey>` = `[x, y]` in flat root `Y.Map('layout_tables')`. */
-  setTablePos(tableKey: string, x: number, y: number): void {
-    if (!this.canEdit() || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  /**
+   * Layout só é publicado com permissão de edição e depois de hidratar: antes do primeiro
+   * `SyncStep2` o doc local está vazio e uma escrita criaria estado concorrente com o da sala.
+   */
+  private canWriteLayout(): boolean {
+    return this.canEdit() && this.hydrated;
+  }
+
+  /**
+   * Atomically sets `pos:<tableKey>` = `[x, y]` in flat root `Y.Map('layout_tables')`.
+   *
+   * Devolve `false` (e não publica) sem permissão, antes de hidratar ou com coordenada inválida.
+   */
+  setTablePos(tableKey: string, x: number, y: number): boolean {
+    if (!this.canWriteLayout() || !Number.isFinite(x) || !Number.isFinite(y)) return false;
     this.doc.transact(() => {
       this.layoutTables.set(`${COLLAB_DOC_KEYS.PREFIX_POS}${tableKey}`, [roundPos(x), roundPos(y)]);
     }, COLLAB_ORIGIN.LOCAL);
+    return true;
   }
 
-  /** Sets or deletes `color:<tableKey>` in flat root `Y.Map('layout_tables')`. */
-  setTableColor(tableKey: string, color: string | null): void {
-    if (!this.canEdit()) return;
+  /** Sets or deletes `color:<tableKey>` in flat root `Y.Map('layout_tables')`. Devolve `false` se não publicou. */
+  setTableColor(tableKey: string, color: string | null): boolean {
+    if (!this.canWriteLayout()) return false;
     const key = `${COLLAB_DOC_KEYS.PREFIX_COLOR}${tableKey}`;
     this.doc.transact(() => {
       if (color) {
@@ -544,11 +558,12 @@ export class CollabClient {
         this.layoutTables.delete(key);
       }
     }, COLLAB_ORIGIN.LOCAL);
+    return true;
   }
 
-  /** Sets or deletes `color:<groupKey>` in flat root `Y.Map('layout_groups')`. */
-  setGroupColor(groupKey: string, color: string | null): void {
-    if (!this.canEdit()) return;
+  /** Sets or deletes `color:<groupKey>` in flat root `Y.Map('layout_groups')`. Devolve `false` se não publicou. */
+  setGroupColor(groupKey: string, color: string | null): boolean {
+    if (!this.canWriteLayout()) return false;
     const key = `${COLLAB_DOC_KEYS.PREFIX_COLOR}${groupKey}`;
     this.doc.transact(() => {
       if (color) {
@@ -557,14 +572,16 @@ export class CollabClient {
         this.layoutGroups.delete(key);
       }
     }, COLLAB_ORIGIN.LOCAL);
+    return true;
   }
 
-  /** Sets `collapsed:<groupKey>` in flat root `Y.Map('layout_groups')`. */
-  setGroupCollapsed(groupKey: string, collapsed: boolean): void {
-    if (!this.canEdit()) return;
+  /** Sets `collapsed:<groupKey>` in flat root `Y.Map('layout_groups')`. Devolve `false` se não publicou. */
+  setGroupCollapsed(groupKey: string, collapsed: boolean): boolean {
+    if (!this.canWriteLayout()) return false;
     this.doc.transact(() => {
       this.layoutGroups.set(`${COLLAB_DOC_KEYS.PREFIX_COLLAPSED}${groupKey}`, collapsed);
     }, COLLAB_ORIGIN.LOCAL);
+    return true;
   }
 
   /** Sends throttled (20 Hz / 50ms) ephemeral presence updates over `FRAME_AWARENESS`. */

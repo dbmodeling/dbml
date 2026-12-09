@@ -378,13 +378,18 @@ impl Shell {
             collab_host_mode: crate::collab_bridge::CollabHostMode::LocalLan,
             collab_display_name: prefs.collab_display_name,
             collab_relay_url: prefs.collab_relay_url,
+            collab_relay_secret: prefs.collab_relay_secret,
             collab_bridge: crate::collab_bridge::CollabBridge::new(),
             collab_peers: Vec::new(),
             collab_host_disconnected: false,
             collab_name_input: None,
             collab_join_input: None,
             collab_relay_input: None,
+            collab_secret_input: None,
+            collab_style: collab::SidecarLayoutSnapshot::default(),
             collab_poll_task: None,
+            collab_doc_id: None,
+            collab_reconnecting: None,
         };
         this.update_observer = Some(this.spawn_update_observer(window, cx));
         this.disk_watcher = Some(Self::spawn_disk_watcher(window, cx));

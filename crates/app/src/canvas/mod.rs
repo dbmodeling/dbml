@@ -202,6 +202,8 @@ pub struct Diagram {
     collab_host_disconnected: bool,
     collab_peers: Vec<crate::collab_bridge::RemotePeerView>,
     following_peer_id: Option<String>,
+    /// Último ponteiro sobre o canvas em coordenadas de mundo (presença na sala ao vivo).
+    local_cursor: Option<(f32, f32)>,
 }
 
 impl Diagram {
@@ -251,6 +253,7 @@ impl Diagram {
             collab_host_disconnected: false,
             collab_peers: Vec::new(),
             following_peer_id: None,
+            local_cursor: None,
         };
         d.set_schema(schema);
         d
@@ -283,6 +286,22 @@ impl Diagram {
             self.zoom = (vp.zoom as f32).clamp(MIN_ZOOM, MAX_ZOOM);
         }
         cx.notify();
+    }
+
+    /// Presença local para a sala: cursor (mundo), seleção, tabela em arrasto e câmera.
+    #[must_use]
+    pub fn local_awareness(&self) -> crate::collab_bridge::AwarenessDraft {
+        let dragging = match &self.drag {
+            Some(Drag::Cards { .. }) => self.selected.clone(),
+            _ => None,
+        };
+        crate::collab_bridge::AwarenessDraft::from_canvas(
+            self.local_cursor,
+            self.selected.clone(),
+            dragging,
+            self.pan,
+            self.zoom,
+        )
     }
 
     /// `true` quando o participante é Viewer na sala ao vivo: o canvas não move nem liga nada.

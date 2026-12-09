@@ -8,8 +8,9 @@
  *   para o Y.Text. O evento de mudança da própria edição é reconhecido (`applyingTarget`) e ignorado.
  * - Viewer: edição local é desfeita (o documento volta ao Y.Text) e o chamador é avisado.
  * - Quem entra (não-Host) só publica depois de hidratar: o primeiro texto remoto substitui o documento.
- * - EOL: o Y.Text é sempre LF. Ao ler o documento o `\r` é removido (antes de comparar/publicar) e,
+ * - EOL: o Y.Text é LF (o Host normaliza). Ao ler o documento o `\r` é removido (antes de comparar/publicar) e,
  *   ao aplicar no documento, offsets e texto são convertidos para o EOL dele (CRLF no Windows).
+ *   Se o Y.Text ainda trouxer `\r\n` (sala de cliente antigo), os offsets de escrita voltam ao texto bruto.
  *
  * Não depende da API `vscode`: o documento e o Y.Text chegam por portas (testável headless).
  */
@@ -126,7 +127,12 @@ export class TextBinding {
     const remote = computeMinimalEdit(base, this.sharedText());
     const start = mapStart(local.startOffset, remote);
     const end = local.endOffset === local.startOffset ? start : Math.max(start, mapEnd(local.endOffset, remote));
-    this.shared.replace(start, end, local.insertText);
+    // O Y.Text deveria ser LF, mas uma sala hospedada por cliente antigo pode ter `\r\n`: os offsets
+    // (calculados sobre o texto normalizado) voltam para o Y.Text real antes de escrever.
+    const sharedRaw = this.shared.read();
+    const rawStart = toRawOffset(sharedRaw, start);
+    const rawEnd = end === start ? rawStart : toRawOffset(sharedRaw, end);
+    this.shared.replace(rawStart, rawEnd, local.insertText);
     // Ainda há texto remoto a levar ao documento.
     if (remote) void this.scheduleFlush();
   }

@@ -199,8 +199,11 @@ describe('CollabClient CRDT convergence & Viewer lock', () => {
 
     clientA.applyLocalDbmlText('// Usuário padrão 🚀\nTable users {\n  id int\n}\n');
     clientA.setTablePos('users', 200.5, 120.25);
-    clientB.setTableColor('users', '#589aed');
 
+    // B só hidrata depois do SyncStep2 de A; antes disso a escrita de layout seria descartada.
+    await new Promise((r) => setTimeout(r, 30));
+    expect(clientB.isHydrated()).toBe(true);
+    clientB.setTableColor('users', '#589aed');
     await new Promise((r) => setTimeout(r, 30));
 
     expect(clientB.dbmlText.toString()).toBe(clientA.dbmlText.toString());
@@ -556,6 +559,31 @@ describe('hidratação e reconexão (C5)', () => {
     expect(client.isHydrated()).toBe(true);
     expect(hydrated).toHaveBeenCalledTimes(1);
     expect(client.applyLocalDbmlText('Table remote { id int pk }')).toBe(true);
+    client.destroy();
+  });
+
+  it('joiner não publica layout (posição, cor, collapse) entre o Welcome e o SyncStep2', async () => {
+    const { client, sent, push } = manualClient();
+    push(welcome('peer-j', 'editor', [PEER_B]));
+    await tick();
+    expect(client.canEdit()).toBe(true);
+    expect(client.isHydrated()).toBe(false);
+    sent.length = 0;
+    client.setTablePos('users', 10, 20);
+    client.setTableColor('users', '#589aed');
+    client.setGroupColor('core', '#589aed');
+    client.setGroupCollapsed('core', true);
+    await tick();
+    expect(sent).toHaveLength(0);
+    expect(client.exportLayout().tables).toEqual({});
+
+    const host = new Y.Doc();
+    host.getText('dbml').insert(0, 'Table users { id int }');
+    push(plainFrame(COLLAB_FRAME.SYNC_UPDATE, encodeYjsSyncStep2(host, Y.encodeStateVector(new Y.Doc()))), 'peer-b');
+    await tick();
+    expect(client.isHydrated()).toBe(true);
+    client.setTablePos('users', 10, 20);
+    expect(client.exportLayout().tables.users).toEqual({ x: 10, y: 20 });
     client.destroy();
   });
 

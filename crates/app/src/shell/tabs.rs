@@ -141,6 +141,10 @@ impl Shell {
         if i >= self.docs.len() {
             return;
         }
+        // fechar a aba ligada à sala encerra/sai da sala
+        if self.collab_owns(self.docs[i].id) {
+            self.stop_or_leave_collab_room(cx);
+        }
         self.docs.remove(i);
         self.publish_recovery(cx);
         if self.active >= self.docs.len() {

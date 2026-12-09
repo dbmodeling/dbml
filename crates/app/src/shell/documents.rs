@@ -3,6 +3,13 @@
 use super::tabs::scan;
 use super::*;
 
+use super::collab_panel::collab_blocks_disk as collab_panel_blocks;
+
+/// Caminho onde gravar o sidecar de arestas: nenhum sem arquivo ou quando bloqueado.
+pub(super) fn edges_sidecar_target(path: Option<&Path>, blocked: bool) -> Option<&Path> {
+    path.filter(|_| !blocked)
+}
+
 impl Shell {
     pub(super) fn snapshot_of(doc: &Doc, cx: &App) -> crate::history::DocSnapshot {
         let d = doc.diagram.read(cx);
@@ -18,8 +25,9 @@ impl Shell {
     }
 
     /// Grava `edges` no sidecar do arquivo (sem caminho = documento novo: nada a gravar).
-    pub(super) fn save_edges(doc: &Doc, cx: &App) {
-        if let Some(path) = &doc.path
+    /// `blocked` = convidado de sala ao vivo: só o Host grava (ADR 0013).
+    pub(super) fn save_edges(doc: &Doc, blocked: bool, cx: &App) {
+        if let Some(path) = edges_sidecar_target(doc.path.as_deref(), blocked)
             && let Err(e) = crate::session::save_edges(path, doc.diagram.read(cx).edges())
         {
             eprintln!(
@@ -65,6 +73,7 @@ impl Shell {
 
     fn on_diagram_observed(&mut self, d: &Entity<Diagram>, cx: &mut Context<Self>) {
         if let Some(i) = self.docs.iter().position(|doc| &doc.diagram == d) {
+            // `save_layout` ignora a aba ligada à sala quando este Desktop é convidado
             self.save_layout(i, cx);
         }
         let sum = d.read(cx).summary();
@@ -118,7 +127,8 @@ impl Shell {
             DiagramEvent::PositionsChanged(old_pos) => {
                 if let Some(doc) = self.docs.iter_mut().find(|d| &d.diagram == diag_entity) {
                     let (selected, selected_enum, multi) = doc.diagram.read(cx).selection_state();
-                    if self.collab_bridge.can_publish() {
+                    // só a aba ligada à sala publica posições
+                    if self.collab_doc_id == Some(doc.id) && self.collab_bridge.can_publish() {
                         for (name, (x, y)) in doc.diagram.read(cx).positions_snapshot() {
                             if old_pos.get(&name) != Some(&(x, y)) {
                                 self.collab_bridge.push_local_table_pos(
@@ -144,7 +154,13 @@ impl Shell {
                     let mut before = Self::snapshot_of(doc, cx);
                     before.edges.clone_from(old_edges);
                     doc.history.push(before);
-                    Self::save_edges(doc, cx);
+                    let blocked = collab_panel_blocks(
+                        self.collab_bridge.is_active(),
+                        self.collab_doc_id,
+                        doc.id,
+                        self.collab_bridge.is_host(),
+                    );
+                    Self::save_edges(doc, blocked, cx);
                 }
             }
         }
@@ -244,7 +260,8 @@ impl Shell {
         let Some(i) = self.doc_index(editor) else {
             return;
         };
-        if self.collab_bridge.can_publish() && i == self.active {
+        // só a aba ligada à sala publica; a ponte envia o patch `última sincronia -> atual`
+        if self.collab_owns(self.docs[i].id) && self.collab_bridge.can_publish() {
             let text = editor.read(cx).value().to_string();
             self.collab_bridge.push_local_source(&text);
         }
@@ -285,6 +302,13 @@ impl Shell {
     /// Grava as posições dos cartões no sidecar (`<arquivo>.dbml.layout.json`) quando mudam
     /// (arrastar, desfazer/refazer, reorganizar, tabela nova), com debounce e em segundo plano.
     pub(super) fn save_layout(&mut self, i: usize, cx: &mut Context<Self>) {
+        if self
+            .docs
+            .get(i)
+            .is_some_and(|d| self.collab_blocks_disk(d.id))
+        {
+            return;
+        }
         let Some(doc) = self.docs.get_mut(i) else {
             return;
         };
@@ -527,5 +551,19 @@ impl Shell {
             .ok();
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edges_sidecar_target;
+    use std::path::Path;
+
+    #[::core::prelude::v1::test]
+    fn edges_sidecar_is_not_written_by_room_guest() {
+        let path = Path::new("/tmp/schema.dbml");
+        assert_eq!(edges_sidecar_target(Some(path), false), Some(path));
+        assert_eq!(edges_sidecar_target(Some(path), true), None);
+        assert_eq!(edges_sidecar_target(None, false), None);
     }
 }

@@ -1,5 +1,6 @@
 //! Transport-agnostic `yrs` CRDT document wrapper with flat root `Y.Map`s and byte-offset patching.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -74,6 +75,28 @@ impl SidecarLayoutSnapshot {
     }
 }
 
+/// Qual mensagem de sincronização foi aplicada por [`CollabDoc::apply_sync_message`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppliedSync {
+    /// Resposta `SyncStep2` ao nosso `SyncStep1`: o documento está hidratado.
+    Step2,
+    /// `Update` incremental (pode chegar antes do `SyncStep2`).
+    Update,
+}
+
+/// Normaliza fins de linha para LF (`CRLF` e `CR` isolado viram `\n`).
+///
+/// O `Y.Text` da sala guarda sempre LF: assim Desktop, Web e VS Code convergem byte a byte e o
+/// Host passa a gravar o `.dbml` com LF.
+#[must_use]
+pub fn normalize_eol(text: &str) -> Cow<'_, str> {
+    if text.contains('\r') {
+        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 /// Yjs v1 wire-compatible CRDT document for `.dbml` source text and flat layout maps.
 pub struct CollabDoc {
     doc: Doc,
@@ -125,6 +148,8 @@ impl CollabDoc {
     ///
     /// **Host-Only Seeding Invariant:** Only the room `Host` should call this constructor.
     ///
+    /// O texto é semeado com EOL normalizado para LF ([`normalize_eol`]).
+    ///
     /// # Errors
     ///
     /// Returns an error if OS entropy fails or initial coordinates are non-finite.
@@ -142,9 +167,10 @@ impl CollabDoc {
         initial_dbml: &str,
         initial_layout: &SidecarLayoutSnapshot,
     ) -> Result<(), CollabError> {
+        let initial_dbml = normalize_eol(initial_dbml);
         let mut txn = self.doc.transact_mut_with(ORIGIN_LOCAL);
         if !initial_dbml.is_empty() {
-            self.dbml.insert(&mut txn, 0, initial_dbml);
+            self.dbml.insert(&mut txn, 0, &initial_dbml);
         }
         for (table_key, pos) in &initial_layout.tables {
             validate_finite_pos(pos.x, pos.y)?;
@@ -212,8 +238,12 @@ impl CollabDoc {
     /// Computes a line-based Myers diff (`similar`) from the current CRDT text to `new_dbml`,
     /// applies the minimal deltas in a single [`ORIGIN_EXTERNAL_DISK`] transaction, and returns
     /// the raw `lib0` `SyncMessage::Update` bytes if any change occurred.
+    ///
+    /// `new_dbml` tem o EOL normalizado para LF antes do diff ([`normalize_eol`]).
     #[must_use]
     pub fn sync_external_source(&self, new_dbml: &str) -> Option<Vec<u8>> {
+        let new_dbml = normalize_eol(new_dbml);
+        let new_dbml = new_dbml.as_ref();
         let old_dbml = self.dbml_text();
         if old_dbml == new_dbml {
             return None;
@@ -345,10 +375,21 @@ impl CollabDoc {
     ///
     /// Returns [`CollabError::YrsDecode`] or [`CollabError::UnexpectedSyncMessage`] if invalid.
     pub fn apply_sync_update(&self, payload: &[u8]) -> Result<(), CollabError> {
+        self.apply_sync_message(payload).map(|_| ())
+    }
+
+    /// Igual a [`Self::apply_sync_update`], mas informa se a mensagem era `SyncStep2`
+    /// (hidratação) ou um `Update` incremental.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CollabError::YrsDecode`] or [`CollabError::UnexpectedSyncMessage`] if invalid.
+    pub fn apply_sync_message(&self, payload: &[u8]) -> Result<AppliedSync, CollabError> {
         let msg =
             SyncMessage::decode_v1(payload).map_err(|e| CollabError::YrsDecode(e.to_string()))?;
-        let update_bytes = match msg {
-            SyncMessage::SyncStep2(bytes) | SyncMessage::Update(bytes) => bytes,
+        let (kind, update_bytes) = match msg {
+            SyncMessage::SyncStep2(bytes) => (AppliedSync::Step2, bytes),
+            SyncMessage::Update(bytes) => (AppliedSync::Update, bytes),
             SyncMessage::SyncStep1(_) => {
                 return Err(CollabError::UnexpectedSyncMessage(
                     crate::constants::FRAME_SYNC_UPDATE,
@@ -360,7 +401,7 @@ impl CollabDoc {
         let mut txn = self.doc.transact_mut_with(ORIGIN_REMOTE);
         txn.apply_update(update)
             .map_err(|e| CollabError::YrsDecode(e.to_string()))?;
-        Ok(())
+        Ok(kind)
     }
 
     /// Exports all table positions, table colors, and group metadata into a deterministic

@@ -13,7 +13,7 @@ mod tests;
 
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -212,7 +212,7 @@ impl RoomHub {
         self
     }
 
-    /// Resolve o IP do cliente: o primeiro de `X-Forwarded-For` com `--trust-proxy`, senão o par TCP.
+    /// Resolve o IP do cliente: o último de `X-Forwarded-For` com `--trust-proxy`, senão o par TCP.
     #[must_use]
     pub fn resolve_client_ip(&self, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
         if self.trust_proxy {
@@ -512,14 +512,35 @@ fn deliver_close_room(tx: mpsc::Sender<RoomCommand>, reason: String) {
     }
 }
 
-/// Primeiro IP válido do `X-Forwarded-For` (o cliente original numa cadeia de proxies).
+/// Se dois caminhos apontam para o mesmo arquivo: compara as formas canônicas dos dois lados
+/// (caminho que não resolve, ex.: arquivo apagado, é comparado como veio).
+pub async fn same_file(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    let (canon_a, canon_b) = tokio::join!(tokio::fs::canonicalize(a), tokio::fs::canonicalize(b));
+    canon_a.unwrap_or_else(|_| a.to_path_buf()) == canon_b.unwrap_or_else(|_| b.to_path_buf())
+}
+
+impl RoomHandle {
+    /// Se a sala está presa ao arquivo `path` (comparação canônica; relay não tem arquivo).
+    pub async fn is_bound_to(&self, path: &Path) -> bool {
+        match &self.dbml_path {
+            Some(room_path) => same_file(room_path, path).await,
+            None => false,
+        }
+    }
+}
+
+/// Último IP do `X-Forwarded-For`: o acrescentado pelo proxy confiável imediato. As entradas
+/// anteriores são controladas pelo cliente (falsificáveis) e por isso nunca são usadas.
 #[must_use]
 pub fn forwarded_client_ip(headers: &HeaderMap) -> Option<IpAddr> {
     headers
         .get(crate::constants::HEADER_X_FORWARDED_FOR)?
         .to_str()
         .ok()?
-        .split(',')
+        .rsplit(',')
         .next()?
         .trim()
         .parse()

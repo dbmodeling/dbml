@@ -13,9 +13,9 @@ use collab::constants::{
     WS_CLOSE_ROOM_CLOSED, WS_CLOSE_ROOM_FULL, WS_CLOSE_UNAUTHORIZED,
 };
 use collab::{
-    CollabDoc, ControlMessage, DecodedFrame, NonceGenerator, PeerAwareness, PeerRole, RoomKey,
-    decode_frame, decode_routed_frame, encode_control_frame, encode_data_frame,
-    encode_routed_frame,
+    AppliedSync, CollabDoc, ControlMessage, DecodedFrame, NonceGenerator, PeerAwareness, PeerInfo,
+    PeerRole, RoomKey, decode_frame, decode_routed_frame, encode_awareness_frame,
+    encode_control_frame, encode_data_frame, encode_routed_frame,
 };
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc;
@@ -24,8 +24,8 @@ use tokio_tungstenite::tungstenite::Message as WsMsg;
 use super::relay::{RelayAdmin, delete_room};
 use super::sync::apply_local_edit;
 use super::{
-    BridgeCommand, CollabEvent, DisconnectReason, EventSink, RemotePeerView, full_state_update,
-    local_table_pos,
+    AwarenessDraft, BridgeCommand, CollabEvent, DisconnectReason, EventSink, RemotePeerView,
+    full_state_update, local_external_source, local_style, local_table_pos,
 };
 use crate::constants::{
     COLLAB_DEFAULT_WS_ORIGIN, COLLAB_RECONNECT_BASE_MS, COLLAB_RECONNECT_MAX_ATTEMPTS,
@@ -164,6 +164,12 @@ pub(crate) struct ClientState {
     /// Último `seq` de edição local já incorporado ao documento.
     pub acked_seq: u64,
     welcomed: bool,
+    /// Identidade atribuída no `Welcome` (necessária para assinar a presença).
+    self_info: Option<PeerInfo>,
+    /// `seq` da presença local: monotônico, inclusive entre reconexões.
+    awareness_seq: u64,
+    /// Última presença local, reenviada após reconectar.
+    awareness: Option<AwarenessDraft>,
 }
 
 impl ClientState {
@@ -173,7 +179,25 @@ impl ClientState {
             peers: HashMap::new(),
             acked_seq: 0,
             welcomed: false,
+            self_info: None,
+            awareness_seq: 0,
+            awareness: None,
         }
+    }
+
+    /// Frame de presença com o próximo `seq` (só depois do `Welcome`).
+    fn awareness_frame(&mut self) -> Option<Vec<u8>> {
+        let info = self.self_info.as_ref()?;
+        let draft = self.awareness.as_ref()?;
+        self.awareness_seq += 1;
+        let packet = draft.to_packet(info, self.awareness_seq);
+        encode_awareness_frame(
+            &packet,
+            &self.cfg.room_id,
+            Some(&self.cfg.room_key),
+            &self.cfg.nonces,
+        )
+        .ok()
     }
 
     fn can_publish(&self) -> bool {
@@ -219,11 +243,33 @@ impl ClientState {
                 }
                 Outcome::send(update.and_then(|u| self.encode(FRAME_SYNC_UPDATE, &u)))
             }
-            BridgeCommand::PushTablePos { table, x, y } if self.can_publish() => Outcome::send(
+            BridgeCommand::PushTablePos { .. }
+            | BridgeCommand::PushStyle(_)
+            | BridgeCommand::PushExternalSource { .. }
+                if !self.can_publish() =>
+            {
+                Outcome::default()
+            }
+            BridgeCommand::PushTablePos { table, x, y } => Outcome::send(
                 local_table_pos(&self.cfg.doc, &table, x, y)
                     .and_then(|u| self.encode(FRAME_SYNC_UPDATE, &u)),
             ),
-            BridgeCommand::PushTablePos { .. } => Outcome::default(),
+            BridgeCommand::PushStyle(change) => {
+                Outcome::send(self.encode(FRAME_SYNC_UPDATE, &local_style(&self.cfg.doc, &change)))
+            }
+            BridgeCommand::PushExternalSource { text, seq } => {
+                self.acked_seq = self.acked_seq.max(seq);
+                let update = local_external_source(&self.cfg.doc, &text);
+                if self.cfg.doc.dbml_text() != text {
+                    self.emit_text(sink);
+                }
+                Outcome::send(update.and_then(|u| self.encode(FRAME_SYNC_UPDATE, &u)))
+            }
+            BridgeCommand::PushAwareness(draft) => {
+                self.awareness = Some(draft);
+                let frame = self.awareness_frame();
+                Outcome::send(frame)
+            }
             BridgeCommand::Stop { .. } => Outcome::end(SessionEnd::Stopped),
         }
     }
@@ -237,11 +283,19 @@ impl ClientState {
     ) -> Outcome {
         match decoded {
             DecodedFrame::Control(ControlMessage::Welcome {
+                peer_id,
                 role,
+                color,
                 peers: initial,
                 ..
             }) => {
                 self.cfg.role = role;
+                self.self_info = Some(PeerInfo {
+                    peer_id,
+                    display_name: self.cfg.display_name.clone(),
+                    color,
+                    role,
+                });
                 self.welcomed = true;
                 self.peers = initial
                     .into_iter()
@@ -273,6 +327,7 @@ impl ClientState {
                 {
                     frames.push(frame);
                 }
+                frames.extend(self.awareness_frame());
                 Outcome { frames, end: None }
             }
             DecodedFrame::Control(ControlMessage::PeerJoined { peer }) => {
@@ -303,8 +358,14 @@ impl ClientState {
                 Outcome::end(SessionEnd::RoomClosed)
             }
             DecodedFrame::SyncUpdate(payload) => {
-                if self.cfg.doc.apply_sync_update(&payload).is_ok() {
-                    self.cfg.hydrated = true;
+                // só o `SyncStep2` (resposta ao nosso `SyncStep1`) hidrata; um `Update` que chegue
+                // antes dele é aplicado ao documento, mas o texto parcial não vai para a UI
+                match self.cfg.doc.apply_sync_message(&payload) {
+                    Ok(AppliedSync::Step2) => self.cfg.hydrated = true,
+                    Ok(AppliedSync::Update) => {}
+                    Err(_) => return Outcome::default(),
+                }
+                if self.cfg.hydrated {
                     self.emit_text(sink);
                     sink.emit(CollabEvent::RemoteLayout(self.cfg.doc.export_layout()));
                 }
