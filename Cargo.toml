@@ -6,6 +6,7 @@ members = [
     "crates/atomic-write",
     "crates/auto-update-helper",
     "crates/collab",
+    "crates/collab-rtc",
     "crates/app",
     "crates/cli",
     "crates/dbml-wasm",
@@ -20,7 +21,7 @@ exclude = ["fuzz"]
 [workspace.package]
 edition = "2024"
 rust-version = "1.99"
-version = "0.6.0"
+version = "0.7.0"
 license = "Apache-2.0"
 publish = false
 
@@ -40,6 +41,7 @@ updater = { path = "crates/updater" }
 updater-net = { path = "crates/updater-net" }
 auto-update-helper = { path = "crates/auto-update-helper" }
 collab = { path = "crates/collab" }
+collab-rtc = { path = "crates/collab-rtc" }
 
 # Parsing & CST
 logos = "=0.16.1"
@@ -70,12 +72,18 @@ mime_guess = "2.0"
 colored = "3.0"
 opener = "0.7"
 
-# Live Collaborative Room (crates/collab)
+# Live Collaborative Room (crates/collab & crates/collab-rtc)
 yrs = "0.21"
 aes-gcm = "0.10"
 base64 = "0.22"
 getrandom = "0.3"
 similar = "2"
+socket2 = "=0.6.5"
+p256 = { version = "=0.14.0", features = ["ecdsa", "sha2"] }
+postcard = { version = "=1.2.0", default-features = false, features = ["alloc"] }
+str0m = { version = "=0.26.0", default-features = false, features = ["rust-crypto"] }
+# QR do convite/resposta da sala direta no Desktop (só a matriz de módulos; sem renderizador de imagem)
+qrcode = { version = "=0.14.1", default-features = false }
 
 # WebAssembly (crates/dbml-wasm)
 wasm-bindgen = "0.2"
@@ -93,6 +101,7 @@ url = "=2.5.9"
 fs4 = { version = "=1.1.0", default-features = false, features = ["sync"] }
 windows-sys = "=0.61.2"
 minisign = "=0.10.0"
+libc = "=0.2.191"
 
 # Dev / Testing
 tempfile = "=3.27.0"

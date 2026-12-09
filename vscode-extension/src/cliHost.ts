@@ -1,4 +1,5 @@
 import type { LocalRelay } from './collab/manager.js';
+import type { RtcEdge, RtcEdgeConfig } from './collab/rtcEdge.js';
 import type { GitHeadResult } from './gitBase.js';
 import type { IntrospectRequest, IntrospectResult, TestConnectionResult } from './introspect.js';
 
@@ -17,4 +18,6 @@ export interface CliHost {
   readGitHead(fsPath: string): Promise<GitHeadResult>;
   /** Sala ao vivo na rede local: sobe `dbml relay` (ausente no host web). */
   launchLocalRelay?(cliPath: string): Promise<LocalRelay>;
+  /** Sala ao vivo P2P: sobe `dbml rtc-edge` (segredos só no stdin); ausente no host web, que fica no WS. */
+  launchRtcEdge?(cliPath: string, config: RtcEdgeConfig): Promise<RtcEdge>;
 }

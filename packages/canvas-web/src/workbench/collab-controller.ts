@@ -8,25 +8,38 @@
 import {
   COLLAB_HOST_MODE,
   COLLAB_HTTP,
+  COLLAB_ACT,
   COLLAB_LABEL,
   COLLAB_LIMITS,
   COLLAB_MSG,
+  COLLAB_P2P_SETTINGS,
   COLLAB_ROLE,
   COLLAB_ROUTES,
   COLLAB_SHELL_MODE,
   COLLAB_STORAGE_KEY,
   COLLAB_UI,
+  ID_COLLAB_ANSWER_INPUT,
   ID_COLLAB_BAR,
+  ID_COLLAB_JOIN_INPUT,
+  ID_COLLAB_NAME_INPUT,
   ID_COLLAB_OVERLAY,
+  ID_COLLAB_P2P_NOTICE,
   ID_COLLAB_POPOVER,
+  ID_COLLAB_RELAY_INPUT,
+  ID_COLLAB_STUN_INPUT,
+  type CollabHostMode,
 } from '../constants';
 import {
+  COLLAB_CAPABILITY,
   COLLAB_CLOSE_CODE,
   COLLAB_DEFAULT_DISPLAY_NAME,
   CollabCipher,
   CollabClient,
   type CollabLayoutSnapshot,
+  type CollabTransport,
   type ControlMessage,
+  HybridCollabTransport,
+  type ParsedInviteLink,
   type RemotePeerState,
   type TransportState,
   WsCollabTransport,
@@ -38,8 +51,24 @@ import { CARD_W, cardH } from '../glass';
 import { t } from '../i18n';
 import type { SidecarLayout } from '../types';
 import { STYLE_CHANGE, diffStyle } from './collab-style';
+import {
+  type CollabTransportStatus,
+  DIRECT_FAILURE,
+  DirectGuestTransport,
+  DirectHostApi,
+  type DirectInviteInfo,
+  type DirectRoomInfo,
+  DirectRoomError,
+  directFailureMessage,
+  formatStunList,
+  normalizeStunServers,
+  parseStunList,
+  renderQrSvg,
+  startDirectGuest,
+  transportStatusLabel,
+} from './collab-p2p';
 import { WorkbenchPart } from './part';
-import { esc } from './shared';
+import { ICON, esc } from './shared';
 
 interface HostRoomResponse {
   room_id: string;
@@ -48,13 +77,40 @@ interface HostRoomResponse {
   host_token: string;
   key: string;
   relay?: string;
+  /** Chave `#h=` do Host quando a sala é P2P (D15: ausente nas demais). */
+  host_key?: string;
 }
+
+/** Tipo de sala ativa: só `p2p` e `direct` mostram aviso/estado de transporte (D15). */
+const ROOM_KIND = { PLAIN: 'plain', P2P: 'p2p', DIRECT: 'direct' } as const;
+type RoomKind = (typeof ROOM_KIND)[keyof typeof ROOM_KIND];
+
+const HOST_MODES: readonly string[] = Object.values(COLLAB_HOST_MODE);
+const P2P_HOST_MODES: readonly string[] = [COLLAB_HOST_MODE.P2P_RELAY, COLLAB_HOST_MODE.P2P_DIRECT];
+
+function loadHostMode(): CollabHostMode {
+  const saved = loadStorage(COLLAB_STORAGE_KEY.HOST_MODE);
+  return HOST_MODES.includes(saved) ? (saved as CollabHostMode) : COLLAB_HOST_MODE.LOCAL;
+}
+
+/** Transporte da sala que expõe o estado `Direto (P2P)` (Hybrid no relay; Direct na Sala direta). */
+type P2pTransport = HybridCollabTransport | DirectGuestTransport;
 
 export class CollabController extends WorkbenchPart {
   private client: CollabClient | null = null;
   private hostInfo: HostRoomResponse | null = null;
   private popoverOpen = false;
-  private hostMode: (typeof COLLAB_HOST_MODE)[keyof typeof COLLAB_HOST_MODE] = COLLAB_HOST_MODE.LOCAL;
+  private hostMode: CollabHostMode = loadHostMode();
+  private roomKind: RoomKind = ROOM_KIND.PLAIN;
+  private p2pTransport: P2pTransport | null = null;
+  private unsubP2pStatus: (() => void) | null = null;
+  private directHostInfo: DirectRoomInfo | null = null;
+  private directInvite: DirectInviteInfo | null = null;
+  /** Código de resposta do convidado da Sala direta (copiar/QR) enquanto o Host não o aceita. */
+  private directAnswerCode: string | null = null;
+  /** Mensagem inline (sem modal) da Sala direta; chave i18n. */
+  private directMessage: string | null = null;
+  private readonly directApi = new DirectHostApi(() => sessionAuthHeaders());
   private followingPeerId: string | null = null;
   private displayName: string = loadStorage(COLLAB_STORAGE_KEY.DISPLAY_NAME) || COLLAB_DEFAULT_DISPLAY_NAME;
   private relayUrl: string = loadStorage(COLLAB_STORAGE_KEY.RELAY_URL) || '';
@@ -102,12 +158,20 @@ export class CollabController extends WorkbenchPart {
 
   /** Inicia uma sala local como Host (`POST /api/room/start`) e entra nela. */
   async startRoom(): Promise<void> {
+    if (this.hostMode === COLLAB_HOST_MODE.P2P_DIRECT) {
+      await this.startDirectRoom();
+      return;
+    }
     try {
       const headers: Record<string, string> = { [COLLAB_HTTP.CONTENT_TYPE]: COLLAB_HTTP.JSON, ...sessionAuthHeaders() };
 
+      const p2p = this.hostMode === COLLAB_HOST_MODE.P2P_RELAY;
+      const usesRelay = this.hostMode === COLLAB_HOST_MODE.RELAY || p2p;
+      // D15: os modos LAN/relay mantêm o corpo da v0.6 (sem `p2p`); só a Sala P2P anuncia `p2p-v1`.
       const body = {
         base_url: window.location.origin,
-        relay: this.hostMode === COLLAB_HOST_MODE.RELAY && this.relayUrl.trim() ? this.relayUrl.trim() : null,
+        relay: usesRelay && this.relayUrl.trim() ? this.relayUrl.trim() : null,
+        ...(p2p ? { p2p: true, stun_servers: this.stunServers() } : {}),
       };
       const res = await fetch(COLLAB_ROUTES.API_ROOM_START, {
         method: COLLAB_HTTP.METHOD_POST,
@@ -126,6 +190,7 @@ export class CollabController extends WorkbenchPart {
         info.key,
         info.relay ?? undefined,
       );
+      this.roomKind = p2p ? ROOM_KIND.P2P : ROOM_KIND.PLAIN;
       this.renderAllCollabUi();
       this.ctx.chrome.toast(t('Sala ao vivo iniciada'));
     } catch {
@@ -133,9 +198,68 @@ export class CollabController extends WorkbenchPart {
     }
   }
 
+  /**
+   * Sala P2P direta (sem servidor): o servidor local só liga o hub à porta UDP; o navegador entra pelo
+   * WebSocket local como o peer Host que guarda o documento e cada convidado entra por convite de uso único.
+   */
+  private async startDirectRoom(): Promise<void> {
+    this.directMessage = null;
+    try {
+      const info = await this.directApi.start({
+        base_url: window.location.origin,
+        stun_servers: this.stunServers(),
+      });
+      this.directHostInfo = info;
+      this.connectClient(info.room_id, info.host_token, info.key);
+      this.roomKind = ROOM_KIND.DIRECT;
+      const extra = this.s.extraLayout;
+      this.client?.seedInitial(this.s.source, {
+        tables: { ...this.s.positions },
+        colors: { ...(extra.colors ?? {}) },
+        groups: structuredClone(extra.groups ?? {}),
+      });
+      this.renderAllCollabUi();
+      this.ctx.chrome.toast(t('Sala ao vivo iniciada'));
+      await this.createDirectInvite();
+    } catch (err) {
+      this.directHostInfo = null;
+      this.ctx.chrome.toast(t(err instanceof DirectRoomError ? directFailureMessage(err.failure) : 'Erro ao iniciar sala ao vivo'));
+    }
+  }
+
+  /** "Colaboração: convidar sem servidor" — gera um convite de uso único (copiar texto + QR). */
+  async createDirectInvite(): Promise<void> {
+    if (!this.directHostInfo) return;
+    try {
+      this.directInvite = await this.directApi.createInvite(COLLAB_ROLE.EDITOR);
+      this.directMessage = null;
+    } catch (err) {
+      this.directInvite = null;
+      this.directMessage = err instanceof DirectRoomError ? directFailureMessage(err.failure) : COLLAB_MSG.DIRECT_UNAVAILABLE;
+    }
+    this.renderPopover();
+  }
+
+  /** "Colaboração: aceitar resposta de convidado" — consome o código colado pelo Host. */
+  async acceptDirectAnswer(code: string): Promise<boolean> {
+    if (!this.directHostInfo || !code.trim()) return false;
+    try {
+      await this.directApi.acceptAnswer(code);
+      this.directMessage = null;
+      this.directInvite = null;
+      this.ctx.chrome.toast(t(COLLAB_LABEL.ANSWER_ACCEPTED));
+      this.renderPopover();
+      return true;
+    } catch (err) {
+      this.directMessage = err instanceof DirectRoomError ? directFailureMessage(err.failure) : COLLAB_MSG.DIRECT_UNAVAILABLE;
+      this.renderPopover();
+      return false;
+    }
+  }
+
   /** Encerra a sala hospedada (`POST /api/room/stop`) e desconecta. */
   async stopRoom(): Promise<void> {
-    if (this.hostInfo) {
+    if (this.hostInfo || this.directHostInfo) {
       try {
         await fetch(COLLAB_ROUTES.API_ROOM_STOP, { method: COLLAB_HTTP.METHOD_POST, headers: sessionAuthHeaders() });
       } catch {
@@ -143,6 +267,7 @@ export class CollabController extends WorkbenchPart {
       }
     }
     this.hostInfo = null;
+    this.directHostInfo = null;
     this.disconnectClient();
     this.renderAllCollabUi();
   }
@@ -155,16 +280,146 @@ export class CollabController extends WorkbenchPart {
       return false;
     }
     this.hostInfo = null;
-    this.connectClient(parsed.roomId, parsed.token, parsed.key, parsed.relay, parsed.baseUrl);
+    this.directHostInfo = null;
+    if (parsed.offer) return this.joinDirect(parsed as ParsedInviteLink & { key: string });
+    this.connectClient(parsed.roomId, parsed.token, parsed.key, parsed.relay, parsed.baseUrl, parsed.hostKey);
+    this.roomKind = parsed.hostKey ? ROOM_KIND.P2P : ROOM_KIND.PLAIN;
     this.popoverOpen = false;
     this.renderAllCollabUi();
     return true;
   }
 
+  /** Convite direto (`#o=`/`#os=`): valida a assinatura, mostra o código de resposta e aguarda o Host. */
+  private async joinDirect(invite: ParsedInviteLink & { key: string }): Promise<boolean> {
+    this.disconnectClient();
+    this.directMessage = null;
+    try {
+      const session = await startDirectGuest({
+        invite,
+        displayName: this.displayName,
+        stunServers: this.stunServers(),
+      });
+      this.directAnswerCode = session.answerCode;
+      this.attachClient(invite.roomId, session.transport, CollabCipher.fromBase64Url(invite.key));
+      this.watchP2pTransport(session.transport);
+      this.roomKind = ROOM_KIND.DIRECT;
+      this.popoverOpen = true;
+      this.renderAllCollabUi();
+      return true;
+    } catch (err) {
+      const failure = err instanceof DirectRoomError ? err.failure : DIRECT_FAILURE.INVALID;
+      this.directMessage = directFailureMessage(failure);
+      this.popoverOpen = true;
+      this.renderAllCollabUi();
+      return false;
+    }
+  }
+
   leaveRoom(): void {
     this.hostInfo = null;
+    this.directHostInfo = null;
     this.disconnectClient();
     this.renderAllCollabUi();
+  }
+
+  // ---- Sala P2P: estado, preferências e comandos da palette ----
+
+  /** Texto do estado do transporte para o painel e a barra de status (`null` fora de Sala P2P). */
+  transportStatusText(): string | null {
+    return this.p2pTransport ? t(transportStatusLabel(this.p2pTransport.getStatus())) : null;
+  }
+
+  /** Estado do transporte (`ws`/`connecting`/`rtc`) ou `null` quando a sala não é P2P. */
+  transportStatus(): CollabTransportStatus | null {
+    return this.p2pTransport ? this.p2pTransport.getStatus() : null;
+  }
+
+  isP2pRoom(): boolean {
+    return this.client !== null && this.roomKind !== ROOM_KIND.PLAIN;
+  }
+
+  /** `collab.p2p.allowAsGuest` (padrão `true`). */
+  allowP2pAsGuest(): boolean {
+    return this.s.prefs?.collabP2pAllowAsGuest ?? COLLAB_P2P_SETTINGS.ALLOW_AS_GUEST_DEFAULT;
+  }
+
+  /** Lista STUN configurada (`[]` desliga o STUN). */
+  stunServers(): string[] {
+    return normalizeStunServers(this.s.prefs?.collabStunServers);
+  }
+
+  /** "Colaboração: alternar conexão direta (P2P)" — liga/desliga a preferência e o link em curso. */
+  toggleP2p(): void {
+    const next = !this.allowP2pAsGuest();
+    this.setAllowP2pAsGuest(next);
+    this.ctx.chrome.toast(t(next ? COLLAB_MSG.P2P_ENABLED : COLLAB_MSG.P2P_DISABLED));
+  }
+
+  setAllowP2pAsGuest(enabled: boolean): void {
+    if (this.s.prefs) {
+      this.s.prefs.collabP2pAllowAsGuest = enabled;
+      this.ctx.prefsStore?.savePrefs();
+    }
+    if (this.p2pTransport instanceof HybridCollabTransport) this.p2pTransport.setP2pEnabled(enabled);
+    this.renderAllCollabUi();
+  }
+
+  setStunServers(servers: readonly string[]): void {
+    if (this.s.prefs) {
+      this.s.prefs.collabStunServers = [...servers];
+      this.ctx.prefsStore?.savePrefs();
+    }
+  }
+
+  /** "Colaboração: forçar via relay" — fecha o link direto; a edição continua pelo relay. */
+  forceRelay(): void {
+    if (this.p2pTransport instanceof HybridCollabTransport) {
+      this.p2pTransport.forceRelay();
+      this.ctx.chrome.toast(t(COLLAB_MSG.P2P_FORCED_RELAY));
+      this.renderAllCollabUi();
+    } else {
+      this.ctx.chrome.toast(t(COLLAB_MSG.P2P_NOT_ACTIVE));
+    }
+  }
+
+  /** "Colaboração: hospedar sala P2P" — escolhe o modo e abre o painel com o aviso de IP (sem iniciar). */
+  openHostP2pRoom(): void {
+    if (!this.isActive() && !P2P_HOST_MODES.includes(this.hostMode)) this.setHostMode(COLLAB_HOST_MODE.P2P_RELAY);
+    this.openPopoverFocus(`[data-collab-act="${COLLAB_ACT.START}"]`);
+  }
+
+  /** "Colaboração: convidar sem servidor" — com a sala direta ativa gera o convite; senão prepara o modo. */
+  openInviteDirect(): void {
+    if (this.directHostInfo) {
+      this.popoverOpen = true;
+      void this.createDirectInvite();
+      return;
+    }
+    if (!this.isActive()) this.setHostMode(COLLAB_HOST_MODE.P2P_DIRECT);
+    this.openPopoverFocus(`[data-collab-act="${COLLAB_ACT.START}"]`);
+  }
+
+  /** "Colaboração: aceitar resposta de convidado" — foca o campo do código de resposta. */
+  openAcceptAnswer(): void {
+    this.openPopoverFocus(`#${ID_COLLAB_ANSWER_INPUT}`);
+  }
+
+  /** "Colaboração: entrar em sala" — foca o campo de convite. */
+  openJoinRoom(): void {
+    this.openPopoverFocus(`#${ID_COLLAB_JOIN_INPUT}`);
+  }
+
+  private openPopoverFocus(selector: string): void {
+    this.popoverOpen = true;
+    this.renderPopover();
+    this.ctx.chrome.renderIslands();
+    const surface = this.s.els['surface'];
+    surface?.querySelector<HTMLElement>(selector)?.focus();
+  }
+
+  private setHostMode(mode: CollabHostMode): void {
+    this.hostMode = mode;
+    saveStorage(COLLAB_STORAGE_KEY.HOST_MODE, mode);
   }
 
   /**
@@ -288,7 +543,7 @@ export class CollabController extends WorkbenchPart {
       <span class="collab-count">${peers.length + 1}</span>
       ${hostWarn}
       <div class="collab-avatars">${avatarsHtml}${overflowHtml}</div>
-      <button class="ib sm" data-collab-act="toggle-popover" title="${esc(t('Gerenciar sala'))}">⋯</button>`;
+      <button class="ib sm" data-collab-act="${COLLAB_ACT.TOGGLE_POPOVER}" title="${esc(t('Gerenciar sala'))}">⋯</button>`;
 
     const bar = existing ?? createSurfaceChild(surface, ID_COLLAB_BAR, 'island collab-live-bar');
     bar.innerHTML = html;
@@ -298,7 +553,7 @@ export class CollabController extends WorkbenchPart {
         if (pid) this.toggleFollowPeer(pid);
       };
     });
-    const manageBtn = bar.querySelector<HTMLElement>('[data-collab-act="toggle-popover"]');
+    const manageBtn = bar.querySelector<HTMLElement>(`[data-collab-act="${COLLAB_ACT.TOGGLE_POPOVER}"]`);
     if (manageBtn) manageBtn.onclick = () => this.togglePopover();
   }
 
@@ -367,18 +622,52 @@ export class CollabController extends WorkbenchPart {
     this.overlayEl = null;
   }
 
+  /**
+   * Conecta pelo WebSocket. Só um convite com `#h=` (Sala P2P, D15) usa o transporte híbrido, que
+   * anuncia `p2p-v1` e tenta o upgrade; os demais modos seguem com `WsCollabTransport` como na v0.6.
+   */
   private connectClient(
     roomId: string,
     token: string,
     key?: string,
     relay?: string,
     baseUrl?: string,
+    hostKey?: string,
   ): void {
     this.disconnectClient();
     const wsUrl = roomWsUrl(roomId, relay, baseUrl);
     const cipher = key ? CollabCipher.fromBase64Url(key) : null;
-    const transport = new WsCollabTransport(wsUrl, token, this.displayName);
+    let transport: CollabTransport;
+    if (hostKey && cipher) {
+      const hybrid = new HybridCollabTransport({
+        wsUrl,
+        roomId,
+        token,
+        displayName: this.displayName,
+        cipher,
+        hostPublicKey: hostKey,
+        allowP2p: this.allowP2pAsGuest(),
+        stunServers: this.stunServers(),
+      });
+      this.watchP2pTransport(hybrid);
+      transport = hybrid;
+    } else {
+      transport = new WsCollabTransport(wsUrl, token, this.displayName);
+    }
+    this.attachClient(roomId, transport, cipher);
+  }
 
+  /** Reage a `Direto (P2P)` · `Conectando direto…` · `Via relay` no painel e na barra de status. */
+  private watchP2pTransport(transport: P2pTransport): void {
+    this.p2pTransport = transport;
+    this.unsubP2pStatus = transport.onStatusChange(() => {
+      this.ctx.chrome.renderStatus();
+      if (this.popoverOpen) this.renderPopover();
+    });
+    this.ctx.chrome.renderStatus();
+  }
+
+  private attachClient(roomId: string, transport: CollabTransport, cipher: CollabCipher | null): void {
     const client = new CollabClient({
       roomId,
       transport,
@@ -409,6 +698,14 @@ export class CollabController extends WorkbenchPart {
       this.client.destroy();
       this.client = null;
     }
+    this.unsubP2pStatus?.();
+    this.unsubP2pStatus = null;
+    const hadP2p = this.p2pTransport !== null;
+    this.p2pTransport = null;
+    this.roomKind = ROOM_KIND.PLAIN;
+    this.directInvite = null;
+    this.directAnswerCode = null;
+    if (hadP2p) this.ctx.chrome?.renderStatus?.();
     this.followingPeerId = null;
     this.syncEditorLock();
   }
@@ -423,14 +720,22 @@ export class CollabController extends WorkbenchPart {
   private handleHydrated(): void {
     if (this.client) this.handleRemoteDbml(this.client.dbmlText.toString());
     this.syncEditorLock();
+    if (this.directAnswerCode !== null) {
+      // O Host aceitou o código de resposta: a sala abriu e o painel volta ao normal.
+      this.directAnswerCode = null;
+      this.popoverOpen = false;
+      this.renderAllCollabUi();
+    }
   }
 
   /** Fechamento definitivo da conexão: avisa pelo código e volta ao modo local. */
   private handleTransportState(state: TransportState): void {
     if (state !== 'closed' || !this.client) return;
     const code = this.client.closeInfo()?.code;
-    const message =
-      code === COLLAB_CLOSE_CODE.UNAUTHORIZED
+    const direct = this.roomKind === ROOM_KIND.DIRECT && this.directHostInfo === null;
+    const message = direct
+      ? COLLAB_MSG.DIRECT_CONNECTION_LOST
+      : code === COLLAB_CLOSE_CODE.UNAUTHORIZED
         ? COLLAB_MSG.ROOM_UNAUTHORIZED
         : code === COLLAB_CLOSE_CODE.ROOM_FULL
           ? COLLAB_MSG.ROOM_FULL
@@ -439,6 +744,7 @@ export class CollabController extends WorkbenchPart {
             : COLLAB_MSG.CONNECTION_LOST;
     this.ctx.chrome.toast(t(message));
     this.hostInfo = null;
+    this.directHostInfo = null;
     this.disconnectClient();
     this.renderAllCollabUi();
   }
@@ -502,94 +808,215 @@ export class CollabController extends WorkbenchPart {
     this.ctx.render.scheduleRender();
   }
 
+  /** Ícone de link direto do participante (capacidade `p2p-v1` anunciada numa Sala P2P). */
+  private peerLinkHtml(peer: RemotePeerState): string {
+    if (this.roomKind === ROOM_KIND.PLAIN || !peer.info.capabilities?.includes(COLLAB_CAPABILITY.P2P_V1)) return '';
+    const title = esc(t(COLLAB_LABEL.PEER_DIRECT_ICON_TITLE));
+    return `<span class="collab-peer-link" role="img" aria-label="${title}" title="${title}">${ICON('Link2', 12)}</span>`;
+  }
+
+  /** Aviso inline (sem modal) sobre a exposição do IP. */
+  private p2pNoticeHtml(): string {
+    return `<div id="${ID_COLLAB_P2P_NOTICE}" class="collab-notice" role="note">${esc(t(COLLAB_LABEL.P2P_IP_NOTICE))}</div>`;
+  }
+
+  /** Linha com o estado do transporte (+ "Forçar via relay" enquanto há link direto ou tentativa). */
+  private transportRowHtml(): string {
+    const status = this.transportStatus();
+    if (status === null) return '';
+    const force =
+      this.p2pTransport instanceof HybridCollabTransport && status !== 'ws'
+        ? `<button class="collab-btn" data-collab-act="${COLLAB_ACT.FORCE_RELAY}">${esc(t(COLLAB_LABEL.FORCE_RELAY))}</button>`
+        : '';
+    return `<div class="collab-status-row"><span class="collab-transport" role="status" data-transport="${status}" title="${esc(t(COLLAB_LABEL.STATUS_TITLE))}">${esc(t(transportStatusLabel(status)))}</span>${force}</div>`;
+  }
+
+  private qrHtml(text: string, alt: string): string {
+    const svg = renderQrSvg(text);
+    return svg
+      ? `<div class="collab-qr" role="img" aria-label="${esc(t(alt))}">${svg}</div>`
+      : `<div class="collab-empty">${esc(t(COLLAB_LABEL.INVITE_QR_TOO_LONG))}</div>`;
+  }
+
+  private directMessageHtml(): string {
+    return this.directMessage ? `<div class="collab-error" role="alert">${esc(t(this.directMessage))}</div>` : '';
+  }
+
+  /** Host da Sala direta: convite de uso único (texto + QR) e campo para colar o código de resposta. */
+  private directHostHtml(): string {
+    const invite = this.directInvite
+      ? `<textarea class="collab-input collab-code" readonly rows="3" aria-label="${esc(t(COLLAB_LABEL.INVITE_DIRECT))}">${esc(this.directInvite.link)}</textarea>
+         <button class="collab-btn primary" data-collab-act="${COLLAB_ACT.COPY_DIRECT_INVITE}">${esc(t(COLLAB_LABEL.INVITE_COPY))}</button>
+         ${this.qrHtml(this.directInvite.link, COLLAB_LABEL.INVITE_QR_ALT)}`
+      : '';
+    return `<div class="collab-links">
+        <button class="collab-btn ${this.directInvite ? '' : 'primary'}" data-collab-act="${COLLAB_ACT.NEW_DIRECT_INVITE}">${esc(t(COLLAB_LABEL.INVITE_DIRECT))}</button>
+      </div>
+      ${invite}
+      <label class="collab-label" for="${ID_COLLAB_ANSWER_INPUT}">${esc(t(COLLAB_LABEL.ANSWER_LABEL))}</label>
+      <div class="collab-join-row">
+        <input id="${ID_COLLAB_ANSWER_INPUT}" class="collab-input" placeholder="dbml-answer:…" autocomplete="off" />
+        <button class="collab-btn" data-collab-act="${COLLAB_ACT.ACCEPT_ANSWER}">${esc(t(COLLAB_LABEL.ANSWER_ACCEPT))}</button>
+      </div>`;
+  }
+
+  /** Convidado da Sala direta: código de resposta (copiar + QR) até o Host aceitar. */
+  private directGuestHtml(): string {
+    if (this.directAnswerCode === null) return '';
+    return `<label class="collab-label">${esc(t(COLLAB_LABEL.ANSWER_CODE_LABEL))}</label>
+      <textarea class="collab-input collab-code" readonly rows="3" aria-label="${esc(t(COLLAB_LABEL.ANSWER_CODE_LABEL))}">${esc(this.directAnswerCode)}</textarea>
+      <button class="collab-btn primary" data-collab-act="${COLLAB_ACT.COPY_DIRECT_ANSWER}">${esc(t(COLLAB_LABEL.ANSWER_COPY))}</button>
+      ${this.qrHtml(this.directAnswerCode, COLLAB_LABEL.ANSWER_QR_ALT)}
+      <div class="collab-empty">${esc(t(COLLAB_LABEL.DIRECT_WAITING))}</div>`;
+  }
+
+  /** Preferências `collab.p2p.*` (recolhidas): permitir P2P ao entrar e lista STUN. */
+  private p2pSettingsHtml(): string {
+    return `<details class="collab-p2p-settings">
+        <summary>${esc(t(COLLAB_LABEL.P2P_SETTINGS))}</summary>
+        <label class="collab-check"><input type="checkbox" data-collab-act="${COLLAB_ACT.TOGGLE_ALLOW_P2P}" ${this.allowP2pAsGuest() ? 'checked' : ''} /> ${esc(t(COLLAB_LABEL.ALLOW_P2P))}</label>
+        <label class="collab-label" for="${ID_COLLAB_STUN_INPUT}">${esc(t(COLLAB_LABEL.STUN_LABEL))}</label>
+        <textarea id="${ID_COLLAB_STUN_INPUT}" class="collab-input" rows="2" spellcheck="false">${esc(formatStunList(this.stunServers()))}</textarea>
+      </details>`;
+  }
+
+  private modeButtonHtml(mode: CollabHostMode, label: string): string {
+    return `<button class="collab-mode-btn ${this.hostMode === mode ? 'on' : ''}" role="radio" aria-checked="${this.hostMode === mode}" data-collab-mode="${mode}">${esc(t(label))}</button>`;
+  }
+
   private buildPopoverHtml(): string {
     const active = this.isActive();
     const peers = this.getPeers();
     const peerItems = peers
       .map(
         (p) =>
-          `<div class="collab-peer-row"><span class="collab-peer-dot" style="background:${esc(p.info.color)}"></span><span>${esc(p.info.display_name)}</span><span class="collab-peer-role">${esc(p.info.role)}</span></div>`,
+          `<div class="collab-peer-row"><span class="collab-peer-dot" style="background:${esc(p.info.color)}"></span><span>${esc(p.info.display_name)}</span>${this.peerLinkHtml(p)}<span class="collab-peer-role">${esc(p.info.role)}</span></div>`,
       )
       .join('');
 
     const shareSection = this.hostInfo
       ? `<div class="collab-links">
-           <button class="collab-btn primary" data-collab-act="copy-editor">${esc(t('Copiar link Editor'))}</button>
-           <button class="collab-btn" data-collab-act="copy-viewer">${esc(t('Copiar link Viewer'))}</button>
+           <button class="collab-btn primary" data-collab-act="${COLLAB_ACT.COPY_EDITOR}">${esc(t('Copiar link Editor'))}</button>
+           <button class="collab-btn" data-collab-act="${COLLAB_ACT.COPY_VIEWER}">${esc(t('Copiar link Viewer'))}</button>
          </div>`
       : '';
+    const directSection = this.directHostInfo ? this.directHostHtml() : this.directGuestHtml();
+    const notice = this.isP2pRoom() ? this.p2pNoticeHtml() : '';
+    const leaving = this.hostInfo || this.directHostInfo;
 
     const activeSection = active
       ? `<div class="collab-section">
            <div class="collab-status-row"><span class="collab-dot"></span><strong>${esc(t('Sala ativa'))}</strong> <span class="collab-peer-role">${esc(this.client?.role ?? '')}</span></div>
+           ${this.transportRowHtml()}
+           ${notice}
            ${shareSection}
+           ${directSection}
+           ${this.directMessageHtml()}
            <div class="collab-peer-list">${peerItems || `<div class="collab-empty">${esc(t('Aguardando participantes…'))}</div>`}</div>
-           <button class="collab-btn danger" data-collab-act="${this.hostInfo ? 'stop' : 'leave'}">${esc(this.hostInfo ? t('Encerrar sala') : t('Sair da sala'))}</button>
+           <button class="collab-btn danger" data-collab-act="${leaving ? COLLAB_ACT.STOP : COLLAB_ACT.LEAVE}">${esc(leaving ? t('Encerrar sala') : t('Sair da sala'))}</button>
          </div>`
       : `<div class="collab-section">
-           <label class="collab-label">${esc(t('Seu nome'))}</label>
-           <input id="collab-name-input" class="collab-input" maxlength="48" value="${esc(this.displayName)}" />
-           <div class="collab-mode-row">
-             <button class="collab-mode-btn ${this.hostMode === COLLAB_HOST_MODE.LOCAL ? 'on' : ''}" data-collab-mode="${COLLAB_HOST_MODE.LOCAL}">${esc(t(COLLAB_LABEL.MODE_LOCAL))}</button>
-             <button class="collab-mode-btn ${this.hostMode === COLLAB_HOST_MODE.RELAY ? 'on' : ''}" data-collab-mode="${COLLAB_HOST_MODE.RELAY}">${esc(t(COLLAB_LABEL.MODE_RELAY))}</button>
+           <label class="collab-label" for="${ID_COLLAB_NAME_INPUT}">${esc(t('Seu nome'))}</label>
+           <input id="${ID_COLLAB_NAME_INPUT}" class="collab-input" maxlength="48" value="${esc(this.displayName)}" />
+           <div class="collab-mode-row" role="radiogroup" aria-label="${esc(t(COLLAB_LABEL.HOST_MODE_GROUP))}">
+             ${this.modeButtonHtml(COLLAB_HOST_MODE.LOCAL, COLLAB_LABEL.MODE_LOCAL)}
+             ${this.modeButtonHtml(COLLAB_HOST_MODE.RELAY, COLLAB_LABEL.MODE_RELAY)}
+             ${this.modeButtonHtml(COLLAB_HOST_MODE.P2P_RELAY, COLLAB_LABEL.MODE_P2P_RELAY)}
+             ${this.modeButtonHtml(COLLAB_HOST_MODE.P2P_DIRECT, COLLAB_LABEL.MODE_P2P_DIRECT)}
            </div>
+           ${P2P_HOST_MODES.includes(this.hostMode) ? this.p2pNoticeHtml() : ''}
            ${
-             this.hostMode === COLLAB_HOST_MODE.RELAY
-               ? `<input id="collab-relay-input" class="collab-input" placeholder="wss://relay.example.com" value="${esc(this.relayUrl)}" />`
+             this.hostMode === COLLAB_HOST_MODE.RELAY || this.hostMode === COLLAB_HOST_MODE.P2P_RELAY
+               ? `<input id="${ID_COLLAB_RELAY_INPUT}" class="collab-input" placeholder="wss://relay.example.com" value="${esc(this.relayUrl)}" aria-label="Relay" />`
                : ''
            }
-           <button class="collab-btn primary" data-collab-act="start">${esc(t('Iniciar sala'))}</button>
+           <button class="collab-btn primary" data-collab-act="${COLLAB_ACT.START}">${esc(t('Iniciar sala'))}</button>
+           ${this.directMessageHtml()}
            <div class="collab-sep"></div>
-           <label class="collab-label">${esc(t('Entrar com link'))}</label>
+           <label class="collab-label" for="${ID_COLLAB_JOIN_INPUT}">${esc(t('Entrar com link'))}</label>
            <div class="collab-join-row">
-             <input id="collab-join-input" class="collab-input" placeholder="#room=...&t=...&k=..." />
-             <button class="collab-btn" data-collab-act="join">${esc(t('Entrar'))}</button>
+             <input id="${ID_COLLAB_JOIN_INPUT}" class="collab-input" placeholder="#room=...&t=...&k=..." />
+             <button class="collab-btn" data-collab-act="${COLLAB_ACT.JOIN}">${esc(t('Entrar'))}</button>
            </div>
+           ${this.p2pSettingsHtml()}
          </div>`;
 
-    return `<div class="collab-pop-head"><span>${esc(t('Modo Ao Vivo (E2EE)'))}</span><button class="ib sm" data-collab-act="close">✕</button></div>${activeSection}`;
+    return `<div class="collab-pop-head"><span>${esc(t('Modo Ao Vivo (E2EE)'))}</span><button class="ib sm" data-collab-act="${COLLAB_ACT.CLOSE}">✕</button></div>${activeSection}`;
   }
 
   private bindPopoverEvents(pop: Element): void {
-    const nameInput = pop.querySelector<HTMLInputElement>('#collab-name-input');
+    const nameInput = pop.querySelector<HTMLInputElement>(`#${ID_COLLAB_NAME_INPUT}`);
     if (nameInput) {
       nameInput.oninput = () => {
         this.displayName = clampDisplayName(nameInput.value);
         saveStorage(COLLAB_STORAGE_KEY.DISPLAY_NAME, this.displayName);
       };
     }
-    const relayInput = pop.querySelector<HTMLInputElement>('#collab-relay-input');
+    const relayInput = pop.querySelector<HTMLInputElement>(`#${ID_COLLAB_RELAY_INPUT}`);
     if (relayInput) {
       relayInput.oninput = () => {
         this.relayUrl = relayInput.value.trim();
         saveStorage(COLLAB_STORAGE_KEY.RELAY_URL, this.relayUrl);
       };
     }
+    const stunInput = pop.querySelector<HTMLTextAreaElement>(`#${ID_COLLAB_STUN_INPUT}`);
+    if (stunInput) stunInput.onchange = () => this.setStunServers(parseStunList(stunInput.value));
     pop.querySelectorAll<HTMLElement>('[data-collab-mode]').forEach((btn) => {
       btn.onclick = () => {
-        this.hostMode = btn.dataset['collabMode'] === COLLAB_HOST_MODE.RELAY ? COLLAB_HOST_MODE.RELAY : COLLAB_HOST_MODE.LOCAL;
+        const mode = btn.dataset['collabMode'] ?? '';
+        this.setHostMode(HOST_MODES.includes(mode) ? (mode as CollabHostMode) : COLLAB_HOST_MODE.LOCAL);
+        this.directMessage = null;
         this.renderPopover();
       };
     });
     pop.querySelectorAll<HTMLElement>('[data-collab-act]').forEach((btn) => {
-      btn.onclick = () => {
-        const act = btn.dataset['collabAct'];
-        if (act === 'close') this.closePopover();
-        else if (act === 'start') void this.startRoom();
-        else if (act === 'stop') void this.stopRoom();
-        else if (act === 'leave') this.leaveRoom();
-        else if (act === 'copy-editor' && this.hostInfo) {
-          void copyText(this.hostInfo.editor_url);
-          this.ctx.chrome.toast(t('Link de Editor copiado'));
-        } else if (act === 'copy-viewer' && this.hostInfo) {
-          void copyText(this.hostInfo.viewer_url);
-          this.ctx.chrome.toast(t('Link de Viewer copiado'));
-        } else if (act === 'join') {
-          const inp = pop.querySelector<HTMLInputElement>('#collab-join-input');
-          if (inp?.value) void this.joinFromLink(inp.value);
-        }
-      };
+      const act = btn.dataset['collabAct'];
+      if (act === COLLAB_ACT.TOGGLE_ALLOW_P2P) {
+        btn.onchange = () => this.setAllowP2pAsGuest((btn as HTMLInputElement).checked);
+        return;
+      }
+      btn.onclick = () => this.runPopoverAction(pop, act);
     });
+    const answerInput = pop.querySelector<HTMLInputElement>(`#${ID_COLLAB_ANSWER_INPUT}`);
+    if (answerInput) {
+      answerInput.onkeydown = (ev) => {
+        if (ev.key === 'Enter') void this.acceptDirectAnswer(answerInput.value);
+      };
+    }
+    const joinInput = pop.querySelector<HTMLInputElement>(`#${ID_COLLAB_JOIN_INPUT}`);
+    if (joinInput) {
+      joinInput.onkeydown = (ev) => {
+        if (ev.key === 'Enter' && joinInput.value) void this.joinFromLink(joinInput.value);
+      };
+    }
+  }
+
+  private runPopoverAction(pop: Element, act: string | undefined): void {
+    if (act === COLLAB_ACT.CLOSE) this.closePopover();
+    else if (act === COLLAB_ACT.START) void this.startRoom();
+    else if (act === COLLAB_ACT.STOP) void this.stopRoom();
+    else if (act === COLLAB_ACT.LEAVE) this.leaveRoom();
+    else if (act === COLLAB_ACT.FORCE_RELAY) this.forceRelay();
+    else if (act === COLLAB_ACT.NEW_DIRECT_INVITE) void this.createDirectInvite();
+    else if (act === COLLAB_ACT.ACCEPT_ANSWER) {
+      const inp = pop.querySelector<HTMLInputElement>(`#${ID_COLLAB_ANSWER_INPUT}`);
+      if (inp?.value) void this.acceptDirectAnswer(inp.value);
+    } else if (act === COLLAB_ACT.COPY_DIRECT_INVITE && this.directInvite) {
+      void copyText(this.directInvite.link);
+      this.ctx.chrome.toast(t(COLLAB_LABEL.INVITE_COPIED));
+    } else if (act === COLLAB_ACT.COPY_DIRECT_ANSWER && this.directAnswerCode) {
+      void copyText(this.directAnswerCode);
+      this.ctx.chrome.toast(t(COLLAB_LABEL.ANSWER_COPIED));
+    } else if (act === COLLAB_ACT.COPY_EDITOR && this.hostInfo) {
+      void copyText(this.hostInfo.editor_url);
+      this.ctx.chrome.toast(t('Link de Editor copiado'));
+    } else if (act === COLLAB_ACT.COPY_VIEWER && this.hostInfo) {
+      void copyText(this.hostInfo.viewer_url);
+      this.ctx.chrome.toast(t('Link de Viewer copiado'));
+    } else if (act === COLLAB_ACT.JOIN) {
+      const inp = pop.querySelector<HTMLInputElement>(`#${ID_COLLAB_JOIN_INPUT}`);
+      if (inp?.value) void this.joinFromLink(inp.value);
+    }
   }
 }
 

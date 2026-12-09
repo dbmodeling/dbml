@@ -22,7 +22,7 @@ use crate::constants::{
     RELAY_ROOM_CREATE_RATE_LIMITED_MSG, RELAY_ROOM_CREATE_WINDOW_SECS, RELAY_ROOM_NOT_FOUND_MSG,
     ROUTE_API_RELAY_ROOM, ROUTE_API_RELAY_ROOMS, ROUTE_WS_CLASSIC, ROUTE_WS_ROOM,
 };
-use crate::room::{HostRoomInfo, RoomCommand, RoomHub, RoomTokenHashes, ws};
+use crate::room::{HostRoomInfo, HostRoomOptions, RoomCommand, RoomHub, RoomTokenHashes, ws};
 use crate::state::AppState;
 
 const MAX_RELAY_REGISTER_BODY: usize = 8 * 1024;
@@ -89,6 +89,15 @@ pub struct StartRoomRequest {
     pub base_url: Option<String>,
     /// Optional external relay WebSocket URL.
     pub relay: Option<String>,
+    /// Opt-in P2P WebRTC `DataChannel` transport (D15: defaults to `false`).
+    #[serde(default)]
+    pub p2p: bool,
+    /// Optional custom STUN server URIs (`Some(vec![])` disables STUN; `None` uses defaults).
+    #[serde(default)]
+    pub stun_servers: Option<Vec<String>>,
+    /// Optional Host display name.
+    #[serde(default)]
+    pub host_display_name: Option<String>,
 }
 
 /// Response payload for `GET /api/room/status`.
@@ -138,13 +147,26 @@ pub async fn start_room_handler(
         )
     };
 
-    match state.rooms.start_host_room(
+    let stun_servers = req.stun_servers.unwrap_or_else(|| {
+        collab::constants::DEFAULT_STUN_SERVERS
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect()
+    });
+    let options = HostRoomOptions {
+        relay: req.relay,
+        p2p: req.p2p,
+        stun_servers,
+        host_display_name: req.host_display_name,
+    };
+
+    match state.rooms.start_host_room_with_options(
         &base_url,
         &dbml,
         &layout_snap,
         dbml_path,
         layout_path,
-        req.relay,
+        options,
     ) {
         Ok(info) => (StatusCode::OK, Json(info)).into_response(),
         Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
@@ -157,6 +179,11 @@ pub async fn stop_room_handler(State(state): State<AppState>) -> Response {
         state
             .rooms
             .stop_room(&info.room_id, "Host stopped the room");
+    }
+    if let Some(direct) = state.rooms.direct_runtime() {
+        state
+            .rooms
+            .stop_room(&direct.room_id, "Host stopped the room");
     }
     StatusCode::NO_CONTENT.into_response()
 }

@@ -1,6 +1,6 @@
 {
   "name": "@dbmodeling/collab-protocol",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "license": "Apache-2.0",
   "description": "Protocolo neutro da Sala Colaborativa ao Vivo (Yjs + E2EE AES-256-GCM), compartilhado pelo canvas-web e pela extensão VS Code.",

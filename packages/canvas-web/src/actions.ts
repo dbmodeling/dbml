@@ -22,6 +22,12 @@ export type ActionId =
   | 'ToggleInspector'
   | 'ToggleAgentPanel'
   | 'ToggleCollabPopover'
+  | 'CollabHostP2pRoom'
+  | 'CollabToggleP2p'
+  | 'CollabForceRelay'
+  | 'CollabInviteDirect'
+  | 'CollabAcceptDirectAnswer'
+  | 'CollabJoinRoom'
   | 'ToggleLegend'
   | 'ToggleMinimap'
   | 'FitView'
@@ -82,6 +88,7 @@ export const COLUMN_PRESET_ACTIONS: { action: ActionId; preset: ColumnPresetId; 
 ];
 
 import type { ColumnPresetId } from './types';
+import { COLLAB_PALETTE } from './constants';
 import { t } from './i18n';
 
 export type KeyContext = 'Shell' | 'Canvas';
@@ -137,6 +144,12 @@ export function catalog(): ActionEntry[] {
     e('ctrl-b', ['Ctrl', 'B'], 'ToggleSidebar', 'Exibir', 'Alternar barra lateral'),
     e('ctrl-i', ['Ctrl', 'I'], 'ToggleInspector', 'Exibir', 'Alternar inspetor'),
     e('ctrl-shift-a', ['Ctrl', 'Shift', 'A'], 'ToggleAgentPanel', 'Exibir', 'Alternar agente ACP'),
+    e('', [], 'CollabHostP2pRoom', COLLAB_PALETTE.GROUP, COLLAB_PALETTE.HOST_P2P_ROOM),
+    e('', [], 'CollabToggleP2p', COLLAB_PALETTE.GROUP, COLLAB_PALETTE.TOGGLE_P2P),
+    e('', [], 'CollabForceRelay', COLLAB_PALETTE.GROUP, COLLAB_PALETTE.FORCE_RELAY),
+    e('', [], 'CollabInviteDirect', COLLAB_PALETTE.GROUP, COLLAB_PALETTE.INVITE_DIRECT),
+    e('', [], 'CollabAcceptDirectAnswer', COLLAB_PALETTE.GROUP, COLLAB_PALETTE.ACCEPT_ANSWER),
+    e('', [], 'CollabJoinRoom', COLLAB_PALETTE.GROUP, COLLAB_PALETTE.JOIN_ROOM),
     e('ctrl-shift-l', ['Ctrl', 'Shift', 'L'], 'ToggleLegend', 'Exibir', 'Alternar legenda'),
     e('m', ['M'], 'ToggleMinimap', 'Canvas', 'Alternar minimapa'),
     e('v', ['V'], 'ToolSelect', 'Canvas', 'Ferramenta Selecionar'),

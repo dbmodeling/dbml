@@ -76,6 +76,7 @@ pub(super) async fn connect_and_hello(
         protocol_version: PROTOCOL_VERSION,
         token: token.to_string(),
         display_name: name.to_string(),
+        capabilities: Vec::new(),
     })
     .expect("hello");
     ws.send(WsMsg::Binary(hello.into())).await.expect("send");
@@ -242,6 +243,7 @@ async fn invalid_client_hello_closes_with_4401() {
         protocol_version: PROTOCOL_VERSION,
         token: "wrong_token".into(),
         display_name: "Mallory".into(),
+        capabilities: Vec::new(),
     })
     .expect("encode");
     ws.send(WsMsg::Binary(bad_hello.into()))
@@ -336,6 +338,7 @@ async fn join_direct(
     tx.send(RoomCommand::JoinPeer {
         role,
         display_name: name.to_string(),
+        capabilities: Vec::new(),
         writer,
         reply,
     })
@@ -437,6 +440,7 @@ async fn client_hello_with_wrong_protocol_version_closes_with_4401() {
         protocol_version: PROTOCOL_VERSION + 1,
         token: "e".into(),
         display_name: "Old client".into(),
+        capabilities: Vec::new(),
     })
     .expect("encode");
     ws.send(WsMsg::Binary(hello.into())).await.expect("send");

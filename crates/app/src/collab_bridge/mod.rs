@@ -12,7 +12,13 @@
 //! - convidado não publica nada antes de hidratar (primeiro `SyncStep2`).
 
 mod client;
+#[cfg(test)]
+mod conformance_tests;
+mod direct;
+#[cfg(test)]
+mod direct_tests;
 mod host;
+mod p2p;
 mod relay;
 mod sync;
 #[cfg(test)]
@@ -22,15 +28,18 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use collab::constants::{AWARENESS_THROTTLE_MS, ORIGIN_LOCAL};
+use collab::constants::{AWARENESS_THROTTLE_MS, DEFAULT_STUN_SERVERS, ORIGIN_LOCAL};
 use collab::{
-    CollabDoc, InviteLink, NonceGenerator, PeerAwareness, PeerCursor, PeerInfo, PeerRole,
-    PeerViewport, RoomKey, SidecarLayoutSnapshot, clamp_display_name, generate_random_token,
-    generate_room_id, sha256_hex,
+    CollabDoc, HostIdentity, InviteLink, NonceGenerator, PeerAwareness, PeerCursor, PeerInfo,
+    PeerRole, PeerViewport, RoomKey, SidecarLayoutSnapshot, clamp_display_name,
+    generate_random_token, generate_room_id, sha256_hex,
 };
 use tokio::sync::mpsc;
 
-use crate::constants::{COLLAB_CMD_QUEUE_CAP, COLLAB_EVENT_QUEUE_CAP, COLLAB_REASON_HOST_STOPPED};
+use crate::constants::{
+    COLLAB_CMD_QUEUE_CAP, COLLAB_DEFAULT_ALLOW_P2P, COLLAB_DEFAULT_ENABLE_P2P,
+    COLLAB_EVENT_QUEUE_CAP, COLLAB_REASON_HOST_STOPPED,
+};
 
 /// Eventos drenados periodicamente pelo `Shell` GPUI a partir da [`CollabBridge`].
 #[derive(Debug, Clone)]
@@ -57,8 +66,103 @@ pub enum CollabEvent {
     Disconnected(DisconnectReason),
     /// O Host encerrou a sala de propósito.
     RoomClosed,
+    /// Estado do transporte de dados P2P / relay mudou (`Ws`, `Connecting`, `Rtc`).
+    TransportStatusChanged(TransportStatus),
+    /// Sala direta (Host): convite de uso único pronto para copiar (link completo com `#o=`/`#os=`).
+    DirectInvite {
+        /// Identificador do convite (casa com [`CollabEvent::DirectInviteExpired`]).
+        upgrade_id: String,
+        /// Link de convite com o offer compacto cifrado e assinado.
+        link: String,
+        /// Papel que o convidado terá (Editor ou Viewer).
+        role: PeerRole,
+        /// Validade restante em milissegundos.
+        expires_in_ms: u64,
+    },
+    /// Sala direta (Host): o convite passou da validade sem resposta.
+    DirectInviteExpired { upgrade_id: String },
+    /// Sala direta (Host): a resposta colada foi aceita e a conexão está sendo estabelecida.
+    DirectAccepted,
+    /// Sala direta (convidado): código de resposta (`dbml-answer:`) para devolver ao Host.
+    DirectAnswer { code: String },
+    /// Sala direta: falha classificada (convite usado/expirado/inválido, conexão perdida...).
+    DirectFailed(DirectErrorKind),
     /// Falha não fatal (ou acompanhada de `Disconnected`).
     Error(CollabFailure),
+}
+
+/// Estado do transporte de dados ativo na sessão colaborativa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TransportStatus {
+    /// Tráfego de dados via WebSocket (padrão ou fallback convergente).
+    #[default]
+    Ws,
+    /// Negociando conexão direta WebRTC (`DataChannel`).
+    Connecting,
+    /// Tráfego de dados direto via WebRTC `DataChannel`.
+    Rtc,
+}
+
+/// Falha da sala direta sem servidor, traduzida para texto pela UI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DirectErrorKind {
+    /// O convite já foi consumido por outra resposta (uso único).
+    InviteUsed,
+    /// O convite passou da validade (`DIRECT_INVITE_TTL_MS`).
+    InviteExpired,
+    /// Convite, resposta ou assinatura do Host inválidos ou adulterados.
+    InviteInvalid,
+    /// O link direto caiu: é preciso um convite novo.
+    ConnectionLost,
+    /// A sala já tem o máximo de participantes.
+    RoomFull,
+    /// Outra falha (detalhe técnico do transporte).
+    Other(String),
+}
+
+/// Servidores STUN públicos padrão (`[]` desabilita STUN).
+#[must_use]
+pub fn default_stun_servers() -> Vec<String> {
+    DEFAULT_STUN_SERVERS
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect()
+}
+
+/// Opções de P2P ao iniciar uma sala como Host (D15: opt-in explícito, padrão `false`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostP2pOptions {
+    /// Habilita geração de `#h=`, anúncio de `p2p-v1` e `RtcHostAcceptor`.
+    pub enable_p2p: bool,
+    /// Lista de servidores STUN (`stun:host:port`); `[]` restringe candidatos a endereços locais.
+    pub stun_servers: Vec<String>,
+}
+
+impl Default for HostP2pOptions {
+    fn default() -> Self {
+        Self {
+            enable_p2p: COLLAB_DEFAULT_ENABLE_P2P,
+            stun_servers: default_stun_servers(),
+        }
+    }
+}
+
+/// Opções de P2P ao entrar numa sala como convidado.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestP2pOptions {
+    /// Preferência local (`collab.p2p.allowAsGuest`, padrão `true`).
+    pub allow_p2p: bool,
+    /// Lista de servidores STUN (`stun:host:port`); `[]` restringe candidatos a endereços locais.
+    pub stun_servers: Vec<String>,
+}
+
+impl Default for GuestP2pOptions {
+    fn default() -> Self {
+        Self {
+            allow_p2p: COLLAB_DEFAULT_ALLOW_P2P,
+            stun_servers: default_stun_servers(),
+        }
+    }
 }
 
 /// Motivo terminal de uma sessão.
@@ -105,6 +209,8 @@ impl std::fmt::Display for CollabFailure {
 pub struct RemotePeerView {
     pub info: PeerInfo,
     pub awareness: Option<PeerAwareness>,
+    /// `true` quando o Host fala com este participante por um link direto (`DataChannel`).
+    pub direct_link: bool,
 }
 
 /// Modo de hospedagem escolhido no popover.
@@ -117,6 +223,24 @@ pub enum CollabHostMode {
     Localhost,
     /// Sala registrada num relay externo; o Desktop entra como Host.
     Relay,
+    /// "Sala P2P (com relay de sinalização)": relay externo + upgrade WebRTC (opt-in, D15).
+    P2pRelay,
+    /// "Sala P2P direta (sem servidor)": convites de uso único, sem relay nem WebSocket (D14).
+    P2pDirect,
+}
+
+impl CollabHostMode {
+    /// `true` nos modos P2P: o texto inline "os participantes veem seu IP" vale só neles.
+    #[must_use]
+    pub const fn is_p2p(self) -> bool {
+        matches!(self, Self::P2pRelay | Self::P2pDirect)
+    }
+
+    /// `true` quando o modo precisa de relay externo (URL e segredo).
+    #[must_use]
+    pub const fn uses_relay(self) -> bool {
+        matches!(self, Self::Relay | Self::P2pRelay)
+    }
 }
 
 /// Presença local que a UI informa; id, nome, cor, papel e `seq` vêm da sessão.
@@ -195,8 +319,22 @@ pub(crate) enum BridgeCommand {
         x: f64,
         y: f64,
     },
+    /// Sala direta (Host): gera um convite de uso único para `role`.
+    CreateDirectInvite {
+        role: PeerRole,
+    },
+    /// Sala direta (Host): aceita o código de resposta colado pelo usuário.
+    AcceptDirectAnswer {
+        code: String,
+    },
     /// Cor de tabela/grupo ou collapse de grupo (sidecar `colors`/`groups`).
     PushStyle(StyleChange),
+    /// Força retorno imediato ao WebSocket / relay (desabilita P2P até religar).
+    #[cfg_attr(not(test), allow(dead_code))]
+    ForceRelay,
+    /// Alterna P2P na sessão ativa (`true` reabilita e inicia upgrade; `false` força relay).
+    #[cfg_attr(not(test), allow(dead_code))]
+    SetP2pEnabled(bool),
     Stop {
         reason: String,
     },
@@ -355,13 +493,22 @@ impl RoomCreds {
         })
     }
 
-    fn invite(&self, base_url: &str, token: &str, relay: Option<&str>) -> String {
+    fn invite(
+        &self,
+        base_url: &str,
+        token: &str,
+        relay: Option<&str>,
+        host_key: Option<&str>,
+    ) -> String {
         InviteLink {
             base_url: base_url.to_string(),
             room_id: self.room_id.clone(),
             token: token.to_string(),
             key: Some(self.key.to_base64url()),
             relay: relay.map(str::to_string),
+            host_key: host_key.map(str::to_string),
+            offer: None,
+            offer_sig: None,
         }
         .to_url()
     }
@@ -376,6 +523,11 @@ pub struct CollabBridge {
     role: Option<PeerRole>,
     editor_url: Option<String>,
     viewer_url: Option<String>,
+    transport_status: TransportStatus,
+    p2p_enabled: bool,
+    can_toggle_p2p: bool,
+    /// `true` numa sala direta sem servidor (Host ou convidado): não há WebSocket nem relay.
+    direct_room: bool,
     /// Último `seq` de edição local enviado à thread da sala.
     push_seq: u64,
     /// Texto que o editor tinha na última sincronia (base do próximo patch local).
@@ -404,6 +556,10 @@ impl CollabBridge {
             role: None,
             editor_url: None,
             viewer_url: None,
+            transport_status: TransportStatus::Ws,
+            p2p_enabled: false,
+            can_toggle_p2p: false,
+            direct_room: false,
             push_seq: 0,
             synced_text: String::new(),
             hydrated: false,
@@ -448,6 +604,91 @@ impl CollabBridge {
         self.viewer_url.as_deref()
     }
 
+    /// Estado atual do transporte de dados (`Ws`, `Connecting`, `Rtc`).
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[must_use]
+    pub const fn transport_status(&self) -> TransportStatus {
+        self.transport_status
+    }
+
+    /// Indica se o transporte direto P2P está habilitado na sessão atual.
+    #[must_use]
+    pub const fn p2p_enabled(&self) -> bool {
+        self.p2p_enabled
+    }
+
+    /// `true` quando a sessão pode alternar o P2P (Host com P2P ou convidado de sala com `#h=`).
+    #[must_use]
+    pub const fn can_toggle_p2p(&self) -> bool {
+        self.can_toggle_p2p
+    }
+
+    /// `true` numa sala direta sem servidor (não existe caminho de relay para onde voltar).
+    #[must_use]
+    pub const fn is_direct_room(&self) -> bool {
+        self.direct_room
+    }
+
+    /// `true` quando este Desktop hospeda uma sala direta (gera convites e aceita respostas).
+    #[must_use]
+    pub fn is_direct_host(&self) -> bool {
+        self.direct_room && self.role == Some(PeerRole::Host)
+    }
+
+    /// Sala direta (Host): pede um convite de uso único para `role`; o resultado chega como
+    /// [`CollabEvent::DirectInvite`].
+    pub fn create_direct_invite(&mut self, role: PeerRole) {
+        if !self.is_direct_host() {
+            return;
+        }
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.try_send(BridgeCommand::CreateDirectInvite { role });
+        }
+    }
+
+    /// Sala direta (Host): entrega o código `dbml-answer:` colado; o resultado chega como
+    /// [`CollabEvent::DirectAccepted`] ou [`CollabEvent::DirectFailed`].
+    pub fn accept_direct_answer(&mut self, code: &str) {
+        if !self.is_direct_host() {
+            return;
+        }
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.try_send(BridgeCommand::AcceptDirectAnswer {
+                code: code.trim().to_string(),
+            });
+        }
+    }
+
+    /// Força o tráfego de dados pelo WebSocket / relay, encerrando conexões diretas P2P.
+    pub fn force_relay(&mut self) {
+        if !self.active || self.direct_room {
+            return;
+        }
+        self.p2p_enabled = false;
+        self.transport_status = TransportStatus::Ws;
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.try_send(BridgeCommand::ForceRelay);
+        }
+    }
+
+    /// Alterna o uso de P2P na sessão ativa (`false` equivale a [`Self::force_relay`]).
+    pub fn set_p2p_enabled(&mut self, enabled: bool) {
+        if !self.active {
+            return;
+        }
+        if !enabled {
+            self.force_relay();
+            return;
+        }
+        if !self.can_toggle_p2p {
+            return;
+        }
+        self.p2p_enabled = true;
+        if let Some(tx) = &self.cmd_tx {
+            let _ = tx.try_send(BridgeCommand::SetP2pEnabled(true));
+        }
+    }
+
     /// Prepara uma sessão nova e devolve o lado da thread Tokio dos canais.
     fn begin(
         &mut self,
@@ -461,6 +702,10 @@ impl CollabBridge {
         self.sink = Some(sink.clone());
         self.active = true;
         self.role = role;
+        self.transport_status = TransportStatus::Ws;
+        self.p2p_enabled = false;
+        self.can_toggle_p2p = false;
+        self.direct_room = false;
         self.push_seq = 0;
         self.hydrated = seed_text.is_some();
         self.synced_text = seed_text.unwrap_or_default().to_string();
@@ -476,8 +721,7 @@ impl CollabBridge {
             .ok_or_else(|| anyhow::anyhow!("Collab Tokio runtime unavailable"))
     }
 
-    /// Inicia o Host embutido (E2EE) semeado com `dbml` e `layout`. `mode` decide a interface
-    /// de escuta e o endereço dos convites (`Relay` é tratado como LAN aqui).
+    /// Inicia o Host embutido (E2EE) semeado com `dbml` e `layout` sem P2P (D15).
     ///
     /// # Errors
     ///
@@ -489,23 +733,49 @@ impl CollabBridge {
         mode: CollabHostMode,
         display_name: &str,
     ) -> anyhow::Result<()> {
+        self.start_local_host_with_p2p(dbml, layout, mode, display_name, HostP2pOptions::default())
+    }
+
+    /// Inicia o Host embutido (E2EE) com opções explícitas de P2P (opt-in D15).
+    ///
+    /// # Errors
+    ///
+    /// Runtime indisponível ou falha de entropia ao gerar credenciais / identidade P-256.
+    pub fn start_local_host_with_p2p(
+        &mut self,
+        dbml: &str,
+        layout: &SidecarLayoutSnapshot,
+        mode: CollabHostMode,
+        display_name: &str,
+        p2p: HostP2pOptions,
+    ) -> anyhow::Result<()> {
         let handle = self.runtime_handle()?;
         let creds = RoomCreds::generate()?;
         let doc = CollabDoc::from_initial(dbml, layout)?;
         let nonces = NonceGenerator::new()?;
+        let identity = if p2p.enable_p2p {
+            Some(HostIdentity::generate()?)
+        } else {
+            None
+        };
         let (cmd_rx, sink) = self.begin(Some(PeerRole::Host), Some(dbml));
+        self.p2p_enabled = p2p.enable_p2p;
+        self.can_toggle_p2p = p2p.enable_p2p;
         announce_normalized_seed(&sink, &doc, dbml);
-        let setup = host::HostSetup::new(&creds, doc, nonces, mode, display_name);
+        let mut setup = host::HostSetup::new(&creds, doc, nonces, mode, display_name);
+        if let Some(id) = identity {
+            setup = setup.with_p2p(id, p2p.stun_servers);
+        }
         handle.spawn(host::run_embedded_host(setup, cmd_rx, sink));
         Ok(())
     }
 
-    /// Registra a sala no relay (só hashes dos tokens) e conecta como Host, semeando o
-    /// documento. A persistência continua neste Desktop (Host).
+    /// Registra a sala no relay (só hashes dos tokens) e conecta como Host sem P2P (D15).
     ///
     /// # Errors
     ///
     /// Runtime indisponível ou falha de entropia ao gerar credenciais.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn start_relay_host(
         &mut self,
         relay_url: &str,
@@ -514,10 +784,42 @@ impl CollabBridge {
         layout: &SidecarLayoutSnapshot,
         display_name: &str,
     ) -> anyhow::Result<()> {
+        self.start_relay_host_with_p2p(
+            relay_url,
+            relay_secret,
+            dbml,
+            layout,
+            display_name,
+            HostP2pOptions::default(),
+        )
+    }
+
+    /// Registra a sala no relay e conecta como Host, opcionalmente habilitando P2P WebRTC (D15).
+    ///
+    /// # Errors
+    ///
+    /// Runtime indisponível ou falha de entropia ao gerar credenciais / identidade P-256.
+    pub fn start_relay_host_with_p2p(
+        &mut self,
+        relay_url: &str,
+        relay_secret: Option<&str>,
+        dbml: &str,
+        layout: &SidecarLayoutSnapshot,
+        display_name: &str,
+        p2p: HostP2pOptions,
+    ) -> anyhow::Result<()> {
         let handle = self.runtime_handle()?;
         let creds = RoomCreds::generate()?;
         let doc = CollabDoc::from_initial(dbml, layout)?;
         let nonces = NonceGenerator::new()?;
+        let host_identity = if p2p.enable_p2p {
+            Some(HostIdentity::generate()?)
+        } else {
+            None
+        };
+        let host_key_b64 = host_identity
+            .as_ref()
+            .map(|id| id.public_key().to_base64url());
         let origin = relay::relay_http_origin(relay_url);
         let registration = relay::RelayRegistration {
             room_id: creds.room_id.clone(),
@@ -526,8 +828,18 @@ impl CollabBridge {
             viewer_token_hash: sha256_hex(&creds.viewer_token),
         };
         let invite = (
-            creds.invite(&origin, &creds.editor_token, Some(relay_url)),
-            creds.invite(&origin, &creds.viewer_token, Some(relay_url)),
+            creds.invite(
+                &origin,
+                &creds.editor_token,
+                Some(relay_url),
+                host_key_b64.as_deref(),
+            ),
+            creds.invite(
+                &origin,
+                &creds.viewer_token,
+                Some(relay_url),
+                host_key_b64.as_deref(),
+            ),
         );
         let cfg = client::ClientConfig {
             ws_url: client::room_ws_url(&creds.room_id, Some(relay_url), &origin),
@@ -545,12 +857,18 @@ impl CollabBridge {
                 room_id: creds.room_id,
                 host_token: creds.host_token,
             }),
+            host_public_key: None,
+            allow_p2p: false,
+            stun_servers: p2p.stun_servers,
+            host_identity,
         };
         let secret = relay_secret
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
         let (cmd_rx, sink) = self.begin(Some(PeerRole::Host), Some(dbml));
+        self.p2p_enabled = p2p.enable_p2p;
+        self.can_toggle_p2p = p2p.enable_p2p;
         announce_normalized_seed(&sink, &cfg.doc, dbml);
         handle.spawn(async move {
             let registered = tokio::task::spawn_blocking(move || {
@@ -573,17 +891,125 @@ impl CollabBridge {
         Ok(())
     }
 
-    /// Entra numa sala Host/Relay a partir de um convite `#room=...&t=...&k=...`.
+    /// Inicia a **sala direta sem servidor** (D14): o Host embutido não abre porta TCP nem
+    /// registra nada em relay; cada convidado entra por um convite de uso único
+    /// ([`Self::create_direct_invite`]) e devolve um código de resposta ([`Self::accept_direct_answer`]).
+    ///
+    /// # Errors
+    ///
+    /// Runtime indisponível ou falha de entropia ao gerar credenciais / identidade P-256.
+    pub fn start_direct_host(
+        &mut self,
+        dbml: &str,
+        layout: &SidecarLayoutSnapshot,
+        display_name: &str,
+        stun_servers: Vec<String>,
+    ) -> anyhow::Result<()> {
+        let handle = self.runtime_handle()?;
+        let creds = RoomCreds::generate()?;
+        let doc = CollabDoc::from_initial(dbml, layout)?;
+        let nonces = NonceGenerator::new()?;
+        let identity = HostIdentity::generate()?;
+        let (cmd_rx, sink) = self.begin(Some(PeerRole::Host), Some(dbml));
+        self.direct_room = true;
+        self.p2p_enabled = true;
+        self.transport_status = TransportStatus::Connecting;
+        announce_normalized_seed(&sink, &doc, dbml);
+        let setup =
+            host::HostSetup::new(&creds, doc, nonces, CollabHostMode::P2pDirect, display_name)
+                .with_p2p(identity, stun_servers);
+        handle.spawn(direct::run_direct_host(setup, cmd_rx, sink));
+        Ok(())
+    }
+
+    /// Entra numa sala direta a partir de um convite com `#o=`/`#os=`. A assinatura do Host é
+    /// verificada **antes** de abrir qualquer socket; o código de resposta chega como
+    /// [`CollabEvent::DirectAnswer`].
+    ///
+    /// # Errors
+    ///
+    /// [`DirectErrorKind::InviteInvalid`] se o link não for um convite direto válido (sem chave,
+    /// sem `#h=`, assinatura ou offer adulterados); [`DirectErrorKind::Other`] se o runtime
+    /// estiver indisponível.
+    pub fn join_direct(
+        &mut self,
+        raw_url: &str,
+        display_name: &str,
+        stun_servers: Vec<String>,
+    ) -> Result<(), DirectErrorKind> {
+        let link = InviteLink::parse(raw_url).map_err(|_| DirectErrorKind::InviteInvalid)?;
+        let room_key = link
+            .key
+            .as_deref()
+            .and_then(|k| RoomKey::from_base64url(k).ok())
+            .ok_or(DirectErrorKind::InviteInvalid)?;
+        direct::verify_invite(&link)?;
+        let handle = self
+            .runtime_handle()
+            .map_err(|e| DirectErrorKind::Other(e.to_string()))?;
+        let nonces = NonceGenerator::new().map_err(|e| DirectErrorKind::Other(e.to_string()))?;
+        let doc = CollabDoc::new_empty().map_err(|e| DirectErrorKind::Other(e.to_string()))?;
+        let cfg = client::ClientConfig {
+            ws_url: String::new(),
+            room_id: link.room_id.clone(),
+            token: link.token.clone(),
+            display_name: clamp_display_name(display_name),
+            room_key,
+            nonces,
+            doc,
+            role: PeerRole::Viewer,
+            hydrated: false,
+            invite: None,
+            relay_admin: None,
+            host_public_key: None,
+            allow_p2p: false,
+            stun_servers: Vec::new(),
+            host_identity: None,
+        };
+        let (cmd_rx, sink) = self.begin(None, None);
+        self.direct_room = true;
+        self.p2p_enabled = true;
+        self.transport_status = TransportStatus::Connecting;
+        self.editor_url = None;
+        self.viewer_url = None;
+        handle.spawn(direct::run_direct_guest(
+            link,
+            cfg,
+            stun_servers,
+            cmd_rx,
+            sink,
+        ));
+        Ok(())
+    }
+
+    /// Entra numa sala Host/Relay a partir de um convite `#room=...&t=...&k=...` com P2P habilitado por padrão.
     ///
     /// # Errors
     ///
     /// Convite inválido ou sem chave `k`, ou runtime indisponível.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn join_link(&mut self, raw_url: &str, display_name: &str) -> anyhow::Result<()> {
+        self.join_link_with_p2p(raw_url, display_name, GuestP2pOptions::default())
+    }
+
+    /// Entra numa sala Host/Relay com configuração explícita de P2P (`allow_p2p`, `stun_servers`).
+    ///
+    /// # Errors
+    ///
+    /// Convite inválido ou sem chave `k` / `#h=` malformado, ou runtime indisponível.
+    pub fn join_link_with_p2p(
+        &mut self,
+        raw_url: &str,
+        display_name: &str,
+        p2p: GuestP2pOptions,
+    ) -> anyhow::Result<()> {
         let parsed = InviteLink::parse(raw_url)?;
         let Some(key) = parsed.key.as_deref() else {
             anyhow::bail!("invite link without E2EE key");
         };
         let room_key = RoomKey::from_base64url(key)?;
+        let host_public_key = parsed.host_public_key()?;
+        let has_host_key = host_public_key.is_some();
         let handle = self.runtime_handle()?;
         let cfg = client::ClientConfig {
             ws_url: client::room_ws_url(&parsed.room_id, parsed.relay.as_deref(), &parsed.base_url),
@@ -597,8 +1023,14 @@ impl CollabBridge {
             hydrated: false,
             invite: None,
             relay_admin: None,
+            host_public_key,
+            allow_p2p: p2p.allow_p2p,
+            stun_servers: p2p.stun_servers,
+            host_identity: None,
         };
         let (cmd_rx, sink) = self.begin(None, None);
+        self.can_toggle_p2p = has_host_key;
+        self.p2p_enabled = has_host_key && p2p.allow_p2p;
         self.editor_url = None;
         self.viewer_url = None;
         handle.spawn(client::run_ws_client(cfg, cmd_rx, sink));
@@ -709,6 +1141,10 @@ impl CollabBridge {
         self.role = None;
         self.editor_url = None;
         self.viewer_url = None;
+        self.transport_status = TransportStatus::Ws;
+        self.p2p_enabled = false;
+        self.can_toggle_p2p = false;
+        self.direct_room = false;
         self.hydrated = false;
     }
 
@@ -736,6 +1172,9 @@ impl CollabBridge {
                     }
                     self.synced_text.clone_from(text);
                     self.hydrated = true;
+                }
+                CollabEvent::TransportStatusChanged(status) => {
+                    self.transport_status = *status;
                 }
                 CollabEvent::RoomClosed | CollabEvent::Disconnected(_) => self.reset(),
                 _ => {}

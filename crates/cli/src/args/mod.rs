@@ -164,6 +164,35 @@ pub struct ShareArgs {
     /// Optional stateless relay base URL (e.g. `https://relay.example.com`)
     #[arg(long, value_name = "URL")]
     pub relay: Option<String>,
+
+    /// Opt-in P2P WebRTC `DataChannel` transport (disabled by default; participants see your IP)
+    #[arg(long)]
+    pub p2p: bool,
+
+    /// Configurable STUN server URIs for P2P NAT traversal (repeatable or comma-separated;
+    /// pass `--stun ""` to disable STUN). Defaults to Cloudflare & Google public STUN servers.
+    #[arg(long = "stun", value_delimiter = ',', value_name = "URI")]
+    pub stun: Option<Vec<String>>,
+}
+
+impl ShareArgs {
+    /// Resolves configured STUN servers: defaults to `collab::constants::DEFAULT_STUN_SERVERS`
+    /// when `--stun` is omitted, or the filtered user-provided list (`--stun ""` disables STUN).
+    #[must_use]
+    pub fn resolved_stun_servers(&self) -> Vec<String> {
+        match &self.stun {
+            None => collab::constants::DEFAULT_STUN_SERVERS
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            Some(list) => list
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .collect(),
+        }
+    }
 }
 
 #[derive(Parser, Debug)]
@@ -365,6 +394,9 @@ pub enum Commands {
         #[arg(long)]
         force: bool,
     },
+    /// WebRTC sidecar for the VS Code extension (secrets via stdin, JSON events on stdout)
+    #[command(name = "rtc-edge", hide = true)]
+    RtcEdge,
     /// Start a stateless, zero-knowledge E2EE WebSocket relay for Live Collaborative Rooms
     Relay {
         /// Bind address
@@ -450,6 +482,9 @@ impl Cli {
             }
             Some(Commands::Relay { .. }) => {
                 anyhow::bail!("relay command should be handled before starting the web server")
+            }
+            Some(Commands::RtcEdge) => {
+                anyhow::bail!("rtc-edge command should be handled before starting the web server")
             }
             None => (
                 self.file,

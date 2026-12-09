@@ -216,8 +216,47 @@ mod tests {
             crate::updater_ui::KEY_RESTART,
             crate::updater_ui::KEY_FAILED,
             crate::updater_ui::KEY_NOT_WRITABLE,
+            crate::updater_ui::KEY_SYSTEM_MANAGED,
         ] {
             assert_ne!(translate(Lang::En, key), key);
+            assert_eq!(translate(Lang::PtBr, key), key);
+        }
+    }
+
+    #[test]
+    fn p2p_collab_texts_have_english_translations() {
+        use crate::constants::*;
+        for key in [
+            COLLAB_MODE_P2P_RELAY_LABEL,
+            COLLAB_MODE_P2P_DIRECT_LABEL,
+            COLLAB_P2P_IP_NOTICE,
+            COLLAB_TRANSPORT_RTC_LABEL,
+            COLLAB_TRANSPORT_CONNECTING_LABEL,
+            COLLAB_FORCE_RELAY_LABEL,
+            COLLAB_ENABLE_P2P_LABEL,
+            COLLAB_INVITE_EDITOR_LABEL,
+            COLLAB_INVITE_VIEWER_LABEL,
+            COLLAB_COPY_INVITE_LABEL,
+            COLLAB_COPY_ANSWER_LABEL,
+            COLLAB_ACCEPT_ANSWER_LABEL,
+            COLLAB_ANSWER_PLACEHOLDER,
+            COLLAB_DIRECT_HOST_HINT,
+            COLLAB_DIRECT_GUEST_HINT,
+            COLLAB_DIRECT_ACCEPTED_NOTICE,
+            COLLAB_ERR_INVITE_USED,
+            COLLAB_ERR_INVITE_EXPIRED,
+            COLLAB_ERR_INVITE_INVALID,
+            COLLAB_ERR_CONNECTION_LOST,
+            COLLAB_ERR_DIRECT_OTHER,
+            GROUP_COLLAB,
+            CMD_COLLAB_HOST_P2P,
+            CMD_COLLAB_TOGGLE_P2P,
+            CMD_COLLAB_FORCE_RELAY,
+            CMD_COLLAB_INVITE_DIRECT,
+            CMD_COLLAB_ACCEPT_ANSWER,
+            CMD_COLLAB_JOIN_ROOM,
+        ] {
+            assert_ne!(translate(Lang::En, key), key, "sem tradução: {key}");
             assert_eq!(translate(Lang::PtBr, key), key);
         }
     }

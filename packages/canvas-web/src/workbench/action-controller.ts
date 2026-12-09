@@ -164,6 +164,12 @@ export class ActionController extends WorkbenchPart {
       case 'ToggleCollabPopover':
         this.ctx.collab.togglePopover();
         return 'done';
+      case 'CollabHostP2pRoom': this.ctx.collab.openHostP2pRoom(); return 'done';
+      case 'CollabToggleP2p': this.ctx.collab.toggleP2p(); return 'done';
+      case 'CollabForceRelay': this.ctx.collab.forceRelay(); return 'done';
+      case 'CollabInviteDirect': this.ctx.collab.openInviteDirect(); return 'done';
+      case 'CollabAcceptDirectAnswer': this.ctx.collab.openAcceptAnswer(); return 'done';
+      case 'CollabJoinRoom': this.ctx.collab.openJoinRoom(); return 'done';
       case 'ToggleLegend': this.s.prefs.legend = !this.s.prefs.legend; return 'persist';
       case 'ToggleMinimap': this.s.prefs.minimap = !this.s.prefs.minimap; return 'persist';
       case 'ZoomInUi': this.ctx.prefsStore.stepUi(1); return 'persist';

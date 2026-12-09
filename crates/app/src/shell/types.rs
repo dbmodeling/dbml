@@ -275,6 +275,12 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         CheckForUpdates => check_for_updates,
         RestartToUpdate => restart_to_update,
         ToggleAutoUpdate => toggle_auto_update,
+        CollabHostP2pRoom => collab_host_p2p_room,
+        CollabToggleP2p => collab_toggle_p2p,
+        CollabForceRelay => collab_force_relay,
+        CollabInviteDirect => collab_invite_direct,
+        CollabAcceptAnswer => collab_accept_answer,
+        CollabJoinRoom => collab_join_room,
     );
 }
 
@@ -386,6 +392,10 @@ impl Shell {
             collab_join_input: None,
             collab_relay_input: None,
             collab_secret_input: None,
+            collab_p2p: super::collab_p2p::CollabP2pState::from_prefs(
+                prefs.collab_p2p_allow_as_guest,
+                prefs.collab_p2p_stun_servers,
+            ),
             collab_style: collab::SidecarLayoutSnapshot::default(),
             collab_poll_task: None,
             collab_doc_id: None,

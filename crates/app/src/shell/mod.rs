@@ -6,6 +6,7 @@
 
 mod acp_markdown;
 mod agent_panel;
+mod collab_p2p;
 mod collab_panel;
 mod connect_dialog;
 mod dialog_chrome;
@@ -175,6 +176,8 @@ pub struct Shell {
     collab_join_input: Option<Entity<InputState>>,
     collab_relay_input: Option<Entity<InputState>>,
     collab_secret_input: Option<Entity<InputState>>,
+    /// Preferências e estado de tela do P2P (convite direto, código de resposta, STUN).
+    collab_p2p: collab_p2p::CollabP2pState,
     /// Último estilo da sala (cores de tabela, cor/collapse de grupo) conhecido pela aba ligada.
     collab_style: collab::SidecarLayoutSnapshot,
     collab_poll_task: Option<Task<()>>,

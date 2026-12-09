@@ -9,6 +9,7 @@ pub mod introspect_api;
 pub mod lifecycle;
 pub mod net;
 pub mod room;
+pub mod rtc_edge;
 pub mod server;
 pub mod session;
 pub mod state;

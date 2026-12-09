@@ -24,6 +24,8 @@ updater = { workspace = true }
 updater-net.workspace = true
 acp-client.workspace = true
 collab.workspace = true
+collab-rtc.workspace = true
+qrcode.workspace = true
 similar.workspace = true
 ureq.workspace = true
 axum.workspace = true
@@ -50,6 +52,7 @@ embed-resource.workspace = true
 
 [dev-dependencies]
 auto-update-helper.workspace = true
+collab = { workspace = true, features = ["conformance"] }
 tempfile.workspace = true
 
 [lints]

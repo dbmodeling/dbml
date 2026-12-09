@@ -33,6 +33,10 @@ pub struct Settings {
     pub collab_relay_url: String,
     /// Segredo opcional do relay (`dbml relay --secret`); vazio = sem `Authorization`.
     pub collab_relay_secret: String,
+    /// `collab.p2p.allowAsGuest`: tentar conexão direta (P2P) ao entrar em salas; padrão ligado.
+    pub collab_p2p_allow_as_guest: bool,
+    /// `collab.p2p.stunServers` (`stun:host:porta`); `[]` desliga o STUN (só candidatos locais).
+    pub collab_p2p_stun_servers: Vec<String>,
 }
 
 impl Default for Settings {
@@ -58,7 +62,33 @@ impl Default for Settings {
             collab_display_name: String::new(),
             collab_relay_url: String::new(),
             collab_relay_secret: String::new(),
+            collab_p2p_allow_as_guest: crate::constants::COLLAB_DEFAULT_ALLOW_P2P,
+            collab_p2p_stun_servers: crate::collab_bridge::default_stun_servers(),
         }
+    }
+}
+
+/// Lista STUN do arquivo: vazia ou `[]` desliga o STUN; entradas que não são `stun:` são
+/// descartadas (se nada sobra de um valor não vazio, vale o padrão: não desliga por engano).
+fn parse_stun_servers(raw: &str) -> Vec<String> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw == crate::constants::COLLAB_STUN_DISABLED_LITERAL {
+        return Vec::new();
+    }
+    let parsed: Vec<String> = raw
+        .split(crate::constants::COLLAB_STUN_LIST_SEPARATOR)
+        .map(str::trim)
+        .filter(|uri| {
+            uri.starts_with(crate::constants::COLLAB_STUN_URI_PREFIX)
+                && uri.len() <= crate::constants::COLLAB_MAX_RELAY_URL_LEN
+        })
+        .take(crate::constants::COLLAB_MAX_STUN_SERVERS)
+        .map(str::to_string)
+        .collect();
+    if parsed.is_empty() {
+        crate::collab_bridge::default_stun_servers()
+    } else {
+        parsed
     }
 }
 
@@ -180,6 +210,13 @@ fn parse(text: &str) -> Settings {
                     s.collab_relay_secret = v.to_string();
                 }
             }
+            Some((crate::constants::SETTING_COLLAB_P2P_ALLOW_AS_GUEST, v)) => {
+                // tolerante: só "false" desliga; qualquer outro valor mantém o padrão (ligado)
+                s.collab_p2p_allow_as_guest = v.trim() != "false";
+            }
+            Some((crate::constants::SETTING_COLLAB_P2P_STUN, v)) => {
+                s.collab_p2p_stun_servers = parse_stun_servers(v);
+            }
             _ => {}
         }
     }
@@ -256,8 +293,16 @@ fn serialize(s: &Settings) -> String {
             s.collab_relay_secret.trim()
         )
     };
+    let collab_p2p = format!(
+        "{}={}\n{}={}\n",
+        crate::constants::SETTING_COLLAB_P2P_ALLOW_AS_GUEST,
+        s.collab_p2p_allow_as_guest,
+        crate::constants::SETTING_COLLAB_P2P_STUN,
+        s.collab_p2p_stun_servers
+            .join(&crate::constants::COLLAB_STUN_LIST_SEPARATOR.to_string()),
+    );
     format!(
-        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}{collab_name}{collab_relay}{collab_secret}",
+        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}{collab_name}{collab_relay}{collab_secret}{collab_p2p}",
         s.sidebar_w.round(),
         s.editor_w.round(),
         s.inspector_w.round(),
@@ -386,5 +431,77 @@ mod tests {
             "x".repeat(crate::constants::COLLAB_MAX_RELAY_SECRET_LEN + 1)
         );
         assert_eq!(parse(&too_long).collab_relay_secret, "");
+    }
+
+    #[test]
+    fn p2p_preferences_default_to_guest_allowed_and_two_public_stun_servers() {
+        let d = Settings::default();
+        assert!(d.collab_p2p_allow_as_guest);
+        assert_eq!(
+            d.collab_p2p_stun_servers,
+            vec![
+                "stun:stun.cloudflare.com:3478".to_string(),
+                "stun:stun.l.google.com:19302".to_string()
+            ]
+        );
+        let parsed = parse("");
+        assert!(parsed.collab_p2p_allow_as_guest);
+        assert_eq!(parsed.collab_p2p_stun_servers, d.collab_p2p_stun_servers);
+    }
+
+    #[test]
+    fn p2p_preferences_roundtrip_including_disabled_stun() {
+        let saved = serialize(&Settings {
+            collab_p2p_allow_as_guest: false,
+            collab_p2p_stun_servers: Vec::new(),
+            ..Settings::default()
+        });
+        assert!(saved.contains("collab.p2p.allowAsGuest=false\n"));
+        let again = parse(&saved);
+        assert!(!again.collab_p2p_allow_as_guest);
+        assert_eq!(again.collab_p2p_stun_servers, Vec::<String>::new());
+
+        let custom = serialize(&Settings {
+            collab_p2p_stun_servers: vec![
+                "stun:a.example:3478".into(),
+                "stun:b.example:19302".into(),
+            ],
+            ..Settings::default()
+        });
+        assert_eq!(
+            parse(&custom).collab_p2p_stun_servers,
+            vec!["stun:a.example:3478", "stun:b.example:19302"]
+        );
+    }
+
+    #[test]
+    fn stun_list_accepts_empty_literal_and_drops_invalid_entries() {
+        assert_eq!(
+            parse("collab.p2p.stunServers=[]\n").collab_p2p_stun_servers,
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            parse("collab.p2p.stunServers=\n").collab_p2p_stun_servers,
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            parse("collab.p2p.stunServers=http://x, stun:ok.example:3478\n")
+                .collab_p2p_stun_servers,
+            vec!["stun:ok.example:3478"]
+        );
+        // nada válido: mantém o padrão em vez de desligar o STUN sem querer
+        assert_eq!(
+            parse("collab.p2p.stunServers=lixo\n").collab_p2p_stun_servers,
+            Settings::default().collab_p2p_stun_servers
+        );
+        let many = "stun:a:1,stun:b:2,stun:c:3,stun:d:4,stun:e:5";
+        assert_eq!(
+            parse(&format!("collab.p2p.stunServers={many}\n"))
+                .collab_p2p_stun_servers
+                .len(),
+            crate::constants::COLLAB_MAX_STUN_SERVERS
+        );
+        // valor desconhecido de allowAsGuest não desliga
+        assert!(parse("collab.p2p.allowAsGuest=talvez\n").collab_p2p_allow_as_guest);
     }
 }

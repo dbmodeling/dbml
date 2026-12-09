@@ -33,6 +33,7 @@ import {
   clampDisplayName,
   decodeRoutedFrame,
   encodeRoutedFrame,
+  sanitizeCapabilities,
   utf8Decode,
   utf8Encode,
 } from './crypto.js';
@@ -40,6 +41,7 @@ import {
 export type PeerRole = 'host' | 'editor' | 'viewer';
 export type FrameReliability = 'reliable' | 'unreliable';
 export type TransportState = 'connecting' | 'connected' | 'reconnecting' | 'closed';
+export type TransportVia = 'rtc' | 'ws';
 
 export interface PeerCursor {
   x: number;
@@ -57,6 +59,7 @@ export interface PeerInfo {
   display_name: string;
   color: string;
   role: PeerRole;
+  capabilities?: string[];
 }
 
 export interface PeerAwareness {
@@ -72,7 +75,13 @@ export interface PeerAwareness {
 }
 
 export type ControlMessage =
-  | { type: 'client_hello'; protocol_version: number; token: string; display_name: string }
+  | {
+      type: 'client_hello';
+      protocol_version: number;
+      token: string;
+      display_name: string;
+      capabilities?: string[];
+    }
   | {
       type: 'welcome';
       peer_id: string;
@@ -86,6 +95,7 @@ export type ControlMessage =
   | { type: 'peer_left'; peer_id: string }
   | { type: 'host_disconnected' }
   | { type: 'host_reconnected' }
+  | { type: 'transport_switched'; via: TransportVia }
   | { type: 'room_closed'; reason: string }
   | { type: 'error'; code: string; message: string };
 
@@ -103,6 +113,8 @@ export interface CollabTransport {
   close(code?: number, reason?: string): void;
   /** Motivo do estado `closed` definitivo, se o transporte souber (`null` enquanto vivo). */
   closeInfo?(): CollabCloseInfo | null;
+  /** Notificação opcional quando o transporte alterna WS <-> RTC e precisa reconciliar com `SyncStep1`. */
+  onReconcileNeeded?(cb: () => void): () => void;
 }
 
 /** Raw `lib0` Yjs SyncMessage tag constants matching `yrs::sync::SyncMessage`. */
@@ -177,15 +189,32 @@ export class WsCollabTransport implements CollabTransport {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private lastCloseInfo: CollabCloseInfo | null = null;
 
-  constructor(wsUrl: string, token: string, displayName: string, socketFactory?: CollabSocketFactory) {
+  constructor(
+    wsUrl: string,
+    token: string,
+    displayName: string,
+    socketFactory?: CollabSocketFactory,
+    capabilities?: readonly string[],
+  ) {
     this.wsUrl = wsUrl;
     this.socketFactory = socketFactory ?? defaultSocketFactory();
-    this.helloFrame = encodeControlFrame({
-      type: 'client_hello',
-      protocol_version: COLLAB_PROTOCOL_VERSION,
-      token,
-      display_name: clampDisplayName(displayName),
-    });
+    const sanitizedCaps = sanitizeCapabilities(capabilities);
+    const hello: ControlMessage =
+      sanitizedCaps.length > 0
+        ? {
+            type: 'client_hello',
+            protocol_version: COLLAB_PROTOCOL_VERSION,
+            token,
+            display_name: clampDisplayName(displayName),
+            capabilities: sanitizedCaps,
+          }
+        : {
+            type: 'client_hello',
+            protocol_version: COLLAB_PROTOCOL_VERSION,
+            token,
+            display_name: clampDisplayName(displayName),
+          };
+    this.helloFrame = encodeControlFrame(hello);
     this.connect();
   }
 
@@ -396,6 +425,7 @@ export class CollabClient {
   private readonly pruneTimer: ReturnType<typeof setInterval>;
   private readonly unsubFrame: () => void;
   private readonly unsubState: () => void;
+  private readonly unsubReconcile: () => void;
 
   constructor(options: CollabClientOptions) {
     this.roomId = options.roomId;
@@ -432,6 +462,10 @@ export class CollabClient {
     this.unsubState = this.transport.onStateChange((state) => {
       this.callbacks.onTransportState?.(state);
     });
+    this.unsubReconcile =
+      this.transport.onReconcileNeeded?.(() => {
+        void this.sendSyncStep1();
+      }) ?? (() => {});
     this.pruneTimer = setInterval(() => this.pruneStalePeers(), COLLAB_LIMITS.PRUNE_INTERVAL_MS);
   }
 
@@ -649,6 +683,7 @@ export class CollabClient {
     }
     this.unsubFrame();
     this.unsubState();
+    this.unsubReconcile();
     this.transport.close();
     this.doc.destroy();
   }

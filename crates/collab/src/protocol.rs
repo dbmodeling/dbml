@@ -5,14 +5,17 @@ use yrs::sync::SyncMessage;
 use yrs::updates::decoder::Decode as _;
 
 use crate::constants::{
-    FRAME_AWARENESS, FRAME_CONTROL, FRAME_ENCRYPTED_FLAG, FRAME_ROUTED, FRAME_SYNC_STEP1,
-    FRAME_SYNC_UPDATE, HASH_PARAM_KEY, HASH_PARAM_RELAY, HASH_PARAM_ROOM, HASH_PARAM_TOKEN,
-    MAX_AWARENESS_FRAME_BYTES, MAX_CONTROL_FRAME_BYTES, MAX_DISPLAY_NAME_BYTES,
-    MAX_ROUTED_FRAME_BYTES, MAX_ROUTED_PEER_ID_BYTES, MAX_SYNC_FRAME_BYTES, PEER_COLORS,
-    ROUTED_HEADER_LEN,
+    DEFAULT_DISPLAY_NAME, FORWARDED_HEADER_LEN, FRAME_AWARENESS, FRAME_CHUNK, FRAME_CONTROL,
+    FRAME_ENCRYPTED_FLAG, FRAME_FORWARDED, FRAME_ROUTED, FRAME_SIGNAL, FRAME_SYNC_STEP1,
+    FRAME_SYNC_UPDATE, HASH_PARAM_HOST_KEY, HASH_PARAM_KEY, HASH_PARAM_OFFER, HASH_PARAM_OFFER_SIG,
+    HASH_PARAM_RELAY, HASH_PARAM_ROOM, HASH_PARAM_TOKEN, MAX_AWARENESS_FRAME_BYTES,
+    MAX_CAPABILITIES, MAX_CAPABILITY_BYTES, MAX_CONTROL_FRAME_BYTES, MAX_DISPLAY_NAME_BYTES,
+    MAX_FORWARDED_FRAME_BYTES, MAX_ROUTED_FRAME_BYTES, MAX_ROUTED_PEER_ID_BYTES,
+    MAX_SIGNAL_FRAME_BYTES, MAX_SYNC_FRAME_BYTES, PEER_COLORS, ROUTED_HEADER_LEN,
 };
 use crate::crypto::{NonceGenerator, RoomKey};
 use crate::error::CollabError;
+use crate::signal::{HostPublicKey, SignalMessage, decode_signal_frame};
 
 /// Permission level assigned to a room participant based on the presented bearer token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,6 +144,27 @@ pub struct PeerInfo {
     pub color: String,
     /// Peer role (`Host`, `Editor`, or `Viewer`).
     pub role: PeerRole,
+    /// Optional advertised capability tokens (e.g., `["p2p-v1"]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
+}
+
+impl PeerInfo {
+    /// Returns `true` when this peer advertises `capability`.
+    #[must_use]
+    pub fn has_capability(&self, capability: &str) -> bool {
+        self.capabilities.iter().any(|c| c == capability)
+    }
+}
+
+/// Active data-plane transport path signaled by [`ControlMessage::TransportSwitched`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransportVia {
+    /// Direct WebRTC `DataChannel` transport.
+    Rtc,
+    /// WebSocket transport (initial default or fallback).
+    Ws,
 }
 
 /// Unencrypted control plane messages sent on `FRAME_CONTROL` (`0x02`).
@@ -155,6 +179,9 @@ pub enum ControlMessage {
         token: String,
         /// Human-readable display name.
         display_name: String,
+        /// Optional supported capability tokens (omitted when empty for backwards compatibility).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        capabilities: Vec<String>,
     },
     /// Server acknowledgement after successful `ClientHello` authentication.
     Welcome {
@@ -185,6 +212,11 @@ pub enum ControlMessage {
     HostDisconnected,
     /// Relay notification that the Host reconnected.
     HostReconnected,
+    /// Notification that a peer switched its active data-plane transport (`"rtc"` or `"ws"`).
+    TransportSwitched {
+        /// Active data-plane transport.
+        via: TransportVia,
+    },
     /// Notification that the Host intentionally closed the room (halts auto-reconnect).
     RoomClosed {
         /// Human-readable closure reason.
@@ -210,9 +242,11 @@ pub enum DecodedFrame {
     Awareness(PeerAwareness),
     /// Unencrypted `ControlMessage` packet.
     Control(ControlMessage),
+    /// Decrypted and validated WebRTC [`SignalMessage`] packet (`0x85`).
+    Signal(SignalMessage),
 }
 
-/// Parsed `#room=<id>&t=<token>&k=<key>[&relay=<url>]` invite link.
+/// Parsed `#room=<id>&t=<token>&k=<key>[&relay=<url>][&h=<host_pubkey>][&o=<offer>&os=<sig>]` invite link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InviteLink {
     /// Base HTTP(S) or WS(S) origin (empty if parsed from a bare `#room=...` fragment).
@@ -225,6 +259,12 @@ pub struct InviteLink {
     pub key: Option<String>,
     /// Optional external relay WebSocket URL.
     pub relay: Option<String>,
+    /// Optional unpadded base64url compressed P-256 Host public key (`#h=`) for P2P answer authentication.
+    pub host_key: Option<String>,
+    /// Offer compacto cifrado da sala direta sem servidor (`#o=`, base64url).
+    pub offer: Option<String>,
+    /// Assinatura ECDSA P-256 do Host sobre o offer direto (`#os=`, base64url).
+    pub offer_sig: Option<String>,
 }
 
 impl InviteLink {
@@ -251,6 +291,30 @@ impl InviteLink {
             frag.push('=');
             frag.push_str(&percent_encode_param(relay));
         }
+        if let Some(host_key) = &self.host_key
+            && !host_key.is_empty()
+        {
+            frag.push('&');
+            frag.push_str(HASH_PARAM_HOST_KEY);
+            frag.push('=');
+            frag.push_str(host_key);
+        }
+        if let Some(offer) = &self.offer
+            && !offer.is_empty()
+        {
+            frag.push('&');
+            frag.push_str(HASH_PARAM_OFFER);
+            frag.push('=');
+            frag.push_str(offer);
+        }
+        if let Some(sig) = &self.offer_sig
+            && !sig.is_empty()
+        {
+            frag.push('&');
+            frag.push_str(HASH_PARAM_OFFER_SIG);
+            frag.push('=');
+            frag.push_str(sig);
+        }
         if self.base_url.is_empty() {
             format!("#{frag}")
         } else {
@@ -262,8 +326,9 @@ impl InviteLink {
     ///
     /// # Errors
     ///
-    /// Returns [`CollabError::InvalidInviteLink`] if `room`, `t` or `k` is missing, and
-    /// [`CollabError::InvalidKey`] if `k` is not a valid 256-bit base64url key.
+    /// Returns [`CollabError::InvalidInviteLink`] if `room`, `t` or `k` is missing,
+    /// [`CollabError::InvalidKey`] if `k` is not a valid 256-bit base64url key, and
+    /// [`CollabError::InvalidHostKey`] if an optional `h` parameter is malformed.
     pub fn parse(input: &str) -> Result<Self, CollabError> {
         let trimmed = input.trim();
         let (base_url, fragment) = match trimmed.split_once('#') {
@@ -275,6 +340,9 @@ impl InviteLink {
         let mut token = None;
         let mut key = None;
         let mut relay = None;
+        let mut host_key = None;
+        let mut offer = None;
+        let mut offer_sig = None;
 
         for pair in fragment.split('&').filter(|p| !p.is_empty()) {
             let Some((k, v)) = pair.split_once('=') else {
@@ -285,6 +353,9 @@ impl InviteLink {
                 HASH_PARAM_TOKEN => token = Some(v.to_string()),
                 HASH_PARAM_KEY => key = Some(v.to_string()),
                 HASH_PARAM_RELAY => relay = Some(percent_decode_param(v)),
+                HASH_PARAM_HOST_KEY => host_key = Some(v.to_string()),
+                HASH_PARAM_OFFER => offer = Some(v.to_string()),
+                HASH_PARAM_OFFER_SIG => offer_sig = Some(v.to_string()),
                 _ => {}
             }
         }
@@ -303,14 +374,56 @@ impl InviteLink {
         RoomKey::from_base64url(&key)?;
         let key = Some(key);
 
+        let host_key = match host_key
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            Some(h) => {
+                HostPublicKey::from_base64url(&h)?;
+                Some(h)
+            }
+            None => None,
+        };
+
         Ok(Self {
             base_url,
             room_id,
             token,
             key,
             relay,
+            host_key,
+            offer: offer
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            offer_sig: offer_sig
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
         })
     }
+
+    /// Parses and returns the pinned Host ECDSA P-256 public key (`#h=`), if present.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CollabError::InvalidHostKey`] if `host_key` is present but malformed.
+    pub fn host_public_key(&self) -> Result<Option<HostPublicKey>, CollabError> {
+        self.host_key
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(HostPublicKey::from_base64url)
+            .transpose()
+    }
+}
+
+fn truncate_utf8(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 /// Clamps `name` to at most [`MAX_DISPLAY_NAME_BYTES`] UTF-8 bytes without splitting characters.
@@ -318,16 +431,31 @@ impl InviteLink {
 pub fn clamp_display_name(name: &str) -> String {
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return "Anonymous".to_string();
+        return DEFAULT_DISPLAY_NAME.to_string();
     }
-    if trimmed.len() <= MAX_DISPLAY_NAME_BYTES {
-        return trimmed.to_string();
+    truncate_utf8(trimmed, MAX_DISPLAY_NAME_BYTES).to_string()
+}
+
+/// Sanitizes, truncates, and deduplicates peer capability strings against
+/// [`MAX_CAPABILITIES`] and [`MAX_CAPABILITY_BYTES`].
+#[must_use]
+pub fn sanitize_capabilities(caps: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(caps.len().min(MAX_CAPABILITIES));
+    for raw in caps {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let capped = truncate_utf8(trimmed, MAX_CAPABILITY_BYTES);
+        if capped.is_empty() || out.iter().any(|existing: &String| existing == capped) {
+            continue;
+        }
+        out.push(capped.to_string());
+        if out.len() >= MAX_CAPABILITIES {
+            break;
+        }
     }
-    let mut end = MAX_DISPLAY_NAME_BYTES;
-    while end > 0 && !trimmed.is_char_boundary(end) {
-        end -= 1;
-    }
-    trimmed[..end].to_string()
+    out
 }
 
 /// Picks a deterministic peer color from [`PEER_COLORS`] given an index.
@@ -347,6 +475,8 @@ pub const fn max_bytes_for_tag(raw_tag: u8) -> Result<usize, CollabError> {
         FRAME_AWARENESS => Ok(MAX_AWARENESS_FRAME_BYTES),
         FRAME_CONTROL => Ok(MAX_CONTROL_FRAME_BYTES),
         FRAME_ROUTED => Ok(MAX_ROUTED_FRAME_BYTES),
+        FRAME_SIGNAL => Ok(MAX_SIGNAL_FRAME_BYTES),
+        FRAME_FORWARDED => Ok(MAX_FORWARDED_FRAME_BYTES),
         _ => Err(CollabError::InvalidFrameTag(raw_tag)),
     }
 }
@@ -371,13 +501,14 @@ pub fn encode_control_frame(msg: &ControlMessage) -> Result<Vec<u8>, CollabError
     Ok(frame)
 }
 
-/// Encodes a `FRAME_SYNC_STEP1`, `FRAME_SYNC_UPDATE`, or `FRAME_AWARENESS` frame.
+/// Encodes a `FRAME_SYNC_STEP1`, `FRAME_SYNC_UPDATE`, `FRAME_AWARENESS`, or `FRAME_SIGNAL` frame.
 ///
-/// Encrypts with `AES-256-GCM` when `key` is `Some`.
+/// Encrypts with `AES-256-GCM` when `key` is `Some`. `FRAME_SIGNAL` requires `key` to be `Some`.
 ///
 /// # Errors
 ///
-/// Returns an error if the tag is invalid, the payload exceeds size limits, or encryption fails.
+/// Returns an error if the tag is invalid, `FRAME_SIGNAL` lacks a key, the payload exceeds size
+/// limits, or encryption fails.
 pub fn encode_data_frame(
     raw_tag: u8,
     room_id: &str,
@@ -396,6 +527,9 @@ pub fn encode_data_frame(
         }
         Ok(frame)
     } else {
+        if raw_tag == FRAME_SIGNAL {
+            return Err(CollabError::UnencryptedFrameRejected(raw_tag));
+        }
         let total = 1 + payload.len();
         if total > max_bytes {
             return Err(CollabError::FrameTooLarge {
@@ -443,8 +577,8 @@ pub fn decode_frame(
     let header = frame[0];
     let is_encrypted = (header & FRAME_ENCRYPTED_FLAG) != 0;
     let raw_tag = header & !FRAME_ENCRYPTED_FLAG;
-    // Envelopes roteados são desembrulhados por `decode_routed_frame` antes de chegar aqui.
-    if raw_tag == FRAME_ROUTED {
+    // Envelopes roteados/encaminhados e fragmentos RTC são tratados por decodificadores dedicados.
+    if matches!(raw_tag, FRAME_ROUTED | FRAME_FORWARDED | FRAME_CHUNK) {
         return Err(CollabError::InvalidFrameTag(header));
     }
 
@@ -464,6 +598,18 @@ pub fn decode_frame(
         return Ok(DecodedFrame::Control(msg));
     }
 
+    if raw_tag == FRAME_SIGNAL {
+        if !is_encrypted {
+            return Err(CollabError::UnencryptedFrameRejected(header));
+        }
+        let Some(room_key) = key else {
+            return Err(CollabError::UnexpectedEncryptedFrame(header));
+        };
+        return Ok(DecodedFrame::Signal(decode_signal_frame(
+            frame, room_id, room_key,
+        )?));
+    }
+
     let payload = unwrap_data_payload(frame, room_id, header, is_encrypted, key)?;
     parse_data_payload(raw_tag, payload)
 }
@@ -478,14 +624,14 @@ pub fn decode_frame(
 /// [`MAX_ROUTED_PEER_ID_BYTES`], ou se `inner` for vazio, controle ou outro envelope; e
 /// [`CollabError::FrameTooLarge`] se `inner` exceder o limite da sua tag.
 pub fn encode_routed_frame(peer_id: &str, inner: &[u8]) -> Result<Vec<u8>, CollabError> {
-    let id_len = validate_routed_peer_id(peer_id.as_bytes())?;
     validate_routed_inner(inner)?;
-    let mut frame = Vec::with_capacity(ROUTED_HEADER_LEN + peer_id.len() + inner.len());
-    frame.push(FRAME_ROUTED);
-    frame.push(id_len);
-    frame.extend_from_slice(peer_id.as_bytes());
-    frame.extend_from_slice(inner);
-    Ok(frame)
+    encode_peer_envelope(
+        FRAME_ROUTED,
+        ROUTED_HEADER_LEN,
+        peer_id,
+        inner,
+        CollabError::InvalidRoutedFrame,
+    )
 }
 
 /// Desembrulha um envelope `FRAME_ROUTED`, devolvendo `(peer_id, frame interno)`.
@@ -495,16 +641,84 @@ pub fn encode_routed_frame(peer_id: &str, inner: &[u8]) -> Result<Vec<u8>, Colla
 /// Retorna [`CollabError`] se o envelope estiver malformado, exceder
 /// [`MAX_ROUTED_FRAME_BYTES`] ou carregar um frame interno proibido.
 pub fn decode_routed_frame(frame: &[u8]) -> Result<(String, &[u8]), CollabError> {
-    if frame.len() > MAX_ROUTED_FRAME_BYTES {
+    let (peer_id, inner) = decode_peer_envelope(
+        FRAME_ROUTED,
+        MAX_ROUTED_FRAME_BYTES,
+        frame,
+        CollabError::InvalidRoutedFrame,
+    )?;
+    validate_routed_inner(inner)?;
+    Ok((peer_id, inner))
+}
+
+/// Wraps `inner` (a sync or awareness frame forwarded by the Host) into `FRAME_FORWARDED` (`0x07`).
+///
+/// Layout: `[FRAME_FORWARDED][u8 len][origin_peer_id UTF-8][inner]`.
+///
+/// # Errors
+///
+/// Returns [`CollabError::InvalidForwardedFrame`] if `origin_peer_id` is invalid or `inner`
+/// carries a disallowed frame tag, and [`CollabError::FrameTooLarge`] if `inner` exceeds its cap.
+pub fn encode_forwarded_frame(origin_peer_id: &str, inner: &[u8]) -> Result<Vec<u8>, CollabError> {
+    validate_forwarded_inner(inner)?;
+    encode_peer_envelope(
+        FRAME_FORWARDED,
+        FORWARDED_HEADER_LEN,
+        origin_peer_id,
+        inner,
+        CollabError::InvalidForwardedFrame,
+    )
+}
+
+/// Unwraps a `FRAME_FORWARDED` (`0x07`) envelope into `(origin_peer_id, inner_frame)`.
+///
+/// # Errors
+///
+/// Returns [`CollabError`] if the envelope is truncated, encrypted (`0x87`), oversized, or
+/// contains invalid UTF-8 or a forbidden inner frame tag.
+pub fn decode_forwarded_frame(frame: &[u8]) -> Result<(String, &[u8]), CollabError> {
+    let (origin_peer_id, inner) = decode_peer_envelope(
+        FRAME_FORWARDED,
+        MAX_FORWARDED_FRAME_BYTES,
+        frame,
+        CollabError::InvalidForwardedFrame,
+    )?;
+    validate_forwarded_inner(inner)?;
+    Ok((origin_peer_id, inner))
+}
+
+fn encode_peer_envelope(
+    envelope_tag: u8,
+    header_len: usize,
+    peer_id: &str,
+    inner: &[u8],
+    make_err: fn(&'static str) -> CollabError,
+) -> Result<Vec<u8>, CollabError> {
+    let id_len = validate_envelope_peer_id(peer_id.as_bytes(), make_err)?;
+    let mut frame = Vec::with_capacity(header_len + peer_id.len() + inner.len());
+    frame.push(envelope_tag);
+    frame.push(id_len);
+    frame.extend_from_slice(peer_id.as_bytes());
+    frame.extend_from_slice(inner);
+    Ok(frame)
+}
+
+fn decode_peer_envelope(
+    expected_tag: u8,
+    max_frame_bytes: usize,
+    frame: &[u8],
+    make_err: fn(&'static str) -> CollabError,
+) -> Result<(String, &[u8]), CollabError> {
+    if frame.len() > max_frame_bytes {
         return Err(CollabError::FrameTooLarge {
             actual: frame.len(),
-            max: MAX_ROUTED_FRAME_BYTES,
+            max: max_frame_bytes,
         });
     }
     let (&tag, rest) = frame
         .split_first()
         .ok_or(CollabError::InvalidFrameLength(0))?;
-    if tag != FRAME_ROUTED {
+    if tag != expected_tag {
         return Err(CollabError::InvalidFrameTag(tag));
     }
     let (&id_len, rest) = rest
@@ -515,29 +729,63 @@ pub fn decode_routed_frame(frame: &[u8]) -> Result<(String, &[u8]), CollabError>
         return Err(CollabError::InvalidFrameLength(frame.len()));
     }
     let (id_bytes, inner) = rest.split_at(id_len);
-    validate_routed_peer_id(id_bytes)?;
-    let peer_id = std::str::from_utf8(id_bytes)
-        .map_err(|_| CollabError::InvalidRoutedFrame("peer_id is not valid UTF-8"))?;
-    validate_routed_inner(inner)?;
+    validate_envelope_peer_id(id_bytes, make_err)?;
+    let peer_id =
+        std::str::from_utf8(id_bytes).map_err(|_| make_err("peer_id is not valid UTF-8"))?;
     Ok((peer_id.to_string(), inner))
 }
 
-fn validate_routed_peer_id(id: &[u8]) -> Result<u8, CollabError> {
+fn validate_envelope_peer_id(
+    id: &[u8],
+    make_err: fn(&'static str) -> CollabError,
+) -> Result<u8, CollabError> {
     if id.is_empty() || id.len() > MAX_ROUTED_PEER_ID_BYTES {
-        return Err(CollabError::InvalidRoutedFrame(
-            "peer_id length out of range",
-        ));
+        return Err(make_err("peer_id length out of range"));
     }
-    u8::try_from(id.len()).map_err(|_| CollabError::InvalidRoutedFrame("peer_id too long"))
+    u8::try_from(id.len()).map_err(|_| make_err("peer_id too long"))
 }
 
 fn validate_routed_inner(inner: &[u8]) -> Result<(), CollabError> {
     let &header = inner
         .first()
         .ok_or(CollabError::InvalidRoutedFrame("missing inner frame"))?;
+    let is_encrypted = (header & FRAME_ENCRYPTED_FLAG) != 0;
     let raw_tag = header & !FRAME_ENCRYPTED_FLAG;
-    if raw_tag == FRAME_ROUTED || raw_tag == FRAME_CONTROL {
+    if matches!(raw_tag, FRAME_ROUTED | FRAME_CONTROL | FRAME_CHUNK) {
         return Err(CollabError::InvalidRoutedFrame("forbidden inner frame tag"));
+    }
+    if raw_tag == FRAME_SIGNAL && !is_encrypted {
+        return Err(CollabError::UnencryptedFrameRejected(header));
+    }
+    if raw_tag == FRAME_FORWARDED {
+        if is_encrypted {
+            return Err(CollabError::InvalidFrameTag(header));
+        }
+        decode_forwarded_frame(inner)?;
+        return Ok(());
+    }
+    let max_bytes = max_bytes_for_tag(raw_tag)?;
+    if inner.len() > max_bytes {
+        return Err(CollabError::FrameTooLarge {
+            actual: inner.len(),
+            max: max_bytes,
+        });
+    }
+    Ok(())
+}
+
+fn validate_forwarded_inner(inner: &[u8]) -> Result<(), CollabError> {
+    let &header = inner
+        .first()
+        .ok_or(CollabError::InvalidForwardedFrame("missing inner frame"))?;
+    let raw_tag = header & !FRAME_ENCRYPTED_FLAG;
+    if !matches!(
+        raw_tag,
+        FRAME_SYNC_STEP1 | FRAME_SYNC_UPDATE | FRAME_AWARENESS
+    ) {
+        return Err(CollabError::InvalidForwardedFrame(
+            "forbidden inner frame tag",
+        ));
     }
     let max_bytes = max_bytes_for_tag(raw_tag)?;
     if inner.len() > max_bytes {

@@ -264,6 +264,7 @@ fn razao_de_desativacao_impede_instalar() {
     assert!(ensure_updatable(None).is_ok());
     for reason in [
         DisabledReason::AppTranslocation,
+        DisabledReason::SystemManaged,
         DisabledReason::NotWritable,
     ] {
         assert!(matches!(

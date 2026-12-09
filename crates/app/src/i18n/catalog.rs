@@ -911,6 +911,10 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "Move the app to the Applications folder to update",
     ),
     (
+        crate::updater_ui::KEY_SYSTEM_MANAGED,
+        "Installed by another user or by the .pkg installer; install the new .pkg or reinstall from the .dmg to get automatic updates",
+    ),
+    (
         crate::updater_ui::KEY_NOT_WRITABLE,
         "No write permission on the app folder; update manually",
     ),
@@ -967,6 +971,127 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ),
     ("A sala foi encerrada", "The room was closed"),
     ("Reconectando… (tentativa {})", "Reconnecting… (attempt {})"),
+    (
+        "Sala P2P (com relay de sinalização)",
+        "P2P room (with signaling relay)",
+    ),
+    (
+        "Sala P2P direta (sem servidor)",
+        "Direct P2P room (no server)",
+    ),
+    (
+        "Conexão direta: os participantes veem seu IP.",
+        "Direct connection: participants can see your IP.",
+    ),
+    ("Direto (P2P)", "Direct (P2P)"),
+    ("Conectando direto…", "Connecting directly…"),
+    ("Via relay", "Via relay"),
+    ("Link direto (P2P)", "Direct link (P2P)"),
+    ("Forçar via relay", "Force via relay"),
+    (
+        "Reativar conexão direta (P2P)",
+        "Re-enable direct connection (P2P)",
+    ),
+    (
+        "Convidar Editor (sem servidor)",
+        "Invite Editor (no server)",
+    ),
+    (
+        "Convidar Viewer (sem servidor)",
+        "Invite Viewer (no server)",
+    ),
+    ("Copiar convite", "Copy invite"),
+    ("Copiar código de resposta", "Copy answer code"),
+    ("Aceitar resposta", "Accept answer"),
+    ("Colar código de resposta", "Paste answer code"),
+    (
+        "Envie o convite (texto ou QR) a quem vai entrar e cole aqui o código de resposta.",
+        "Send the invite (text or QR) to whoever is joining and paste the answer code here.",
+    ),
+    (
+        "Devolva este código de resposta ao Host (texto ou QR) e aguarde a conexão.",
+        "Give this answer code back to the Host (text or QR) and wait for the connection.",
+    ),
+    (
+        "Resposta aceita: conectando…",
+        "Answer accepted: connecting…",
+    ),
+    (
+        "Convite de Editor (uso único)",
+        "Editor invite (single use)",
+    ),
+    (
+        "Convite de Viewer (uso único)",
+        "Viewer invite (single use)",
+    ),
+    ("válido por {} min", "valid for {} min"),
+    (
+        "Disponível só em Sala P2P direta (sem servidor)",
+        "Only available in a direct P2P room (no server)",
+    ),
+    (
+        "Conexão direta (P2P) ligada para salas em que você entra",
+        "Direct connection (P2P) on for rooms you join",
+    ),
+    (
+        "Conexão direta (P2P) desligada: as salas em que você entra usam só o relay",
+        "Direct connection (P2P) off: rooms you join use the relay only",
+    ),
+    ("Tráfego forçado via relay", "Traffic forced via relay"),
+    ("Nenhuma sala ativa", "No active room"),
+    (
+        "Sala P2P direta não tem relay: não há para onde voltar",
+        "A direct P2P room has no relay to fall back to",
+    ),
+    (
+        "Esta sala não usa conexão direta (P2P)",
+        "This room does not use a direct connection (P2P)",
+    ),
+    (
+        "Saia da sala atual antes de entrar em outra",
+        "Leave the current room before joining another",
+    ),
+    ("Conexão direta (P2P) ligada", "Direct connection (P2P) on"),
+    (
+        "Conexão direta (P2P) desligada",
+        "Direct connection (P2P) off",
+    ),
+    ("Convite já usado", "Invite already used"),
+    (
+        "Convite expirado — gere um novo",
+        "Invite expired — generate a new one",
+    ),
+    (
+        "Convite inválido ou adulterado",
+        "Invalid or tampered invite",
+    ),
+    (
+        "Conexão perdida — peça um novo convite",
+        "Connection lost — ask for a new invite",
+    ),
+    ("Falha na sala direta: {}", "Direct room failure: {}"),
+    ("Colaboração", "Collaboration"),
+    (
+        "Colaboração: hospedar sala P2P",
+        "Collaboration: host P2P room",
+    ),
+    (
+        "Colaboração: alternar conexão direta (P2P)",
+        "Collaboration: toggle direct connection (P2P)",
+    ),
+    (
+        "Colaboração: forçar via relay",
+        "Collaboration: force via relay",
+    ),
+    (
+        "Colaboração: convidar sem servidor",
+        "Collaboration: invite without server",
+    ),
+    (
+        "Colaboração: aceitar resposta de convidado",
+        "Collaboration: accept guest answer",
+    ),
+    ("Colaboração: entrar em sala", "Collaboration: join room"),
     ("Modo Ao Vivo (E2EE)", "Live Mode (E2EE)"),
     ("Copiar link Editor", "Copy Editor link"),
     ("Copiar link Viewer", "Copy Viewer link"),

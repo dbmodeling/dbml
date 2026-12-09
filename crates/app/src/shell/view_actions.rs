@@ -381,6 +381,8 @@ impl Shell {
             collab_display_name: self.collab_display_name.clone(),
             collab_relay_url: self.collab_relay_url.clone(),
             collab_relay_secret: self.collab_relay_secret.clone(),
+            collab_p2p_allow_as_guest: self.collab_p2p.allow_as_guest,
+            collab_p2p_stun_servers: self.collab_p2p.stun_servers.clone(),
         });
     }
 

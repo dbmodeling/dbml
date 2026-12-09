@@ -53,6 +53,7 @@ pub fn disabled_text(reason: &DisabledReason) -> DisabledText {
         DisabledReason::UnknownAppLocation => DisabledText::Key(KEY_UNKNOWN_LOCATION),
         DisabledReason::ProgramFiles => DisabledText::Key(KEY_PROGRAM_FILES),
         DisabledReason::AppTranslocation => DisabledText::Key(KEY_TRANSLOCATION),
+        DisabledReason::SystemManaged => DisabledText::Key(KEY_SYSTEM_MANAGED),
         DisabledReason::NotWritable => DisabledText::Key(KEY_NOT_WRITABLE),
     }
 }
@@ -76,6 +77,7 @@ pub const KEY_PROGRAM_FILES: &str =
     "Instalado para todos os usuários; atualize baixando o instalador novo";
 pub const KEY_TRANSLOCATION: &str = "Mova o app para a pasta Aplicativos para atualizar";
 pub const KEY_NOT_WRITABLE: &str = "Sem permissão de escrita na pasta do app; atualize manualmente";
+pub const KEY_SYSTEM_MANAGED: &str = "Instalado por outro usuário ou pelo pacote .pkg; instale o .pkg novo ou reinstale pelo .dmg para atualizar sozinho";
 /// Linux: instalação por pacote, mas sem `pkexec` para instalar a atualização.
 #[cfg(target_os = "linux")]
 pub use crate::constants::KEY_LINUX_NO_PKEXEC;
@@ -350,10 +352,24 @@ mod tests {
             DisabledReason::UnknownAppLocation,
             DisabledReason::ProgramFiles,
             DisabledReason::AppTranslocation,
+            DisabledReason::SystemManaged,
             DisabledReason::NotWritable,
         ] {
             assert_ne!(disabled_text(&reason).resolve().trim(), "");
         }
+    }
+
+    #[test]
+    fn instalacao_gerenciada_pelo_sistema_orienta_pkg_ou_dmg() {
+        let text = disabled_text(&DisabledReason::SystemManaged);
+        assert_eq!(text, DisabledText::Key(KEY_SYSTEM_MANAGED));
+        let resolved = text.resolve();
+        assert!(resolved.contains(".pkg") && resolved.contains(".dmg"));
+        let view = UpdateView::Disabled(text);
+        assert!(
+            view.aria_label()
+                .is_some_and(|aria| aria.contains("outro usuário"))
+        );
     }
 
     #[test]

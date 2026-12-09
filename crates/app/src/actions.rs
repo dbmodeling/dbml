@@ -35,6 +35,12 @@ actions!(
         ToggleInspector,
         ToggleAgentPanel,
         ToggleCollabPopover,
+        CollabHostP2pRoom,
+        CollabToggleP2p,
+        CollabForceRelay,
+        CollabInviteDirect,
+        CollabAcceptAnswer,
+        CollabJoinRoom,
         ToggleLegend,
         ToggleMinimap,
         FitView,
@@ -97,6 +103,9 @@ actions!(
 
 /// Grupo do catálogo das ações do modal "Conectar ao banco".
 pub const GROUP_CONNECTION: &str = "Conexão";
+
+/// Grupo do catálogo: comandos de colaboração P2P.
+pub use crate::constants::GROUP_COLLAB;
 
 /// Grupo do catálogo / dropdown da barra: exportação de código (SQL por banco, Mermaid).
 pub const GROUP_EXPORT_CODE: &str = "Exportar código";
@@ -413,6 +422,44 @@ pub fn catalog() -> Vec<Entry> {
             GROUP_EXPORT_IMAGE,
             "Exportar imagem: SVG vetorial",
         ),
+        // Colaboração P2P: só paleta (sem atalho, como Tour e Novidades); abrem o popover da sala
+        // e atuam inline, sem modal.
+        e(
+            "",
+            CollabHostP2pRoom,
+            GROUP_COLLAB,
+            crate::constants::CMD_COLLAB_HOST_P2P,
+        ),
+        e(
+            "",
+            CollabToggleP2p,
+            GROUP_COLLAB,
+            crate::constants::CMD_COLLAB_TOGGLE_P2P,
+        ),
+        e(
+            "",
+            CollabForceRelay,
+            GROUP_COLLAB,
+            crate::constants::CMD_COLLAB_FORCE_RELAY,
+        ),
+        e(
+            "",
+            CollabInviteDirect,
+            GROUP_COLLAB,
+            crate::constants::CMD_COLLAB_INVITE_DIRECT,
+        ),
+        e(
+            "",
+            CollabAcceptAnswer,
+            GROUP_COLLAB,
+            crate::constants::CMD_COLLAB_ACCEPT_ANSWER,
+        ),
+        e(
+            "",
+            CollabJoinRoom,
+            GROUP_COLLAB,
+            crate::constants::CMD_COLLAB_JOIN_ROOM,
+        ),
         e("ctrl-alt-i", ImportSqlDdl, "Arquivo", "Importar SQL DDL…"),
         e(
             "ctrl-alt-c",
@@ -495,5 +542,46 @@ mod tests {
             .expect("RestartToUpdate no catálogo");
         assert!(!palette_lists(&restart, false, false));
         assert!(palette_lists(&restart, false, true));
+    }
+
+    #[test]
+    fn p2p_collab_commands_are_in_the_palette_with_exact_names_and_no_shortcut() {
+        use super::{
+            CollabAcceptAnswer, CollabForceRelay, CollabHostP2pRoom, CollabInviteDirect,
+            CollabJoinRoom, CollabToggleP2p, GROUP_COLLAB,
+        };
+        let expected: [(&str, Box<dyn gpui_kit::Action>); 6] = [
+            (
+                "Colaboração: hospedar sala P2P",
+                Box::new(CollabHostP2pRoom),
+            ),
+            (
+                "Colaboração: alternar conexão direta (P2P)",
+                Box::new(CollabToggleP2p),
+            ),
+            ("Colaboração: forçar via relay", Box::new(CollabForceRelay)),
+            (
+                "Colaboração: convidar sem servidor",
+                Box::new(CollabInviteDirect),
+            ),
+            (
+                "Colaboração: aceitar resposta de convidado",
+                Box::new(CollabAcceptAnswer),
+            ),
+            ("Colaboração: entrar em sala", Box::new(CollabJoinRoom)),
+        ];
+        for (label, action) in expected {
+            let entry = catalog()
+                .into_iter()
+                .find(|e| e.action.partial_eq(action.as_ref()))
+                .unwrap_or_else(|| panic!("{label} ausente do catálogo"));
+            assert_eq!(entry.label, label);
+            assert_eq!(entry.group, GROUP_COLLAB);
+            assert!(
+                entry.binding.is_none(),
+                "{label} não deve ter atalho próprio"
+            );
+            assert!(palette_lists(&entry, false, false));
+        }
     }
 }
