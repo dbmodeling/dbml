@@ -98,7 +98,10 @@ pub async fn run_session(
                     return;
                 }
                 Some(DirectRoomEvent::Event(DirectEvent::IceDisconnected { .. })) => {
-                    let _ = handle.restart_ice().await;
+                    let handle = handle.clone();
+                    tokio::spawn(async move {
+                        let _ = handle.restart_ice().await;
+                    });
                 }
                 Some(_) => {}
             },

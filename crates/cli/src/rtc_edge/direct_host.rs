@@ -20,8 +20,11 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use super::control::{EdgeEvent, EdgeEvents, RoomTokens};
-use crate::constants::{RTC_EDGE_ERR_DIRECT_FAILED, RTC_EDGE_ERR_INVITE_EXPIRED};
+use crate::constants::{
+    RTC_EDGE_ERR_DIRECT_FAILED, RTC_EDGE_ERR_DIRECT_REFUSED, RTC_EDGE_ERR_INVITE_EXPIRED,
+};
 use crate::room::actor::{CliPeerSink, dispatch_events, handle_room_command};
+use crate::room::direct::{spawn_close_link, spawn_set_role};
 use crate::room::{RoomCommand, RoomHandle, RoomHub};
 
 /// Parâmetros fixos do Host da sala direta.
@@ -201,14 +204,14 @@ async fn run_actor(
             },
             ev = direct.recv_event() => match ev {
                 None => break,
-                Some(ev) => on_direct_event(ev, &mut hub, &tokens, &handle, &mut waiting, &mut links, &events).await,
+                Some(ev) => on_direct_event(ev, &mut hub, &tokens, &handle, &mut waiting, &mut links, &events),
             },
         }
     }
     direct.shutdown().await;
 }
 
-async fn on_direct_event(
+fn on_direct_event(
     ev: DirectRoomEvent,
     hub: &mut CollabHub<CliPeerSink, RtcWriter>,
     tokens: &RoomTokenHashes,
@@ -239,15 +242,15 @@ async fn on_direct_event(
                     Ok(outcome) => {
                         dispatch_events(outcome.events, None);
                         let role = outcome.reply.peer_info.role;
-                        let _ = handle.set_role(link_id.clone(), role).await;
+                        spawn_set_role(handle.clone(), link_id.clone(), role);
                         links.insert(link_id, outcome.reply.peer_info.peer_id);
                     }
                     Err(err) => {
                         events.emit(EdgeEvent::error(
-                            RTC_EDGE_ERR_DIRECT_FAILED,
+                            RTC_EDGE_ERR_DIRECT_REFUSED,
                             err.to_string(),
                         ));
-                        let _ = handle.close_link(link_id, REASON_RTC_CLOSED).await;
+                        spawn_close_link(handle.clone(), link_id);
                     }
                 }
             } else if let Some(peer_id) = links.get(&link_id) {

@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { CollabSocket } from '../../../packages/collab-protocol/src/index.js';
 import { COLLAB_RTC_EDGE } from '../constants.js';
-import { EdgeCollabTransport, edgeWsUrl, parseEdgeEvent, type EdgeTransportStatus, type RtcEdge, type RtcEdgeEvent } from './rtcEdge.js';
+import {
+  EdgeCollabTransport,
+  edgeWsUrl,
+  parseEdgeEvent,
+  requestDirectInvite,
+  submitDirectAnswer,
+  type EdgeTransportStatus,
+  type RtcEdge,
+  type RtcEdgeEvent,
+} from './rtcEdge.js';
 
 const PORT = 40123;
 const TOKEN = 'tok';
@@ -85,5 +94,61 @@ describe('EdgeCollabTransport', () => {
     transport.close();
     edge.emit({ event: 'reconcile' });
     expect(reconciles).toBe(1);
+  });
+});
+
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+const inviteEvent = (upgrade_id: string): RtcEdgeEvent => ({
+  event: 'direct_invite',
+  link: `https://x/#o=${upgrade_id}`,
+  upgrade_id,
+  role: 'editor',
+  expires_in_ms: 1000,
+});
+
+describe('pedidos de convite/resposta ao edge', () => {
+  it('erro sem relação com o pedido (convite expirado, convidado recusado) não o rejeita', async () => {
+    const edge = new FakeEdge();
+    const pending = requestDirectInvite(edge, 'editor');
+    await flush();
+    edge.emit({ event: 'error', code: COLLAB_RTC_EDGE.ERROR_INVITE_EXPIRED, message: 'u0' });
+    edge.emit({ event: 'error', code: 'direct_refused', message: 'recusado' });
+    edge.emit(inviteEvent('u1'));
+    await expect(pending).resolves.toMatchObject({ upgradeId: 'u1' });
+  });
+
+  it('erro de comando (`direct_failed`) rejeita o pedido pendente', async () => {
+    const edge = new FakeEdge();
+    const pending = submitDirectAnswer(edge, 'dbml-answer:x');
+    await flush();
+    edge.emit({ event: 'error', code: 'direct_failed', message: 'convite já usado' });
+    await expect(pending).rejects.toMatchObject({ code: 'direct_failed', message: 'convite já usado' });
+  });
+
+  it('serializa pedidos concorrentes: cada um recebe o próprio convite de uso único', async () => {
+    const edge = new FakeEdge();
+    const first = requestDirectInvite(edge, 'editor');
+    const second = requestDirectInvite(edge, 'viewer');
+    await flush();
+    expect(edge.sent).toHaveLength(1);
+    edge.emit(inviteEvent('u1'));
+    await expect(first).resolves.toMatchObject({ upgradeId: 'u1' });
+    await flush();
+    expect(edge.sent).toHaveLength(2);
+    edge.emit(inviteEvent('u2'));
+    await expect(second).resolves.toMatchObject({ upgradeId: 'u2' });
+  });
+
+  it('falha de um pedido não trava a fila', async () => {
+    const edge = new FakeEdge();
+    const first = submitDirectAnswer(edge, 'ruim');
+    const second = requestDirectInvite(edge, 'editor');
+    await flush();
+    edge.emit({ event: 'error', code: 'direct_failed', message: 'x' });
+    await expect(first).rejects.toBeDefined();
+    await flush();
+    edge.emit(inviteEvent('u3'));
+    await expect(second).resolves.toMatchObject({ upgradeId: 'u3' });
   });
 });

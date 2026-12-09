@@ -124,14 +124,16 @@ type EventOf<K extends RtcEdgeEvent['event']> = Extract<RtcEdgeEvent, { event: K
 /**
  * Espera o evento `kind`; rejeita com o `error` do edge, se o processo sair ou no prazo. Com `replay`,
  * um evento desse tipo que já chegou antes da chamada vale como resposta (ex.: `direct_answer`, que o
- * edge emite logo depois do `listening`).
+ * edge emite logo depois do `listening`). Com `rejectOnCodes`, só os `error` desses códigos rejeitam: os
+ * demais (ex.: `invite_expired`, convidado recusado) não respondem a este pedido e são ignorados.
  */
 export function awaitEdgeEvent<K extends RtcEdgeEvent['event']>(
   edge: RtcEdge,
   kind: K,
   timeoutMs: number,
   timeoutMessage: string,
-  replay = false
+  replay = false,
+  rejectOnCodes?: readonly string[]
 ): Promise<EventOf<K>> {
   const already = replay ? edge.latest(kind) : undefined;
   if (already) return Promise.resolve(already);
@@ -147,7 +149,7 @@ export function awaitEdgeEvent<K extends RtcEdgeEvent['event']>(
     const timer = setTimeout(() => finish(() => reject(new RtcEdgeError(timeoutMessage, undefined))), timeoutMs);
     const unsubscribe = edge.onEvent((event) => {
       if (event.event === kind) finish(() => resolve(event as EventOf<K>));
-      else if (event.event === COLLAB_RTC_EDGE.EVENT.ERROR) finish(() => reject(new RtcEdgeError(event.message, event.code)));
+      else if (event.event === COLLAB_RTC_EDGE.EVENT.ERROR && (!rejectOnCodes || rejectOnCodes.includes(event.code))) finish(() => reject(new RtcEdgeError(event.message, event.code)));
     });
     edge.onExit(() => finish(() => reject(new RtcEdgeError(COLLAB_TEXT.EDGE_EXITED, undefined))));
   });
@@ -160,19 +162,51 @@ export interface DirectInvite {
   expiresInMs: number;
 }
 
+/** Cauda da fila de comandos de cada edge: o canal de controle não tem id de correlação. */
+const commandQueues = new WeakMap<RtcEdge, Promise<unknown>>();
+
+/**
+ * Serializa os comandos de um edge: o evento de resposta não carrega id, então só um pedido por vez
+ * pode estar em andamento (dois `create_direct_invite` concorrentes receberiam o mesmo convite).
+ */
+function runExclusive<T>(edge: RtcEdge, task: () => Promise<T>): Promise<T> {
+  const tail = commandQueues.get(edge) ?? Promise.resolve();
+  const result = tail.then(task, task);
+  commandQueues.set(edge, result.catch(() => undefined));
+  return result;
+}
+
 /** Host da sala direta: pede um convite de uso único para `role`. */
-export async function requestDirectInvite(edge: RtcEdge, role: PeerRole): Promise<DirectInvite> {
-  const reply = awaitEdgeEvent(edge, COLLAB_RTC_EDGE.EVENT.DIRECT_INVITE, COLLAB_RTC_EDGE.COMMAND_TIMEOUT_MS, COLLAB_TEXT.EDGE_COMMAND_TIMEOUT);
-  edge.send({ cmd: COLLAB_RTC_EDGE.CMD.CREATE_DIRECT_INVITE, role });
-  const event = await reply;
-  return { link: event.link, upgradeId: event.upgrade_id, role: event.role, expiresInMs: event.expires_in_ms };
+export function requestDirectInvite(edge: RtcEdge, role: PeerRole): Promise<DirectInvite> {
+  return runExclusive(edge, async () => {
+    const reply = awaitEdgeEvent(
+      edge,
+      COLLAB_RTC_EDGE.EVENT.DIRECT_INVITE,
+      COLLAB_RTC_EDGE.COMMAND_TIMEOUT_MS,
+      COLLAB_TEXT.EDGE_COMMAND_TIMEOUT,
+      false,
+      COLLAB_RTC_EDGE.COMMAND_REPLY_ERRORS
+    );
+    edge.send({ cmd: COLLAB_RTC_EDGE.CMD.CREATE_DIRECT_INVITE, role });
+    const event = await reply;
+    return { link: event.link, upgradeId: event.upgrade_id, role: event.role, expiresInMs: event.expires_in_ms };
+  });
 }
 
 /** Host da sala direta: entrega o código de resposta colado pelo usuário; devolve o id do link. */
-export async function submitDirectAnswer(edge: RtcEdge, code: string): Promise<string> {
-  const reply = awaitEdgeEvent(edge, COLLAB_RTC_EDGE.EVENT.DIRECT_ACCEPTED, COLLAB_RTC_EDGE.COMMAND_TIMEOUT_MS, COLLAB_TEXT.EDGE_COMMAND_TIMEOUT);
-  edge.send({ cmd: COLLAB_RTC_EDGE.CMD.ACCEPT_ANSWER, code });
-  return (await reply).link_id;
+export function submitDirectAnswer(edge: RtcEdge, code: string): Promise<string> {
+  return runExclusive(edge, async () => {
+    const reply = awaitEdgeEvent(
+      edge,
+      COLLAB_RTC_EDGE.EVENT.DIRECT_ACCEPTED,
+      COLLAB_RTC_EDGE.COMMAND_TIMEOUT_MS,
+      COLLAB_TEXT.EDGE_COMMAND_TIMEOUT,
+      false,
+      COLLAB_RTC_EDGE.COMMAND_REPLY_ERRORS
+    );
+    edge.send({ cmd: COLLAB_RTC_EDGE.CMD.ACCEPT_ANSWER, code });
+    return (await reply).link_id;
+  });
 }
 
 /**

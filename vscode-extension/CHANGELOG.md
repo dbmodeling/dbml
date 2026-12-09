@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **P2P Live Rooms (WebRTC)**: a new hosting option next to relay and local network.
+  - **P2P room with signaling relay** (`Collaboration: Host P2P Room`): guests join through the relay and, after the first sync, upgrade to a direct WebRTC DataChannel with the host. If the direct link cannot be opened or drops, the room keeps running over the relay without losing edits. Status per participant: *Via relay*, *Connecting direct…*, *Direct (P2P)*.
+  - **Direct P2P room without a server** (`Collaboration: Invite Without Server` / `Collaboration: Accept Guest Answer`): host and guest exchange a signed, single-use, time-limited invite and an answer code over any channel.
+  - `Collaboration: Toggle Direct Connection (P2P)` and `Collaboration: Force Relay`.
+  - In VS Code the WebRTC transport runs in the `dbml rtc-edge` helper of the CLI; vscode.dev guests stay on the relay and share the room with direct guests.
+  - Payloads stay end-to-end encrypted (AES-256-GCM) over the DataChannel too.
+- New settings: `dbmodeling.collab.p2p.allowAsGuest` and `dbmodeling.collab.p2p.stunServers` (at most 2 public STUN servers by default; an empty list disables STUN).
+
 ## 0.6.0 — 2026-12-08
 
 ### Added

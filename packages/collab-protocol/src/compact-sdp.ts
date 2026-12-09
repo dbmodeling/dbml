@@ -8,7 +8,7 @@
  *  candidates:varint-len ( kind:varint ip:tag(0=v4,1=v6)+4|16B port:varint priority:varint )*`
  */
 
-import { COLLAB_COMPACT_SDP, COLLAB_FRAME, COLLAB_LIMITS, COLLAB_RTC } from './constants.js';
+import { COLLAB_COMPACT_SDP, COLLAB_CRYPTO, COLLAB_FRAME, COLLAB_LIMITS, COLLAB_RTC } from './constants.js';
 import {
   type CollabCipher,
   type HybridNonceGenerator,
@@ -522,6 +522,30 @@ export function compactToSdp(compact: CompactSdp, kind: SdpKind): string {
     `a=max-message-size:${COLLAB_COMPACT_SDP.MAX_MESSAGE_SIZE}`,
   ];
   return lines.map((l) => `${l}${COLLAB_COMPACT_SDP.CRLF}`).join('');
+}
+
+/** Comprimento base64url (sem padding) de um frame cifrado com `plaintextLen` bytes de texto claro. */
+export function sealedB64Len(plaintextLen: number): number {
+  const wire = COLLAB_CRYPTO.MIN_ENCRYPTED_FRAME_LEN + plaintextLen;
+  return Math.floor(
+    (wire * COLLAB_COMPACT_SDP.BASE64_BITS_PER_CHAR_NUM + COLLAB_COMPACT_SDP.BASE64_UNPADDED_ROUNDING) /
+      COLLAB_COMPACT_SDP.BASE64_BITS_PER_CHAR_DEN,
+  );
+}
+
+/**
+ * Espelha `CompactSdp::trim_candidates_to_budget` (Rust): ordena por prioridade decrescente e
+ * descarta os de menor prioridade até o SDP cifrado caber em `MAX_COMPACT_SDP_B64_CHARS`, sem nunca
+ * zerar a lista. `prefixLen` são os bytes extras do texto claro (ex.: `upgrade_id` da answer).
+ */
+export function trimCandidatesToBudget(compact: CompactSdp, prefixLen: number): CompactSdp {
+  const candidates = [...compact.candidates].sort((a, b) => b.priority - a.priority);
+  while (candidates.length > 1) {
+    const bytes = encodeCompactSdp({ ...compact, candidates });
+    if (sealedB64Len(bytes.length + prefixLen) <= COLLAB_LIMITS.MAX_COMPACT_SDP_B64_CHARS) break;
+    candidates.pop();
+  }
+  return { ...compact, candidates };
 }
 
 // ---- cifra, upgrade_id, convite e resposta ----

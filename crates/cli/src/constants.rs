@@ -152,6 +152,8 @@ pub const WATCHER_DEBOUNCE_MS: u64 = 60;
 pub const WS_MSG_EXTERNAL_CHANGE: &str = "external_change";
 /// Nome padrão exibido para o Host da CLI em `Welcome.peers` quando `--p2p` está ativo.
 pub const DEFAULT_HOST_DISPLAY_NAME: &str = "Host";
+/// `host:porta` usado para montar a URL base do convite quando a requisição não traz `Host`.
+pub const DIRECT_FALLBACK_HOST_PORT: &str = "127.0.0.1:3000";
 /// Folga em ms somada a `RTC_SHUTDOWN_GRACE_MS` ao aguardar o encerramento da task `RtcHostAcceptor`.
 pub const RTC_SHUTDOWN_JOIN_SLACK_MS: u64 = 200;
 /// Aviso exibido no terminal quando o Host sobe uma sala com `--p2p` (exposição de IP, D15).
@@ -188,6 +190,8 @@ pub const RTC_EDGE_ERR_BAD_CONFIG: &str = "bad_config";
 pub const RTC_EDGE_ERR_BAD_COMMAND: &str = "bad_command";
 pub const RTC_EDGE_ERR_INVALID_INVITE: &str = "invalid_invite";
 pub const RTC_EDGE_ERR_DIRECT_FAILED: &str = "direct_failed";
+/// Convidado recusado na admissão (evento sem pedido: não responde a nenhum comando).
+pub const RTC_EDGE_ERR_DIRECT_REFUSED: &str = "direct_refused";
 pub const RTC_EDGE_ERR_UPSTREAM: &str = "upstream";
 pub const RTC_EDGE_ERR_P2P_UNAVAILABLE: &str = "p2p_unavailable";
 pub const RTC_EDGE_ERR_INVITE_EXPIRED: &str = "invite_expired";

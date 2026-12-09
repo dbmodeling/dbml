@@ -1,6 +1,6 @@
 //! Constants, timeouts, buffer watermarks, and RFC 5389 STUN / SDP tokens for `crates/collab-rtc`.
 
-use collab::constants::RTC_BUFFERED_HIGH_WATER;
+use collab::constants::{RTC_BUFFERED_HIGH_WATER, RTC_MAX_UPGRADE_ATTEMPTS};
 
 // ---- DataChannel labels ----
 
@@ -21,6 +21,16 @@ pub const RTC_CMD_QUEUE_CAPACITY: usize = 128;
 
 /// Bounded capacity of actor event channels emitted to the surrounding room/client adapter.
 pub const RTC_EVENT_QUEUE_CAPACITY: usize = 256;
+
+/// Extra milliseconds added to `RTC_SHUTDOWN_GRACE_MS` while awaiting the actor task on shutdown.
+pub const RTC_SHUTDOWN_JOIN_SLACK_MS: u64 = 200;
+
+/// Milliseconds past an invite's strict expiry at which the actor wakes to prune it.
+pub const INVITE_EXPIRY_WAKE_SLACK_MS: u64 = 1;
+
+/// Maximum ICE restart offers (`0x85` signals) a Host accepts per direct link (design: up to 3
+/// attempts per session); further offers are ignored.
+pub const MAX_DIRECT_ICE_RESTARTS_PER_LINK: u32 = RTC_MAX_UPGRADE_ATTEMPTS;
 
 /// UDP datagram receive buffer capacity in bytes (sufficient for DTLS/STUN MTUs).
 pub const UDP_RECV_BUF_LEN: usize = 2048;

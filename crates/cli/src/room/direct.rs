@@ -29,8 +29,8 @@ use super::actor::{CliPeerSink, dispatch_events, handle_room_command};
 use super::{RoomCommand, RoomHub};
 use crate::constants::{
     DIRECT_ERR_INVITE_EXPIRED, DIRECT_ERR_INVITE_INVALID, DIRECT_ERR_INVITE_LIMIT,
-    DIRECT_ERR_INVITE_USED, DIRECT_ERR_NO_ROOM, DIRECT_INVITE_DEFAULT_ROLE,
-    DIRECT_INVITE_VIEWER_ROLE, DIRECT_ROOM_CLOSED_REASON,
+    DIRECT_ERR_INVITE_USED, DIRECT_ERR_NO_ROOM, DIRECT_FALLBACK_HOST_PORT,
+    DIRECT_INVITE_DEFAULT_ROLE, DIRECT_INVITE_VIEWER_ROLE, DIRECT_ROOM_CLOSED_REASON,
 };
 use crate::state::AppState;
 
@@ -263,7 +263,7 @@ fn resolve_base_url(requested: Option<String>, headers: &HeaderMap) -> String {
         let host = headers
             .get(header::HOST)
             .and_then(|v| v.to_str().ok())
-            .unwrap_or("127.0.0.1:3000");
+            .unwrap_or(DIRECT_FALLBACK_HOST_PORT);
         format!("http://{host}")
     })
 }
@@ -358,14 +358,29 @@ async fn run_actor(
             },
             ev = direct.recv_event() => match ev {
                 None => break,
-                Some(ev) => on_direct_event(ev, &mut hub, &tokens, &handle, &mut waiting, &mut links).await,
+                Some(ev) => on_direct_event(ev, &mut hub, &tokens, &handle, &mut waiting, &mut links),
             },
         }
     }
     direct.shutdown().await;
 }
 
-async fn on_direct_event(
+/// Define o papel do link em tarefa própria: o ator de E/S pode estar bloqueado em
+/// `events_tx.send()` esperando este laço drenar eventos, então o laço nunca aguarda um comando.
+pub(crate) fn spawn_set_role(handle: DirectHostHandle, link_id: String, role: PeerRole) {
+    tokio::spawn(async move {
+        let _ = handle.set_role(link_id, role).await;
+    });
+}
+
+/// Encerra o link em tarefa própria (mesmo motivo de [`spawn_set_role`]).
+pub(crate) fn spawn_close_link(handle: DirectHostHandle, link_id: String) {
+    tokio::spawn(async move {
+        let _ = handle.close_link(link_id, REASON_RTC_CLOSED).await;
+    });
+}
+
+fn on_direct_event(
     ev: DirectRoomEvent,
     hub: &mut CollabHub<CliPeerSink, RtcWriter>,
     tokens: &RoomTokenHashes,
@@ -395,11 +410,11 @@ async fn on_direct_event(
                     Ok(outcome) => {
                         dispatch_events(outcome.events, None);
                         let role = outcome.reply.peer_info.role;
-                        let _ = handle.set_role(link_id.clone(), role).await;
+                        spawn_set_role(handle.clone(), link_id.clone(), role);
                         links.insert(link_id, outcome.reply.peer_info.peer_id);
                     }
                     Err(_) => {
-                        let _ = handle.close_link(link_id, REASON_RTC_CLOSED).await;
+                        spawn_close_link(handle.clone(), link_id);
                     }
                 }
             } else if let Some(peer_id) = links.get(&link_id) {

@@ -38,6 +38,12 @@ const SDP_LINE_ICE_PWD: &str = "a=ice-pwd:";
 const SDP_LINE_FINGERPRINT: &str = "a=fingerprint:";
 const SDP_LINE_SETUP: &str = "a=setup:";
 const SDP_LINE_MID: &str = "a=mid:";
+const SDP_LINE_GROUP_BUNDLE: &str = "a=group:BUNDLE ";
+const SDP_LINE_SCTP_PORT: &str = "a=sctp-port:";
+const SDP_LINE_MAX_MESSAGE_SIZE: &str = "a=max-message-size:";
+const SDP_CANDIDATE_TYPE_HOST: &str = "host";
+const SDP_CANDIDATE_TYPE_SRFLX: &str = "srflx";
+const SDP_CANDIDATE_TYPE_PRFLX: &str = "prflx";
 const SDP_LINE_MEDIA_PREFIX: &str = "m=";
 const SDP_MEDIA_APPLICATION: &str = "m=application";
 const SDP_DATACHANNEL_FORMAT: &str = "webrtc-datachannel";
@@ -77,17 +83,17 @@ pub enum CandidateKind {
 impl CandidateKind {
     const fn sdp_token(self) -> &'static str {
         match self {
-            Self::Host => "host",
-            Self::Srflx => "srflx",
-            Self::Prflx => "prflx",
+            Self::Host => SDP_CANDIDATE_TYPE_HOST,
+            Self::Srflx => SDP_CANDIDATE_TYPE_SRFLX,
+            Self::Prflx => SDP_CANDIDATE_TYPE_PRFLX,
         }
     }
 
     fn from_sdp_token(token: &str) -> Option<Self> {
         match token {
-            "host" => Some(Self::Host),
-            "srflx" => Some(Self::Srflx),
-            "prflx" => Some(Self::Prflx),
+            SDP_CANDIDATE_TYPE_HOST => Some(Self::Host),
+            SDP_CANDIDATE_TYPE_SRFLX => Some(Self::Srflx),
+            SDP_CANDIDATE_TYPE_PRFLX => Some(Self::Prflx),
             _ => None,
         }
     }
@@ -331,7 +337,7 @@ impl CompactSdp {
             SDP_ORIGIN_LINE.into(),
             SDP_SESSION_NAME_LINE.into(),
             SDP_TIMING_LINE.into(),
-            format!("a=group:BUNDLE {}", self.mid),
+            format!("{SDP_LINE_GROUP_BUNDLE}{}", self.mid),
             SDP_MEDIA_LINE.into(),
             SDP_CONNECTION_LINE.into(),
         ];
@@ -347,8 +353,8 @@ impl CompactSdp {
         ));
         lines.push(format!("{SDP_LINE_SETUP}{}", setup_token(self.setup)));
         lines.push(format!("{SDP_LINE_MID}{}", self.mid));
-        lines.push(format!("a=sctp-port:{SDP_SCTP_PORT}"));
-        lines.push(format!("a=max-message-size:{SDP_MAX_MESSAGE_SIZE}"));
+        lines.push(format!("{SDP_LINE_SCTP_PORT}{SDP_SCTP_PORT}"));
+        lines.push(format!("{SDP_LINE_MAX_MESSAGE_SIZE}{SDP_MAX_MESSAGE_SIZE}"));
 
         let mut out = String::new();
         for line in lines {

@@ -437,6 +437,24 @@ export const COLLAB_HOST_MODE = {
 
 export type CollabHostMode = (typeof COLLAB_HOST_MODE)[keyof typeof COLLAB_HOST_MODE];
 
+/** Valores de `data-collab-act` do popover da sala (template e despachante usam os mesmos). */
+export const COLLAB_ACT = {
+  TOGGLE_POPOVER: 'toggle-popover',
+  START: 'start',
+  STOP: 'stop',
+  LEAVE: 'leave',
+  FORCE_RELAY: 'force-relay',
+  NEW_DIRECT_INVITE: 'new-direct-invite',
+  ACCEPT_ANSWER: 'accept-answer',
+  COPY_DIRECT_INVITE: 'copy-direct-invite',
+  COPY_DIRECT_ANSWER: 'copy-direct-answer',
+  COPY_EDITOR: 'copy-editor',
+  COPY_VIEWER: 'copy-viewer',
+  JOIN: 'join',
+  CLOSE: 'close',
+  TOGGLE_ALLOW_P2P: 'toggle-allow-p2p',
+} as const;
+
 /** Rótulos da UI da sala (chaves do catálogo i18n, em pt-BR). */
 export const COLLAB_LABEL = {
   HOST: 'Host',

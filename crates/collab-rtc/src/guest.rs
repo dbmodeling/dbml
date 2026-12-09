@@ -23,8 +23,8 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::constants::{
-    ICE_TRANSPORT_UDP, RTC_CMD_QUEUE_CAPACITY, RTC_EVENT_QUEUE_CAPACITY, SHUTDOWN_POLL_STEP_MS,
-    UDP_RECV_BUF_LEN,
+    ICE_TRANSPORT_UDP, RTC_CMD_QUEUE_CAPACITY, RTC_EVENT_QUEUE_CAPACITY,
+    RTC_SHUTDOWN_JOIN_SLACK_MS, SHUTDOWN_POLL_STEP_MS, UDP_RECV_BUF_LEN,
 };
 use crate::error::CollabRtcError;
 use crate::rtc_util::{
@@ -339,7 +339,7 @@ impl RtcGuestConnector {
     pub async fn shutdown(self) {
         self.handle.trigger_shutdown();
         let _ = tokio::time::timeout(
-            Duration::from_millis(RTC_SHUTDOWN_GRACE_MS + 200),
+            Duration::from_millis(RTC_SHUTDOWN_GRACE_MS + RTC_SHUTDOWN_JOIN_SLACK_MS),
             self.task,
         )
         .await;
@@ -356,7 +356,10 @@ enum GuestInternalCmd {
 }
 
 enum GuestLoopAction {
-    Shutdown,
+    /// `closed`: o `watch` fechou (todos os emissores caíram sem `trigger_shutdown`).
+    Shutdown {
+        closed: bool,
+    },
     Udp(Result<(usize, SocketAddr), CollabRtcError>),
     Cmd(Option<GuestInternalCmd>),
     Outbound(Option<OutboundFrame>),
@@ -424,8 +427,7 @@ impl GuestActor {
                     biased;
 
                     changed = shutdown_rx.changed() => {
-                        let _ = changed;
-                        GuestLoopAction::Shutdown
+                        GuestLoopAction::Shutdown { closed: changed.is_err() }
                     }
 
                     recv_res = recv_from_opt(socket, &mut recv_buf) => {
@@ -447,8 +449,8 @@ impl GuestActor {
             };
 
             match action {
-                GuestLoopAction::Shutdown => {
-                    if *self.shutdown_rx.borrow() {
+                GuestLoopAction::Shutdown { closed } => {
+                    if closed || *self.shutdown_rx.borrow() {
                         break;
                     }
                 }

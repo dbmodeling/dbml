@@ -12,6 +12,7 @@
 import qrcode from 'qrcode-generator';
 import {
   COLLAB_CAPABILITY,
+  COLLAB_COMPACT_SDP,
   COLLAB_LIMITS,
   COLLAB_PROTOCOL_VERSION,
   COLLAB_RTC,
@@ -24,6 +25,7 @@ import {
   encodeControlFrame,
   openVerifiedDirectOffer,
   sealDirectAnswerCode,
+  trimCandidatesToBudget,
   type CollabCloseInfo,
   type CollabTransport,
   type FrameReliability,
@@ -401,7 +403,10 @@ export async function startDirectGuest(options: DirectGuestOptions): Promise<Dir
     await Promise.race([gatheredPromise, new Promise<void>((resolve) => setTimeout(resolve, gatherTimeoutMs))]);
     const localSdp = pc.localDescription?.sdp ?? answer.sdp;
     if (!localSdp) throw new DirectRoomError(DIRECT_FAILURE.INVALID);
-    const compact = compactFromSdp(localSdp);
+    const compact = trimCandidatesToBudget(
+      compactFromSdp(localSdp),
+      COLLAB_COMPACT_SDP.UPGRADE_ID_BYTES_LEN,
+    );
     const answerCode = await sealDirectAnswerCode(
       opened.upgradeId,
       compact,

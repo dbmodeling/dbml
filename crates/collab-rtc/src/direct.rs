@@ -35,6 +35,7 @@ use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
 use str0m::net::{Protocol, Receive, Transmit};
 use str0m::{Event, IceConnectionState, Input, Rtc};
 
+use crate::constants::{INVITE_EXPIRY_WAKE_SLACK_MS, MAX_DIRECT_ICE_RESTARTS_PER_LINK};
 use crate::error::CollabRtcError;
 use crate::rtc_util::{
     add_local_candidates, build_rtc_config, create_initial_offer_with_channels, drain_rtc_outputs,
@@ -235,7 +236,8 @@ impl DirectInviteBook {
     pub fn next_deadline(&self) -> Option<Instant> {
         let first_expiry = self.pending.values().copied().min();
         // A expiração é estrita (`now > expires_at`), então o ator acorda 1 ms depois.
-        let expiry_wake = first_expiry.map(|e| e + Duration::from_millis(1));
+        let expiry_wake =
+            first_expiry.map(|e| e + Duration::from_millis(INVITE_EXPIRY_WAKE_SLACK_MS));
         min_opt_instant(expiry_wake, self.next_keepalive)
     }
 
@@ -643,6 +645,16 @@ impl DirectEngine {
             upgrade_id: link_id.to_string(),
             reason: AbortReason::Error,
         };
+        let Some(link) = self.links.get_mut(link_id) else {
+            return false;
+        };
+        // O convidado só pode pedir `RTC_MAX_UPGRADE_ATTEMPTS` restarts por link: acima disso o
+        // Host recusa sem processar o SDP (o canal `sync` não vira vetor de custo ilimitado).
+        if link.restart_attempts >= MAX_DIRECT_ICE_RESTARTS_PER_LINK {
+            self.send_signal(link_id, &abort);
+            return true;
+        }
+        link.restart_attempts += 1;
         let Ok(offer) = SdpOffer::from_sdp_string(offer_sdp) else {
             self.send_signal(link_id, &abort);
             return true;

@@ -8,6 +8,7 @@
 import {
   COLLAB_HOST_MODE,
   COLLAB_HTTP,
+  COLLAB_ACT,
   COLLAB_LABEL,
   COLLAB_LIMITS,
   COLLAB_MSG,
@@ -384,7 +385,7 @@ export class CollabController extends WorkbenchPart {
   /** "Colaboração: hospedar sala P2P" — escolhe o modo e abre o painel com o aviso de IP (sem iniciar). */
   openHostP2pRoom(): void {
     if (!this.isActive() && !P2P_HOST_MODES.includes(this.hostMode)) this.setHostMode(COLLAB_HOST_MODE.P2P_RELAY);
-    this.openPopoverFocus('[data-collab-act="start"]');
+    this.openPopoverFocus(`[data-collab-act="${COLLAB_ACT.START}"]`);
   }
 
   /** "Colaboração: convidar sem servidor" — com a sala direta ativa gera o convite; senão prepara o modo. */
@@ -395,7 +396,7 @@ export class CollabController extends WorkbenchPart {
       return;
     }
     if (!this.isActive()) this.setHostMode(COLLAB_HOST_MODE.P2P_DIRECT);
-    this.openPopoverFocus('[data-collab-act="start"]');
+    this.openPopoverFocus(`[data-collab-act="${COLLAB_ACT.START}"]`);
   }
 
   /** "Colaboração: aceitar resposta de convidado" — foca o campo do código de resposta. */
@@ -542,7 +543,7 @@ export class CollabController extends WorkbenchPart {
       <span class="collab-count">${peers.length + 1}</span>
       ${hostWarn}
       <div class="collab-avatars">${avatarsHtml}${overflowHtml}</div>
-      <button class="ib sm" data-collab-act="toggle-popover" title="${esc(t('Gerenciar sala'))}">⋯</button>`;
+      <button class="ib sm" data-collab-act="${COLLAB_ACT.TOGGLE_POPOVER}" title="${esc(t('Gerenciar sala'))}">⋯</button>`;
 
     const bar = existing ?? createSurfaceChild(surface, ID_COLLAB_BAR, 'island collab-live-bar');
     bar.innerHTML = html;
@@ -552,7 +553,7 @@ export class CollabController extends WorkbenchPart {
         if (pid) this.toggleFollowPeer(pid);
       };
     });
-    const manageBtn = bar.querySelector<HTMLElement>('[data-collab-act="toggle-popover"]');
+    const manageBtn = bar.querySelector<HTMLElement>(`[data-collab-act="${COLLAB_ACT.TOGGLE_POPOVER}"]`);
     if (manageBtn) manageBtn.onclick = () => this.togglePopover();
   }
 
@@ -825,7 +826,7 @@ export class CollabController extends WorkbenchPart {
     if (status === null) return '';
     const force =
       this.p2pTransport instanceof HybridCollabTransport && status !== 'ws'
-        ? `<button class="collab-btn" data-collab-act="force-relay">${esc(t(COLLAB_LABEL.FORCE_RELAY))}</button>`
+        ? `<button class="collab-btn" data-collab-act="${COLLAB_ACT.FORCE_RELAY}">${esc(t(COLLAB_LABEL.FORCE_RELAY))}</button>`
         : '';
     return `<div class="collab-status-row"><span class="collab-transport" role="status" data-transport="${status}" title="${esc(t(COLLAB_LABEL.STATUS_TITLE))}">${esc(t(transportStatusLabel(status)))}</span>${force}</div>`;
   }
@@ -845,17 +846,17 @@ export class CollabController extends WorkbenchPart {
   private directHostHtml(): string {
     const invite = this.directInvite
       ? `<textarea class="collab-input collab-code" readonly rows="3" aria-label="${esc(t(COLLAB_LABEL.INVITE_DIRECT))}">${esc(this.directInvite.link)}</textarea>
-         <button class="collab-btn primary" data-collab-act="copy-direct-invite">${esc(t(COLLAB_LABEL.INVITE_COPY))}</button>
+         <button class="collab-btn primary" data-collab-act="${COLLAB_ACT.COPY_DIRECT_INVITE}">${esc(t(COLLAB_LABEL.INVITE_COPY))}</button>
          ${this.qrHtml(this.directInvite.link, COLLAB_LABEL.INVITE_QR_ALT)}`
       : '';
     return `<div class="collab-links">
-        <button class="collab-btn ${this.directInvite ? '' : 'primary'}" data-collab-act="new-direct-invite">${esc(t(COLLAB_LABEL.INVITE_DIRECT))}</button>
+        <button class="collab-btn ${this.directInvite ? '' : 'primary'}" data-collab-act="${COLLAB_ACT.NEW_DIRECT_INVITE}">${esc(t(COLLAB_LABEL.INVITE_DIRECT))}</button>
       </div>
       ${invite}
       <label class="collab-label" for="${ID_COLLAB_ANSWER_INPUT}">${esc(t(COLLAB_LABEL.ANSWER_LABEL))}</label>
       <div class="collab-join-row">
         <input id="${ID_COLLAB_ANSWER_INPUT}" class="collab-input" placeholder="dbml-answer:…" autocomplete="off" />
-        <button class="collab-btn" data-collab-act="accept-answer">${esc(t(COLLAB_LABEL.ANSWER_ACCEPT))}</button>
+        <button class="collab-btn" data-collab-act="${COLLAB_ACT.ACCEPT_ANSWER}">${esc(t(COLLAB_LABEL.ANSWER_ACCEPT))}</button>
       </div>`;
   }
 
@@ -864,7 +865,7 @@ export class CollabController extends WorkbenchPart {
     if (this.directAnswerCode === null) return '';
     return `<label class="collab-label">${esc(t(COLLAB_LABEL.ANSWER_CODE_LABEL))}</label>
       <textarea class="collab-input collab-code" readonly rows="3" aria-label="${esc(t(COLLAB_LABEL.ANSWER_CODE_LABEL))}">${esc(this.directAnswerCode)}</textarea>
-      <button class="collab-btn primary" data-collab-act="copy-direct-answer">${esc(t(COLLAB_LABEL.ANSWER_COPY))}</button>
+      <button class="collab-btn primary" data-collab-act="${COLLAB_ACT.COPY_DIRECT_ANSWER}">${esc(t(COLLAB_LABEL.ANSWER_COPY))}</button>
       ${this.qrHtml(this.directAnswerCode, COLLAB_LABEL.ANSWER_QR_ALT)}
       <div class="collab-empty">${esc(t(COLLAB_LABEL.DIRECT_WAITING))}</div>`;
   }
@@ -873,7 +874,7 @@ export class CollabController extends WorkbenchPart {
   private p2pSettingsHtml(): string {
     return `<details class="collab-p2p-settings">
         <summary>${esc(t(COLLAB_LABEL.P2P_SETTINGS))}</summary>
-        <label class="collab-check"><input type="checkbox" data-collab-act="toggle-allow-p2p" ${this.allowP2pAsGuest() ? 'checked' : ''} /> ${esc(t(COLLAB_LABEL.ALLOW_P2P))}</label>
+        <label class="collab-check"><input type="checkbox" data-collab-act="${COLLAB_ACT.TOGGLE_ALLOW_P2P}" ${this.allowP2pAsGuest() ? 'checked' : ''} /> ${esc(t(COLLAB_LABEL.ALLOW_P2P))}</label>
         <label class="collab-label" for="${ID_COLLAB_STUN_INPUT}">${esc(t(COLLAB_LABEL.STUN_LABEL))}</label>
         <textarea id="${ID_COLLAB_STUN_INPUT}" class="collab-input" rows="2" spellcheck="false">${esc(formatStunList(this.stunServers()))}</textarea>
       </details>`;
@@ -895,8 +896,8 @@ export class CollabController extends WorkbenchPart {
 
     const shareSection = this.hostInfo
       ? `<div class="collab-links">
-           <button class="collab-btn primary" data-collab-act="copy-editor">${esc(t('Copiar link Editor'))}</button>
-           <button class="collab-btn" data-collab-act="copy-viewer">${esc(t('Copiar link Viewer'))}</button>
+           <button class="collab-btn primary" data-collab-act="${COLLAB_ACT.COPY_EDITOR}">${esc(t('Copiar link Editor'))}</button>
+           <button class="collab-btn" data-collab-act="${COLLAB_ACT.COPY_VIEWER}">${esc(t('Copiar link Viewer'))}</button>
          </div>`
       : '';
     const directSection = this.directHostInfo ? this.directHostHtml() : this.directGuestHtml();
@@ -912,7 +913,7 @@ export class CollabController extends WorkbenchPart {
            ${directSection}
            ${this.directMessageHtml()}
            <div class="collab-peer-list">${peerItems || `<div class="collab-empty">${esc(t('Aguardando participantes…'))}</div>`}</div>
-           <button class="collab-btn danger" data-collab-act="${leaving ? 'stop' : 'leave'}">${esc(leaving ? t('Encerrar sala') : t('Sair da sala'))}</button>
+           <button class="collab-btn danger" data-collab-act="${leaving ? COLLAB_ACT.STOP : COLLAB_ACT.LEAVE}">${esc(leaving ? t('Encerrar sala') : t('Sair da sala'))}</button>
          </div>`
       : `<div class="collab-section">
            <label class="collab-label" for="${ID_COLLAB_NAME_INPUT}">${esc(t('Seu nome'))}</label>
@@ -929,18 +930,18 @@ export class CollabController extends WorkbenchPart {
                ? `<input id="${ID_COLLAB_RELAY_INPUT}" class="collab-input" placeholder="wss://relay.example.com" value="${esc(this.relayUrl)}" aria-label="Relay" />`
                : ''
            }
-           <button class="collab-btn primary" data-collab-act="start">${esc(t('Iniciar sala'))}</button>
+           <button class="collab-btn primary" data-collab-act="${COLLAB_ACT.START}">${esc(t('Iniciar sala'))}</button>
            ${this.directMessageHtml()}
            <div class="collab-sep"></div>
            <label class="collab-label" for="${ID_COLLAB_JOIN_INPUT}">${esc(t('Entrar com link'))}</label>
            <div class="collab-join-row">
              <input id="${ID_COLLAB_JOIN_INPUT}" class="collab-input" placeholder="#room=...&t=...&k=..." />
-             <button class="collab-btn" data-collab-act="join">${esc(t('Entrar'))}</button>
+             <button class="collab-btn" data-collab-act="${COLLAB_ACT.JOIN}">${esc(t('Entrar'))}</button>
            </div>
            ${this.p2pSettingsHtml()}
          </div>`;
 
-    return `<div class="collab-pop-head"><span>${esc(t('Modo Ao Vivo (E2EE)'))}</span><button class="ib sm" data-collab-act="close">✕</button></div>${activeSection}`;
+    return `<div class="collab-pop-head"><span>${esc(t('Modo Ao Vivo (E2EE)'))}</span><button class="ib sm" data-collab-act="${COLLAB_ACT.CLOSE}">✕</button></div>${activeSection}`;
   }
 
   private bindPopoverEvents(pop: Element): void {
@@ -970,7 +971,7 @@ export class CollabController extends WorkbenchPart {
     });
     pop.querySelectorAll<HTMLElement>('[data-collab-act]').forEach((btn) => {
       const act = btn.dataset['collabAct'];
-      if (act === 'toggle-allow-p2p') {
+      if (act === COLLAB_ACT.TOGGLE_ALLOW_P2P) {
         btn.onchange = () => this.setAllowP2pAsGuest((btn as HTMLInputElement).checked);
         return;
       }
@@ -991,28 +992,28 @@ export class CollabController extends WorkbenchPart {
   }
 
   private runPopoverAction(pop: Element, act: string | undefined): void {
-    if (act === 'close') this.closePopover();
-    else if (act === 'start') void this.startRoom();
-    else if (act === 'stop') void this.stopRoom();
-    else if (act === 'leave') this.leaveRoom();
-    else if (act === 'force-relay') this.forceRelay();
-    else if (act === 'new-direct-invite') void this.createDirectInvite();
-    else if (act === 'accept-answer') {
+    if (act === COLLAB_ACT.CLOSE) this.closePopover();
+    else if (act === COLLAB_ACT.START) void this.startRoom();
+    else if (act === COLLAB_ACT.STOP) void this.stopRoom();
+    else if (act === COLLAB_ACT.LEAVE) this.leaveRoom();
+    else if (act === COLLAB_ACT.FORCE_RELAY) this.forceRelay();
+    else if (act === COLLAB_ACT.NEW_DIRECT_INVITE) void this.createDirectInvite();
+    else if (act === COLLAB_ACT.ACCEPT_ANSWER) {
       const inp = pop.querySelector<HTMLInputElement>(`#${ID_COLLAB_ANSWER_INPUT}`);
       if (inp?.value) void this.acceptDirectAnswer(inp.value);
-    } else if (act === 'copy-direct-invite' && this.directInvite) {
+    } else if (act === COLLAB_ACT.COPY_DIRECT_INVITE && this.directInvite) {
       void copyText(this.directInvite.link);
       this.ctx.chrome.toast(t(COLLAB_LABEL.INVITE_COPIED));
-    } else if (act === 'copy-direct-answer' && this.directAnswerCode) {
+    } else if (act === COLLAB_ACT.COPY_DIRECT_ANSWER && this.directAnswerCode) {
       void copyText(this.directAnswerCode);
       this.ctx.chrome.toast(t(COLLAB_LABEL.ANSWER_COPIED));
-    } else if (act === 'copy-editor' && this.hostInfo) {
+    } else if (act === COLLAB_ACT.COPY_EDITOR && this.hostInfo) {
       void copyText(this.hostInfo.editor_url);
       this.ctx.chrome.toast(t('Link de Editor copiado'));
-    } else if (act === 'copy-viewer' && this.hostInfo) {
+    } else if (act === COLLAB_ACT.COPY_VIEWER && this.hostInfo) {
       void copyText(this.hostInfo.viewer_url);
       this.ctx.chrome.toast(t('Link de Viewer copiado'));
-    } else if (act === 'join') {
+    } else if (act === COLLAB_ACT.JOIN) {
       const inp = pop.querySelector<HTMLInputElement>(`#${ID_COLLAB_JOIN_INPUT}`);
       if (inp?.value) void this.joinFromLink(inp.value);
     }

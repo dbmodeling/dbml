@@ -9,6 +9,7 @@ import safariOffer from '../../../crates/collab/fixtures/browser-sdp/safari-offe
 import {
   COLLAB_COMPACT_SDP,
   COLLAB_HASH_PARAM,
+  COLLAB_LIMITS,
   CollabCipher,
   CompactSdpError,
   HybridNonceGenerator,
@@ -26,6 +27,8 @@ import {
   parseInviteLinkOrThrow,
   sealCompactPayload,
   sealDirectAnswerCode,
+  sealedB64Len,
+  trimCandidatesToBudget,
   type CompactSdp,
 } from '../src/index.js';
 
@@ -203,6 +206,54 @@ describe('SDP compacto (Rust <-> TS)', () => {
     expect(legacy.offer).toBeUndefined();
     expect(legacy.offerSig).toBeUndefined();
     expect(base64UrlDecode(vec.offer.upgrade_id)).toHaveLength(COLLAB_COMPACT_SDP.UPGRADE_ID_BYTES_LEN);
+  });
+});
+
+describe('orçamento de candidatos (espelha trim_candidates_to_budget do Rust)', () => {
+  const ipv6 = (n: number): Uint8Array => Uint8Array.from({ length: 16 }, (_, i) => (i === 15 ? n : 0x20));
+  const many = (count: number): CompactSdp => ({
+    ...compactFromSdp(vec.answer.input_sdp),
+    candidates: Array.from({ length: count }, (_, i) => ({
+      kind: 'srflx' as const,
+      ip: ipv6(i + 1),
+      port: 40000 + i,
+      priority: 1000 + i,
+    })),
+  });
+
+  it('descarta os de menor prioridade até a answer cifrada caber em 320 chars', async () => {
+    const full = many(COLLAB_LIMITS.MAX_COMPACT_CANDIDATES);
+    expect(sealedB64Len(encodeCompactSdp(full).length + COLLAB_COMPACT_SDP.UPGRADE_ID_BYTES_LEN)).toBeGreaterThan(
+      COLLAB_LIMITS.MAX_COMPACT_SDP_B64_CHARS,
+    );
+    const trimmed = trimCandidatesToBudget(full, COLLAB_COMPACT_SDP.UPGRADE_ID_BYTES_LEN);
+    expect(trimmed.candidates.length).toBeGreaterThan(0);
+    expect(trimmed.candidates.length).toBeLessThan(full.candidates.length);
+    // Ficam os de maior prioridade, em ordem decrescente.
+    const priorities = trimmed.candidates.map((c) => c.priority);
+    expect(priorities).toEqual([...priorities].sort((a, b) => b - a));
+    expect(Math.min(...priorities)).toBeGreaterThan(1000 + (full.candidates.length - trimmed.candidates.length) - 1);
+
+    const cipher = CollabCipher.fromBase64Url(golden.e2ee.key_b64);
+    const code = await sealDirectAnswerCode(
+      vec.answer.upgrade_id,
+      trimmed,
+      vec.room_id,
+      cipher,
+      new HybridNonceGenerator(fromHex(vec.salt_hex), vec.answer.nonce_counter),
+    );
+    const sealed = code.slice(code.indexOf(':') + 1);
+    expect(sealed.length).toBeLessThanOrEqual(COLLAB_LIMITS.MAX_COMPACT_SDP_B64_CHARS);
+    expect(sealed.length).toBe(
+      sealedB64Len(encodeCompactSdp(trimmed).length + COLLAB_COMPACT_SDP.UPGRADE_ID_BYTES_LEN),
+    );
+  });
+
+  it('não mexe no que já cabe e nunca zera a lista', () => {
+    const small = many(1);
+    expect(trimCandidatesToBudget(small, COLLAB_COMPACT_SDP.UPGRADE_ID_BYTES_LEN)).toEqual(small);
+    const huge = { ...many(2), iceUfrag: 'u'.repeat(COLLAB_COMPACT_SDP.MAX_ICE_FIELD_BYTES) };
+    expect(trimCandidatesToBudget(huge, COLLAB_COMPACT_SDP.UPGRADE_ID_BYTES_LEN).candidates).toHaveLength(1);
   });
 });
 

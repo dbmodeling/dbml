@@ -21,7 +21,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::constants::{
-    RTC_CMD_QUEUE_CAPACITY, RTC_EVENT_QUEUE_CAPACITY, STUN_ATTEMPT_TIMEOUT_MS, UDP_RECV_BUF_LEN,
+    RTC_CMD_QUEUE_CAPACITY, RTC_EVENT_QUEUE_CAPACITY, RTC_SHUTDOWN_JOIN_SLACK_MS,
+    STUN_ATTEMPT_TIMEOUT_MS, UDP_RECV_BUF_LEN,
 };
 use crate::direct::{
     DirectEvent, DirectGuestAnswer, DirectGuestCore, DirectHostConfig, DirectHostCore,
@@ -321,7 +322,7 @@ impl DirectHostRoom {
     pub async fn shutdown(self) {
         self.handle.trigger_shutdown();
         let _ = tokio::time::timeout(
-            Duration::from_millis(RTC_SHUTDOWN_GRACE_MS + 200),
+            Duration::from_millis(RTC_SHUTDOWN_GRACE_MS + RTC_SHUTDOWN_JOIN_SLACK_MS),
             self.task,
         )
         .await;
@@ -387,7 +388,7 @@ impl DirectGuestConnector {
     pub async fn shutdown(self) {
         self.handle.trigger_shutdown();
         let _ = tokio::time::timeout(
-            Duration::from_millis(RTC_SHUTDOWN_GRACE_MS + 200),
+            Duration::from_millis(RTC_SHUTDOWN_GRACE_MS + RTC_SHUTDOWN_JOIN_SLACK_MS),
             self.task,
         )
         .await;
@@ -517,7 +518,10 @@ struct DirectActor<C: DirectCore> {
 }
 
 enum Action<C> {
-    Shutdown,
+    /// `true` quando o `watch` foi fechado (todos os emissores caíram sem `trigger_shutdown`).
+    Shutdown {
+        closed: bool,
+    },
     Udp(Result<(usize, SocketAddr), CollabRtcError>),
     Cmd(Option<Job<C>>),
     Outbound(String, Option<OutboundFrame>),
@@ -546,7 +550,7 @@ impl<C: DirectCore> DirectActor<C> {
                 let rr_cursor = &mut self.rr_cursor;
                 tokio::select! {
                     biased;
-                    _ = self.shutdown_rx.changed() => Action::Shutdown,
+                    changed = self.shutdown_rx.changed() => Action::Shutdown { closed: changed.is_err() },
                     res = self.socket.recv_from(&mut recv_buf) => Action::Udp(res),
                     cmd = self.cmd_rx.recv() => Action::Cmd(cmd),
                     next = poll_fn(|cx| poll_outbound(&ready, outbound, order, rr_cursor, cx)) => {
@@ -558,8 +562,8 @@ impl<C: DirectCore> DirectActor<C> {
 
             let now = Instant::now();
             match action {
-                Action::Shutdown => {
-                    if *self.shutdown_rx.borrow() {
+                Action::Shutdown { closed } => {
+                    if closed || *self.shutdown_rx.borrow() {
                         break;
                     }
                 }
@@ -690,4 +694,33 @@ fn poll_outbound(
         }
     }
     Poll::Pending
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use collab::RoomKey;
+    use collab::signal::HostIdentity;
+
+    const SALA_TESTE: &str = "direct-io-teste";
+    const CHAVE_TESTE: u8 = 7;
+    const ESPERA_ENCERRAMENTO: Duration = Duration::from_secs(2);
+
+    /// Sem `trigger_shutdown`, derrubar todos os handles precisa encerrar o ator (e não girar a
+    /// 100% de CPU com `watch::Receiver::changed()` devolvendo `Err` para sempre).
+    #[tokio::test(flavor = "current_thread")]
+    async fn actor_exits_when_all_handles_drop_without_shutdown() {
+        let identity = HostIdentity::generate().expect("identidade");
+        let config =
+            DirectHostConfig::new(SALA_TESTE, RoomKey::from_bytes([CHAVE_TESTE; 32]), identity);
+        let core = DirectHostCore::new(config).expect("núcleo");
+        let (handle, events_rx, task) = spawn_actor(core, &[], true).await.expect("ator");
+        drop(handle);
+        drop(events_rx);
+        let finished = tokio::time::timeout(ESPERA_ENCERRAMENTO, task).await;
+        assert!(
+            finished.is_ok(),
+            "ator não encerrou após cair todos os handles"
+        );
+    }
 }

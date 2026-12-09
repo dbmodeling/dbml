@@ -204,6 +204,10 @@ export const COLLAB_COMPACT_SDP = {
   SCTP_PORT: 5000,
   MAX_MESSAGE_SIZE: 262_144,
   UPGRADE_ID_BYTES_LEN: 16,
+  /** base64url sem padding: `ceil(bytes * 4 / 3)` = `(bytes * NUM + ROUNDING) / DEN` (espelha o Rust). */
+  BASE64_BITS_PER_CHAR_NUM: 4,
+  BASE64_BITS_PER_CHAR_DEN: 3,
+  BASE64_UNPADDED_ROUNDING: 2,
   /** Maior valor de `u32`/`u16` aceito pelos varints do `postcard`. */
   U32_MAX: 0xffff_ffff,
   U16_MAX: 0xffff,

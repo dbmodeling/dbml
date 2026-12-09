@@ -694,6 +694,8 @@ export const COLLAB_RTC_EDGE = {
   /** Códigos estáveis de `error` da sala direta. */
   ERROR_INVALID_INVITE: 'invalid_invite',
   ERROR_INVITE_EXPIRED: 'invite_expired',
+  /** Códigos de `error` que respondem a um comando em andamento (o resto é evento sem pedido). */
+  COMMAND_REPLY_ERRORS: ['direct_failed', 'bad_command', 'p2p_unavailable'],
   /** Trechos (minúsculos) das mensagens do edge para distinguir convite já usado / expirado. */
   MESSAGE_INVITE_USED: 'já usado',
   MESSAGE_INVITE_EXPIRED: 'expirad',

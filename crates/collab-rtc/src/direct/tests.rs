@@ -492,6 +492,34 @@ fn ice_restart_attempts_are_limited_and_unanswered_restart_times_out() {
 }
 
 #[test]
+fn host_refuses_ice_restarts_beyond_the_per_link_limit() {
+    let (mut pair, link_id, _) = connect();
+    pair.guest
+        .send_frame(&hello_frame(), FrameReliability::Reliable, pair.now)
+        .expect("hello");
+    pair.run_until(|p| !frames_for(&p.host_events).is_empty());
+
+    for _ in 0..MAX_DIRECT_ICE_RESTARTS_PER_LINK {
+        pair.guest_events.clear();
+        pair.guest.restart_ice(pair.now).expect("restart");
+        pair.run_until(|p| p.guest_saw(|e| matches!(e, DirectEvent::IceRestarted { .. })));
+    }
+
+    // Convidado malicioso zera o próprio contador: o Host mantém a conta e recusa.
+    pair.guest
+        .engine
+        .links
+        .get_mut(&link_id)
+        .expect("link")
+        .restart_attempts = 0;
+    pair.host_events.clear();
+    pair.guest_events.clear();
+    pair.guest.restart_ice(pair.now).expect("restart extra");
+    pair.run_until(|p| p.guest_saw(|e| matches!(e, DirectEvent::RestartFailed { .. })));
+    assert!(!pair.host_saw(|e| matches!(e, DirectEvent::IceRestarted { .. })));
+}
+
+#[test]
 fn restart_answer_with_bad_signature_is_rejected_by_the_guest() {
     let (mut pair, link_id, _) = connect();
     pair.guest
