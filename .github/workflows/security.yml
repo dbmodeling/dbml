@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [packages/canvas-web, vscode-extension]
+        project: [packages/canvas-web, packages/collab-protocol, vscode-extension]
 
     steps:
       - name: Checkout do repositório

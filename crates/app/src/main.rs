@@ -14,6 +14,7 @@ mod actions;
 mod auto_update;
 mod canvas;
 mod canvas_geom;
+mod collab_bridge;
 mod connect_db;
 mod constants;
 mod diff_view;

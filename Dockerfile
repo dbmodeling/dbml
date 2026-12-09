@@ -31,12 +31,16 @@ RUN LOCKED_BINDGEN="$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/[version = 
 # Install frontend dependencies (cached by package-lock.json)
 COPY packages/canvas-web/package.json packages/canvas-web/package-lock.json packages/canvas-web/
 RUN cd packages/canvas-web && npm ci
+# Protocolo da sala ao vivo (ADR 0013): o canvas-web importa o fonte TS dele (yjs, lib0, @noble/ciphers).
+COPY packages/collab-protocol/package.json packages/collab-protocol/package-lock.json packages/collab-protocol/
+RUN cd packages/collab-protocol && npm ci
 
 # Copy workspace sources and build crates/cli/web/
 COPY Cargo.toml ./
 COPY assets ./assets
 COPY crates ./crates
 COPY packages/canvas-web ./packages/canvas-web
+COPY packages/collab-protocol ./packages/collab-protocol
 COPY scripts/build-web-assets.sh ./scripts/build-web-assets.sh
 
 RUN mkdir -p crates/cli/web && ./scripts/build-web-assets.sh

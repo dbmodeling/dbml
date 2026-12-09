@@ -430,6 +430,17 @@ export const translations: ReadonlyArray<readonly [string, string]> = [
   ["A versão do git HEAD tem erros de DBML e não pode ser comparada.", "The git HEAD version has DBML errors and cannot be compared."],
   ["O documento atual tem erros de DBML. Corrija-os para comparar.", "The current document has DBML errors. Fix them to compare."],
   ["Este ambiente não suporta o modo Comparar.", "This environment does not support Compare mode."],
+  // Sala ao vivo
+  ["Somente leitura", "Read-only"],
+  ["Somente leitura (Viewer)", "Read-only (Viewer)"],
+  ["Ao vivo", "Live"],
+  ["Rede local", "Local network"],
+  ["Em sala ao vivo, desfazer não reescreve o texto: edite no editor.", "In a live room, undo does not rewrite the text: edit in the editor."],
+  ["Link de convite inválido: faltam sala, token ou a chave (k)", "Invalid invite link: room, token or key (k) is missing"],
+  ["A sala ao vivo está cheia", "The live room is full"],
+  ["A sala ao vivo foi encerrada pelo Host", "The live room was closed by the Host"],
+  ["Acesso negado à sala ao vivo (link inválido ou expirado)", "Access to the live room denied (invalid or expired link)"],
+  ["Conexão com a sala ao vivo perdida", "Connection to the live room lost"],
 ];
 
 const english = new Map(translations);

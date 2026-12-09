@@ -7,6 +7,7 @@ import {
   DIAGRAM_COMMAND,
   parseExportData,
   parseOutline,
+  parsePresence,
   parseSelection,
   parseStatus,
   type DiagnosticMessage,
@@ -26,6 +27,8 @@ export type ParseResult =
   | { ok: false; reason: string; command?: string; id?: number };
 
 const MAX_DIAGNOSTICS = 2000;
+/** Teto de chaves em `save_layout.moved` (auto-layout de um esquema grande). */
+const MAX_MOVED_KEYS = 10_000;
 const DIAGRAM_COMMANDS: readonly string[] = Object.values(DIAGRAM_COMMAND) satisfies DiagramCommand[];
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -71,14 +74,24 @@ export function parseDiagramMessage(raw: unknown): ParseResult {
     case DIAGRAM_COMMAND.READY:
     case DIAGRAM_COMMAND.IMPORT_SQL:
     case DIAGRAM_COMMAND.NEW_TABLE:
+    case DIAGRAM_COMMAND.FOLLOW_STOPPED:
       return { ok: true, message: { command, id } };
+    case DIAGRAM_COMMAND.PRESENCE: {
+      const presence = parsePresence(raw);
+      return presence ? { ok: true, message: { command, id, ...presence } } : invalid('invalid presence');
+    }
     case DIAGRAM_COMMAND.APPLY_PATCH:
       if (!isIndex(raw.base_version)) return invalid('invalid base_version');
       return isPatch(raw.patch)
         ? { ok: true, message: { command, id, base_version: raw.base_version, patch: raw.patch } }
         : invalid('invalid patch');
-    case DIAGRAM_COMMAND.SAVE_LAYOUT:
-      return isRecord(raw.layout) ? { ok: true, message: { command, id, layout: raw.layout } } : invalid('invalid layout');
+    case DIAGRAM_COMMAND.SAVE_LAYOUT: {
+      if (!isRecord(raw.layout)) return invalid('invalid layout');
+      if (raw.moved === undefined) return { ok: true, message: { command, id, layout: raw.layout } };
+      return Array.isArray(raw.moved) && raw.moved.length <= MAX_MOVED_KEYS && raw.moved.every(isString)
+        ? { ok: true, message: { command, id, layout: raw.layout, moved: raw.moved } }
+        : invalid('invalid moved');
+    }
     case DIAGRAM_COMMAND.DIAGNOSTICS:
       return Array.isArray(raw.diagnostics) && raw.diagnostics.length <= MAX_DIAGNOSTICS && raw.diagnostics.every(isDiagnostic)
         ? { ok: true, message: { command, id, diagnostics: raw.diagnostics } }

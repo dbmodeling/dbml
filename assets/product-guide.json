@@ -81,6 +81,23 @@
   ],
   "releases": [
     {
+      "version": "0.6.0",
+      "date": "2026-12-08",
+      "highlights": [
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Salas ao vivo",
+            "en": "Live Rooms"
+          },
+          "detail": {
+            "pt": "Modele em tempo real com o time no Desktop, no navegador (dbml run) e no VS Code: abra uma sala no botão Ao Vivo, mande o link de Editor ou de Viewer e veja edições, cursores e posições de tabelas ao vivo, com modo Seguir. Tudo é cifrado de ponta a ponta (a chave vai só no link) e só quem hospeda grava no disco. Para salas entre redes diferentes, use dbml relay.",
+            "en": "Model in real time with your team across Desktop, the browser (dbml run) and VS Code: open a room from the Live button, send the Editor or Viewer link, and see edits, cursors and table positions live, with Follow mode. Everything is end-to-end encrypted (the key travels only in the link) and only the host writes to disk. For rooms across networks, use dbml relay."
+          }
+        }
+      ]
+    },
+    {
       "version": "0.5.0",
       "date": "2026-12-08",
       "highlights": [

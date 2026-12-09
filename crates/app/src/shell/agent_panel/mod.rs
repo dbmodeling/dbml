@@ -364,6 +364,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Viewer de sala ao vivo não aplica escritas do agente no buffer
+        if self.edit_lock(cx) == super::edit_lock::EditLock::Viewer {
+            self.announce_lock(window, cx);
+            return;
+        }
         if let Some(doc) = self.doc() {
             let matches_active = doc
                 .path

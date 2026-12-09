@@ -21,6 +21,7 @@ export type ActionId =
   | 'ToggleSidebar'
   | 'ToggleInspector'
   | 'ToggleAgentPanel'
+  | 'ToggleCollabPopover'
   | 'ToggleLegend'
   | 'ToggleMinimap'
   | 'FitView'

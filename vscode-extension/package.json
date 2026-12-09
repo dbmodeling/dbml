@@ -2,7 +2,7 @@
   "name": "dbmodeling-vscode",
   "displayName": "DB Modeling",
   "description": "Visual and bidirectional relational database modeling with DBML in VS Code",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "publisher": "dbmodeling",
   "license": "Apache-2.0",
@@ -100,6 +100,18 @@
           "default": [],
           "scope": "machine",
           "markdownDescription": "Argumentos de linha de comando passados ao agente ACP configurado em `dbmodeling.acpCommand`."
+        },
+        "dbmodeling.collabDisplayName": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "%config.collabDisplayName.description%"
+        },
+        "dbmodeling.collabRelayUrl": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "%config.collabRelayUrl.description%"
         }
       }
     },
@@ -156,6 +168,12 @@
           "name": "%view.connections.name%",
           "icon": "$(database)",
           "contextualTitle": "DB Modeling"
+        },
+        {
+          "id": "dbmodeling.participantsView",
+          "name": "%view.participants.name%",
+          "icon": "$(organization)",
+          "contextualTitle": "DB Modeling"
         }
       ],
       "dbmodeling-properties": [
@@ -202,6 +220,11 @@
       {
         "view": "dbmodeling.connectionsView",
         "contents": "%viewsWelcome.connections%"
+      },
+      {
+        "view": "dbmodeling.participantsView",
+        "contents": "%view.participants.welcome%",
+        "when": "!dbmodeling.collabActive"
       }
     ],
     "customEditors": [
@@ -383,6 +406,54 @@
         "title": "%command.exportCode.title%",
         "icon": "$(code)",
         "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.hostRelay",
+        "title": "%command.collab.hostRelay.title%",
+        "icon": "$(cloud-upload)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.hostLan",
+        "title": "%command.collab.hostLan.title%",
+        "icon": "$(broadcast)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.join",
+        "title": "%command.collab.join.title%",
+        "icon": "$(link)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.copyEditorLink",
+        "title": "%command.collab.copyEditorLink.title%",
+        "icon": "$(copy)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.copyViewerLink",
+        "title": "%command.collab.copyViewerLink.title%",
+        "icon": "$(eye)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.leave",
+        "title": "%command.collab.leave.title%",
+        "icon": "$(debug-disconnect)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.follow",
+        "title": "%command.collab.follow.title%",
+        "icon": "$(eye)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.showActions",
+        "title": "%command.collab.showActions.title%",
+        "icon": "$(broadcast)",
+        "category": "DB Modeling"
       }
     ],
     "keybindings": [
@@ -439,6 +510,16 @@
           "command": "dbmodeling.connectDatabase",
           "when": "view == dbmodeling.connectionsView",
           "group": "navigation@1"
+        },
+        {
+          "command": "dbmodeling.collab.showActions",
+          "when": "view == dbmodeling.participantsView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dbmodeling.collab.leave",
+          "when": "view == dbmodeling.participantsView && dbmodeling.collabActive",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
@@ -451,6 +532,11 @@
           "command": "dbmodeling.forgetConnection",
           "when": "view == dbmodeling.connectionsView && viewItem == savedConnection",
           "group": "inline@2"
+        },
+        {
+          "command": "dbmodeling.collab.follow",
+          "when": "view == dbmodeling.participantsView && viewItem == collabPeer",
+          "group": "inline@1"
         }
       ],
       "editor/title": [
@@ -611,6 +697,22 @@
         {
           "command": "dbmodeling.exportCode",
           "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.collab.copyEditorLink",
+          "when": "dbmodeling.collabHost"
+        },
+        {
+          "command": "dbmodeling.collab.copyViewerLink",
+          "when": "dbmodeling.collabHost"
+        },
+        {
+          "command": "dbmodeling.collab.leave",
+          "when": "dbmodeling.collabActive"
+        },
+        {
+          "command": "dbmodeling.collab.follow",
+          "when": "dbmodeling.collabActive"
         }
       ]
     },

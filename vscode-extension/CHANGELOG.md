@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 — 2026-12-08
+
+### Added
+- **Live Rooms**: real-time collaborative modeling with Desktop, the web workbench (`dbml run`) and other VS Code users in the same room.
+  - Host via a relay (`dbmodeling.collabRelayUrl`) or on the local network (starts `dbml relay`), or join by pasting an Editor/Viewer invite link.
+  - Live text sync with the `.dbml` document, plus table positions, colors and group state through the layout sidecar (only the host writes to disk).
+  - Peer cursors, selection halos and **Follow** mode in the diagram; **Participants** view, status bar item and `DB Modeling: …Live Room` commands.
+  - Viewer links are read-only: local edits are reverted and drags are refused.
+  - End-to-end encryption (AES-256-GCM): the key travels only in the invite link `#hash`; relays never see plaintext.
+- New settings: `dbmodeling.collabDisplayName` and `dbmodeling.collabRelayUrl`.
+
 ## 0.5.0 — 2026-12-08
 
 ### Added

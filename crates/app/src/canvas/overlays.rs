@@ -1,7 +1,10 @@
 //! Ilhas flutuantes do canvas: ferramentas, Modo Foco, zoom, legenda e estado vazio.
 
 use crate::actions::{self, *};
-use crate::constants::{ID_TOOL_DIFF, TOOL_ISLAND_OFFSET_Y_PX};
+use crate::constants::{
+    COLLAB_MAX_VISIBLE_AVATARS, ID_COLLAB_BAR, ID_TOOL_COLLAB, ID_TOOL_DIFF,
+    TOOL_ISLAND_OFFSET_Y_PX,
+};
 use crate::glass::{FONT_MONO, Glass, TEXT_XS, elevation};
 use crate::motion;
 use gpui_kit::assets::IconName;
@@ -140,6 +143,7 @@ impl Diagram {
                 "tool-focus" => self.focus_mode(),
                 ID_TOOL_DIFF => self.diff_active(),
                 "tool-editor" => g.editor_open,
+                ID_TOOL_COLLAB => self.collab_active,
                 _ => false,
             };
             let enabled = match id {
@@ -261,10 +265,150 @@ impl Diagram {
             out.push(legend(g, legend_progress, minimap_visible));
         }
 
+        if self.collab_active {
+            out.push(self.collab_live_bar(g, cx));
+            self.push_remote_presence_overlays(&mut out);
+        }
+
         if self.schema.tables.is_empty() && self.schema.enums.is_empty() {
             out.push(empty_state(g));
         }
         out
+    }
+
+    /// Barra superior flutuante do Modo Ao Vivo (avatares, contagem de peers, View-only, Follow Mode).
+    fn collab_live_bar(&self, g: &Glass, cx: &mut Context<Self>) -> AnyElement {
+        let visible = self.collab_peers.iter().take(COLLAB_MAX_VISIBLE_AVATARS);
+        let overflow = self
+            .collab_peers
+            .len()
+            .saturating_sub(COLLAB_MAX_VISIBLE_AVATARS);
+        let role_label = if self.collab_viewer {
+            "View-only"
+        } else {
+            "Live"
+        };
+        let count_label = format!("{}", self.collab_peers.len() + 1);
+
+        let avatars: Vec<AnyElement> = visible
+            .enumerate()
+            .map(|(idx, peer)| {
+                let initial = peer
+                    .info
+                    .display_name
+                    .chars()
+                    .next()
+                    .unwrap_or('?')
+                    .to_uppercase()
+                    .to_string();
+                let peer_id = peer.info.peer_id.clone();
+                let is_following = self.following_peer_id.as_deref() == Some(peer_id.as_str());
+                div()
+                    .id(("collab-av", idx))
+                    .size(px(22.))
+                    .rounded_full()
+                    .bg(g.accent)
+                    .when(is_following, |d| {
+                        d.border_2().border_color(gpui_kit::white())
+                    })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(10.5))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(gpui_kit::white())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.following_peer_id =
+                            if this.following_peer_id.as_deref() == Some(peer_id.as_str()) {
+                                None
+                            } else {
+                                Some(peer_id.clone())
+                            };
+                        cx.notify();
+                    }))
+                    .child(initial)
+                    .into_any_element()
+            })
+            .collect();
+
+        div()
+            .absolute()
+            .top(px(12.))
+            .left(relative(0.5))
+            .ml(px(-110.))
+            .child(
+                island(ID_COLLAB_BAR, "Live Room", g)
+                    .px(px(10.))
+                    .py(px(4.))
+                    .gap(px(8.))
+                    .items_center()
+                    .child(div().size(px(7.)).rounded_full().bg(g.ok))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(g.text)
+                            .child(role_label),
+                    )
+                    .child(
+                        div()
+                            .text_size(TEXT_XS)
+                            .font_family(FONT_MONO)
+                            .text_color(g.text_muted)
+                            .child(count_label),
+                    )
+                    .when(self.collab_host_disconnected, |d| {
+                        d.child(
+                            div()
+                                .text_size(TEXT_XS)
+                                .text_color(g.warning)
+                                .child("Host offline"),
+                        )
+                    })
+                    .children(avatars)
+                    .when(overflow > 0, |d| {
+                        d.child(
+                            div()
+                                .text_size(TEXT_XS)
+                                .font_family(FONT_MONO)
+                                .text_color(g.text_muted)
+                                .child(format!("+{overflow}")),
+                        )
+                    }),
+            )
+            .into_any_element()
+    }
+
+    /// Desenha cursores remotos em coordenadas de mundo.
+    fn push_remote_presence_overlays(&self, out: &mut Vec<AnyElement>) {
+        for peer in &self.collab_peers {
+            let Some(aw) = &peer.awareness else {
+                continue;
+            };
+            if let Some(cursor) = aw.cursor
+                && cursor.x.is_finite()
+                && cursor.y.is_finite()
+            {
+                let sx = cursor.x as f32 * self.zoom + self.pan.0;
+                let sy = cursor.y as f32 * self.zoom + self.pan.1;
+                let label: String = peer.info.display_name.chars().take(18).collect();
+                out.push(
+                    div()
+                        .absolute()
+                        .left(px(sx))
+                        .top(px(sy))
+                        .px(px(7.))
+                        .py(px(2.))
+                        .rounded(px(9.))
+                        .bg(gpui_kit::rgb(0x589aed))
+                        .text_size(px(10.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(gpui_kit::white())
+                        .child(label)
+                        .into_any_element(),
+                );
+            }
+        }
     }
 
     /// Barra do Modo Foco (profundidade e saída), no topo ao centro.

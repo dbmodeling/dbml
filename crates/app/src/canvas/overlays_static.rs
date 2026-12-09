@@ -1,7 +1,7 @@
 //! Legenda, estado vazio e catálogo de botões da ilha de ferramentas do canvas.
 
 use crate::actions::{self, *};
-use crate::constants::ID_TOOL_DIFF;
+use crate::constants::{ID_TOOL_COLLAB, ID_TOOL_DIFF};
 use crate::glass::{FONT_MONO, Glass, TEXT_SM, TEXT_XS};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -285,6 +285,13 @@ pub(super) fn tool_items() -> Vec<ToolItem> {
             "Editor DBML",
             Box::new(ToggleEditor),
             false,
+        ),
+        (
+            ID_TOOL_COLLAB,
+            IconName::PlugZap,
+            crate::i18n::t("Modo Ao Vivo (E2EE)"),
+            Box::new(ToggleCollabPopover),
+            true,
         ),
     ]
 }

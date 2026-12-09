@@ -35,6 +35,10 @@ export const DIAGRAM_COMMAND = {
   IMPORT_SQL: 'import_sql',
   /** Pede ao host para criar uma nova tabela no diagrama ativo (botão do estado vazio do Properties). */
   NEW_TABLE: 'new_table',
+  /** Sala ao vivo: cursor (mundo), seleção, arraste e viewport locais, com throttle no webview. */
+  PRESENCE: 'presence',
+  /** Sala ao vivo: o usuário mexeu na câmera e saiu do modo Seguir. */
+  FOLLOW_STOPPED: 'follow_stopped',
 } as const;
 export type DiagramCommand = (typeof DIAGRAM_COMMAND)[keyof typeof DIAGRAM_COMMAND];
 
@@ -51,6 +55,10 @@ export const DIAGRAM_EVENT = {
   EXPORT_REQUEST: 'export_request',
   /** Estado do documento ativo e seleção enviado à view Properties (ticket 13). */
   PROPERTIES_STATE: 'properties_state',
+  /** Sala ao vivo: papel local, trava de Viewer, participantes (cursores, seleção, viewport) e quem seguir. */
+  COLLAB_STATE: 'collab_state',
+  /** Sala ao vivo: posições de tabelas vindas de outros participantes (só o sidecar muda). */
+  COLLAB_LAYOUT: 'collab_layout',
 } as const;
 export type DiagramEvent = (typeof DIAGRAM_EVENT)[keyof typeof DIAGRAM_EVENT];
 
@@ -206,6 +214,136 @@ export function parseExportData(v: unknown): ExportDataBody | null {
   return { format: raw.format, encoding: raw.encoding as ExportEncoding, data: raw.data };
 }
 
+// --- Sala ao vivo (ADR 0013) ------------------------------------------------------------------
+
+export const COLLAB_ROLE = {
+  HOST: 'host',
+  EDITOR: 'editor',
+  VIEWER: 'viewer',
+} as const;
+export type CollabRole = (typeof COLLAB_ROLE)[keyof typeof COLLAB_ROLE];
+
+/** Ponto em coordenadas de mundo do diagrama. */
+export interface CollabPoint {
+  x: number;
+  y: number;
+}
+/** Câmera no formato do protocolo de sala (`tela = mundo * zoom + pan`). */
+export interface CollabViewport {
+  pan_x: number;
+  pan_y: number;
+  zoom: number;
+}
+/** Participante remoto como o webview o desenha. */
+export interface CollabPeerView {
+  id: string;
+  name: string;
+  /** `#rrggbb` da paleta do protocolo. */
+  color: string;
+  role: CollabRole;
+  cursor?: CollabPoint;
+  selected?: string;
+  dragging?: string;
+  viewport?: CollabViewport;
+}
+export interface CollabStateBody {
+  /** `false` quando o documento saiu da sala (o webview limpa a presença e destrava). */
+  active: boolean;
+  role: CollabRole | null;
+  /** Viewer: sem arrastes nem edições; pan/zoom e Seguir continuam. */
+  readOnly: boolean;
+  /** Participante seguido (modo Seguir), ou `null`. */
+  following: string | null;
+  peers: CollabPeerView[];
+}
+export interface CollabLayoutBody {
+  tables: Record<string, CollabPoint>;
+}
+export interface PresenceBody {
+  cursor: CollabPoint | null;
+  selected: string | null;
+  dragging: string | null;
+  viewport: CollabViewport | null;
+}
+
+/** Cor aceita do protocolo (evita CSS arbitrário vindo da rede). */
+export const COLLAB_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const COLLAB_ROLES: readonly string[] = Object.values(COLLAB_ROLE);
+const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+export function isCollabRole(v: unknown): v is CollabRole {
+  return typeof v === 'string' && COLLAB_ROLES.includes(v);
+}
+
+/** Ponto finito; `null` para qualquer coisa fora disso (NaN, Infinity, string...). */
+export function parseCollabPoint(v: unknown): CollabPoint | null {
+  return typeof v === 'object' && v !== null && isFiniteNum((v as CollabPoint).x) && isFiniteNum((v as CollabPoint).y)
+    ? { x: (v as CollabPoint).x, y: (v as CollabPoint).y }
+    : null;
+}
+
+/** Viewport finito com zoom positivo; `null` caso contrário. */
+export function parseCollabViewport(v: unknown): CollabViewport | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const { pan_x, pan_y, zoom } = v as CollabViewport;
+  return isFiniteNum(pan_x) && isFiniteNum(pan_y) && isFiniteNum(zoom) && zoom > 0 ? { pan_x, pan_y, zoom } : null;
+}
+
+function parsePeerView(v: unknown): CollabPeerView | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const raw = v as Record<string, unknown>;
+  if (typeof raw.id !== 'string' || typeof raw.name !== 'string' || !isCollabRole(raw.role)) return null;
+  if (typeof raw.color !== 'string' || !COLLAB_COLOR_RE.test(raw.color)) return null;
+  const peer: CollabPeerView = { id: raw.id, name: raw.name, color: raw.color, role: raw.role };
+  const cursor = parseCollabPoint(raw.cursor);
+  if (cursor) peer.cursor = cursor;
+  const viewport = parseCollabViewport(raw.viewport);
+  if (viewport) peer.viewport = viewport;
+  if (typeof raw.selected === 'string') peer.selected = raw.selected;
+  if (typeof raw.dragging === 'string') peer.dragging = raw.dragging;
+  return peer;
+}
+
+/** Valida o corpo de um `collab_state`; peers malformados são descartados (não derrubam a mensagem). */
+export function parseCollabState(v: unknown): CollabStateBody | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const raw = v as Record<string, unknown>;
+  if (typeof raw.active !== 'boolean' || typeof raw.readOnly !== 'boolean' || !Array.isArray(raw.peers)) return null;
+  if (raw.role !== null && !isCollabRole(raw.role)) return null;
+  if (raw.following !== null && typeof raw.following !== 'string') return null;
+  const peers = raw.peers.map(parsePeerView).filter((p): p is CollabPeerView => p !== null);
+  return { active: raw.active, role: raw.role as CollabRole | null, readOnly: raw.readOnly, following: raw.following as string | null, peers };
+}
+
+/** Valida um `collab_layout`; posições não finitas são descartadas. */
+export function parseCollabLayout(v: unknown): CollabLayoutBody | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const tables = (v as Record<string, unknown>).tables;
+  if (typeof tables !== 'object' || tables === null || Array.isArray(tables)) return null;
+  const out: Record<string, CollabPoint> = {};
+  for (const [name, pos] of Object.entries(tables)) {
+    const point = parseCollabPoint(pos);
+    if (point) out[name] = point;
+  }
+  return { tables: out };
+}
+
+const optionalString = (v: unknown): string | null | undefined => (v === null || v === undefined ? null : typeof v === 'string' ? v : undefined);
+
+/** Valida um `presence` do webview; coordenadas não finitas invalidam a mensagem. */
+export function parsePresence(v: unknown): PresenceBody | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const raw = v as Record<string, unknown>;
+  const cursor = raw.cursor === null || raw.cursor === undefined ? null : parseCollabPoint(raw.cursor);
+  if (raw.cursor !== null && raw.cursor !== undefined && !cursor) return null;
+  const viewport = raw.viewport === null || raw.viewport === undefined ? null : parseCollabViewport(raw.viewport);
+  if (raw.viewport !== null && raw.viewport !== undefined && !viewport) return null;
+  const selected = optionalString(raw.selected);
+  const dragging = optionalString(raw.dragging);
+  if (selected === undefined || dragging === undefined) return null;
+  return { cursor, selected, dragging, viewport };
+}
+
 // --- Webview -> host -------------------------------------------------------------------------
 
 interface WithId {
@@ -216,7 +354,12 @@ interface WithId {
 export type DiagramToHost =
   | ({ command: typeof DIAGRAM_COMMAND.READY } & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.APPLY_PATCH; base_version: number; patch: PatchMessage } & WithId)
-  | ({ command: typeof DIAGRAM_COMMAND.SAVE_LAYOUT; layout: Record<string, unknown> } & WithId)
+  | ({
+      command: typeof DIAGRAM_COMMAND.SAVE_LAYOUT;
+      layout: Record<string, unknown>;
+      /** Chaves de `tables` que o usuário moveu (arraste/auto-layout); a sala ao vivo publica só estas. */
+      moved?: string[];
+    } & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.DIAGNOSTICS; diagnostics: DiagnosticMessage[] } & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.OUTLINE } & DiagramOutline & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.SELECTION_CHANGED; selection: DiagramSelection | null } & WithId)
@@ -224,7 +367,9 @@ export type DiagramToHost =
   | ({ command: typeof DIAGRAM_COMMAND.EXPORT_FILE; filename: string; content: string; isBinary: boolean } & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.EXPORT_DATA } & ExportDataBody & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.IMPORT_SQL } & WithId)
-  | ({ command: typeof DIAGRAM_COMMAND.NEW_TABLE } & WithId);
+  | ({ command: typeof DIAGRAM_COMMAND.NEW_TABLE } & WithId)
+  | ({ command: typeof DIAGRAM_COMMAND.PRESENCE } & PresenceBody & WithId)
+  | ({ command: typeof DIAGRAM_COMMAND.FOLLOW_STOPPED } & WithId);
 
 // --- Host -> webview -------------------------------------------------------------------------
 
@@ -236,7 +381,9 @@ export type HostToDiagram =
   | { type: typeof DIAGRAM_EVENT.REVEAL; kind: ElementKind; name: string }
   | { type: typeof DIAGRAM_EVENT.SET_ZOOM; value: ZoomValue }
   | { type: typeof DIAGRAM_EVENT.RESULT; id: number; version?: number; error?: string }
-  | { type: typeof DIAGRAM_EVENT.EXPORT_REQUEST; id: number; format: ExportImageFormat };
+  | { type: typeof DIAGRAM_EVENT.EXPORT_REQUEST; id: number; format: ExportImageFormat }
+  | ({ type: typeof DIAGRAM_EVENT.COLLAB_STATE } & CollabStateBody)
+  | ({ type: typeof DIAGRAM_EVENT.COLLAB_LAYOUT } & CollabLayoutBody);
 
 /** Estado enviado pelo host à view Properties na Secondary Sidebar / painel (ticket 13). */
 export interface PropertiesStateMessage {
@@ -338,6 +485,14 @@ export function parseHostMessage(raw: unknown): HostToDiagram | null {
       return typeof raw.id === 'number' && isExportImageFormat(raw.format)
         ? { type: raw.type, id: raw.id, format: raw.format }
         : null;
+    case DIAGRAM_EVENT.COLLAB_STATE: {
+      const body = parseCollabState(raw);
+      return body ? { type: raw.type, ...body } : null;
+    }
+    case DIAGRAM_EVENT.COLLAB_LAYOUT: {
+      const body = parseCollabLayout(raw);
+      return body ? { type: raw.type, ...body } : null;
+    }
     default:
       return null;
   }

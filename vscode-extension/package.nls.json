@@ -46,5 +46,17 @@
   "walkthrough.step.editBeside.title": "Edit DBML side by side",
   "walkthrough.step.editBeside.description": "Open the native text editor beside the diagram to edit DBML with shared Undo/Redo and live diagnostics in Problems.\n[Open DBML Beside](command:dbmodeling.openTextBeside)",
   "walkthrough.step.importOrExport.title": "Import SQL DDL or export your schema",
-  "walkthrough.step.importOrExport.description": "Import existing SQL DDL, connect to a database, or export to SQL, Mermaid, PNG, JPEG, or SVG.\n[Import SQL DDL](command:dbmodeling.importSql)"
+  "walkthrough.step.importOrExport.description": "Import existing SQL DDL, connect to a database, or export to SQL, Mermaid, PNG, JPEG, or SVG.\n[Import SQL DDL](command:dbmodeling.importSql)",
+  "config.collabDisplayName.description": "Display name shown to peers in Live Collaborative Rooms (clamped to 48 UTF-8 bytes). Asked on first use when empty.",
+  "config.collabRelayUrl.description": "Stateless E2EE relay URL used by \"Host Live Room via Relay\" (e.g. wss://relay.example.com).",
+  "command.collab.hostRelay.title": "Host Live Room via Relay",
+  "command.collab.hostLan.title": "Host Live Room on Local Network",
+  "command.collab.join.title": "Join Live Room with Link",
+  "command.collab.copyEditorLink.title": "Copy Live Room Editor Link",
+  "command.collab.copyViewerLink.title": "Copy Live Room Viewer Link",
+  "command.collab.leave.title": "Leave / End Live Room",
+  "command.collab.follow.title": "Follow Participant",
+  "command.collab.showActions.title": "Live Room Actions",
+  "view.participants.name": "Participants",
+  "view.participants.welcome": "No live room for this diagram.\n[Host via Relay](command:dbmodeling.collab.hostRelay)\n[Host on Local Network](command:dbmodeling.collab.hostLan)\n[Join with Link](command:dbmodeling.collab.join)"
 }

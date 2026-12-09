@@ -1,9 +1,34 @@
 //! Edição: patches textuais do DBML, undo/redo, edição inline e ações sobre tabelas/colunas.
 
+use super::edit_lock::{
+    EditLock, ROOM_TEXT_UNDO_NOTICE, RoomHistoryStep, gate_patch, is_room_text_only,
+    room_history_step,
+};
 use super::editing_ops::patched;
 use super::*;
 
 impl Shell {
+    // ---- trava de edição (gate único) ----
+
+    /// Estado da trava de edição na aba ativa: modo Comparar ou papel Viewer na sala ao vivo.
+    pub(super) fn edit_lock(&self, cx: &App) -> EditLock {
+        EditLock::from_state(self.diff_active(cx), self.collab_viewer_lock())
+    }
+
+    /// Consulta a trava antes de uma mutação da UI; avisa o Viewer com um toast curto.
+    pub(super) fn announce_lock(&self, window: &mut Window, cx: &mut App) -> EditLock {
+        let lock = self.edit_lock(cx);
+        if let Some(msg) = lock.notice() {
+            window.push_notification(crate::i18n::t(msg), cx);
+        }
+        lock
+    }
+
+    /// `true` quando a mutação deve ser recusada (já avisando o Viewer).
+    pub(super) fn refuse_mutation(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.announce_lock(window, cx).is_locked()
+    }
+
     // ---- ações: editor ----
 
     pub(super) fn format_document(
@@ -12,6 +37,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         let Some(doc) = self.doc() else { return };
         let text = doc.editor.read(cx).value().to_string();
         let formatted = dbml_edit::format(&text);
@@ -90,6 +118,9 @@ impl Shell {
     }
 
     pub(super) fn move_line(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         let Some(doc) = self.doc() else { return };
         doc.editor.update(cx, |e, cx| {
             let text = e.value().to_string();
@@ -154,15 +185,13 @@ impl Shell {
         cx: &mut Context<Self>,
         f: impl FnOnce(&str) -> Option<String>,
     ) {
-        // modo Comparar é somente leitura: nenhuma ação da UI edita o DBML
-        if self.diff_active(cx) {
-            return;
-        }
+        // gate único: modo Comparar e Viewer são somente leitura (nenhuma ação da UI edita o DBML)
+        let lock = self.announce_lock(window, cx);
         let Some(doc) = self.docs.get_mut(self.active) else {
             return;
         };
         let text = doc.editor.read(cx).value().to_string();
-        let Some(new) = f(&text).filter(|n| *n != text) else {
+        let Some(new) = gate_patch(lock, &text, f) else {
             return;
         };
         let before = Self::snapshot_of(doc, cx);
@@ -210,6 +239,7 @@ impl Shell {
             self.suppress_history = false;
         }
         let edges_changed = *diagram.read(cx).edges() != snap.edges;
+        let old_pos = diagram.read(cx).positions_snapshot();
         diagram.update(cx, |d, cx| {
             d.apply_snapshot(
                 schema,
@@ -222,7 +252,19 @@ impl Shell {
             cx.notify();
         });
         if edges_changed && let Some(doc) = self.docs.get(self.active) {
-            Self::save_edges(doc, cx);
+            Self::save_edges(doc, self.collab_blocks_disk(doc.id), cx);
+        }
+        // em sala, posições restauradas pelo undo/redo também vão para os peers
+        if let Some(doc) = self.docs.get(self.active)
+            && self.collab_owns(doc.id)
+            && self.collab_bridge.can_publish()
+        {
+            for (name, (x, y)) in diagram.read(cx).positions_snapshot() {
+                if old_pos.get(&name) != Some(&(x, y)) {
+                    self.collab_bridge
+                        .push_local_table_pos(name, f64::from(x), f64::from(y));
+                }
+            }
         }
         self.schedule_autosave(self.active, window, cx);
         self.publish_recovery(cx);
@@ -230,31 +272,57 @@ impl Shell {
     }
 
     pub(super) fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
-        if self.diff_active(cx) {
+        // undo/redo também mutam o documento: Viewer e modo Comparar recusam
+        if self.refuse_mutation(window, cx) {
             return;
         }
-        let Some(doc) = self.docs.get_mut(self.active) else {
-            return;
-        };
-        let cur = Self::snapshot_of(doc, cx);
-        let Some(prev) = doc.history.undo(cur) else {
-            return;
-        };
-        self.apply_snapshot(prev, window, cx);
+        self.history_step(true, window, cx);
     }
 
     pub(super) fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
-        if self.diff_active(cx) {
+        // undo/redo também mutam o documento: Viewer e modo Comparar recusam
+        if self.refuse_mutation(window, cx) {
             return;
         }
+        self.history_step(false, window, cx);
+    }
+
+    /// Desfaz (`undo`) ou refaz. Em sala, entradas que só mudariam o texto são descartadas (com
+    /// aviso) e o passo segue para a próxima entrada aplicável, sem travar a pilha.
+    fn history_step(&mut self, undo: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let in_room = self
+            .docs
+            .get(self.active)
+            .is_some_and(|d| self.collab_owns(d.id));
         let Some(doc) = self.docs.get_mut(self.active) else {
             return;
         };
         let cur = Self::snapshot_of(doc, cx);
-        let Some(next) = doc.history.redo(cur) else {
+        if !in_room {
+            let step = if undo {
+                doc.history.undo(cur)
+            } else {
+                doc.history.redo(cur)
+            };
+            if let Some(snap) = step {
+                self.apply_snapshot(snap, window, cx);
+            }
             return;
+        }
+        let text_only = |t: &crate::history::DocSnapshot| is_room_text_only(&cur, t);
+        let (step, discarded) = if undo {
+            doc.history.undo_skipping(cur.clone(), text_only)
+        } else {
+            doc.history.redo_skipping(cur.clone(), text_only)
         };
-        self.apply_snapshot(next, window, cx);
+        if discarded > 0 {
+            window.push_notification(crate::i18n::t(ROOM_TEXT_UNDO_NOTICE), cx);
+        }
+        if let Some(target) = step
+            && let RoomHistoryStep::Apply(snap) = room_history_step(&cur, target)
+        {
+            self.apply_snapshot(snap, window, cx);
+        }
     }
 
     pub(super) fn start_edit(
@@ -264,6 +332,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // edição inline (renomear, nota, coluna) não abre para quem não pode mutar
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         let state = cx.new(|cx| InputState::new(window, cx).default_value(initial));
         let handle = state.read(cx).focus_handle(cx);
         window.focus(&handle, cx);

@@ -86,6 +86,7 @@ export class EditorView extends WorkbenchPart {
   }
 
   moveLine(up: boolean): void {
+    if (this.ctx.collab.blockViewerEdit()) return;
     const ta = this.s.els['code'] as HTMLTextAreaElement;
     const line = ta.value.slice(0, ta.selectionStart).split('\n').length - 1;
     try {

@@ -18,6 +18,16 @@ pub(crate) async fn run(command: Commands) -> anyhow::Result<()> {
         Commands::Run { .. } | Commands::Serve { .. } => {
             anyhow::bail!("run/serve commands start the web server and are not standalone")
         }
+        Commands::Relay {
+            host,
+            port,
+            secret,
+            max_rooms,
+            trust_proxy,
+        } => {
+            dbml_cli::room::http::run_relay_server(&host, port, secret, max_rooms, trust_proxy)
+                .await
+        }
         Commands::Export {
             file,
             format,

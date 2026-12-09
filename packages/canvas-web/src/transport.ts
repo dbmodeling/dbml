@@ -5,7 +5,10 @@
 export {
   RECONNECT_BASE_MS,
   RECONNECT_MAX_MS,
+  RoomOnlyTransport,
   WebSocketTransport,
+  createShellTransport,
+  isRoomOnlyShell,
   parseGitBaseResult,
   reconnectDelay,
 } from './transport/index';

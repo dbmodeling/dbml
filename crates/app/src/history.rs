@@ -206,6 +206,54 @@ impl UndoHistory {
         self.enforce_budget();
         Some(next)
     }
+
+    /// Desfaz pulando (e descartando) entradas que `skip` rejeita: elas saem do histórico sem ir
+    /// para o refazer, então não voltam a travar a pilha. Devolve o passo aceito (se houver) e
+    /// quantas entradas foram descartadas; sem passo aceito, `current` não entra no refazer.
+    pub fn undo_skipping(
+        &mut self,
+        current: DocSnapshot,
+        mut skip: impl FnMut(&DocSnapshot) -> bool,
+    ) -> (Option<DocSnapshot>, usize) {
+        self.last_text_edit = None;
+        let mut discarded = 0;
+        while let Some(prev) = self.past.pop_back() {
+            if skip(&prev) {
+                discarded += 1;
+                continue;
+            }
+            if self.future.len() >= MAX_HISTORY {
+                self.future.remove(0);
+            }
+            self.future.push(current);
+            self.enforce_budget();
+            return (Some(prev), discarded);
+        }
+        (None, discarded)
+    }
+
+    /// Espelho de [`Self::undo_skipping`] para refazer.
+    pub fn redo_skipping(
+        &mut self,
+        current: DocSnapshot,
+        mut skip: impl FnMut(&DocSnapshot) -> bool,
+    ) -> (Option<DocSnapshot>, usize) {
+        self.last_text_edit = None;
+        let mut discarded = 0;
+        while let Some(next) = self.future.pop() {
+            if skip(&next) {
+                discarded += 1;
+                continue;
+            }
+            if self.past.len() >= MAX_HISTORY {
+                self.past.pop_front();
+            }
+            self.past.push_back(current);
+            self.enforce_budget();
+            return (Some(next), discarded);
+        }
+        (None, discarded)
+    }
 }
 
 #[cfg(test)]
@@ -223,6 +271,36 @@ mod tests {
             selected_enum: None,
             multi: Vec::new(),
         }
+    }
+
+    #[test]
+    fn undo_skipping_discards_rejected_entries_and_reaches_the_next_one() {
+        let mut h = UndoHistory::new();
+        h.push(snap("a", 1.0, 0.0));
+        h.push(snap("b", 2.0, 0.0));
+        h.push(snap("c", 2.0, 0.0));
+        let skip_text_only = |s: &DocSnapshot| s.pos.get("users") == Some(&(2.0, 0.0));
+        let (step, discarded) = h.undo_skipping(snap("d", 2.0, 0.0), skip_text_only);
+        assert_eq!(discarded, 2);
+        assert_eq!(step.map(|s| s.text.to_string()).as_deref(), Some("a"));
+        // descartadas não voltam: nada mais a desfazer, e o refazer só tem o estado atual
+        assert!(h.undo(snap("a", 1.0, 0.0)).is_none());
+        assert!(h.redo(snap("a", 1.0, 0.0)).is_some_and(|s| &*s.text == "d"));
+        let mut empty = UndoHistory::new();
+        empty.push(snap("só texto", 2.0, 0.0));
+        let (none, n) = empty.undo_skipping(snap("atual", 2.0, 0.0), skip_text_only);
+        assert!(none.is_none() && n == 1);
+        assert!(empty.redo(snap("atual", 2.0, 0.0)).is_none());
+    }
+
+    #[test]
+    fn redo_skipping_discards_rejected_entries() {
+        let mut h = UndoHistory::new();
+        h.push(snap("a", 1.0, 0.0));
+        let _ = h.undo(snap("b", 2.0, 0.0));
+        let (step, discarded) = h.redo_skipping(snap("a", 1.0, 0.0), |_| true);
+        assert!(step.is_none());
+        assert_eq!(discarded, 1);
     }
 
     #[test]

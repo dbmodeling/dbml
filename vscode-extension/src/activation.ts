@@ -14,6 +14,8 @@ import { findDbmlFiles, pickDbmlFile } from './workspaceFiles.js';
 import type { AcpHost } from './acpHost.js';
 import { webAcpHost } from './acpHost.web.js';
 import type { CliHost } from './cliHost.js';
+import { getTrustedCliPath } from './cliPath.js';
+import { CollabManager } from './collab/manager.js';
 
 async function openInCanvas(uri: vscode.Uri, column?: vscode.ViewColumn): Promise<void> {
   await vscode.commands.executeCommand('vscode.openWith', uri, DbmlCustomEditorProvider.viewType, column);
@@ -113,4 +115,13 @@ export function activateExtension(
 
   // View Properties (WebviewViewProvider, ticket 13)
   registerPropertiesView(context, diagramStore);
+
+  // Sala colaborativa ao vivo (ADR 0013): comandos, status bar e view Participantes; presença no webview
+  const launchRelay = cli.launchLocalRelay?.bind(cli);
+  const collab = new CollabManager(diagramStore, provider, {
+    launchRelay,
+    resolveCliPath: launchRelay ? () => getTrustedCliPath(context) : undefined,
+  });
+  provider.setCollabHooks(collab);
+  collab.register(context);
 }

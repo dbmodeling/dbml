@@ -378,6 +378,9 @@ impl Shell {
             acp_command: self.acp_command.clone(),
             acp_args: self.acp_args.clone(),
             acp_label: self.acp_label.clone(),
+            collab_display_name: self.collab_display_name.clone(),
+            collab_relay_url: self.collab_relay_url.clone(),
+            collab_relay_secret: self.collab_relay_secret.clone(),
         });
     }
 
@@ -511,8 +514,8 @@ impl Shell {
         self.with_diagram(cx, crate::canvas::Diagram::fit);
     }
 
-    pub(super) fn relayout(&mut self, _: &Relayout, _: &mut Window, cx: &mut Context<Self>) {
-        if self.diff_active(cx) {
+    pub(super) fn relayout(&mut self, _: &Relayout, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refuse_mutation(window, cx) {
             return;
         }
         if let Some(doc) = self.docs.get_mut(self.active) {
@@ -555,9 +558,12 @@ impl Shell {
     pub(super) fn toggle_edge_straight(
         &mut self,
         _: &ToggleEdgeStraight,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         if let Some(doc) = self.doc() {
             doc.diagram.update(cx, |d, cx| d.edit_edge(false, cx));
         }
@@ -566,9 +572,12 @@ impl Shell {
     pub(super) fn reset_edge_curve(
         &mut self,
         _: &ResetEdgeCurve,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         if let Some(doc) = self.doc() {
             doc.diagram.update(cx, |d, cx| d.edit_edge(true, cx));
         }

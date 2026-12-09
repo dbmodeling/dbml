@@ -8,6 +8,7 @@ pub mod git_base;
 pub mod introspect_api;
 pub mod lifecycle;
 pub mod net;
+pub mod room;
 pub mod server;
 pub mod session;
 pub mod state;

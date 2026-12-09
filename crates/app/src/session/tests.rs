@@ -269,3 +269,36 @@ fn prune_missing_removes_deleted_viewport_files() {
     assert!(!state.viewports.contains_key(&missing));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn style_roundtrips_in_sidecar_preserving_other_keys() {
+    let dir = std::env::temp_dir().join(format!("dbm_style_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dbml = dir.join("s.dbml");
+    let side = dir.join("s.dbml.layout.json");
+    assert_eq!(load_style(&dbml), collab::SidecarLayoutSnapshot::default());
+    // sem sidecar e sem estilo: não cria arquivo
+    save_style(&dbml, &collab::SidecarLayoutSnapshot::default()).unwrap();
+    assert!(!side.exists());
+    std::fs::write(&side, r#"{"tables":{"a":{"x":1,"y":2}},"edges":{}}"#).unwrap();
+    let mut style = collab::SidecarLayoutSnapshot::default();
+    style.colors.insert("a".into(), "#ff0000".into());
+    style.groups.insert(
+        "g".into(),
+        collab::GroupLayout {
+            color: Some("#00ff00".into()),
+            collapsed: true,
+        },
+    );
+    save_style(&dbml, &style).unwrap();
+    assert_eq!(load_style(&dbml), style);
+    assert_eq!(load_positions(&dbml)["a"], (1.0, 2.0));
+    // estilo vazio remove as chaves
+    save_style(&dbml, &collab::SidecarLayoutSnapshot::default()).unwrap();
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&side).unwrap()).unwrap();
+    assert!(v.get("colors").is_none() && v.get("groups").is_none());
+    assert!(v.get("edges").is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}

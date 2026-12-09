@@ -6,9 +6,11 @@
 
 mod acp_markdown;
 mod agent_panel;
+mod collab_panel;
 mod connect_dialog;
 mod dialog_chrome;
 mod documents;
+pub(crate) mod edit_lock;
 mod editing;
 mod editing_ops;
 mod export;
@@ -159,6 +161,27 @@ pub struct Shell {
     acp_open_picker: Option<String>,
     acp_picker_search: Option<Entity<InputState>>,
     acp_poll_task: Option<Task<()>>,
+    /// Estado e ponte do Modo Ao Vivo (Live Collaborative Room).
+    collab_popover_open: bool,
+    collab_host_mode: crate::collab_bridge::CollabHostMode,
+    collab_display_name: String,
+    collab_relay_url: String,
+    /// Segredo opcional do relay (`Authorization: Bearer` no registro da sala).
+    collab_relay_secret: String,
+    collab_bridge: crate::collab_bridge::CollabBridge,
+    collab_peers: Vec<crate::collab_bridge::RemotePeerView>,
+    collab_host_disconnected: bool,
+    collab_name_input: Option<Entity<InputState>>,
+    collab_join_input: Option<Entity<InputState>>,
+    collab_relay_input: Option<Entity<InputState>>,
+    collab_secret_input: Option<Entity<InputState>>,
+    /// Último estilo da sala (cores de tabela, cor/collapse de grupo) conhecido pela aba ligada.
+    collab_style: collab::SidecarLayoutSnapshot,
+    collab_poll_task: Option<Task<()>>,
+    /// `Doc::id` da aba ligada à sala: só ela recebe texto remoto e publica edições.
+    collab_doc_id: Option<u64>,
+    /// Tentativa de reconexão em andamento (exibida no popover).
+    collab_reconnecting: Option<u32>,
 }
 
 impl Focusable for Shell {
@@ -478,6 +501,7 @@ impl Render for Shell {
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(Self::toggle_inspector))
             .on_action(cx.listener(Self::toggle_agent_panel))
+            .on_action(cx.listener(Self::toggle_collab_popover))
             .on_action(cx.listener(Self::toggle_legend))
             .on_action(cx.listener(Self::toggle_minimap))
             .on_action(cx.listener(Self::fit))
@@ -523,6 +547,7 @@ impl Render for Shell {
                     .child(div().flex_1().min_w_0().h_full().child(work)),
             )
             .child(statusbar)
+            .children(self.render_collab_popover(&g, cx))
             .children(self.render_tour_overlay(&g, window, cx))
     }
 }

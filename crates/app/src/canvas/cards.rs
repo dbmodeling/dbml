@@ -33,6 +33,7 @@ impl Diagram {
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
         let (z, pan_x, pan_y, in_diff, now) = (f.z, f.pan_x, f.pan_y, f.in_diff, f.now);
+        let locked = self.layout_locked();
         let (dv, focus_sub) = (&f.dv, &f.focus_sub);
         let diff_dim = |status: Option<DiffStatus>| f.diff_dim(status);
         let schema = &self.schema;
@@ -129,7 +130,7 @@ impl Diagram {
                 })
                 .bg(g.card)
                 .when(
-                    self.tool == Tool::Select && !in_diff,
+                    self.tool == Tool::Select && !in_diff && !locked,
                     gpui_kit::Styled::cursor_move,
                 )
                 .on_mouse_down(
@@ -142,11 +143,13 @@ impl Diagram {
                         window.focus(&this.focus, cx);
                         this.select_enum(&en_name);
                         cx.emit(DiagramEvent::SelectEnum(en_name.clone()));
-                        this.drag_start_pos = Some(this.pos.clone());
-                        this.drag = Some(Drag::Enum {
+                        let start = this.pos.clone();
+                        if this.begin_drag(Drag::Enum {
                             name: en_name.clone(),
                             last: this.to_world(e.position),
-                        });
+                        }) {
+                            this.drag_start_pos = Some(start);
+                        }
                         cx.stop_propagation();
                         cx.notify();
                     }),
@@ -422,7 +425,10 @@ impl Diagram {
                             .text_size(s(12.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(c)
-                            .when(self.tool == Tool::Select, gpui_kit::Styled::cursor_move)
+                            .when(
+                                self.tool == Tool::Select && !self.layout_locked(),
+                                gpui_kit::Styled::cursor_move,
+                            )
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -436,11 +442,13 @@ impl Diagram {
                                         (lx - this.pan.0) / this.zoom,
                                         (ly - this.pan.1) / this.zoom,
                                     );
-                                    this.drag_start_pos = Some(this.pos.clone());
-                                    this.drag = Some(Drag::Group {
+                                    let start = this.pos.clone();
+                                    if this.begin_drag(Drag::Group {
                                         name: name.clone(),
                                         last: at,
-                                    });
+                                    }) {
+                                        this.drag_start_pos = Some(start);
+                                    }
                                     cx.stop_propagation();
                                     cx.notify();
                                 }),

@@ -1,4 +1,5 @@
 import type { CliHost } from './cliHost.js';
+import { launchLocalRelay } from './collab/localRelay.node.js';
 import { readGitHead } from './gitHead.js';
 import { checkCli, runIntrospect, runTestConnection } from './introspect.js';
 
@@ -8,4 +9,5 @@ export const nodeCliHost: CliHost = {
   testConnection: runTestConnection,
   introspect: runIntrospect,
   readGitHead: (fsPath) => readGitHead(fsPath),
+  launchLocalRelay,
 };

@@ -8,4 +8,7 @@ export * from './renderer';
 export * from './transport';
 export * from './canvas';
 export * from './export';
+export * from '../../collab-protocol/src/crypto';
+export * from '../../collab-protocol/src/client';
+export * from './collab-overlay';
 export * from './workbench';

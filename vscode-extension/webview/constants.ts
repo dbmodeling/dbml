@@ -289,6 +289,7 @@ export const EVENT = {
   POINTER_MOVE: 'pointermove',
   POINTER_UP: 'pointerup',
   POINTER_CANCEL: 'pointercancel',
+  POINTER_LEAVE: 'pointerleave',
   KEY_DOWN: 'keydown',
   KEY_UP: 'keyup',
   BLUR: 'blur',
@@ -518,4 +519,56 @@ export const TOOLBAR_METRICS = {
   SEPARATOR_MARGIN: 4,
   SEPARATOR_OPACITY: 0.35,
   ZOOM_MIN_W: 42,
+} as const;
+
+// --- Sala ao vivo: presença dos outros participantes (ADR 0013) --------------------------------
+
+/** Classes da camada de presença (HTML por cima do `<svg>`, sem eventos de ponteiro). */
+export const COLLAB_CLS = {
+  LAYER: 'dbm-collab-layer',
+  CURSOR: 'dbm-collab-cursor',
+  CURSOR_ARROW: 'dbm-collab-cursor-arrow',
+  CURSOR_NAME: 'dbm-collab-cursor-name',
+  HALO: 'dbm-collab-halo',
+  HALO_TAG: 'dbm-collab-halo-tag',
+  BADGE: 'dbm-collab-badge',
+} as const;
+
+/** Medidas e ritmo da presença (px de tela, exceto onde indicado). */
+export const COLLAB_DRAW = {
+  /** Halo de 2 px na cor do participante em volta da tabela selecionada/arrastada por ele. */
+  HALO_W: 2,
+  HALO_GAP: 3,
+  HALO_RADIUS: 8,
+  ARROW_W: 12,
+  ARROW_H: 16,
+  NAME_OFFSET_X: 12,
+  NAME_OFFSET_Y: 14,
+  NAME_MAX_CHARS: 18,
+  PILL_PAD_X: 6,
+  PILL_PAD_Y: 1,
+  PILL_RADIUS: 8,
+  PILL_FONT: 11,
+  /** Texto sobre a cor do participante (a paleta é de tons médios; o tema dá o claro do botão). */
+  PILL_FG: 'var(--vscode-button-foreground)',
+  BADGE_OFFSET: 12,
+  /** Abaixo da barra flutuante (`TOOLBAR_METRICS.Z_INDEX`). */
+  LAYER_Z: 1,
+  /** Fração do caminho até o alvo por quadro (LERP), igual ao Desktop/Web. */
+  LERP_FACTOR: 0.3,
+  /** Distância (px de mundo) abaixo da qual o cursor encaixa no alvo. */
+  LERP_EPSILON: 0.25,
+  /** Quadro de reserva quando não há `requestAnimationFrame`. */
+  FRAME_FALLBACK_MS: 16,
+  /** Throttle do cursor/seleção/viewport enviados ao host. */
+  PRESENCE_THROTTLE_MS: 50,
+} as const;
+
+/** Forma da seta do cursor (CSS `clip-path`). */
+export const COLLAB_ARROW_CLIP = 'polygon(0 0, 0 100%, 32% 74%, 100% 74%)';
+export const COLLAB_ELLIPSIS = '…';
+
+export const COLLAB_LABEL = {
+  READ_ONLY: 'Somente leitura (Viewer)',
+  following: (name: string) => `Seguindo ${name}`,
 } as const;

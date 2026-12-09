@@ -230,6 +230,9 @@ impl Diagram {
 
     /// Relação reta/curva (`reset = false`) ou restauração da curva automática.
     pub fn edit_edge(&mut self, reset: bool, cx: &mut Context<Self>) {
+        if self.layout_locked() {
+            return;
+        }
         let Some((key, _, _, _)) = self.selected_edge() else {
             return;
         };

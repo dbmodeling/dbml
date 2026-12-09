@@ -116,6 +116,12 @@ if [[ "$OPT" == 1 ]]; then
 fi
 echo "    dbml_wasm_bg.wasm: ${BEFORE} -> $(wc -c < "$WASM_OUT") bytes"
 
+echo "==> Garantindo dependências de packages/collab-protocol (yjs/lib0/@noble, importado pelo canvas-web e pela extensão)..."
+(
+  cd packages/collab-protocol
+  if [[ ! -d node_modules ]]; then npm ci; fi
+)
+
 echo "==> Compilando packages/canvas-web (lib + app)..."
 (
   cd packages/canvas-web

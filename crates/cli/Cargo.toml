@@ -33,6 +33,7 @@ atomic-write.workspace = true
 sql-import.workspace = true
 db-introspect.workspace = true
 acp-client.workspace = true
+collab.workspace = true
 layout.workspace = true
 diagram-export = { path = "../diagram-export", default-features = false }
 
@@ -41,4 +42,5 @@ workspace = true
 
 [dev-dependencies]
 rusqlite = { version = "=0.42.0", features = ["bundled"] }
+tempfile.workspace = true
 tokio-tungstenite = "0.29"

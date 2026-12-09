@@ -91,6 +91,9 @@ export class WebSocketTransport extends BaseHostTransport {
   private readonly reconnect = new ReconnectPolicy(() => this.connect());
   private closed = false;
   private hasSynced = false;
+  /** O socket já abriu alguma vez (antes disso, falhas seguidas indicam que não há `/ws` neste servidor). */
+  private everOpened = false;
+  private initialFailures = 0;
   /** Edições feitas enquanto o socket estava fora do ar, aguardando reconexão (#75). */
   private offlinePatches: QueuedPatch[] = [];
   private pendingLayout: { layout: SidecarLayout; expected_file?: string } | null = null;
@@ -182,6 +185,7 @@ export class WebSocketTransport extends BaseHostTransport {
   }
 
   private handleOpen(): void {
+    this.everOpened = true;
     this.reconnect.reset();
     this.setConnectionState('online');
   }
@@ -261,6 +265,9 @@ export class WebSocketTransport extends BaseHostTransport {
     rejectAll(this.pending, () => new Error(TRANSPORT_ERROR.CONNECTION_LOST_SAVE));
     rejectAll(this.pendingGitBase, () => new Error(TRANSPORT_ERROR.CONNECTION_LOST_COMPARE));
     this.setConnectionState('offline');
+    // Nunca abriu e falhou de novo: o servidor não expõe `/ws` (ex.: shell do `dbml relay`, que responde
+    // 404). Desiste em silêncio, sem laço de reconexão.
+    if (!this.everOpened && ++this.initialFailures >= TRANSPORT_HTTP.MAX_INITIAL_CONNECT_FAILURES) return;
     this.scheduleReconnect();
   }
 

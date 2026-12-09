@@ -11,6 +11,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         let Some(doc) = self.doc() else { return };
         let text = doc.editor.read(cx).value().to_string();
         let midpoint = doc.diagram.read(cx).midpoint_between(left, right);
@@ -43,6 +46,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         let Some(doc) = self.doc() else { return };
         let text = doc.editor.read(cx).value().to_string();
         let name = dbml_edit::unique_column_name(&text, &table, "column");
@@ -55,6 +61,9 @@ impl Shell {
     }
 
     pub(super) fn new_table(&mut self, _: &NewTable, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         let Some(doc) = self.doc() else { return };
         let text = doc.editor.read(cx).value().to_string();
         let name = dbml_edit::unique_table_name(&text, NEW_TABLE_NAME);
@@ -66,6 +75,9 @@ impl Shell {
     }
 
     pub(super) fn new_enum(&mut self, _: &NewEnum, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         let Some(doc) = self.doc() else { return };
         let text = doc.editor.read(cx).value().to_string();
         let name = dbml_edit::unique_enum_name(&text, "enum_type");
@@ -81,6 +93,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         let Some(doc) = self.doc() else { return };
         if let Some((from, to)) = doc.diagram.read(cx).selected_ref().cloned() {
             self.edit_text(false, window, cx, |t| {

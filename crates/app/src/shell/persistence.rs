@@ -70,6 +70,13 @@ impl Shell {
 
     pub(super) fn save_file(&mut self, _: &SaveFile, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.doc() else { return };
+        if self.collab_blocks_disk(doc.id) {
+            window.push_notification(
+                crate::i18n::t("Na sala ao vivo, só o Host grava o arquivo"),
+                cx,
+            );
+            return;
+        }
         if let Some(path) = doc.path.clone() {
             self.write(self.active, path, window, cx);
             return;
@@ -98,9 +105,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let blocked = self.collab_blocks_disk(self.docs[i].id);
         let doc = &mut self.docs[i];
         doc.autosave = None;
-        if !doc.dirty || doc.path.is_none() {
+        // convidado da sala: só o Host persiste (ADR 0013)
+        if blocked || !doc.dirty || doc.path.is_none() {
             return;
         }
         let editor = doc.editor.clone();
@@ -297,6 +306,18 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // aba ligada à sala: só o Host tem arquivo; a mudança no disco entra na sala por diff de
+        // linhas contra o estado atual dela (como o watcher da CLI), e a publicação do editor
+        // logo abaixo vira no-op. O convidado não tem arquivo: ignora.
+        if let Some(id) = self.docs.get(i).map(|d| d.id)
+            && self.collab_owns(id)
+        {
+            if !self.collab_bridge.is_host() {
+                return;
+            }
+            self.collab_bridge.push_external_source(text);
+            self.publish_collab_style_from_disk(i);
+        }
         let Some(doc) = self.docs.get_mut(i) else {
             return;
         };
@@ -393,7 +414,7 @@ impl Shell {
                 doc.title = file_title(&path);
                 doc.path = Some(path.clone());
                 // arquivo novo/"salvar como": leva estilo das relações e posições para o sidecar
-                Self::save_edges(doc, cx);
+                Self::save_edges(doc, false, cx);
                 doc.layout_saved.clear();
                 self.save_layout(i, cx);
                 if let Some(dir) = self.project.clone() {

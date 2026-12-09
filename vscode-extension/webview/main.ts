@@ -7,6 +7,7 @@ import {
   ELEMENT_KIND,
   parseHostMessage,
   type ActionId,
+  type CollabStateBody,
   type DiagramOutline,
   type DiagramSelection,
   type DiagramToHost,
@@ -36,6 +37,8 @@ import {
   ATTR_CLASS,
   ATTR_ROLE,
   CLS,
+  COLLAB_DRAW,
+  COLLAB_LABEL,
   DRAW,
   EVENT,
   HTML_TAG,
@@ -66,6 +69,7 @@ import { readSidecarViewport, withPositions, withViewport } from './layout-sidec
 import { nextNode, type NavNode } from './navigation.js';
 import { buildDiagnostics, buildOutline, edgeSelectionName, findEdgeByName } from './outline.js';
 import { PatchQueue } from './patch-queue.js';
+import { CursorSmoother, PresenceOverlay, followViewport, presenceFrame } from './presence.js';
 import { boundsOfNode, cardPositions, enumPositionKey, type SceneModel } from './scene-model.js';
 import { ScenePipeline } from './scene-pipeline.js';
 import type { LinkTarget } from './scene-renderer.js';
@@ -90,6 +94,8 @@ export type DiagramPhase = (typeof DIAGRAM_PHASE)[keyof typeof DIAGRAM_PHASE];
 /** `window` do webview: eventos e, quando o bundle Wasm já carregou, o `DbModelingParser`. */
 export interface DiagramWindow extends Pick<Window, 'addEventListener'> {
   DbModelingParser?: DbmParser;
+  /** Quadros da animação dos cursores remotos (ausente nos testes: cai para `setTimeout`). */
+  requestAnimationFrame?: (cb: () => void) => number;
 }
 
 declare function acquireVsCodeApi(): VsCodeApi;
@@ -138,6 +144,17 @@ export class DiagramApp {
   private dragPositions: Record<string, WorldPoint> | undefined;
   private pendingReveal: SelectedNode | undefined;
   private readonly focus = new FocusMode();
+  /** Sala ao vivo (ADR 0013): estado vindo do host, presença local e camada dos outros participantes. */
+  private collab: CollabStateBody | undefined;
+  private readonly smoother = new CursorSmoother();
+  private overlay: PresenceOverlay | undefined;
+  private frameScheduled = false;
+  private cursorWorld: WorldPoint | null = null;
+  private dragging: string | null = null;
+  private presenceTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastPresenceAt = Number.NEGATIVE_INFINITY;
+  /** Chaves de `tables` movidas pelo usuário desde o último `save_layout` (a sala publica só estas). */
+  private readonly pendingMoved = new Set<string>();
   private readonly registry: ActionRegistry;
   private readonly queue: PatchQueue;
 
@@ -171,6 +188,11 @@ export class DiagramApp {
   /** Último estado do documento recebido do host (`init`, `update` ou `externalChange`). */
   get document(): DocumentSnapshot | undefined {
     return this.snapshot;
+  }
+
+  /** Viewer da sala ao vivo: sem edições nem arrastes (pan, zoom e Seguir continuam). */
+  get readOnly(): boolean {
+    return this.collab?.readOnly === true;
   }
 
   /** Último `set_zoom` recebido (número = fator de escala, 1 = 100%; ou `'fit'`). */
@@ -240,7 +262,104 @@ export class DiagramApp {
       case DIAGRAM_EVENT.RESULT:
         this.queue.handleResult(message);
         break;
+      case DIAGRAM_EVENT.COLLAB_STATE:
+        this.applyCollabState(withoutType(message));
+        break;
+      case DIAGRAM_EVENT.COLLAB_LAYOUT:
+        // Posições de outro participante: só o sidecar em memória muda (nada volta ao host).
+        this.layoutData = withPositions(this.layoutData, message.tables);
+        this.draw();
+        break;
     }
+  }
+
+  // --- sala ao vivo ----------------------------------------------------------------------------
+
+  private applyCollabState(state: CollabStateBody): void {
+    if (!state.active) {
+      this.collab = undefined;
+      this.smoother.step(new Map(), COLLAB_DRAW.LERP_FACTOR);
+      this.overlay?.clear();
+      return;
+    }
+    this.collab = state;
+    this.applyFollow();
+    this.renderPresence();
+  }
+
+  /** Modo Seguir: a câmera acompanha o viewport publicado pelo participante seguido. */
+  private applyFollow(): void {
+    const vp = this.collab ? followViewport(this.collab.following, this.collab.peers) : undefined;
+    if (!vp || !this.view) return;
+    this.view.setViewport(vp);
+    this.toolbar?.setZoom(this.view.viewport.zoom);
+  }
+
+  /** Um quadro da presença: LERP dos cursores, halos e selo (Viewer / Seguindo). */
+  private renderPresence(): void {
+    const collab = this.collab;
+    const view = this.view;
+    if (!collab || !view || !this.overlay) return;
+    const targets = new Map<string, WorldPoint>();
+    for (const peer of collab.peers) if (peer.cursor) targets.set(peer.id, peer.cursor);
+    const settled = this.smoother.step(targets, COLLAB_DRAW.LERP_FACTOR);
+    const scene = this.scene;
+    const frame = presenceFrame(collab.peers, (id) => this.smoother.get(id), view.viewport, (table) =>
+      scene ? boundsOfNode(scene, NODE_KIND.TABLE, table) : undefined
+    );
+    const followed = collab.following ? collab.peers.find((p) => p.id === collab.following) : undefined;
+    const badge = collab.readOnly ? COLLAB_LABEL.READ_ONLY : followed ? COLLAB_LABEL.following(followed.name) : null;
+    this.overlay.render(frame, badge);
+    if (!settled) this.scheduleFrame();
+  }
+
+  private scheduleFrame(): void {
+    if (this.frameScheduled) return;
+    this.frameScheduled = true;
+    const run = (): void => {
+      this.frameScheduled = false;
+      this.renderPresence();
+    };
+    if (this.win.requestAnimationFrame) this.win.requestAnimationFrame(run);
+    else setTimeout(run, COLLAB_DRAW.FRAME_FALLBACK_MS);
+  }
+
+  /** Cursor, seleção, arraste e câmera locais para o host, com throttle (só dentro de uma sala). */
+  private schedulePresence(): void {
+    if (!this.collab) return;
+    const elapsed = Date.now() - this.lastPresenceAt;
+    if (elapsed >= COLLAB_DRAW.PRESENCE_THROTTLE_MS) {
+      this.sendPresence();
+    } else if (this.presenceTimer === undefined) {
+      this.presenceTimer = setTimeout(() => {
+        this.presenceTimer = undefined;
+        this.sendPresence();
+      }, COLLAB_DRAW.PRESENCE_THROTTLE_MS - elapsed);
+    }
+  }
+
+  private sendPresence(): void {
+    if (!this.collab || !this.view) return;
+    this.lastPresenceAt = Date.now();
+    const primary = this.selection?.primary;
+    const vp = this.view.viewport;
+    this.host.postMessage({
+      command: DIAGRAM_COMMAND.PRESENCE,
+      cursor: this.cursorWorld,
+      selected: primary?.kind === NODE_KIND.TABLE ? primary.id : null,
+      dragging: this.dragging,
+      viewport: { pan_x: vp.panX, pan_y: vp.panY, zoom: vp.zoom },
+    });
+  }
+
+  private trackPointer(clientX: number, clientY: number): void {
+    const view = this.view;
+    if (!this.collab || !view) return;
+    const box = view.element.getBoundingClientRect();
+    const world = view.viewport.screenToWorld({ x: clientX - box.left, y: clientY - box.top });
+    if (!Number.isFinite(world.x) || !Number.isFinite(world.y)) return;
+    this.cursorWorld = world;
+    this.schedulePresence();
   }
 
   // --- desenho ---------------------------------------------------------------------------------
@@ -260,14 +379,16 @@ export class DiagramApp {
       const view = this.ensureView();
       view.setScene(model, readSidecarViewport(this.layoutData));
       if (!this.mounted) {
-        this.root.replaceChildren(view.element as unknown as Node, this.toolbar!.element);
+        this.root.replaceChildren(view.element as unknown as Node, this.toolbar!.element, this.overlay!.element);
         this.mounted = true;
+        this.applyFollow();
       }
       this.selection?.refresh();
       this.focus.apply(model, view.renderer);
       this.toolbar?.setZoom(view.viewport.zoom);
       this.publish();
       this.consumePendingReveal();
+      this.renderPresence();
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       if (this.mounted) console.error(ERROR_RENDER_PREFIX + reason);
@@ -318,6 +439,16 @@ export class DiagramApp {
     });
     this.toolbar = new Toolbar(this.root.ownerDocument, this.registry);
     this.toolbar.setPressed(ACTION_ID.SELECT_TOOL, true);
+    this.overlay = new PresenceOverlay(this.root.ownerDocument);
+    view.element.addEventListener(EVENT.POINTER_MOVE, (e) => {
+      const ev = e as PointerEvent;
+      this.trackPointer(ev.clientX, ev.clientY);
+    });
+    view.element.addEventListener(EVENT.POINTER_LEAVE, () => {
+      if (!this.collab) return;
+      this.cursorWorld = null;
+      this.schedulePresence();
+    });
     return view;
   }
 
@@ -365,6 +496,13 @@ export class DiagramApp {
     this.cancelRename();
     this.toolbar?.setZoom(this.view?.viewport.zoom ?? 1);
     this.scheduleLayoutSave();
+    if (this.collab?.following) {
+      // Pan/zoom manual: sai do modo Seguir.
+      this.collab = { ...this.collab, following: null };
+      this.host.postMessage({ command: DIAGRAM_COMMAND.FOLLOW_STOPPED });
+    }
+    this.schedulePresence();
+    this.renderPresence();
     clearTimeout(this.statusTimer);
     this.statusTimer = setTimeout(() => this.publishStatus(), INTERACTION.STATUS_DEBOUNCE_MS);
   }
@@ -379,7 +517,13 @@ export class DiagramApp {
     if (!this.view) return;
     const layout = withViewport(this.layoutData, this.view.viewport);
     this.layoutData = layout;
-    this.host.postMessage({ command: DIAGRAM_COMMAND.SAVE_LAYOUT, layout });
+    const moved = [...this.pendingMoved];
+    this.pendingMoved.clear();
+    this.host.postMessage(
+      this.collab && moved.length > 0
+        ? { command: DIAGRAM_COMMAND.SAVE_LAYOUT, layout, moved }
+        : { command: DIAGRAM_COMMAND.SAVE_LAYOUT, layout }
+    );
   }
 
   // --- seleção ---------------------------------------------------------------------------------
@@ -402,6 +546,7 @@ export class DiagramApp {
   }
 
   private onSelectionChange(): void {
+    this.schedulePresence();
     const selection = this.toDiagramSelection(this.selection?.primary);
     this.post({ command: DIAGRAM_COMMAND.SELECTION_CHANGED, selection }, 'selection', selectionKey(selection));
     if (this.focus.active) {
@@ -479,7 +624,12 @@ export class DiagramApp {
   private dragMove(moves: readonly NodeMove[]): void {
     const scene = this.scene;
     const view = this.view;
-    if (!scene || !view || !this.pipeline) return;
+    if (!scene || !view || !this.pipeline || this.readOnly) return;
+    const table = moves.find((m) => m.kind === NODE_KIND.TABLE);
+    if (table && this.dragging !== table.id) {
+      this.dragging = table.id;
+      this.schedulePresence();
+    }
     const positions = (this.dragPositions ??= cardPositions(scene));
     for (const move of moves) {
       view.renderer.moveNode(move.kind, move.id, move.x, move.y);
@@ -493,9 +643,19 @@ export class DiagramApp {
   /** Soltou: grava as posições no sidecar (nunca no DBML) e redesenha com grupos e rotas finais. */
   private dragEnd(moves: readonly NodeMove[]): void {
     const scene = this.scene;
-    if (!scene) return;
+    if (this.dragging !== null) {
+      this.dragging = null;
+      this.schedulePresence();
+    }
+    if (!scene || this.readOnly) {
+      this.dragPositions = undefined;
+      return;
+    }
     const positions = { ...cardPositions(scene), ...(this.dragPositions ?? {}) };
-    for (const move of moves) positions[positionKey(move)] = { x: move.x, y: move.y };
+    for (const move of moves) {
+      positions[positionKey(move)] = { x: move.x, y: move.y };
+      this.pendingMoved.add(positionKey(move));
+    }
     this.dragPositions = undefined;
     this.layoutData = withPositions(this.layoutData, positions);
     this.draw();
@@ -538,7 +698,7 @@ export class DiagramApp {
   private startRename(node: SelectedNode): void {
     const scene = this.scene;
     const view = this.view;
-    if (!scene || !view || (node.kind !== NODE_KIND.TABLE && node.kind !== NODE_KIND.ENUM)) return;
+    if (!scene || !view || this.readOnly || (node.kind !== NODE_KIND.TABLE && node.kind !== NODE_KIND.ENUM)) return;
     const bounds = boundsOfNode(scene, node.kind, node.id);
     if (!bounds) return;
     this.closeRename();
@@ -623,6 +783,7 @@ export class DiagramApp {
     created?: (patch: TextPatch) => string | undefined,
     kind?: NodeKind
   ): void {
+    if (this.readOnly) return;
     this.queue.submit({
       command,
       after: (patch) => {
@@ -657,8 +818,10 @@ export class DiagramApp {
   /** Auto-layout oficial do núcleo: só o sidecar muda (nenhum patch no DBML). */
   private relayout(): void {
     const source = this.snapshot?.source;
-    if (source === undefined || !this.pipeline || !this.view) return;
-    this.layoutData = withPositions(this.layoutData, this.pipeline.autoLayout(source));
+    if (source === undefined || !this.pipeline || !this.view || this.readOnly) return;
+    const positions = this.pipeline.autoLayout(source);
+    for (const key of Object.keys(positions)) this.pendingMoved.add(key);
+    this.layoutData = withPositions(this.layoutData, positions);
     this.draw();
     this.view.fit();
     this.scheduleLayoutSave();
