@@ -11,14 +11,28 @@ use std::time::Duration;
 /// de gravação atômica e outros arquivos da pasta não contam). Evento sem caminhos (reescaneamento)
 /// não pode ser descartado.
 pub(crate) fn is_relevant(event: &notify::Event, active: &std::path::Path) -> bool {
-    event.paths.is_empty()
-        || event.paths.iter().any(|p| {
-            p == active
-                && !p
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(is_atomic_write_leftover)
-        })
+    if event.paths.is_empty() {
+        return true;
+    }
+    let active_canon = canonical_target(active);
+    event.paths.iter().any(|p| {
+        (p == active || canonical_target(p) == active_canon)
+            && !p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(is_atomic_write_leftover)
+    })
+}
+
+/// Caminho comparável entre o que o app guardou e o que o SO reporta: pasta-mãe canonicalizada +
+/// nome do arquivo. O `FSEvents` (macOS) reporta o caminho real (`/private/var/...`) mesmo quando a
+/// pasta foi aberta por symlink (`/var/...`). Só a pasta é canonicalizada porque o arquivo pode não
+/// existir no instante do evento (rename da gravação atômica); sem pasta canônica, fica o original.
+fn canonical_target(path: &std::path::Path) -> std::path::PathBuf {
+    path.parent()
+        .zip(path.file_name())
+        .and_then(|(dir, name)| std::fs::canonicalize(dir).ok().map(|d| d.join(name)))
+        .unwrap_or_else(|| path.to_path_buf())
 }
 
 /// O que acordou o laço do watcher.
@@ -246,6 +260,38 @@ mod tests {
         assert!(!is_relevant(&ev(&["/w/schema.dbml.layout.json"]), active));
         // Sem caminhos (ex.: reescaneamento) não dá para descartar.
         assert!(is_relevant(&ev(&[]), active));
+    }
+
+    /// Regressão do macOS: o `FSEvents` reporta o caminho real da pasta (`/private/var/...`) mesmo
+    /// quando o arquivo ativo foi aberto por um symlink (`/var/...`).
+    #[cfg(unix)]
+    #[test]
+    fn event_with_canonical_path_matches_active_file_opened_through_symlink() {
+        use super::is_relevant;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).expect("real dir");
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        let active = link.join("schema.dbml");
+        let reported = std::fs::canonicalize(&real)
+            .expect("canon")
+            .join("schema.dbml");
+        let ev = |path: std::path::PathBuf| notify::Event {
+            kind: notify::EventKind::Any,
+            paths: vec![path],
+            attrs: notify::event::EventAttributes::new(),
+        };
+        // O arquivo ainda nem existe (rename da gravação atômica em curso): vale mesmo assim.
+        assert!(is_relevant(&ev(reported.clone()), &active));
+        assert!(!is_relevant(
+            &ev(reported.with_file_name("other.dbml")),
+            &active
+        ));
+        assert!(!is_relevant(
+            &ev(reported.with_file_name(".schema.dbml.tmp-1-2")),
+            &active
+        ));
     }
 
     #[test]
