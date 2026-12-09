@@ -188,7 +188,9 @@ async fn switch_file_keeps_room_opened_with_non_canonical_path() {
     tokio::fs::create_dir(dir_path.join("sub"))
         .await
         .expect("sub");
-    let non_canonical = dir_path.join("sub").join("..").join("a.dbml");
+    // A partir do caminho NÃO canônico do tempdir: no Windows o canônico tem prefixo `\\?\`, e
+    // `PathBuf::join` normaliza `..` em caminhos verbatim (sairia igual a `room_file`).
+    let non_canonical = dir.path().join("sub").join("..").join("a.dbml");
     assert_ne!(non_canonical, room_file);
     state
         .rooms
