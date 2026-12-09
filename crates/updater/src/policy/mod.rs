@@ -29,6 +29,9 @@ pub enum DisabledReason {
     ProgramFiles,
     /// macOS: bundle sob App Translocation.
     AppTranslocation,
+    /// macOS: o bundle foi instalado por outro usuário ou pelo pacote `.pkg` e este usuário não
+    /// consegue atualizá-lo (dono diferente, diretório sem escrita ou flags imutáveis).
+    SystemManaged,
     /// Sem permissão de escrita onde o app seria atualizado (aproximação, ver [`PolicyEnv`]).
     NotWritable,
 }
@@ -47,6 +50,16 @@ pub trait PolicyEnv {
     /// Se o processo consegue criar arquivos em `dir`. É uma **aproximação** do direito de
     /// escrita (ACLs, volumes somente leitura e cotas podem divergir do resultado real).
     fn is_writable(&self, dir: &Path) -> bool;
+    /// Se **toda a árvore** sob `root` (inclusive a raiz) pode ser atualizada por este processo
+    /// (`rsync -a --delete`): cada diretório aceita escrita **e** é do usuário efetivo (ou o
+    /// processo é `root`, pois `-a` aplica `utimes`/`chmod`, que exigem ser o dono), e nenhuma
+    /// entrada tem flag imutável/só-anexar (macOS). Não segue links simbólicos e **não cria
+    /// arquivos** (um arquivo dentro de um bundle `.app` quebraria o selo do codesign). Erro de
+    /// leitura conta como `false`.
+    fn tree_updatable(&self, root: &Path) -> bool;
+    /// Se `path` pertence ao usuário efetivo do processo. Só classifica a mensagem quando
+    /// [`PolicyEnv::tree_updatable`] falha; onde não há noção de dono, responde `true`.
+    fn owned_by_current_user(&self, path: &Path) -> bool;
 }
 
 /// Ambiente real do sistema.
@@ -73,6 +86,130 @@ pub fn write_probe_dir(os: TargetOs, app_dir: &Path) -> Option<PathBuf> {
         TargetOs::Windows => Some(app_dir.to_path_buf()),
         TargetOs::MacOs => app_dir.parent().map(Path::to_path_buf),
         TargetOs::Linux => None,
+    }
+}
+
+/// FFI mínima (`libc`) da sonda do bundle: `faccessat(2)` por diretório, dono por `geteuid(2)` e,
+/// no macOS, flags de arquivo (`st_flags`).
+#[cfg(unix)]
+#[allow(unsafe_code)]
+mod unix_fs {
+    use std::ffi::CString;
+    use std::fs::{self, Metadata};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
+    use std::path::Path;
+
+    /// Flags que impedem o `rsync` de substituir ou apagar a entrada (imutável ou só-anexar).
+    #[cfg(target_os = "macos")]
+    const BLOCKING_FLAGS: u32 =
+        libc::UF_IMMUTABLE | libc::SF_IMMUTABLE | libc::UF_APPEND | libc::SF_APPEND;
+    /// Fora do macOS não há flags de arquivo a checar.
+    #[cfg(not(target_os = "macos"))]
+    const BLOCKING_FLAGS: u32 = 0;
+
+    /// `faccessat(AT_FDCWD, path, W_OK, AT_EACCESS) == 0`: checa o uid **efetivo** (coerente com
+    /// `geteuid`); caminho com NUL interno conta como não gravável.
+    fn can_write(path: &Path) -> bool {
+        let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
+            return false;
+        };
+        // SAFETY: `c_path` é uma string C válida, terminada em NUL, que vive durante a chamada;
+        // `AT_FDCWD` torna o caminho relativo ao diretório atual (aqui é sempre absoluto) e a
+        // função não retém o ponteiro.
+        unsafe {
+            libc::faccessat(
+                libc::AT_FDCWD,
+                c_path.as_ptr(),
+                libc::W_OK,
+                libc::AT_EACCESS,
+            ) == 0
+        }
+    }
+
+    /// Flags de arquivo (`st_flags`) da entrada; sempre `0` fora do macOS.
+    fn file_flags(meta: &Metadata) -> u32 {
+        #[cfg(target_os = "macos")]
+        {
+            std::os::macos::fs::MetadataExt::st_flags(meta)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = meta;
+            0
+        }
+    }
+
+    /// Decide, para uma entrada da árvore, se ela impede o `rsync -a --delete` de atualizar o
+    /// bundle. Pura (sem FFI), para ser testável sem ser `root`.
+    ///
+    /// - flag imutável/só-anexar em **qualquer** tipo de entrada bloqueia;
+    /// - diretório exige escrita **e** ser do usuário efetivo (ou o processo ser `root`), porque
+    ///   `-a` aplica `utimes`/`chmod` nos diretórios e `utimes(2)` exige ser o dono; arquivos e
+    ///   links são trocados pelo diretório que os contém, então não pedem dono nem escrita.
+    pub(super) fn entry_blocks_update(
+        uid: u32,
+        euid: u32,
+        is_dir: bool,
+        writable: bool,
+        flags: u32,
+    ) -> bool {
+        if flags & BLOCKING_FLAGS != 0 {
+            return true;
+        }
+        is_dir && (!writable || (euid != 0 && uid != euid))
+    }
+
+    /// Aplica [`entry_blocks_update`] a uma entrada já lida (sem seguir link).
+    fn blocks(path: &Path, meta: &Metadata, euid: u32) -> bool {
+        let is_dir = meta.is_dir();
+        let writable = !is_dir || can_write(path);
+        entry_blocks_update(meta.uid(), euid, is_dir, writable, file_flags(meta))
+    }
+
+    /// Nenhuma entrada sob `root` (inclusive ele) impede a atualização; links não são seguidos.
+    pub(super) fn tree_updatable(root: &Path) -> bool {
+        let euid = effective_uid();
+        let Ok(root_meta) = fs::symlink_metadata(root) else {
+            return false;
+        };
+        if !root_meta.is_dir() || blocks(root, &root_meta, euid) {
+            return false;
+        }
+        let mut pending = vec![root.to_path_buf()];
+        while let Some(dir) = pending.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                return false;
+            };
+            for entry in entries {
+                let Ok(entry) = entry else {
+                    return false;
+                };
+                let path = entry.path();
+                // `DirEntry::metadata` não segue links simbólicos.
+                let Ok(meta) = entry.metadata() else {
+                    return false;
+                };
+                if blocks(&path, &meta, euid) {
+                    return false;
+                }
+                if meta.is_dir() {
+                    pending.push(path);
+                }
+            }
+        }
+        true
+    }
+
+    /// UID efetivo do processo.
+    pub(super) fn effective_uid() -> u32 {
+        // SAFETY: `geteuid` não tem pré-condições nem efeitos colaterais.
+        unsafe { libc::geteuid() }
+    }
+
+    /// O dono de `path` (sem seguir link) é o usuário efetivo; erro ao ler ⇒ `false`.
+    pub(super) fn owned_by_current_user(path: &Path) -> bool {
+        fs::symlink_metadata(path).is_ok_and(|meta| meta.uid() == effective_uid())
     }
 }
 
@@ -126,6 +263,32 @@ impl PolicyEnv for SystemEnv {
             Err(_) => false,
         }
     }
+
+    fn tree_updatable(&self, root: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            unix_fs::tree_updatable(root)
+        }
+        #[cfg(not(unix))]
+        {
+            // Só o macOS sonda a árvore do bundle.
+            let _ = root;
+            true
+        }
+    }
+
+    fn owned_by_current_user(&self, path: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            unix_fs::owned_by_current_user(path)
+        }
+        #[cfg(not(unix))]
+        {
+            // Só o macOS classifica o dono do bundle.
+            let _ = path;
+            true
+        }
+    }
 }
 
 /// Texto não vazio (após `trim`), senão `None`.
@@ -173,7 +336,10 @@ fn under_program_files(env: &dyn PolicyEnv, dir: &Path) -> bool {
 ///    mais arquivo de explicação, eles se atualizam como as demais instalações);
 /// 2. SO desconhecido, ou local do app indeterminado (Windows/macOS): falha fechada;
 /// 3. Windows com o app sob `%ProgramFiles%` ou sem escrita;
-/// 4. macOS com o bundle em App Translocation ou sem escrita no diretório pai do bundle.
+/// 4. macOS com o bundle em App Translocation, sem escrita no diretório pai do bundle ou com
+///    algum item do bundle que o `rsync` não consegue atualizar (diretório sem escrita ou de
+///    outro dono, flag imutável): `SystemManaged` se a raiz do bundle é de outro dono, como na
+///    instalação pelo `.pkg`; `NotWritable` se é do usuário.
 ///
 /// `None` significa que o ambiente permite atualizar.
 #[must_use]
@@ -196,11 +362,22 @@ pub fn disabled_reason(env: &dyn PolicyEnv) -> Option<DisabledReason> {
     if os == TargetOs::MacOs && app_dir.to_string_lossy().contains(APP_TRANSLOCATION_MARKER) {
         return Some(DisabledReason::AppTranslocation);
     }
-    match write_probe_dir(os, &app_dir) {
-        Some(probe) if env.is_writable(&probe) => None,
-        Some(_) => Some(DisabledReason::NotWritable),
-        None => Some(DisabledReason::UnknownAppLocation),
+    let Some(probe) = write_probe_dir(os, &app_dir) else {
+        return Some(DisabledReason::UnknownAppLocation);
+    };
+    if !env.is_writable(&probe) {
+        return Some(DisabledReason::NotWritable);
     }
+    // O `rsync` do instalador do macOS grava dentro do bundle: poder escrever na pasta pai não
+    // basta quando o bundle é de outro dono (`.pkg` como `root:wheel`).
+    if os == TargetOs::MacOs && !env.tree_updatable(&app_dir) {
+        return Some(if env.owned_by_current_user(&app_dir) {
+            DisabledReason::NotWritable
+        } else {
+            DisabledReason::SystemManaged
+        });
+    }
+    None
 }
 
 /// Pode haver checagem **automática** (polling)? Exige `auto_update` ligado e nenhuma razão.

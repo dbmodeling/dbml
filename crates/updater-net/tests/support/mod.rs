@@ -336,6 +336,12 @@ impl PolicyEnv for FakeEnv {
     fn is_writable(&self, _dir: &Path) -> bool {
         true
     }
+    fn tree_updatable(&self, _root: &Path) -> bool {
+        true
+    }
+    fn owned_by_current_user(&self, _path: &Path) -> bool {
+        true
+    }
 }
 
 // --- Harness -----------------------------------------------------------------------------------

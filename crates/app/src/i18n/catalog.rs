@@ -911,6 +911,10 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "Move the app to the Applications folder to update",
     ),
     (
+        crate::updater_ui::KEY_SYSTEM_MANAGED,
+        "Installed by another user or by the .pkg installer; install the new .pkg or reinstall from the .dmg to get automatic updates",
+    ),
+    (
         crate::updater_ui::KEY_NOT_WRITABLE,
         "No write permission on the app folder; update manually",
     ),
