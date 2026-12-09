@@ -93,6 +93,7 @@ url = "=2.5.9"
 fs4 = { version = "=1.1.0", default-features = false, features = ["sync"] }
 windows-sys = "=0.61.2"
 minisign = "=0.10.0"
+libc = "=0.2.191"
 
 # Dev / Testing
 tempfile = "=3.27.0"

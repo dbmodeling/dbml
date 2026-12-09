@@ -21,6 +21,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+# `faccessat(2)`, `geteuid(2)` e flags de arquivo da sonda do bundle no macOS (ver `policy/unix_fs.rs`).
+libc = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 # ACL do diretório de updates e downloads (somente Windows; ver `lock.rs`).
 windows-sys = { workspace = true, features = [

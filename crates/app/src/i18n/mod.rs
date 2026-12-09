@@ -216,6 +216,7 @@ mod tests {
             crate::updater_ui::KEY_RESTART,
             crate::updater_ui::KEY_FAILED,
             crate::updater_ui::KEY_NOT_WRITABLE,
+            crate::updater_ui::KEY_SYSTEM_MANAGED,
         ] {
             assert_ne!(translate(Lang::En, key), key);
             assert_eq!(translate(Lang::PtBr, key), key);
