@@ -112,6 +112,24 @@
           "default": "",
           "scope": "application",
           "description": "%config.collabRelayUrl.description%"
+        },
+        "dbmodeling.collab.p2p.allowAsGuest": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%config.collabP2pAllowAsGuest.description%"
+        },
+        "dbmodeling.collab.p2p.stunServers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "stun:stun.cloudflare.com:3478",
+            "stun:stun.l.google.com:19302"
+          ],
+          "scope": "application",
+          "description": "%config.collabP2pStunServers.description%"
         }
       }
     },
@@ -454,6 +472,36 @@
         "title": "%command.collab.showActions.title%",
         "icon": "$(broadcast)",
         "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.hostP2p",
+        "title": "%command.collab.hostP2p.title%",
+        "icon": "$(globe)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.toggleP2p",
+        "title": "%command.collab.toggleP2p.title%",
+        "icon": "$(link)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.forceRelay",
+        "title": "%command.collab.forceRelay.title%",
+        "icon": "$(cloud)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.inviteDirect",
+        "title": "%command.collab.inviteDirect.title%",
+        "icon": "$(mail)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collab.acceptAnswer",
+        "title": "%command.collab.acceptAnswer.title%",
+        "icon": "$(check)",
+        "category": "DB Modeling"
       }
     ],
     "keybindings": [
@@ -713,6 +761,18 @@
         {
           "command": "dbmodeling.collab.follow",
           "when": "dbmodeling.collabActive"
+        },
+        {
+          "command": "dbmodeling.collab.toggleP2p",
+          "when": "dbmodeling.collabP2p"
+        },
+        {
+          "command": "dbmodeling.collab.forceRelay",
+          "when": "dbmodeling.collabP2p"
+        },
+        {
+          "command": "dbmodeling.collab.acceptAnswer",
+          "when": "dbmodeling.collabDirectHost"
         }
       ]
     },

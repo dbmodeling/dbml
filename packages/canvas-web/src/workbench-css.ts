@@ -592,7 +592,20 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
 .wb .collab-section { display: flex; flex-direction: column; gap: 8px; }
 .wb .collab-label { font-size: 11px; color: var(--muted); }
 .wb .collab-input { width: 100%; height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--edge-soft); background: var(--input); color: var(--text); font: 12px var(--font); outline: 0; }
-.wb .collab-mode-row, .wb .collab-join-row, .wb .collab-links { display: flex; gap: 6px; }
+.wb .collab-join-row, .wb .collab-links { display: flex; gap: 6px; }
+.wb .collab-mode-row { display: flex; flex-direction: column; gap: 4px; }
+.wb .collab-popover { max-height: calc(100% - 40px); overflow-y: auto; }
+.wb .collab-notice { font-size: 11.5px; line-height: 1.35; padding: 6px 8px; border-radius: 6px; color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, transparent); }
+.wb .collab-error { font-size: 11.5px; padding: 6px 8px; border-radius: 6px; color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.wb .collab-transport { font: 600 11px var(--mono); color: var(--accent); }
+.wb .collab-transport[data-transport="ws"] { color: var(--muted); }
+.wb .collab-peer-link { display: inline-flex; color: var(--accent); }
+.wb .collab-code { height: auto; padding: 6px 8px; font: 10.5px var(--mono); word-break: break-all; resize: none; }
+.wb .collab-qr svg { display: block; width: 100%; height: auto; background: #fff; border-radius: 6px; }
+.wb .collab-check { display: flex; align-items: center; gap: 6px; font-size: 11.5px; }
+.wb .collab-p2p-settings { display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--muted); }
+.wb .collab-p2p-settings > summary { cursor: pointer; }
+.wb .stat.transport { color: var(--accent); }
 .wb .collab-mode-btn { flex: 1; height: 26px; border-radius: 6px; border: 1px solid var(--edge-soft); font-size: 11.5px; color: var(--muted); }
 .wb .collab-mode-btn.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .wb .collab-btn { height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--edge-soft); background: var(--input); color: var(--text); font-size: 12px; font-weight: 500; cursor: pointer; }

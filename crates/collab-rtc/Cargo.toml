@@ -1,0 +1,21 @@
+[package]
+name = "collab-rtc"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Sans-IO str0m WebRTC transport, dual-stack UDP/STUN, Host acceptor, Guest connector, and backpressure writer for DB Modeling Live Rooms"
+
+[dependencies]
+collab = { workspace = true }
+getrandom = { workspace = true }
+sha2 = { workspace = true }
+socket2 = { workspace = true }
+str0m = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

@@ -8,10 +8,12 @@ use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use collab::constants::{
-    AUTH_HANDSHAKE_TIMEOUT_MS, MAX_ROUTED_FRAME_BYTES, PEER_SEND_QUEUE_CAPACITY, PROTOCOL_VERSION,
+    AUTH_HANDSHAKE_TIMEOUT_MS, MAX_ROUTED_FRAME_BYTES, PEER_SEND_QUEUE_CAPACITY,
+    REASON_ROOM_CLOSED, REASON_ROOM_FULL, REASON_ROOM_NOT_FOUND, REASON_UNAUTHORIZED,
     WS_CLOSE_UNAUTHORIZED, WS_PING_INTERVAL_MS, WS_PONG_TIMEOUT_MS,
 };
-use collab::{ControlMessage, DecodedFrame, PeerRole, decode_frame, encode_control_frame};
+use collab::encode_control_frame;
+use collab::hub::AuthenticatedHello;
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot};
 
@@ -52,7 +54,7 @@ fn upgrade_room_ws(
             .into_response();
     };
     let Some(room) = hub.get_room(room_id) else {
-        return (StatusCode::NOT_FOUND, "Room not found").into_response();
+        return (StatusCode::NOT_FOUND, REASON_ROOM_NOT_FOUND).into_response();
     };
 
     ws.max_message_size(MAX_ROUTED_FRAME_BYTES)
@@ -60,17 +62,22 @@ fn upgrade_room_ws(
         .on_upgrade(move |socket| handle_room_socket(socket, room, ip_guard))
 }
 
-async fn handle_room_socket(mut socket: WebSocket, room: RoomHandle, _ip_guard: IpSlotGuard) {
-    let Ok((role, display_name)) = authenticate_client_hello(&mut socket, &room).await else {
-        let _ = send_close(&mut socket, WS_CLOSE_UNAUTHORIZED, "Unauthorized").await;
+pub(crate) async fn handle_room_socket(
+    mut socket: WebSocket,
+    room: RoomHandle,
+    _ip_guard: IpSlotGuard,
+) {
+    let Ok(hello) = authenticate_client_hello(&mut socket, &room).await else {
+        let _ = send_close(&mut socket, WS_CLOSE_UNAUTHORIZED, REASON_UNAUTHORIZED).await;
         return;
     };
 
     let (writer_tx, writer_rx) = mpsc::channel::<OutboundFrame>(PEER_SEND_QUEUE_CAPACITY);
     let (reply_tx, reply_rx) = oneshot::channel();
     let join_cmd = RoomCommand::JoinPeer {
-        role,
-        display_name,
+        role: hello.role,
+        display_name: hello.display_name,
+        capabilities: hello.capabilities,
         // O único `Sender` do peer vai para o actor (sem clone guardado aqui): ao removê-lo, o actor
         // o descarta, o escritor termina e a sessão encerra mesmo sem o `Close` ter sido entregue.
         writer: writer_tx,
@@ -85,24 +92,16 @@ async fn handle_room_socket(mut socket: WebSocket, room: RoomHandle, _ip_guard: 
     let joined = match reply_rx.await {
         Ok(Ok(joined)) => joined,
         Ok(Err(close_code)) => {
-            let _ = send_close(&mut socket, close_code, "Room rejected peer").await;
+            let _ = send_close(&mut socket, close_code, REASON_ROOM_FULL).await;
             return;
         }
         Err(_) => {
-            let _ = send_close(&mut socket, WS_CLOSE_UNAUTHORIZED, "Room closed").await;
+            let _ = send_close(&mut socket, WS_CLOSE_UNAUTHORIZED, REASON_ROOM_CLOSED).await;
             return;
         }
     };
+    let welcome = joined.to_welcome(&room.room_id);
     let peer_info = joined.peer_info;
-
-    let welcome = ControlMessage::Welcome {
-        peer_id: peer_info.peer_id.clone(),
-        role: peer_info.role,
-        color: peer_info.color.clone(),
-        room_id: room.room_id.clone(),
-        peers: joined.existing_peers,
-        host_connected: joined.host_connected,
-    };
     if let Ok(frame) = encode_control_frame(&welcome)
         && socket.send(Message::Binary(frame.into())).await.is_err()
     {
@@ -122,7 +121,7 @@ async fn handle_room_socket(mut socket: WebSocket, room: RoomHandle, _ip_guard: 
 async fn authenticate_client_hello(
     socket: &mut WebSocket,
     room: &RoomHandle,
-) -> Result<(PeerRole, String), ()> {
+) -> Result<AuthenticatedHello, ()> {
     let timeout = Duration::from_millis(AUTH_HANDSHAKE_TIMEOUT_MS);
     let msg = tokio::time::timeout(timeout, socket.recv())
         .await
@@ -133,19 +132,7 @@ async fn authenticate_client_hello(
     let Message::Binary(bytes) = msg else {
         return Err(());
     };
-    let DecodedFrame::Control(ControlMessage::ClientHello {
-        protocol_version,
-        token,
-        display_name,
-    }) = decode_frame(&bytes, &room.room_id, None).map_err(|_| ())?
-    else {
-        return Err(());
-    };
-    if protocol_version != PROTOCOL_VERSION {
-        return Err(());
-    }
-    let role = room.tokens.authenticate(&token).ok_or(())?;
-    Ok((role, display_name))
+    collab::hub::authenticate_client_hello(&bytes, &room.room_id, &room.tokens).ok_or(())
 }
 
 async fn run_peer_session(

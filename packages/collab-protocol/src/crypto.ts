@@ -8,6 +8,7 @@
 
 import { gcm } from '@noble/ciphers/aes.js';
 import {
+  COLLAB_CAPABILITY,
   COLLAB_CRYPTO,
   COLLAB_DEFAULT_DISPLAY_NAME,
   COLLAB_FRAME,
@@ -26,6 +27,12 @@ export interface ParsedInviteLink {
   token: string;
   key?: string;
   relay?: string;
+  /** Chave pública ECDSA P-256 comprimida do Host (`#h=`) em base64url (opcional, D12). */
+  hostKey?: string;
+  /** Offer compacto cifrado da sala direta sem servidor (`#o=`, base64url). */
+  offer?: string;
+  /** Assinatura ECDSA P-256 do Host sobre o offer direto (`#os=`, base64url). */
+  offerSig?: string;
 }
 
 export type InviteLinkErrorCode = (typeof COLLAB_INVITE_ERROR)[keyof typeof COLLAB_INVITE_ERROR];
@@ -105,6 +112,113 @@ export function clampDisplayName(name: string): string {
   return out || COLLAB_DEFAULT_DISPLAY_NAME;
 }
 
+/** Constantes de campo da curva NIST P-256 (secp256r1): y² ≡ x³ - 3x + b (mod p). */
+const P256_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
+const P256_B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
+/** Como p ≡ 3 (mod 4), a raiz quadrada modular é y = rhs^((p + 1) / 4) mod p. */
+const P256_SQRT_EXP = (P256_P + 1n) >> 2n;
+const P256_COEFF_A = 3n;
+const ZERO_N = 0n;
+const ONE_N = 1n;
+const BYTE_BITS_N = 8n;
+const BYTE_MASK_N = 0xffn;
+const P256_X_OFFSET = 1;
+const P256_Y_OFFSET = 33;
+
+function modPow(base: bigint, exp: bigint, mod: bigint): bigint {
+  let result = ONE_N;
+  let b = ((base % mod) + mod) % mod;
+  let e = exp;
+  while (e > ZERO_N) {
+    if ((e & ONE_N) === ONE_N) {
+      result = (result * b) % mod;
+    }
+    b = (b * b) % mod;
+    e >>= ONE_N;
+  }
+  return result;
+}
+
+/**
+ * Descomprime um ponto SEC1 comprimido NIST P-256 de 33 bytes (`0x02`/`0x03 || x`) para o
+ * formato SEC1 descomprimido de 65 bytes (`0x04 || x || y`) aceito universalmente por
+ * `crypto.subtle.importKey('raw', ...)` (Chrome, Firefox, Safari e Node 22; `docs/pesquisa/str0m.md` §8).
+ */
+export function decompressP256PublicKey(compressed: Uint8Array): Uint8Array {
+  if (
+    compressed.length !== COLLAB_CRYPTO.P256_COMPRESSED_KEY_LEN ||
+    (compressed[0] !== COLLAB_CRYPTO.P256_SEC1_EVEN &&
+      compressed[0] !== COLLAB_CRYPTO.P256_SEC1_ODD)
+  ) {
+    throw new Error('Invalid compressed P-256 SEC1 public key');
+  }
+
+  let x = ZERO_N;
+  for (let i = P256_X_OFFSET; i < COLLAB_CRYPTO.P256_COMPRESSED_KEY_LEN; i += 1) {
+    x = (x << BYTE_BITS_N) | BigInt(compressed[i]);
+  }
+  if (x >= P256_P) {
+    throw new Error('P-256 x coordinate out of field range');
+  }
+
+  const rhs = (((x * x) % P256_P) * x - P256_COEFF_A * x + P256_B) % P256_P;
+  const rhsPos = (rhs + P256_P) % P256_P;
+  let y = modPow(rhsPos, P256_SQRT_EXP, P256_P);
+  if ((y * y) % P256_P !== rhsPos) {
+    throw new Error('Point is not on the P-256 curve');
+  }
+
+  const wantOdd = compressed[0] === COLLAB_CRYPTO.P256_SEC1_ODD ? ONE_N : ZERO_N;
+  if ((y & ONE_N) !== wantOdd) {
+    y = P256_P - y;
+  }
+
+  const out = new Uint8Array(COLLAB_CRYPTO.P256_UNCOMPRESSED_KEY_LEN);
+  out[0] = COLLAB_CRYPTO.P256_SEC1_UNCOMPRESSED;
+  out.set(compressed.subarray(P256_X_OFFSET, COLLAB_CRYPTO.P256_COMPRESSED_KEY_LEN), P256_X_OFFSET);
+  for (let i = COLLAB_CRYPTO.P256_UNCOMPRESSED_KEY_LEN - 1; i >= P256_Y_OFFSET; i -= 1) {
+    out[i] = Number(y & BYTE_MASK_N);
+    y >>= BYTE_BITS_N;
+  }
+  return out;
+}
+
+/** Valida se `encoded` é uma chave pública P-256 comprimida (33 bytes) em base64url válida. */
+export function isValidCompressedP256Base64Url(encoded: string): boolean {
+  try {
+    decompressP256PublicKey(base64UrlDecode(encoded));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Sanitiza, trunca e deduplica capacidades anunciadas em `ClientHello` / `PeerInfo`. */
+export function sanitizeCapabilities(caps: readonly string[] | undefined): string[] {
+  if (!caps || caps.length === 0) return [];
+  const out: string[] = [];
+  for (const raw of caps) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    let capped = trimmed;
+    if (textEncoder.encode(trimmed).length > COLLAB_CAPABILITY.MAX_CAPABILITY_BYTES) {
+      let acc = '';
+      let byteLen = 0;
+      for (const ch of trimmed) {
+        const chBytes = textEncoder.encode(ch).length;
+        if (byteLen + chBytes > COLLAB_CAPABILITY.MAX_CAPABILITY_BYTES) break;
+        acc += ch;
+        byteLen += chBytes;
+      }
+      capped = acc;
+    }
+    if (!capped || out.includes(capped)) continue;
+    out.push(capped);
+    if (out.length >= COLLAB_CAPABILITY.MAX_CAPABILITIES) break;
+  }
+  return out;
+}
+
 /** Formats an invite URL carrying all secrets strictly in the `#hash` fragment. */
 export function buildInviteLink(link: ParsedInviteLink): string {
   const parts = [
@@ -116,6 +230,15 @@ export function buildInviteLink(link: ParsedInviteLink): string {
   }
   if (link.relay) {
     parts.push(`${COLLAB_HASH_PARAM.RELAY}=${encodeURIComponent(link.relay)}`);
+  }
+  if (link.hostKey) {
+    parts.push(`${COLLAB_HASH_PARAM.HOST_KEY}=${link.hostKey}`);
+  }
+  if (link.offer) {
+    parts.push(`${COLLAB_HASH_PARAM.OFFER}=${link.offer}`);
+  }
+  if (link.offerSig) {
+    parts.push(`${COLLAB_HASH_PARAM.OFFER_SIG}=${link.offerSig}`);
   }
   const frag = parts.join('&');
   if (!link.baseUrl) return `#${frag}`;
@@ -167,7 +290,23 @@ export function parseInviteLinkOrThrow(input: string): ParsedInviteLink & { key:
   } catch {
     relay = rawRelay;
   }
-  return { baseUrl, roomId, token, key, relay };
+
+  const rawHostKey = params.get(COLLAB_HASH_PARAM.HOST_KEY)?.trim();
+  let hostKey: string | undefined;
+  if (rawHostKey) {
+    if (!isValidCompressedP256Base64Url(rawHostKey)) {
+      throw new InviteLinkError(
+        COLLAB_INVITE_ERROR.INVALID_HOST_KEY,
+        "Invite link 'h' is not a valid compressed P-256 public key",
+      );
+    }
+    hostKey = rawHostKey;
+  }
+
+  const offer = params.get(COLLAB_HASH_PARAM.OFFER)?.trim() || undefined;
+  const offerSig = params.get(COLLAB_HASH_PARAM.OFFER_SIG)?.trim() || undefined;
+
+  return { baseUrl, roomId, token, key, relay, hostKey, offer, offerSig };
 }
 
 /** Como [`parseInviteLinkOrThrow`], mas devolve `null` em qualquer convite inválido (inclusive sem `k`). */
@@ -374,22 +513,61 @@ export class CollabCipher {
 }
 
 /** Limite de bytes por tag crua (espelha `collab::max_bytes_for_tag`); `null` se desconhecida. */
-function maxBytesForInnerTag(rawTag: number): number | null {
+export function maxBytesForTag(rawTag: number): number | null {
   switch (rawTag) {
     case COLLAB_FRAME.SYNC_STEP1:
     case COLLAB_FRAME.SYNC_UPDATE:
       return COLLAB_LIMITS.MAX_SYNC_FRAME_BYTES;
     case COLLAB_FRAME.AWARENESS:
       return COLLAB_LIMITS.MAX_AWARENESS_FRAME_BYTES;
+    case COLLAB_FRAME.CONTROL:
+      return COLLAB_LIMITS.MAX_CONTROL_FRAME_BYTES;
+    case COLLAB_FRAME.ROUTED:
+      return COLLAB_LIMITS.MAX_ROUTED_FRAME_BYTES;
+    case COLLAB_FRAME.SIGNAL:
+      return COLLAB_LIMITS.MAX_SIGNAL_FRAME_BYTES;
+    case COLLAB_FRAME.FORWARDED:
+      return COLLAB_LIMITS.MAX_FORWARDED_FRAME_BYTES;
     default:
       return null;
   }
 }
 
-/** Interno válido: não vazio, nem controle nem outro envelope, e dentro do limite da tag. */
+/** Interno válido para `FRAME_FORWARDED`: apenas sync ou awareness dentro do limite da tag. */
+function isValidForwardedInner(inner: Uint8Array): boolean {
+  if (inner.length === 0) return false;
+  const rawTag = inner[0] & ~COLLAB_FRAME.ENCRYPTED_FLAG;
+  if (
+    rawTag !== COLLAB_FRAME.SYNC_STEP1 &&
+    rawTag !== COLLAB_FRAME.SYNC_UPDATE &&
+    rawTag !== COLLAB_FRAME.AWARENESS
+  ) {
+    return false;
+  }
+  const max = maxBytesForTag(rawTag);
+  return max !== null && inner.length <= max;
+}
+
+/** Interno válido para `FRAME_ROUTED`: sync, awareness, sinal cifrado (`0x85`) ou forwarded (`0x07`). */
 function isValidRoutedInner(inner: Uint8Array): boolean {
   if (inner.length === 0) return false;
-  const max = maxBytesForInnerTag(inner[0] & ~COLLAB_FRAME.ENCRYPTED_FLAG);
+  const header = inner[0];
+  const isEncrypted = (header & COLLAB_FRAME.ENCRYPTED_FLAG) !== 0;
+  const rawTag = header & ~COLLAB_FRAME.ENCRYPTED_FLAG;
+  if (
+    rawTag === COLLAB_FRAME.ROUTED ||
+    rawTag === COLLAB_FRAME.CONTROL ||
+    rawTag === COLLAB_FRAME.CHUNK
+  ) {
+    return false;
+  }
+  if (rawTag === COLLAB_FRAME.SIGNAL && !isEncrypted) {
+    return false;
+  }
+  if (rawTag === COLLAB_FRAME.FORWARDED) {
+    return !isEncrypted && decodeForwardedFrame(inner) !== null;
+  }
+  const max = maxBytesForTag(rawTag);
   return max !== null && inner.length <= max;
 }
 
@@ -437,6 +615,55 @@ export function decodeRoutedFrame(frame: Uint8Array): { peerId: string; inner: U
   try {
     const peerId = strictTextDecoder.decode(frame.subarray(COLLAB_LIMITS.ROUTED_HEADER_LEN, idEnd));
     return { peerId, inner };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Envelopa `inner` (sync ou awareness encaminhado pelo Host) num `FRAME_FORWARDED` (`0x07`).
+ * Espelha `collab::encode_forwarded_frame`.
+ */
+export function encodeForwardedFrame(originPeerId: string, inner: Uint8Array): Uint8Array {
+  const id = textEncoder.encode(originPeerId);
+  if (!isValidRoutedPeerIdLen(id.length)) {
+    throw new RangeError('invalid forwarded origin_peer_id length');
+  }
+  if (!isValidForwardedInner(inner)) {
+    throw new RangeError('invalid forwarded inner frame');
+  }
+  const frame = new Uint8Array(COLLAB_LIMITS.FORWARDED_HEADER_LEN + id.length + inner.length);
+  frame[0] = COLLAB_FRAME.FORWARDED;
+  frame[1] = id.length;
+  frame.set(id, COLLAB_LIMITS.FORWARDED_HEADER_LEN);
+  frame.set(inner, COLLAB_LIMITS.FORWARDED_HEADER_LEN + id.length);
+  return frame;
+}
+
+/**
+ * Desembrulha um `FRAME_FORWARDED` (`0x07`) em `{ originPeerId, inner }`.
+ * Espelha `collab::decode_forwarded_frame`. Devolve `null` para envelopes malformados.
+ */
+export function decodeForwardedFrame(
+  frame: Uint8Array,
+): { originPeerId: string; inner: Uint8Array } | null {
+  if (
+    frame.length < COLLAB_LIMITS.FORWARDED_HEADER_LEN ||
+    frame.length > COLLAB_LIMITS.MAX_FORWARDED_FRAME_BYTES ||
+    frame[0] !== COLLAB_FRAME.FORWARDED
+  ) {
+    return null;
+  }
+  const idLen = frame[1];
+  const idEnd = COLLAB_LIMITS.FORWARDED_HEADER_LEN + idLen;
+  if (!isValidRoutedPeerIdLen(idLen) || frame.length < idEnd) return null;
+  const inner = frame.subarray(idEnd);
+  if (!isValidForwardedInner(inner)) return null;
+  try {
+    const originPeerId = strictTextDecoder.decode(
+      frame.subarray(COLLAB_LIMITS.FORWARDED_HEADER_LEN, idEnd),
+    );
+    return { originPeerId, inner };
   } catch {
     return null;
   }

@@ -50,6 +50,30 @@ pub enum CollabError {
     #[error("invalid routed frame: {0}")]
     InvalidRoutedFrame(&'static str),
 
+    /// Malformed `FRAME_FORWARDED` envelope (`origin_peer_id` or inner frame invalid).
+    #[error("invalid forwarded frame: {0}")]
+    InvalidForwardedFrame(&'static str),
+
+    /// Malformed `FRAME_SIGNAL` message payload or missing required fields.
+    #[error("invalid signaling message: {0}")]
+    InvalidSignal(&'static str),
+
+    /// Host P-256 public or signing key bytes/encoding are invalid.
+    #[error("invalid host P-256 key: {0}")]
+    InvalidHostKey(String),
+
+    /// ECDSA P-256 signature verification failed or signature encoding is malformed.
+    #[error("invalid ECDSA P-256 signature")]
+    InvalidSignature,
+
+    /// SDP compacto (sala direta) malformado, grande demais ou fora do perfil `DataChannel`.
+    #[error("invalid compact SDP: {0}")]
+    InvalidCompactSdp(&'static str),
+
+    /// `DataChannel` `FRAME_CHUNK` reassembly protocol violation.
+    #[error("chunk protocol violation: {0}")]
+    ChunkProtocolError(&'static str),
+
     /// A `FRAME_SYNC_STEP1` carried a non-`SyncStep1` payload, or vice versa.
     #[error("unexpected Yjs sync message variant for frame tag 0x{0:02x}")]
     UnexpectedSyncMessage(u8),

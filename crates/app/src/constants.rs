@@ -554,18 +554,127 @@ pub const COLLAB_RELAY_HTTP_TIMEOUT_MS: u64 = 10_000;
 
 /// Motivos (protocolo, em inglês) enviados nos frames de fechamento do Host embutido.
 pub const COLLAB_REASON_HOST_STOPPED: &str = "Host stopped the room";
-pub const COLLAB_REASON_ROOM_CLOSED: &str = "Room closed";
-pub const COLLAB_REASON_SLOW_CONSUMER: &str = "Slow consumer";
-pub const COLLAB_REASON_UNAUTHORIZED: &str = "Unauthorized";
-pub const COLLAB_REASON_ROOM_FULL: &str = "Room full";
-pub const COLLAB_REASON_ROOM_NOT_FOUND: &str = "Room not found";
+/// `peer_id` do Host embutido do Desktop (anunciado no `Welcome`, origem da presença dele).
+#[cfg(test)]
+pub use collab::constants::HOST_PEER_ID as COLLAB_HOST_PEER_ID;
+pub use collab::constants::{
+    REASON_ROOM_FULL as COLLAB_REASON_ROOM_FULL,
+    REASON_ROOM_NOT_FOUND as COLLAB_REASON_ROOM_NOT_FOUND,
+    REASON_UNAUTHORIZED as COLLAB_REASON_UNAUTHORIZED,
+};
 /// Rótulos dos papéis na lista de participantes (nomes do protocolo, iguais em todos os idiomas).
 pub const COLLAB_ROLE_HOST: &str = "Host";
 pub const COLLAB_ROLE_EDITOR: &str = "Editor";
 pub const COLLAB_ROLE_VIEWER: &str = "Viewer";
-/// `peer_id` do Host embutido do Desktop (anunciado no `Welcome`, origem da presença dele).
-pub const COLLAB_HOST_PEER_ID: &str = "host";
 /// Prazo para o aviso `RoomClosed` + Close sair da fila de cada peer quando o Host encerra.
 pub const COLLAB_STOP_FLUSH_MS: u64 = 1_000;
 /// Capacidade do canal leitor→escritor que sinaliza `Pong` recebido.
 pub const COLLAB_PONG_SIGNAL_CAP: usize = 4;
+/// Prazo aguardando o ator WebRTC (`collab-rtc`) drenar `close_notify` no encerramento da sala.
+pub const COLLAB_RTC_SHUTDOWN_WAIT_MS: u64 = collab::constants::RTC_SHUTDOWN_GRACE_MS + 200;
+
+/// Multiplicador dos orçamentos de taxa de um convidado RTC do Host via relay (`1` = orçamento de
+/// um convidado comum do hub).
+pub const COLLAB_PEER_LIMITS_SCALE: u32 = 1;
+/// P2P é opt-in no Host (D15: modos LAN/túnel/relay existentes ficam intactos por padrão).
+pub const COLLAB_DEFAULT_ENABLE_P2P: bool = false;
+/// Preferência padrão ao entrar como convidado (`collab.p2p.allowAsGuest`).
+pub const COLLAB_DEFAULT_ALLOW_P2P: bool = true;
+
+// ---- P2P / sala direta nas Salas ao Vivo (`collab-p2p-webrtc`, fase 7.2/7.4) ----
+
+/// Chaves de `settings.txt` das preferências de P2P (mesmos nomes de `collab.p2p.*` no Web/VS Code).
+pub const SETTING_COLLAB_P2P_ALLOW_AS_GUEST: &str = "collab.p2p.allowAsGuest";
+/// Lista de STUN separada por vírgula; valor vazio ou `[]` desliga o STUN (só candidatos locais).
+pub const SETTING_COLLAB_P2P_STUN: &str = "collab.p2p.stunServers";
+/// Teto de servidores STUN lidos do arquivo (o padrão traz 2).
+pub const COLLAB_MAX_STUN_SERVERS: usize = 4;
+pub const COLLAB_STUN_URI_PREFIX: &str = "stun:";
+pub const COLLAB_STUN_LIST_SEPARATOR: char = ',';
+pub const COLLAB_STUN_DISABLED_LITERAL: &str = "[]";
+/// Candidatos de loopback entram no convite direto (permite testar Host e convidado na mesma máquina).
+pub const COLLAB_DIRECT_INCLUDE_LOOPBACK: bool = true;
+
+/// IDs de UI do P2P no popover da sala, na statusbar e na lista de participantes.
+pub const ID_COLLAB_MODE_P2P_RELAY: &str = "collab-mode-p2p-relay";
+pub const ID_COLLAB_MODE_P2P_DIRECT: &str = "collab-mode-p2p-direct";
+pub const ID_COLLAB_FORCE_RELAY: &str = "collab-force-relay";
+pub const ID_COLLAB_TOGGLE_P2P: &str = "collab-toggle-p2p";
+pub const ID_COLLAB_INVITE_EDITOR: &str = "collab-invite-editor";
+pub const ID_COLLAB_INVITE_VIEWER: &str = "collab-invite-viewer";
+pub const ID_COLLAB_COPY_INVITE: &str = "collab-copy-invite";
+pub const ID_COLLAB_COPY_ANSWER: &str = "collab-copy-answer";
+pub const ID_COLLAB_ACCEPT_ANSWER: &str = "collab-accept-answer";
+pub const ID_COLLAB_PEER_LINK: &str = "collab-peer-link";
+pub const ID_STATUS_COLLAB_TRANSPORT: &str = "status-collab-transport";
+
+/// Seletor de hospedagem: variantes P2P (modos LAN/túnel/relay não ganham texto novo).
+pub const COLLAB_MODE_P2P_RELAY_LABEL: &str = "Sala P2P (com relay de sinalização)";
+pub const COLLAB_MODE_P2P_DIRECT_LABEL: &str = "Sala P2P direta (sem servidor)";
+/// Aviso inline de privacidade ao escolher/entrar numa Sala P2P (sem modal).
+pub const COLLAB_P2P_IP_NOTICE: &str = "Conexão direta: os participantes veem seu IP.";
+
+/// Status do transporte (painel da sala e statusbar).
+pub const COLLAB_TRANSPORT_RTC_LABEL: &str = "Direto (P2P)";
+pub const COLLAB_TRANSPORT_CONNECTING_LABEL: &str = "Conectando direto…";
+pub const COLLAB_TRANSPORT_WS_LABEL: &str = "Via relay";
+pub const COLLAB_PEER_LINK_TOOLTIP: &str = "Link direto (P2P)";
+pub const COLLAB_FORCE_RELAY_LABEL: &str = "Forçar via relay";
+pub const COLLAB_ENABLE_P2P_LABEL: &str = "Reativar conexão direta (P2P)";
+
+/// Sala direta: botões, dicas e campos inline.
+pub const COLLAB_INVITE_EDITOR_LABEL: &str = "Convidar Editor (sem servidor)";
+pub const COLLAB_INVITE_VIEWER_LABEL: &str = "Convidar Viewer (sem servidor)";
+pub const COLLAB_COPY_INVITE_LABEL: &str = "Copiar convite";
+pub const COLLAB_COPY_ANSWER_LABEL: &str = "Copiar código de resposta";
+pub const COLLAB_ACCEPT_ANSWER_LABEL: &str = "Aceitar resposta";
+pub const COLLAB_ANSWER_PLACEHOLDER: &str = "Colar código de resposta";
+pub const COLLAB_DIRECT_HOST_HINT: &str =
+    "Envie o convite (texto ou QR) a quem vai entrar e cole aqui o código de resposta.";
+pub const COLLAB_DIRECT_GUEST_HINT: &str =
+    "Devolva este código de resposta ao Host (texto ou QR) e aguarde a conexão.";
+pub const COLLAB_DIRECT_ACCEPTED_NOTICE: &str = "Resposta aceita: conectando…";
+pub const COLLAB_DIRECT_INVITE_VALIDITY: &str = "válido por {} min";
+pub const MS_PER_MINUTE: u64 = 60_000;
+pub const COLLAB_DIRECT_INVITE_ROLE_EDITOR: &str = "Convite de Editor (uso único)";
+pub const COLLAB_DIRECT_INVITE_ROLE_VIEWER: &str = "Convite de Viewer (uso único)";
+pub const COLLAB_DIRECT_ONLY_NOTICE: &str = "Disponível só em Sala P2P direta (sem servidor)";
+pub const COLLAB_P2P_PREF_ON_NOTICE: &str =
+    "Conexão direta (P2P) ligada para salas em que você entra";
+pub const COLLAB_P2P_PREF_OFF_NOTICE: &str =
+    "Conexão direta (P2P) desligada: as salas em que você entra usam só o relay";
+pub const COLLAB_FORCE_RELAY_DONE_NOTICE: &str = "Tráfego forçado via relay";
+pub const COLLAB_NO_ROOM_NOTICE: &str = "Nenhuma sala ativa";
+pub const COLLAB_DIRECT_NO_TOGGLE_NOTICE: &str =
+    "Sala P2P direta não tem relay: não há para onde voltar";
+pub const COLLAB_NOT_P2P_NOTICE: &str = "Esta sala não usa conexão direta (P2P)";
+pub const COLLAB_LEAVE_FIRST_NOTICE: &str = "Saia da sala atual antes de entrar em outra";
+pub const COLLAB_P2P_ENABLED_NOTICE: &str = "Conexão direta (P2P) ligada";
+pub const COLLAB_P2P_DISABLED_NOTICE: &str = "Conexão direta (P2P) desligada";
+
+/// Erros da sala direta (texto exato do contrato de UX, iguais nas 3 modalidades).
+pub const COLLAB_ERR_INVITE_USED: &str = "Convite já usado";
+pub const COLLAB_ERR_INVITE_EXPIRED: &str = "Convite expirado — gere um novo";
+pub const COLLAB_ERR_INVITE_INVALID: &str = "Convite inválido ou adulterado";
+pub const COLLAB_ERR_CONNECTION_LOST: &str = "Conexão perdida — peça um novo convite";
+pub const COLLAB_ERR_DIRECT_ROOM_FULL: &str = "A sala está cheia";
+pub const COLLAB_ERR_DIRECT_OTHER: &str = "Falha na sala direta: {}";
+
+/// Command palette: grupo e comandos de colaboração P2P (um por ação, todos sem atalho próprio).
+pub const GROUP_COLLAB: &str = "Colaboração";
+pub const CMD_COLLAB_HOST_P2P: &str = "Colaboração: hospedar sala P2P";
+pub const CMD_COLLAB_TOGGLE_P2P: &str = "Colaboração: alternar conexão direta (P2P)";
+pub const CMD_COLLAB_FORCE_RELAY: &str = "Colaboração: forçar via relay";
+pub const CMD_COLLAB_INVITE_DIRECT: &str = "Colaboração: convidar sem servidor";
+pub const CMD_COLLAB_ACCEPT_ANSWER: &str = "Colaboração: aceitar resposta de convidado";
+pub const CMD_COLLAB_JOIN_ROOM: &str = "Colaboração: entrar em sala";
+
+/// QR do convite/resposta: lado mínimo/máximo de cada módulo e margem (quiet zone) em módulos.
+pub const COLLAB_QR_MIN_MODULE_PX: f32 = 2.0;
+pub const COLLAB_QR_MAX_MODULE_PX: f32 = 6.0;
+pub const COLLAB_QR_QUIET_MODULES: usize = 2;
+/// Largura útil do QR dentro do popover (largura do popover menos o padding dos dois lados).
+pub const COLLAB_QR_BOX_PX: f32 = COLLAB_POPOVER_W_PX - 2.0 * COLLAB_POPOVER_PAD_PX;
+/// Ícone e tamanho do indicador de transporte na statusbar.
+pub const COLLAB_STATUS_ICON_PX: f32 = 12.0;
+pub const COLLAB_STATUS_GAP_PX: f32 = 5.0;

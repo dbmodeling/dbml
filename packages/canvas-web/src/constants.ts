@@ -2,7 +2,7 @@
  * Constantes compartilhadas do canvas-web (sem strings/números mágicos em TS ou HTML).
  */
 
-import { COLLAB_LIMITS as COLLAB_PROTOCOL_LIMITS } from '../../collab-protocol/src/index';
+import { COLLAB_LIMITS as COLLAB_PROTOCOL_LIMITS, COLLAB_RTC as COLLAB_PROTOCOL_RTC } from '../../collab-protocol/src/index';
 
 import type { ConnectionUrlErrorCode, TlsMode } from './types';
 
@@ -404,12 +404,21 @@ export const COLLAB_LIMITS = {
 export const COLLAB_STORAGE_KEY = {
   DISPLAY_NAME: 'dbmodeling.collab.displayName',
   RELAY_URL: 'dbmodeling.collab.relayUrl',
+  /** Modo de hospedagem escolhido no popover (só os valores de `COLLAB_HOST_MODE`). */
+  HOST_MODE: 'dbmodeling.collab.hostMode',
 } as const;
 
 export const ID_TOOL_COLLAB = 'tool-collab';
 export const ID_COLLAB_POPOVER = 'collab-popover';
 export const ID_COLLAB_BAR = 'collab-live-bar';
 export const ID_COLLAB_OVERLAY = 'collab-presence-overlay';
+export const ID_COLLAB_NAME_INPUT = 'collab-name-input';
+export const ID_COLLAB_RELAY_INPUT = 'collab-relay-input';
+export const ID_COLLAB_JOIN_INPUT = 'collab-join-input';
+export const ID_COLLAB_ANSWER_INPUT = 'collab-answer-input';
+export const ID_COLLAB_STUN_INPUT = 'collab-stun-input';
+export const ID_COLLAB_P2P_NOTICE = 'collab-p2p-notice';
+export const ID_COLLAB_TRANSPORT_STATUS = 'collab-transport-status';
 
 /** Papéis na sala (valores do protocolo). */
 export const COLLAB_ROLE = {
@@ -418,11 +427,15 @@ export const COLLAB_ROLE = {
   VIEWER: 'viewer',
 } as const;
 
-/** Modos de hospedagem do popover. */
+/** Modos de hospedagem do popover. Só os `P2P_*` anunciam `p2p-v1` (D15: os demais seguem como na v0.6). */
 export const COLLAB_HOST_MODE = {
   LOCAL: 'local',
   RELAY: 'relay',
+  P2P_RELAY: 'p2p-relay',
+  P2P_DIRECT: 'p2p-direct',
 } as const;
+
+export type CollabHostMode = (typeof COLLAB_HOST_MODE)[keyof typeof COLLAB_HOST_MODE];
 
 /** Rótulos da UI da sala (chaves do catálogo i18n, em pt-BR). */
 export const COLLAB_LABEL = {
@@ -431,6 +444,35 @@ export const COLLAB_LABEL = {
   VIEW_ONLY: 'Somente leitura',
   MODE_LOCAL: 'Rede local',
   MODE_RELAY: 'Relay E2EE',
+  MODE_P2P_RELAY: 'Sala P2P (com relay de sinalização)',
+  MODE_P2P_DIRECT: 'Sala P2P direta (sem servidor)',
+  /** Aviso inline (sem modal) ao escolher ou entrar numa Sala P2P. */
+  P2P_IP_NOTICE: 'Conexão direta: os participantes veem seu IP.',
+  /** Estado do transporte (mesmos textos no Desktop e no VS Code). */
+  STATUS_DIRECT: 'Direto (P2P)',
+  STATUS_CONNECTING: 'Conectando direto…',
+  STATUS_RELAY: 'Via relay',
+  STATUS_TITLE: 'Transporte da sala',
+  PEER_DIRECT_ICON_TITLE: 'Conexão direta (P2P)',
+  FORCE_RELAY: 'Forçar via relay',
+  P2P_SETTINGS: 'Conexão direta (P2P)',
+  HOST_MODE_GROUP: 'Hospedar sala',
+  ALLOW_P2P: 'Permitir conexão direta (P2P) ao entrar',
+  STUN_LABEL: 'Servidores STUN (um por linha; vazio desliga)',
+  INVITE_DIRECT: 'Convidar sem servidor',
+  INVITE_COPY: 'Copiar convite',
+  INVITE_COPIED: 'Convite copiado',
+  INVITE_QR_ALT: 'QR do convite',
+  INVITE_QR_TOO_LONG: 'Convite grande demais para QR: use o texto.',
+  ANSWER_LABEL: 'Colar código de resposta',
+  ANSWER_ACCEPT: 'Aceitar resposta',
+  ANSWER_ACCEPTED: 'Convidado conectado',
+  ANSWER_CODE_LABEL: 'Código de resposta (envie ao Host)',
+  ANSWER_COPY: 'Copiar código de resposta',
+  ANSWER_COPIED: 'Código de resposta copiado',
+  ANSWER_QR_ALT: 'QR do código de resposta',
+  JOIN_ROOM: 'Entrar na sala',
+  DIRECT_WAITING: 'Aguardando o Host aceitar o código de resposta…',
 } as const;
 
 /** Mensagens da sala (chaves do catálogo i18n, em pt-BR). */
@@ -442,6 +484,72 @@ export const COLLAB_MSG = {
   ROOM_CLOSED: 'A sala ao vivo foi encerrada pelo Host',
   ROOM_UNAUTHORIZED: 'Acesso negado à sala ao vivo (link inválido ou expirado)',
   CONNECTION_LOST: 'Conexão com a sala ao vivo perdida',
+  /** Sala direta (spec `collab-p2p`, "Sala direta sem servidor"). */
+  DIRECT_INVITE_USED: 'Convite já usado',
+  DIRECT_INVITE_EXPIRED: 'Convite expirado — gere um novo',
+  DIRECT_INVITE_INVALID: 'Convite inválido ou adulterado',
+  DIRECT_CONNECTION_LOST: 'Conexão perdida — peça um novo convite',
+  DIRECT_UNAVAILABLE: 'Sala direta indisponível neste servidor',
+  P2P_FORCED_RELAY: 'Conexão direta encerrada: sala via relay',
+  P2P_NOT_ACTIVE: 'Não há conexão direta ativa',
+  P2P_ENABLED: 'Conexão direta (P2P) habilitada',
+  P2P_DISABLED: 'Conexão direta (P2P) desabilitada',
+} as const;
+
+/** Palette (`ActionId`): grupo e rótulos "Colaboração: …" (iguais nas 3 modalidades). */
+export const COLLAB_PALETTE = {
+  GROUP: 'Colaboração',
+  HOST_P2P_ROOM: 'Colaboração: hospedar sala P2P',
+  TOGGLE_P2P: 'Colaboração: alternar conexão direta (P2P)',
+  FORCE_RELAY: 'Colaboração: forçar via relay',
+  INVITE_DIRECT: 'Colaboração: convidar sem servidor',
+  ACCEPT_ANSWER: 'Colaboração: aceitar resposta de convidado',
+  JOIN_ROOM: 'Colaboração: entrar em sala',
+} as const;
+
+/** Preferências de P2P (`collab.p2p.*`) e seus padrões. */
+export const COLLAB_P2P_SETTINGS = {
+  /** Chave `collab.p2p.allowAsGuest`: o convidado pode tentar a conexão direta (padrão `true`). */
+  ALLOW_AS_GUEST_KEY: 'collab.p2p.allowAsGuest',
+  /** Chave `collab.p2p.stunServers`: lista STUN (`[]` desliga). */
+  STUN_SERVERS_KEY: 'collab.p2p.stunServers',
+  ALLOW_AS_GUEST_DEFAULT: true,
+  /** No máximo 2 STUN públicos por padrão (Cloudflare e Google). */
+  STUN_SERVERS_DEFAULT: COLLAB_PROTOCOL_RTC.DEFAULT_STUN_SERVERS,
+  /** Teto de servidores STUN aceitos na lista do usuário. */
+  STUN_SERVERS_MAX: 4,
+  STUN_URI_PREFIXES: ['stun:', 'stuns:'],
+  STUN_SEPARATOR_RE: /[\n,;]+/,
+} as const;
+
+/** Endpoints da Sala direta no servidor local (`dbml run`). */
+export const COLLAB_DIRECT_ROUTES = {
+  START: '/api/room/direct/start',
+  INVITE: '/api/room/direct/invite',
+  ACCEPT: '/api/room/direct/accept',
+} as const;
+
+/** Códigos de erro devolvidos por `COLLAB_DIRECT_ROUTES.ACCEPT` / `.INVITE` (campo `code` do JSON). */
+export const COLLAB_DIRECT_ERROR = {
+  USED: 'invite_used',
+  EXPIRED: 'invite_expired',
+  INVALID: 'invite_invalid',
+  LIMIT: 'invite_limit',
+} as const;
+
+/** Limites do guest direto e do QR. */
+export const COLLAB_DIRECT_UI = {
+  /** Espera máxima pela coleta de candidatos ICE da resposta (ms). */
+  GATHER_TIMEOUT_MS: 4000,
+  /** QR: lado do módulo em px e margem (módulos). */
+  QR_CELL_SIZE: 3,
+  QR_MARGIN: 2,
+  /** QR: nível de correção de erros (L = máxima capacidade; convite cabe em ~1 KB). */
+  QR_ECC: 'L',
+  /** QR: versão automática. */
+  QR_AUTO_TYPE: 0,
+  /** QR: acima disso (caracteres) não se gera QR (capacidade máxima do QR em bytes, ECC L). */
+  QR_MAX_CHARS: 2953,
 } as const;
 
 /** Dimensões e limites da apresentação da sala no canvas (px de tela, salvo indicação). */

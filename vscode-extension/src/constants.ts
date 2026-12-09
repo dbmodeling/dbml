@@ -339,7 +339,20 @@ export const COLLAB_COMMAND = {
   LEAVE: 'dbmodeling.collab.leave',
   FOLLOW: 'dbmodeling.collab.follow',
   SHOW_ACTIONS: 'dbmodeling.collab.showActions',
+  /** Hospeda uma Sala P2P (com relay de sinalização ou direta); sem argumento pergunta a variante. */
+  HOST_P2P: 'dbmodeling.collab.hostP2p',
+  TOGGLE_P2P: 'dbmodeling.collab.toggleP2p',
+  FORCE_RELAY: 'dbmodeling.collab.forceRelay',
+  INVITE_DIRECT: 'dbmodeling.collab.inviteDirect',
+  ACCEPT_ANSWER: 'dbmodeling.collab.acceptAnswer',
 } as const;
+
+/** Variantes da Sala P2P (argumento de `COLLAB_COMMAND.HOST_P2P`). */
+export const COLLAB_P2P_VARIANT = {
+  RELAY: 'relay',
+  DIRECT: 'direct',
+} as const;
+export type CollabP2pVariant = (typeof COLLAB_P2P_VARIANT)[keyof typeof COLLAB_P2P_VARIANT];
 
 /** Todos os comandos `dbmodeling.*` contribuídos em `package.json` (fonte única para teste de consistência). */
 export const MANIFEST_COMMAND_IDS: readonly string[] = [
@@ -580,12 +593,20 @@ export const COLLAB_SETTING = {
   SECTION: 'dbmodeling',
   DISPLAY_NAME: 'collabDisplayName',
   RELAY_URL: 'collabRelayUrl',
+  /** Convidado aceita o upgrade P2P (padrão `true`); `false` fica sempre no relay. */
+  P2P_ALLOW_AS_GUEST: 'collab.p2p.allowAsGuest',
+  /** Servidores STUN usados pelo `rtc-edge` (`[]` desliga o STUN). */
+  P2P_STUN_SERVERS: 'collab.p2p.stunServers',
 } as const;
 
 /** Context keys (`when`) da sala ao vivo. */
 export const COLLAB_CONTEXT_KEY = {
   ACTIVE: 'dbmodeling.collabActive',
   HOST: 'dbmodeling.collabHost',
+  /** A sessão usa o `rtc-edge` (Sala P2P). */
+  P2P: 'dbmodeling.collabP2p',
+  /** A sessão é Host de uma sala direta (emite convites de uso único). */
+  DIRECT_HOST: 'dbmodeling.collabDirectHost',
 } as const;
 
 /** `contextValue` dos itens da view Participantes. */
@@ -607,6 +628,7 @@ export const COLLAB_TIMING = {
   RELAY_START_TIMEOUT_MS: 10_000,
   /** Prazo do `DELETE` que encerra a sala no relay (o encerramento local não espera mais que isto). */
   CLOSE_ROOM_TIMEOUT_MS: 4_000,
+  MS_PER_MINUTE: 60_000,
 } as const;
 
 /** Quebras de linha: o Y.Text da sala é sempre LF; o documento pode ser CRLF. */
@@ -631,6 +653,62 @@ export const COLLAB_RELAY_CLI = {
   HTTP_SCHEME: 'http://',
   /** Teto da saída acumulada do relay filho: só precisa conter a linha com a porta. */
   MAX_OUTPUT_CHARS: 8 * 1024,
+} as const;
+
+/**
+ * Sidecar WebRTC `dbml rtc-edge` (ADR 0014, design §10.1). Segredos só por stdin; o stdout traz um
+ * evento JSON por linha; o WebSocket local fica em loopback e exige o token efêmero na query.
+ */
+export const COLLAB_RTC_EDGE = {
+  SUBCOMMAND: 'rtc-edge',
+  /** Parâmetro de query com o token efêmero (o `WsCollabTransport` só recebe uma URL). */
+  TOKEN_QUERY_PARAM: 'edge_token',
+  LOOPBACK: '127.0.0.1',
+  WS_SCHEME: 'ws://',
+  /** Caminho do WebSocket local: o edge aceita qualquer um; imita o do relay por clareza. */
+  WS_ROOM_PATH_PREFIX: '/ws/room/',
+  MODE: {
+    GUEST: 'guest',
+    HOST: 'host',
+    DIRECT_HOST: 'direct-host',
+    DIRECT_GUEST: 'direct-guest',
+  },
+  EVENT: {
+    LISTENING: 'listening',
+    TRANSPORT: 'transport',
+    RECONCILE: 'reconcile',
+    DIRECT_INVITE: 'direct_invite',
+    DIRECT_ANSWER: 'direct_answer',
+    DIRECT_ACCEPTED: 'direct_accepted',
+    DIRECT_CLOSED: 'direct_closed',
+    ERROR: 'error',
+  },
+  CMD: {
+    CREATE_DIRECT_INVITE: 'create_direct_invite',
+    ACCEPT_ANSWER: 'accept_answer',
+    FORCE_RELAY: 'force_relay',
+    SET_P2P_ENABLED: 'set_p2p_enabled',
+  },
+  /** Código estável de `error` quando o edge recusou a configuração. */
+  ERROR_BAD_CONFIG: 'bad_config',
+  /** Códigos estáveis de `error` da sala direta. */
+  ERROR_INVALID_INVITE: 'invalid_invite',
+  ERROR_INVITE_EXPIRED: 'invite_expired',
+  /** Trechos (minúsculos) das mensagens do edge para distinguir convite já usado / expirado. */
+  MESSAGE_INVITE_USED: 'já usado',
+  MESSAGE_INVITE_EXPIRED: 'expirad',
+  /** Teto da saída acumulada do edge antes do `listening` (só precisa caber uma linha). */
+  MAX_OUTPUT_CHARS: 16 * 1024,
+  /** Teto de uma linha do stdout (o evento `direct_invite` carrega um link com o offer). */
+  MAX_LINE_CHARS: 64 * 1024,
+  /** Prazo para o edge anunciar a porta (o STUN do convidado direto roda depois do `listening`). */
+  START_TIMEOUT_MS: 15_000,
+  /** Prazo para a resposta a um comando (`direct_invite` / `direct_accepted`). */
+  COMMAND_TIMEOUT_MS: 15_000,
+  /** Prazo do `direct_answer` do convidado direto (verificação do convite + coleta de candidatos). */
+  ANSWER_TIMEOUT_MS: 20_000,
+  /** Folga somada a `RTC_SHUTDOWN_GRACE_MS` antes de matar um edge que não saiu com o EOF. */
+  KILL_SLACK_MS: 500,
 } as const;
 
 export const COLLAB_HTTP = {
@@ -658,6 +736,10 @@ export const COLLAB_PEER_ICON = {
   svg: (color: string) =>
     `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="${color}"/></svg>`,
   DATA_URI_PREFIX: 'data:image/svg+xml;utf8,',
+  /** Participante ligado por link direto (P2P): o círculo ganha uma corrente branca. */
+  svgDirect: (color: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="${color}"/>` +
+    `<g fill="none" stroke="#ffffff" stroke-width="1.4"><rect x="3" y="6.2" width="6" height="3.6" rx="1.8"/><rect x="7" y="6.2" width="6" height="3.6" rx="1.8"/></g></svg>`,
   /** Ícone (codicon) da ação Seguir. */
   FOLLOW: 'eye',
 } as const;
@@ -717,4 +799,52 @@ export const COLLAB_TEXT = {
   ACTION_STOP: '$(debug-stop) Encerrar sala',
   /** Botão do aviso (sem codicon). */
   BUTTON_STOP: 'Encerrar sala',
+  BUTTON_FORCE_RELAY: 'Forçar via relay',
+  /** Dica quando a sala é P2P mas a CLI `dbml` não pôde rodar: a sala segue pelo WebSocket. */
+  P2P_CLI_HINT:
+    'Conexão direta (P2P) indisponível: a sala segue pelo relay (WebSocket). Para ligar o P2P, instale a CLI dbml (https://github.com/dbmodeling/dbml/releases) ou aponte "dbmodeling.cliPath" para ela.',
+  DIRECT_ANSWER_COPIED: 'Código de resposta copiado: envie-o ao Host para completar a conexão direta.',
+  HOSTING_DIRECT: 'Sala direta iniciada. Peça um convite de uso único para cada convidado.',
+  P2P_UNAVAILABLE: 'Sala P2P precisa da CLI dbml e não está disponível no VS Code para a Web.',
+  edgeFailed: (detail: string) => `Não foi possível iniciar a conexão direta (rtc-edge): ${detail}`,
+  EDGE_EXITED: 'O processo de conexão direta (rtc-edge) terminou; a sala ao vivo foi encerrada.',
+  EDGE_START_TIMEOUT: 'O rtc-edge não respondeu a tempo.',
+  EDGE_START_EXITED: 'O rtc-edge terminou antes de anunciar a porta.',
+  EDGE_COMMAND_TIMEOUT: 'O rtc-edge não respondeu ao comando a tempo.',
+  EDGE_NOT_DIRECT_HOST: 'Esta sala não hospeda convites diretos.',
+  /** Item do seletor "Hospedar sala" (QuickPick) e aviso não-modal de exposição do IP. */
+  ACTION_HOST_P2P_RELAY: '$(globe) Sala P2P (com relay de sinalização)',
+  ACTION_HOST_P2P_DIRECT: '$(plug) Sala P2P direta (sem servidor)',
+  P2P_IP_WARNING: 'Conexão direta: os participantes veem seu IP.',
+  P2P_RELAY_DETAIL: 'O relay só sinaliza; os dados vão direto entre os participantes quando a rede permitir.',
+  P2P_DIRECT_DETAIL: 'Sem servidor: cada convidado recebe um convite de uso único e devolve um código de resposta.',
+  HOST_P2P_PLACEHOLDER: 'Hospedar sala P2P',
+  ACTION_TOGGLE_P2P: '$(link) Alternar conexão direta (P2P)',
+  ACTION_FORCE_RELAY: '$(cloud) Forçar via relay',
+  ACTION_INVITE_DIRECT: '$(mail) Convidar sem servidor',
+  ACTION_ACCEPT_ANSWER: '$(check) Aceitar resposta de convidado',
+  /** Estado do caminho de dados (status bar, view Participantes e tooltip). */
+  TRANSPORT_DIRECT: 'Direto (P2P)',
+  TRANSPORT_CONNECTING: 'Conectando direto…',
+  TRANSPORT_RELAY: 'Via relay',
+  statusWithTransport: (base: string, transport: string) => `${base} · ${transport}`,
+  PEER_DIRECT: 'conexão direta',
+  P2P_NOT_IN_ROOM: 'Esta sala não usa conexão direta (P2P).',
+  P2P_DIRECT_NO_RELAY: 'Sala direta não tem relay: a conexão é só P2P.',
+  P2P_ENABLED: 'Conexão direta (P2P) ligada.',
+  P2P_DISABLED: 'Conexão direta (P2P) desligada: a sala segue via relay.',
+  ASK_INVITE_ROLE_PLACEHOLDER: 'Papel do convidado',
+  INVITE_ROLE_EDITOR: 'Editor',
+  INVITE_ROLE_VIEWER: 'Viewer',
+  directInviteCopied: (role: string, minutes: number) =>
+    `Convite de ${role} copiado (uso único, expira em ${minutes} min). Envie-o ao convidado; ele devolve um código de resposta.`,
+  ASK_ANSWER_PROMPT: 'Cole o código de resposta do convidado',
+  ASK_ANSWER_PLACEHOLDER: 'dbml-answer:...',
+  DIRECT_ANSWER_ACCEPTED: 'Convidado conectado.',
+  INVITE_USED: 'Convite já usado',
+  INVITE_EXPIRED: 'Convite expirado — gere um novo',
+  INVITE_INVALID: 'Convite inválido ou adulterado',
+  DIRECT_LOST: 'Conexão perdida — peça um novo convite',
+  directFailed: (detail: string) => `Não foi possível concluir a conexão direta: ${detail}`,
+  INVALID_DIRECT_LINK: 'Convite direto inválido: esperado um link com #o= (offer) e #os= (assinatura) além da chave e de #h=.',
 } as const;

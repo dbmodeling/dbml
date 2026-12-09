@@ -1,554 +1,458 @@
 //! Single-owner Tokio Room Actors for local Host rooms and stateless E2EE Relay rooms.
 //!
-//! No locks are ever held across `.await`. Slow consumers are disconnected with `4008`
-//! via non-blocking `try_send` on their bounded per-peer writer queues.
+//! Policy, role enforcement, routing, rate limiting, and slow-consumer backpressure are delegated
+//! to the shared sans-IO [`CollabHub`]. No locks are ever held across `.await`.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use collab::constants::{
-    FRAME_AWARENESS, FRAME_ENCRYPTED_FLAG, FRAME_ROUTED, FRAME_SYNC_STEP1, FRAME_SYNC_UPDATE,
-    HOST_FLUSH_DEBOUNCE_MS, MAX_AWARENESS_PER_SEC, MAX_ROOM_PEERS, MAX_SYNC_PER_SEC,
-    WS_CLOSE_ROOM_CLOSED, WS_CLOSE_ROOM_FULL, WS_CLOSE_SLOW_CONSUMER,
+    CAP_P2P_V1, FRAME_ENCRYPTED_FLAG, FRAME_SIGNAL, FRAME_SIGNAL_ENCRYPTED, HOST_FLUSH_DEBOUNCE_MS,
+    HOST_PEER_ID, MAX_SIGNAL_FRAME_BYTES, RTC_SHUTDOWN_GRACE_MS, SIGNAL_RATE_PER_SEC,
 };
-use collab::{
-    CollabDoc, ControlMessage, DecodedFrame, NonceGenerator, PeerInfo, PeerRole, RoomKey,
-    clamp_display_name, decode_frame, decode_routed_frame, encode_control_frame, encode_data_frame,
-    encode_routed_frame, max_bytes_for_tag, peer_color_for_index,
+use collab::hub::{
+    CollabHub, HostHubConfig, HubEvent, JoinRequest, OutboundFrame as HubOutbound, PeerSink,
+    RateWindow, SinkError, split_routed,
 };
+use collab::signal::{decode_signal_frame, encode_signal_frame};
+use collab::{CollabDoc, NonceGenerator, RoomKey, encode_routed_frame};
+use collab_rtc::{HostRtcConfig, HostRtcEvent, HostRtcHandle, RtcHostAcceptor, RtcWriter};
 use tokio::sync::mpsc;
 
-use crate::constants::SLOW_CONSUMER_CLOSE_TIMEOUT_MS;
-use crate::room::{HostPersistence, JoinReply, OutboundFrame, RoomActivitySnapshot, RoomCommand};
+use crate::constants::{
+    DEFAULT_HOST_DISPLAY_NAME, RTC_SHUTDOWN_JOIN_SLACK_MS, SLOW_CONSUMER_CLOSE_TIMEOUT_MS,
+};
+use crate::room::{HostP2pConfig, HostPersistence, OutboundFrame, RoomCommand};
 use crate::state::{atomic_write, compute_hash};
 
-/// Per-second fixed-window rate limiter for a single peer.
-struct RateWindow {
-    window_start: Instant,
-    count: u32,
-    limit: u32,
-}
+/// Non-blocking adapter bridging `collab::hub::PeerSink` onto a peer's bounded Tokio writer.
+pub(crate) struct CliPeerSink(pub(crate) mpsc::Sender<OutboundFrame>);
 
-impl RateWindow {
-    fn new(limit: u32) -> Self {
-        Self {
-            window_start: Instant::now(),
-            count: 0,
-            limit,
-        }
-    }
-
-    fn allow(&mut self) -> bool {
-        let now = Instant::now();
-        if now.duration_since(self.window_start) >= Duration::from_secs(1) {
-            self.window_start = now;
-            self.count = 0;
-        }
-        if self.count >= self.limit {
-            return false;
-        }
-        self.count += 1;
-        true
+impl PeerSink for CliPeerSink {
+    fn try_send(&mut self, frame: HubOutbound) -> Result<(), SinkError> {
+        let msg = match frame {
+            HubOutbound::Binary { bytes, .. } => OutboundFrame::Binary(bytes),
+            HubOutbound::Close { code, reason } => OutboundFrame::Close { code, reason },
+        };
+        self.0.try_send(msg).map_err(|err| match err {
+            mpsc::error::TrySendError::Full(_) => SinkError::Full,
+            mpsc::error::TrySendError::Closed(_) => SinkError::Closed,
+        })
     }
 }
 
-struct PeerEntry {
-    info: PeerInfo,
-    writer: mpsc::Sender<OutboundFrame>,
-    sync_limiter: RateWindow,
-    awareness_limiter: RateWindow,
-}
-
-/// Runs a single-owner Host Room Actor owning `CollabDoc`, `RoomKey`, and debounced disk flushes.
+/// Runs a single-owner Host Room Actor owning `CollabDoc`, `RoomKey`, and debounced disk flushes
+/// (default non-P2P mode, D15).
 pub async fn run_host_room_actor(
     room_id: String,
     doc: CollabDoc,
     room_key: RoomKey,
     nonces: NonceGenerator,
     persistence: HostPersistence,
+    rx: mpsc::Receiver<RoomCommand>,
+) {
+    run_host_room_actor_with_p2p(room_id, doc, room_key, nonces, persistence, None, rx).await;
+}
+
+struct HostP2pRuntime {
+    handle: HostRtcHandle,
+    events_rx: Option<mpsc::Receiver<HostRtcEvent>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+async fn init_host_p2p_runtime(
+    room_id: String,
+    p2p_config: Option<HostP2pConfig>,
+) -> (HostHubConfig, Option<HostP2pRuntime>) {
+    let Some(cfg) = p2p_config else {
+        return (HostHubConfig::cli(room_id), None);
+    };
+    let rtc_cfg =
+        HostRtcConfig::new(room_id.clone(), Some(cfg.identity)).with_stun_servers(cfg.stun_servers);
+    match RtcHostAcceptor::bind(rtc_cfg).await {
+        Ok(acceptor) => {
+            let (handle, events_rx, task) = acceptor.split();
+            let display_name = cfg
+                .host_display_name
+                .as_deref()
+                .unwrap_or(DEFAULT_HOST_DISPLAY_NAME);
+            let mut hub_cfg = HostHubConfig::desktop(room_id, display_name);
+            if let Some(ref mut participant) = hub_cfg.host_participant {
+                participant.capabilities = vec![CAP_P2P_V1.to_string()];
+            }
+            (
+                hub_cfg,
+                Some(HostP2pRuntime {
+                    handle,
+                    events_rx: Some(events_rx),
+                    task,
+                }),
+            )
+        }
+        Err(err) => {
+            tracing::warn!(
+                %room_id,
+                ?err,
+                "failed to bind P2P UDP socket; continuing in WS-only mode"
+            );
+            (HostHubConfig::cli(room_id), None)
+        }
+    }
+}
+
+/// Runs a single-owner Host Room Actor with optional opt-in P2P WebRTC (`RtcHostAcceptor`).
+///
+/// When `p2p_config` is `None` (D15 default), no UDP socket is bound, `CAP_P2P_V1` is never
+/// advertised, and behavior is identical to v0.6.
+pub async fn run_host_room_actor_with_p2p(
+    room_id: String,
+    doc: CollabDoc,
+    room_key: RoomKey,
+    nonces: NonceGenerator,
+    persistence: HostPersistence,
+    p2p_config: Option<HostP2pConfig>,
     mut rx: mpsc::Receiver<RoomCommand>,
 ) {
-    let mut state = RoomState::new(room_id, true);
+    let (host_hub_cfg, mut p2p) = init_host_p2p_runtime(room_id, p2p_config).await;
+    let mut hub: CollabHub<CliPeerSink, RtcWriter> =
+        CollabHub::new_host(host_hub_cfg, doc, room_key, nonces, Instant::now());
+    let mut signal_limiters: HashMap<String, RateWindow> = HashMap::new();
     let mut dirty = false;
     let mut flush_deadline: Option<tokio::time::Instant> = None;
 
     loop {
+        let rtc_active = p2p.as_ref().is_some_and(|rt| rt.events_rx.is_some());
         tokio::select! {
             cmd = rx.recv() => {
                 let Some(cmd) = cmd else { break };
+                let rtc_handle = p2p.as_ref().map(|rt| &rt.handle);
                 match cmd {
                     RoomCommand::CloseRoom { reason } => {
-                        if dirty {
-                            flush_host_to_disk(&doc, &persistence).await;
+                        if dirty && let Some(doc) = hub.doc() {
+                            flush_host_to_disk(doc, &persistence).await;
                         }
-                        state.close_all(&reason);
+                        dispatch_events(hub.close_room(&reason, Instant::now()), rtc_handle);
                         break;
                     }
                     RoomCommand::ExternalSourceUpdate { source } => {
-                        if let Some(update_payload) = doc.sync_external_source(&source)
-                            && let Ok(frame) = encode_data_frame(
-                                FRAME_SYNC_UPDATE,
-                                &state.room_id,
-                                &update_payload,
-                                Some(&room_key),
-                                &nonces,
-                            )
+                        dispatch_events(hub.apply_external_source(&source, Instant::now()), rtc_handle);
+                    }
+                    RoomCommand::LeavePeer { peer_id } => {
+                        signal_limiters.remove(&peer_id);
+                        dispatch_events(hub.leave_peer(&peer_id, Instant::now()), rtc_handle);
+                        notify_rtc_peer_left(rtc_handle, peer_id);
+                    }
+                    RoomCommand::InboundFrame { peer_id, bytes } => {
+                        let now = Instant::now();
+                        if !try_route_host_signal(
+                            &hub,
+                            &mut signal_limiters,
+                            rtc_handle,
+                            &peer_id,
+                            &bytes,
+                            now,
+                        ) && dispatch_events(hub.inbound_frame(&peer_id, &bytes, now), rtc_handle)
                         {
-                            state.broadcast_reliable(None, &frame);
+                            mark_dirty(&mut dirty, &mut flush_deadline);
                         }
                     }
                     other => {
-                        let mutated = handle_host_command(
-                            &mut state,
-                            &doc,
-                            &room_key,
-                            &nonces,
-                            other,
-                        );
-                        if mutated {
-                            dirty = true;
-                            flush_deadline = Some(
-                                tokio::time::Instant::now()
-                                    + Duration::from_millis(HOST_FLUSH_DEBOUNCE_MS),
-                            );
+                        if handle_room_command(&mut hub, other, rtc_handle) {
+                            mark_dirty(&mut dirty, &mut flush_deadline);
                         }
                     }
+                }
+            }
+            rtc_event = recv_p2p_event(&mut p2p), if rtc_active => {
+                let rtc_handle = p2p.as_ref().map(|rt| &rt.handle);
+                if let Some(ev) = rtc_event {
+                    if handle_host_rtc_event(&mut hub, ev, rtc_handle) {
+                        mark_dirty(&mut dirty, &mut flush_deadline);
+                    }
+                } else if let Some(rt) = p2p.as_mut() {
+                    rt.events_rx = None;
                 }
             }
             () = sleep_until_opt(flush_deadline), if flush_deadline.is_some() => {
                 flush_deadline = None;
                 if dirty {
                     dirty = false;
-                    flush_host_to_disk(&doc, &persistence).await;
+                    if let Some(doc) = hub.doc() {
+                        flush_host_to_disk(doc, &persistence).await;
+                    }
                 }
             }
         }
+    }
+
+    if let Some(rt) = p2p.take() {
+        rt.handle.trigger_shutdown();
+        let _ = tokio::time::timeout(
+            Duration::from_millis(RTC_SHUTDOWN_GRACE_MS + RTC_SHUTDOWN_JOIN_SLACK_MS),
+            rt.task,
+        )
+        .await;
+    }
+}
+
+fn mark_dirty(dirty: &mut bool, flush_deadline: &mut Option<tokio::time::Instant>) {
+    *dirty = true;
+    *flush_deadline =
+        Some(tokio::time::Instant::now() + Duration::from_millis(HOST_FLUSH_DEBOUNCE_MS));
+}
+
+async fn recv_p2p_event(p2p: &mut Option<HostP2pRuntime>) -> Option<HostRtcEvent> {
+    match p2p.as_mut().and_then(|rt| rt.events_rx.as_mut()) {
+        Some(receiver) => receiver.recv().await,
+        None => std::future::pending().await,
     }
 }
 
 /// Runs a single-owner stateless E2EE Relay Room Actor (zero disk writes, zero plaintext access).
 pub async fn run_relay_room_actor(room_id: String, mut rx: mpsc::Receiver<RoomCommand>) {
-    let mut state = RoomState::new(room_id, false);
+    let mut hub: CollabHub<CliPeerSink> = CollabHub::new_relay(room_id, Instant::now());
     while let Some(cmd) = rx.recv().await {
         match cmd {
             RoomCommand::CloseRoom { reason } => {
-                state.close_all(&reason);
+                dispatch_events(hub.close_room(&reason, Instant::now()), None);
                 break;
             }
             RoomCommand::ExternalSourceUpdate { .. } => {}
-            other => handle_relay_command(&mut state, other),
+            other => {
+                let _ = handle_room_command(&mut hub, other, None);
+            }
         }
     }
 }
 
-struct RoomState {
-    room_id: String,
-    is_host_embedded: bool,
-    peers: HashMap<String, PeerEntry>,
-    next_peer_seq: usize,
-    last_activity: Instant,
-    empty_since: Option<Instant>,
-}
-
-impl RoomState {
-    fn new(room_id: String, is_host_embedded: bool) -> Self {
-        let now = Instant::now();
-        Self {
-            room_id,
-            is_host_embedded,
-            peers: HashMap::new(),
-            next_peer_seq: 0,
-            last_activity: now,
-            empty_since: Some(now),
-        }
-    }
-
-    fn host_connected(&self) -> bool {
-        self.is_host_embedded || self.peers.values().any(|p| p.info.role == PeerRole::Host)
-    }
-
-    fn peer_list(&self) -> Vec<PeerInfo> {
-        self.peers.values().map(|p| p.info.clone()).collect()
-    }
-
-    fn join_peer(
-        &mut self,
-        role: PeerRole,
-        display_name: &str,
-        writer: mpsc::Sender<OutboundFrame>,
-    ) -> Result<JoinReply, u16> {
-        if self.peers.len() >= MAX_ROOM_PEERS {
-            return Err(WS_CLOSE_ROOM_FULL);
-        }
-        let seq = self.next_peer_seq;
-        self.next_peer_seq += 1;
-        let peer_id = format!("peer-{seq}");
-        let info = PeerInfo {
-            peer_id: peer_id.clone(),
-            display_name: clamp_display_name(display_name),
-            color: peer_color_for_index(seq).to_string(),
-            role,
-        };
-
-        let existing = self.peer_list();
-        let was_host_connected = self.host_connected();
-
-        self.peers.insert(
-            peer_id,
-            PeerEntry {
-                info: info.clone(),
-                writer,
-                sync_limiter: RateWindow::new(MAX_SYNC_PER_SEC),
-                awareness_limiter: RateWindow::new(MAX_AWARENESS_PER_SEC),
-            },
-        );
-        self.last_activity = Instant::now();
-        self.empty_since = None;
-
-        if let Ok(joined) = encode_control_frame(&ControlMessage::PeerJoined { peer: info.clone() })
-        {
-            self.broadcast_reliable(Some(&info.peer_id), &joined);
-        }
-        if !self.is_host_embedded
-            && role == PeerRole::Host
-            && !was_host_connected
-            && let Ok(reconnected) = encode_control_frame(&ControlMessage::HostReconnected)
-        {
-            self.broadcast_reliable(Some(&info.peer_id), &reconnected);
-        }
-
-        Ok(JoinReply {
-            peer_info: info,
-            existing_peers: existing,
-            host_connected: self.host_connected(),
-        })
-    }
-
-    fn leave_peer(&mut self, peer_id: &str) {
-        let Some(removed) = self.peers.remove(peer_id) else {
-            return;
-        };
-        self.last_activity = Instant::now();
-        if self.peers.is_empty() {
-            self.empty_since = Some(self.last_activity);
-        }
-        if let Ok(left) = encode_control_frame(&ControlMessage::PeerLeft {
-            peer_id: peer_id.to_string(),
-        }) {
-            self.broadcast_reliable(None, &left);
-        }
-        if !self.is_host_embedded
-            && removed.info.role == PeerRole::Host
-            && !self.host_connected()
-            && let Ok(host_disc) = encode_control_frame(&ControlMessage::HostDisconnected)
-        {
-            self.broadcast_reliable(None, &host_disc);
-        }
-    }
-
-    fn snapshot(&self) -> RoomActivitySnapshot {
-        RoomActivitySnapshot {
-            peer_count: self.peers.len(),
-            host_connected: self.host_connected(),
-            last_activity: self.last_activity,
-            empty_since: self.empty_since,
-            peers: self.peer_list(),
-        }
-    }
-
-    fn send_unicast_reliable(&mut self, peer_id: &str, bytes: Vec<u8>) {
-        let mut slow = false;
-        if let Some(peer) = self.peers.get(peer_id)
-            && peer.writer.try_send(OutboundFrame::Binary(bytes)).is_err()
-        {
-            slow = true;
-        }
-        if slow {
-            self.disconnect_slow_peer(peer_id);
-        }
-    }
-
-    fn broadcast_reliable(&mut self, exclude_peer_id: Option<&str>, bytes: &[u8]) {
-        let mut slow_peers = Vec::new();
-        for (id, peer) in &self.peers {
-            if exclude_peer_id == Some(id.as_str()) {
-                continue;
-            }
-            if peer
-                .writer
-                .try_send(OutboundFrame::Binary(bytes.to_owned()))
-                .is_err()
-            {
-                slow_peers.push(id.clone());
-            }
-        }
-        for id in slow_peers {
-            self.disconnect_slow_peer(&id);
-        }
-    }
-
-    /// Repassa a awareness de `origin_peer_id` aos demais SEMPRE dentro de um envelope
-    /// `FRAME_ROUTED` com a origem real (contrato C1): o cliente só aceita awareness envelopada
-    /// cujo `peer_id` interno bate com a origem, então um peer não consegue se passar por outro.
-    fn broadcast_awareness(&mut self, origin_peer_id: &str, inner: &[u8]) {
-        let Ok(envelope) = encode_routed_frame(origin_peer_id, inner) else {
-            return;
-        };
-        for (id, peer) in &self.peers {
-            if id == origin_peer_id {
-                continue;
-            }
-            // Drop excess awareness frames silently rather than disconnecting slow peers.
-            let _ = peer
-                .writer
-                .try_send(OutboundFrame::Binary(envelope.clone()));
-        }
-    }
-
-    fn disconnect_slow_peer(&mut self, peer_id: &str) {
-        if let Some(peer) = self.peers.remove(peer_id) {
-            let close = OutboundFrame::Close {
-                code: WS_CLOSE_SLOW_CONSUMER,
-                reason: "Slow consumer",
-            };
-            // A fila de um consumidor lento está cheia: `try_send` falharia e o `4008` nunca seria
-            // entregue. Entrega em tarefa à parte (com prazo) para não bloquear o actor.
-            if let Err(mpsc::error::TrySendError::Full(close)) = peer.writer.try_send(close) {
-                let writer = peer.writer;
-                tokio::spawn(async move {
-                    let deadline = Duration::from_millis(SLOW_CONSUMER_CLOSE_TIMEOUT_MS);
-                    let _ = tokio::time::timeout(deadline, writer.send(close)).await;
-                });
-            }
-            if self.peers.is_empty() {
-                self.empty_since = Some(Instant::now());
-            }
-            if let Ok(left) = encode_control_frame(&ControlMessage::PeerLeft {
-                peer_id: peer_id.to_string(),
-            }) {
-                self.broadcast_reliable(None, &left);
-            }
-        }
-    }
-
-    fn close_all(&mut self, reason: &str) {
-        let frame = encode_control_frame(&ControlMessage::RoomClosed {
-            reason: reason.to_string(),
-        })
-        .ok();
-        for (_, peer) in self.peers.drain() {
-            if let Some(ref bytes) = frame {
-                let _ = peer.writer.try_send(OutboundFrame::Binary(bytes.clone()));
-            }
-            let _ = peer.writer.try_send(OutboundFrame::Close {
-                code: WS_CLOSE_ROOM_CLOSED,
-                reason: "Room closed",
-            });
-        }
-    }
-}
-
-fn handle_host_command(
-    state: &mut RoomState,
-    doc: &CollabDoc,
-    room_key: &RoomKey,
-    nonces: &NonceGenerator,
+pub(crate) fn handle_room_command<R: PeerSink>(
+    hub: &mut CollabHub<CliPeerSink, R>,
     cmd: RoomCommand,
+    rtc_handle: Option<&HostRtcHandle>,
 ) -> bool {
+    let now = Instant::now();
     match cmd {
         RoomCommand::JoinPeer {
             role,
             display_name,
+            capabilities,
             writer,
             reply,
         } => {
-            let _ = reply.send(state.join_peer(role, &display_name, writer));
+            let req = JoinRequest::new(role, display_name).with_capabilities(capabilities);
+            match hub.join_peer(&req, CliPeerSink(writer), now) {
+                Ok(outcome) => {
+                    dispatch_events(outcome.events, rtc_handle);
+                    let _ = reply.send(Ok(outcome.reply));
+                }
+                Err(code) => {
+                    let _ = reply.send(Err(code));
+                }
+            }
             false
         }
         RoomCommand::LeavePeer { peer_id } => {
-            state.leave_peer(&peer_id);
+            dispatch_events(hub.leave_peer(&peer_id, now), rtc_handle);
             false
         }
         RoomCommand::Snapshot { reply } => {
-            let _ = reply.send(state.snapshot());
+            let _ = reply.send(hub.snapshot());
             false
         }
         RoomCommand::InboundFrame { peer_id, bytes } => {
-            handle_host_inbound_frame(state, doc, room_key, nonces, &peer_id, &bytes)
+            dispatch_events(hub.inbound_frame(&peer_id, &bytes, now), rtc_handle)
         }
         RoomCommand::CloseRoom { .. } | RoomCommand::ExternalSourceUpdate { .. } => false,
     }
 }
 
-fn handle_host_inbound_frame(
-    state: &mut RoomState,
-    doc: &CollabDoc,
-    room_key: &RoomKey,
-    nonces: &NonceGenerator,
+fn try_route_host_signal(
+    hub: &CollabHub<CliPeerSink, RtcWriter>,
+    signal_limiters: &mut HashMap<String, RateWindow>,
+    rtc_handle: Option<&HostRtcHandle>,
     peer_id: &str,
     bytes: &[u8],
+    now: Instant,
 ) -> bool {
-    // Compatibilidade: envelope roteado é desembrulhado e o interno tratado como vindo do
-    // remetente (o Host embutido é quem responde, então o destino é irrelevante).
-    let Some((_target, bytes)) = split_routed(bytes) else {
+    let Some((target, inner)) = split_routed(bytes) else {
         return false;
     };
-    let Some((raw_tag, role)) = check_peer_frame_policy(state, peer_id, bytes) else {
+    let Some(&header) = inner.first() else {
         return false;
     };
-    state.last_activity = Instant::now();
-
-    if raw_tag == FRAME_AWARENESS {
-        // O Host embutido decifra: valida autenticidade, coordenadas e que o `peer_id` declarado
-        // é o do remetente antes de repassar (envelopado com a origem).
-        if let Ok(DecodedFrame::Awareness(aw)) = decode_frame(bytes, &state.room_id, Some(room_key))
-            && aw.peer_id == peer_id
-        {
-            state.broadcast_awareness(peer_id, bytes);
-        }
+    let raw_tag = header & !FRAME_ENCRYPTED_FLAG;
+    if raw_tag != FRAME_SIGNAL {
         return false;
     }
-
-    let Ok(decoded) = decode_frame(bytes, &state.room_id, Some(room_key)) else {
-        return false;
+    if target.as_deref().is_some_and(|t| t != HOST_PEER_ID) {
+        return true;
+    }
+    if header != FRAME_SIGNAL_ENCRYPTED || inner.len() > MAX_SIGNAL_FRAME_BYTES {
+        return true;
+    }
+    let Some(handle) = rtc_handle else {
+        return true;
     };
+    let Some(peer_role) = hub.peers().get(peer_id).map(|slot| slot.info.role) else {
+        return true;
+    };
+    let limiter = signal_limiters
+        .entry(peer_id.to_string())
+        .or_insert_with(|| RateWindow::new(SIGNAL_RATE_PER_SEC, now));
+    if !limiter.allow(now) {
+        return true;
+    }
+    let Some(room_key) = hub.room_key() else {
+        return true;
+    };
+    let Ok(message) = decode_signal_frame(inner, hub.room_id(), room_key) else {
+        return true;
+    };
+    if let Err(err) = handle.try_send_signal(peer_id.to_string(), peer_role, message) {
+        tracing::debug!(
+            peer_id,
+            ?err,
+            "failed to enqueue inbound signal to RtcHostAcceptor"
+        );
+    }
+    true
+}
 
-    match decoded {
-        DecodedFrame::SyncStep1(payload) => {
-            if let Ok(step2) = doc.handle_sync_step1(&payload)
-                && let Ok(frame) = encode_data_frame(
-                    FRAME_SYNC_UPDATE,
-                    &state.room_id,
-                    &step2,
-                    Some(room_key),
-                    nonces,
-                )
+fn handle_host_rtc_event(
+    hub: &mut CollabHub<CliPeerSink, RtcWriter>,
+    event: HostRtcEvent,
+    rtc_handle: Option<&HostRtcHandle>,
+) -> bool {
+    let now = Instant::now();
+    match event {
+        HostRtcEvent::SendSignal {
+            target_peer_id,
+            message,
+        } => {
+            if let (Some(room_key), Some(nonces)) = (hub.room_key(), hub.nonces())
+                && let Ok(signal_frame) =
+                    encode_signal_frame(&message, hub.room_id(), room_key, nonces)
+                && let Ok(routed) = encode_routed_frame(HOST_PEER_ID, &signal_frame)
+                && let Some(slot) = hub.peers().get(&target_peer_id)
             {
-                state.send_unicast_reliable(peer_id, frame);
+                let _ = slot.ws_writer.0.try_send(OutboundFrame::Binary(routed));
             }
             false
         }
-        DecodedFrame::SyncUpdate(payload) => {
-            if !role.can_edit() {
-                return false;
-            }
-            if doc.apply_sync_update(&payload).is_ok() {
-                state.broadcast_reliable(Some(peer_id), bytes);
-                true
-            } else {
-                false
-            }
-        }
-        DecodedFrame::Awareness(_) | DecodedFrame::Control(_) => false,
-    }
-}
-
-fn handle_relay_command(state: &mut RoomState, cmd: RoomCommand) {
-    match cmd {
-        RoomCommand::JoinPeer {
-            role,
-            display_name,
-            writer,
-            reply,
+        HostRtcEvent::PeerConnected {
+            peer_id, writer, ..
         } => {
-            let _ = reply.send(state.join_peer(role, &display_name, writer));
+            if !hub.attach_rtc_writer(&peer_id, writer, now) {
+                notify_rtc_peer_left(rtc_handle, peer_id);
+            }
+            false
         }
-        RoomCommand::LeavePeer { peer_id } => state.leave_peer(&peer_id),
-        RoomCommand::Snapshot { reply } => {
-            let _ = reply.send(state.snapshot());
+        HostRtcEvent::InboundFrame { peer_id, bytes } => {
+            dispatch_events(hub.inbound_rtc_frame(&peer_id, &bytes, now), rtc_handle)
         }
-        RoomCommand::InboundFrame { peer_id, bytes } => {
-            handle_relay_inbound_frame(state, &peer_id, &bytes);
+        HostRtcEvent::PeerDisconnected { peer_id, reason } => {
+            dispatch_events(hub.detach_rtc_writer(&peer_id, reason, now), rtc_handle)
         }
-        RoomCommand::CloseRoom { .. } | RoomCommand::ExternalSourceUpdate { .. } => {}
     }
 }
 
-/// Relay zero-knowledge: aplica a política sobre a tag (interna, se roteado) e encaminha.
-///
-/// `SyncStep1` direto vira envelope roteado com a ORIGEM, para que a resposta (`SyncStep2`)
-/// volte em unicast via `FRAME_ROUTED` em vez de ser difundida a todos.
-fn handle_relay_inbound_frame(state: &mut RoomState, peer_id: &str, bytes: &[u8]) {
-    let Some((target, inner)) = split_routed(bytes) else {
-        return;
-    };
-    let Some((raw_tag, role)) = check_peer_frame_policy(state, peer_id, inner) else {
-        return;
-    };
-    state.last_activity = Instant::now();
-
-    if let Some(target) = target {
-        if target == peer_id || !state.peers.contains_key(&target) {
-            return;
-        }
-        if let Ok(frame) = encode_routed_frame(peer_id, inner) {
-            state.send_unicast_reliable(&target, frame);
-        }
-        return;
-    }
-
-    match raw_tag {
-        // Zero-knowledge: não decifra, mas a origem do envelope é o remetente autenticado.
-        FRAME_AWARENESS => state.broadcast_awareness(peer_id, bytes),
-        FRAME_SYNC_STEP1 => {
-            let Ok(envelope) = encode_routed_frame(peer_id, bytes) else {
-                return;
-            };
-            // Encaminha o pedido ao Host se conectado; senão aos demais (quem puder responde).
-            if let Some(host_id) = state
-                .peers
-                .iter()
-                .find(|(id, p)| p.info.role == PeerRole::Host && id.as_str() != peer_id)
-                .map(|(id, _)| id.clone())
-            {
-                state.send_unicast_reliable(&host_id, envelope);
-            } else {
-                state.broadcast_reliable(Some(peer_id), &envelope);
+pub(crate) fn dispatch_events<R: PeerSink>(
+    events: Vec<HubEvent<CliPeerSink, R>>,
+    rtc_handle: Option<&HostRtcHandle>,
+) -> bool {
+    let mut doc_mutated = false;
+    for ev in events {
+        match ev {
+            HubEvent::DocMutated => doc_mutated = true,
+            HubEvent::PeersChanged
+            | HubEvent::SendFallbackSyncStep1 { .. }
+            | HubEvent::ForwardToRelay { .. } => {}
+            HubEvent::CloseRtcLink {
+                mut rtc_writer,
+                reason,
+                ..
+            } => {
+                let _ = rtc_writer.try_send(HubOutbound::Close { code: 0, reason });
+                drop(rtc_writer);
+            }
+            HubEvent::CloseSlowPeer {
+                peer_id,
+                ws_writer,
+                rtc_writer,
+                code,
+                reason,
+            } => {
+                if let Some(mut rtc) = rtc_writer {
+                    let _ = rtc.try_send(HubOutbound::Close { code, reason });
+                }
+                notify_rtc_peer_left(rtc_handle, peer_id);
+                deliver_close_with_fallback(ws_writer.0, None, code, reason);
+            }
+            HubEvent::CloseRoomPeer {
+                ws_writer,
+                rtc_writer,
+                room_closed_frame,
+                code,
+                reason,
+                ..
+            } => {
+                if let Some(mut rtc) = rtc_writer {
+                    let _ = rtc.try_send(HubOutbound::Close { code, reason });
+                }
+                deliver_close_with_fallback(ws_writer.0, room_closed_frame, code, reason);
             }
         }
-        FRAME_SYNC_UPDATE if role.can_edit() => state.broadcast_reliable(Some(peer_id), bytes),
-        _ => {}
+    }
+    doc_mutated
+}
+
+fn notify_rtc_peer_left(rtc_handle: Option<&HostRtcHandle>, peer_id: String) {
+    if let Some(handle) = rtc_handle.cloned()
+        && tokio::runtime::Handle::try_current().is_ok()
+    {
+        tokio::spawn(async move {
+            let _ = handle.peer_left(peer_id).await;
+        });
     }
 }
 
-/// Separa um envelope `FRAME_ROUTED` em `(Some(peer_id), interno)`; frames diretos passam
-/// como `(None, bytes)`. Envelopes malformados devolvem `None` (descartar).
-fn split_routed(bytes: &[u8]) -> Option<(Option<String>, &[u8])> {
-    if bytes.first() == Some(&FRAME_ROUTED) {
-        let (peer_id, inner) = decode_routed_frame(bytes).ok()?;
-        Some((Some(peer_id), inner))
-    } else {
-        Some((None, bytes))
+fn deliver_close_with_fallback(
+    writer: mpsc::Sender<OutboundFrame>,
+    trailing_frame: Option<Vec<u8>>,
+    code: u16,
+    reason: &'static str,
+) {
+    let close = OutboundFrame::Close { code, reason };
+    let mut pending_frame = None;
+    if let Some(bytes) = trailing_frame
+        && let Err(mpsc::error::TrySendError::Full(msg)) =
+            writer.try_send(OutboundFrame::Binary(bytes))
+    {
+        pending_frame = Some(msg);
+    }
+    if pending_frame.is_some() {
+        spawn_close_delivery(writer, pending_frame, close);
+        return;
+    }
+    if let Err(mpsc::error::TrySendError::Full(close)) = writer.try_send(close) {
+        spawn_close_delivery(writer, None, close);
     }
 }
 
-/// Validates frame size, split-tag Viewer role enforcement, and per-peer rate limits.
-fn check_peer_frame_policy(
-    state: &mut RoomState,
-    peer_id: &str,
-    bytes: &[u8],
-) -> Option<(u8, PeerRole)> {
-    let header = *bytes.first()?;
-    let raw_tag = header & !FRAME_ENCRYPTED_FLAG;
-    let max_bytes = max_bytes_for_tag(raw_tag).ok()?;
-    if bytes.len() > max_bytes {
-        return None;
+fn spawn_close_delivery(
+    writer: mpsc::Sender<OutboundFrame>,
+    pending_frame: Option<OutboundFrame>,
+    close: OutboundFrame,
+) {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        tokio::spawn(async move {
+            let deadline = Duration::from_millis(SLOW_CONSUMER_CLOSE_TIMEOUT_MS);
+            if let Some(frame) = pending_frame {
+                let _ = tokio::time::timeout(deadline, writer.send(frame)).await;
+            }
+            let _ = tokio::time::timeout(deadline, writer.send(close)).await;
+        });
     }
-
-    let peer = state.peers.get_mut(peer_id)?;
-    let role = peer.info.role;
-
-    // Split-tag Viewer enforcement: drop FRAME_SYNC_UPDATE (0x03 / 0x83) from Viewers.
-    if raw_tag == FRAME_SYNC_UPDATE && !role.can_edit() {
-        return None;
-    }
-
-    let allowed = match raw_tag {
-        FRAME_AWARENESS => peer.awareness_limiter.allow(),
-        FRAME_SYNC_STEP1 | FRAME_SYNC_UPDATE => peer.sync_limiter.allow(),
-        _ => false,
-    };
-    allowed.then_some((raw_tag, role))
 }
 
 async fn flush_host_to_disk(doc: &CollabDoc, persistence: &HostPersistence) {

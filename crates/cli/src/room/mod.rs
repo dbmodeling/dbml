@@ -1,11 +1,16 @@
 //! Live Collaborative Room hub, single-owner Tokio actors, WebSocket handler, and Stateless Relay.
 
 pub mod actor;
+pub mod direct;
 pub mod http;
 pub mod ws;
 
 #[cfg(test)]
+mod conformance_tests;
+#[cfg(test)]
 mod hardening_tests;
+#[cfg(test)]
+mod p2p_tests;
 #[cfg(test)]
 mod routing_tests;
 #[cfg(test)]
@@ -19,9 +24,10 @@ use std::time::{Duration, Instant};
 
 use axum::http::HeaderMap;
 use collab::constants::{MAX_ROOM_PEERS, RECENT_FLUSH_HASH_CAP};
+pub use collab::hub::{JoinReply, RoomActivitySnapshot, RoomTokenHashes};
 use collab::{
-    CollabDoc, InviteLink, NonceGenerator, PeerInfo, PeerRole, RoomKey, SidecarLayoutSnapshot,
-    constant_time_eq, generate_random_token, generate_room_id, sha256_hex,
+    CollabDoc, InviteLink, NonceGenerator, PeerRole, RoomKey, SidecarLayoutSnapshot,
+    generate_random_token, generate_room_id,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
@@ -33,42 +39,6 @@ pub enum OutboundFrame {
     Binary(Vec<u8>),
     /// Instructs the writer task to send a WebSocket Close frame and terminate.
     Close { code: u16, reason: &'static str },
-}
-
-/// Token hashes stored for authenticating `ClientHello` in constant time.
-/// Plaintext tokens are never logged or retained in relay mode.
-#[derive(Debug, Clone)]
-pub struct RoomTokenHashes {
-    pub host_hash: String,
-    pub editor_hash: String,
-    pub viewer_hash: String,
-}
-
-impl RoomTokenHashes {
-    /// Creates hashed credentials from plaintext host, editor, and viewer tokens.
-    #[must_use]
-    pub fn from_plaintext(host: &str, editor: &str, viewer: &str) -> Self {
-        Self {
-            host_hash: sha256_hex(host),
-            editor_hash: sha256_hex(editor),
-            viewer_hash: sha256_hex(viewer),
-        }
-    }
-
-    /// Resolves a presented plaintext bearer token to its [`PeerRole`] in constant time.
-    #[must_use]
-    pub fn authenticate(&self, token: &str) -> Option<PeerRole> {
-        let presented = sha256_hex(token);
-        if constant_time_eq(presented.as_bytes(), self.host_hash.as_bytes()) {
-            Some(PeerRole::Host)
-        } else if constant_time_eq(presented.as_bytes(), self.editor_hash.as_bytes()) {
-            Some(PeerRole::Editor)
-        } else if constant_time_eq(presented.as_bytes(), self.viewer_hash.as_bytes()) {
-            Some(PeerRole::Viewer)
-        } else {
-            None
-        }
-    }
 }
 
 /// Persistence target for a Host room (absent in stateless Relay rooms).
@@ -110,20 +80,13 @@ impl RecentFlushRing {
     }
 }
 
-/// Result returned by a Room Actor after registering a newly authenticated peer.
-#[derive(Debug, Clone)]
-pub struct JoinReply {
-    pub peer_info: PeerInfo,
-    pub existing_peers: Vec<PeerInfo>,
-    pub host_connected: bool,
-}
-
 /// Commands delivered to a single-owner Room Actor over its `mpsc` mailbox.
 pub enum RoomCommand {
     /// Registers a newly authenticated peer.
     JoinPeer {
         role: PeerRole,
         display_name: String,
+        capabilities: Vec<String>,
         writer: mpsc::Sender<OutboundFrame>,
         reply: oneshot::Sender<Result<JoinReply, u16>>,
     },
@@ -141,16 +104,6 @@ pub enum RoomCommand {
     CloseRoom { reason: String },
 }
 
-/// Lightweight activity snapshot returned by a Room Actor.
-#[derive(Debug, Clone)]
-pub struct RoomActivitySnapshot {
-    pub peer_count: usize,
-    pub host_connected: bool,
-    pub last_activity: Instant,
-    pub empty_since: Option<Instant>,
-    pub peers: Vec<PeerInfo>,
-}
-
 /// Handle to a running Room Actor stored inside [`RoomHub`].
 #[derive(Clone)]
 pub struct RoomHandle {
@@ -163,6 +116,43 @@ pub struct RoomHandle {
     pub dbml_path: Option<PathBuf>,
 }
 
+/// P2P WebRTC configuration passed into a Host Room Actor when `--p2p` is enabled (D15).
+#[derive(Debug, Clone)]
+pub struct HostP2pConfig {
+    /// Ephemeral per-room ECDSA P-256 signing identity (public key embedded in `#h=`).
+    pub identity: collab::signal::HostIdentity,
+    /// Configurable STUN server URIs (`[]` disables STUN per D10).
+    pub stun_servers: Vec<String>,
+    /// Optional display name advertised for the Host participant in `Welcome.peers`.
+    pub host_display_name: Option<String>,
+}
+
+/// Options for starting a local Host room via [`RoomHub::start_host_room_with_options`].
+#[derive(Debug, Clone, Default)]
+pub struct HostRoomOptions {
+    /// Optional external stateless relay base URL.
+    pub relay: Option<String>,
+    /// Opt-in P2P WebRTC `DataChannel` transport (D15: `false` by default).
+    pub p2p: bool,
+    /// Configurable STUN server URIs (used only when `p2p` is `true`).
+    pub stun_servers: Vec<String>,
+    /// Optional display name for the Host participant.
+    pub host_display_name: Option<String>,
+}
+
+impl HostRoomOptions {
+    /// Builds default v0.6 non-P2P room options (D15: no `#h=`, no `p2p-v1`, no UDP socket).
+    #[must_use]
+    pub const fn non_p2p(relay: Option<String>) -> Self {
+        Self {
+            relay,
+            p2p: false,
+            stun_servers: Vec::new(),
+            host_display_name: None,
+        }
+    }
+}
+
 /// Active Host room metadata returned to the local Host UI (`/api/room/start`, `/api/room/status`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostRoomInfo {
@@ -172,6 +162,12 @@ pub struct HostRoomInfo {
     pub host_token: String,
     pub key: String,
     pub relay: Option<String>,
+    /// Whether opt-in P2P WebRTC `DataChannel` transport is enabled on this room (D15).
+    #[serde(default)]
+    pub p2p: bool,
+    /// Compressed P-256 Host public key (`#h=`) when `p2p` is enabled; omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_key: Option<String>,
 }
 
 /// Shared registry of active rooms and per-IP WebSocket connection counts.
@@ -180,6 +176,8 @@ pub struct RoomHub {
     rooms: Arc<Mutex<HashMap<String, RoomHandle>>>,
     ip_counts: Arc<Mutex<HashMap<IpAddr, usize>>>,
     active_host_room: Arc<Mutex<Option<HostRoomInfo>>>,
+    /// Sala P2P direta ativa (D14), controlada por `/api/room/direct/*`.
+    direct: Arc<Mutex<Option<direct::DirectRuntime>>>,
     max_rooms: usize,
     relay_secret: Option<Arc<str>>,
     trust_proxy: bool,
@@ -199,6 +197,7 @@ impl RoomHub {
             rooms: Arc::new(Mutex::new(HashMap::new())),
             ip_counts: Arc::new(Mutex::new(HashMap::new())),
             active_host_room: Arc::new(Mutex::new(None)),
+            direct: Arc::new(Mutex::new(None)),
             max_rooms: max_rooms.max(1),
             relay_secret: relay_secret.map(Arc::from),
             trust_proxy: false,
@@ -255,7 +254,8 @@ impl RoomHub {
         self.get_room(&room_id)
     }
 
-    /// Starts a new local Host room seeded from `initial_dbml` and `initial_layout`.
+    /// Starts a new local Host room seeded from `initial_dbml` and `initial_layout` with
+    /// default non-P2P behavior (D15: identical to v0.6).
     ///
     /// # Errors
     ///
@@ -269,6 +269,30 @@ impl RoomHub {
         layout_path: PathBuf,
         relay: Option<String>,
     ) -> anyhow::Result<HostRoomInfo> {
+        self.start_host_room_with_options(
+            base_url,
+            initial_dbml,
+            initial_layout,
+            dbml_path,
+            layout_path,
+            HostRoomOptions::non_p2p(relay),
+        )
+    }
+
+    /// Starts a new local Host room with explicit [`HostRoomOptions`] (including opt-in P2P).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if cryptographic entropy fails or room capacity is reached.
+    pub fn start_host_room_with_options(
+        &self,
+        base_url: &str,
+        initial_dbml: &str,
+        initial_layout: &SidecarLayoutSnapshot,
+        dbml_path: PathBuf,
+        layout_path: PathBuf,
+        options: HostRoomOptions,
+    ) -> anyhow::Result<HostRoomInfo> {
         // Stop any existing host room first.
         if let Some(prev) = self.active_host_info() {
             self.stop_room(&prev.room_id, "Host started a new room");
@@ -280,6 +304,22 @@ impl RoomHub {
         let viewer_token = generate_random_token()?;
         let room_key = RoomKey::generate()?;
         let key_b64 = room_key.to_base64url();
+
+        // D15: only generate HostIdentity & emit #h= when P2P is explicitly enabled.
+        let (p2p_config, host_key) = if options.p2p {
+            let identity = collab::signal::HostIdentity::generate()?;
+            let host_key_b64 = identity.public_key().to_base64url();
+            (
+                Some(HostP2pConfig {
+                    identity,
+                    stun_servers: options.stun_servers,
+                    host_display_name: options.host_display_name,
+                }),
+                Some(host_key_b64),
+            )
+        } else {
+            (None, None)
+        };
 
         let doc = CollabDoc::from_initial(initial_dbml, initial_layout)?;
         let nonces = NonceGenerator::new()?;
@@ -307,12 +347,13 @@ impl RoomHub {
         };
 
         self.insert_room(handle)?;
-        tokio::spawn(actor::run_host_room_actor(
+        tokio::spawn(actor::run_host_room_actor_with_p2p(
             room_id.clone(),
             doc,
             room_key,
             nonces,
             persistence,
+            p2p_config,
             rx,
         ));
 
@@ -321,7 +362,10 @@ impl RoomHub {
             room_id: room_id.clone(),
             token: editor_token,
             key: Some(key_b64.clone()),
-            relay: relay.clone(),
+            relay: options.relay.clone(),
+            host_key: host_key.clone(),
+            offer: None,
+            offer_sig: None,
         }
         .to_url();
 
@@ -330,7 +374,10 @@ impl RoomHub {
             room_id: room_id.clone(),
             token: viewer_token,
             key: Some(key_b64.clone()),
-            relay: relay.clone(),
+            relay: options.relay.clone(),
+            host_key: host_key.clone(),
+            offer: None,
+            offer_sig: None,
         }
         .to_url();
 
@@ -340,7 +387,9 @@ impl RoomHub {
             viewer_url,
             host_token,
             key: key_b64,
-            relay,
+            relay: options.relay,
+            p2p: options.p2p,
+            host_key,
         };
         *self
             .active_host_room
@@ -359,6 +408,23 @@ impl RoomHub {
         room_id: String,
         tokens: RoomTokenHashes,
     ) -> Result<(), &'static str> {
+        let (_, rx) = self.register_room_with_mailbox(room_id.clone(), tokens)?;
+        tokio::spawn(actor::run_relay_room_actor(room_id, rx));
+        Ok(())
+    }
+
+    /// Registra uma sala sem relay (stateless) mas **sem** subir o actor: devolve o handle e a
+    /// caixa de entrada para o chamador rodar o próprio actor (ex.: o Host da sala direta do
+    /// `dbml rtc-edge`, que admite links RTC além dos `WebSocket`s).
+    ///
+    /// # Errors
+    ///
+    /// Se o hub atingiu `max_rooms` ou o `room_id` já existe.
+    pub fn register_room_with_mailbox(
+        &self,
+        room_id: String,
+        tokens: RoomTokenHashes,
+    ) -> Result<(RoomHandle, mpsc::Receiver<RoomCommand>), &'static str> {
         let mut guard = self
             .rooms
             .lock()
@@ -378,10 +444,8 @@ impl RoomHub {
             recent_hashes: None,
             dbml_path: None,
         };
-        guard.insert(room_id.clone(), handle);
-        drop(guard);
-        tokio::spawn(actor::run_relay_room_actor(room_id, rx));
-        Ok(())
+        guard.insert(room_id, handle.clone());
+        Ok((handle, rx))
     }
 
     /// Stops and removes `room_id`, sending `ControlMessage::RoomClosed` to connected peers.
@@ -401,6 +465,14 @@ impl RoomHub {
             *active = None;
         }
         drop(active);
+        let mut direct = self
+            .direct
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if direct.as_ref().is_some_and(|rt| rt.room_id == room_id) {
+            *direct = None;
+        }
+        drop(direct);
 
         if let Some(handle) = removed {
             deliver_close_room(handle.tx, reason.to_string());

@@ -5,14 +5,16 @@ use std::time::{Duration, Instant};
 use collab::constants::{
     MAX_WS_PER_IP, WS_CLOSE_ROOM_CLOSED, WS_CLOSE_ROOM_FULL, WS_CLOSE_UNAUTHORIZED,
 };
+use collab::hub::RateWindow;
 use collab::{CollabDoc, PeerAwareness, PeerInfo, PeerRole, SidecarLayoutSnapshot, TablePos};
 
 use super::client::{SessionEnd, accept_awareness, backoff_delay, close_end, room_ws_url};
-use super::host::{IpSlot, IpSlots, RateWindow, bind_and_invite_host};
+use super::host::{IpSlot, IpSlots, bind_and_invite_host};
 use super::relay::relay_http_origin;
 use super::sync::{apply_local_edit, minimal_patch, rebase_range};
 use super::{
-    CollabBridge, CollabEvent, CollabHostMode, DisconnectReason, EventSink, RemotePeerView,
+    CollabBridge, CollabEvent, CollabHostMode, DisconnectReason, EventSink, GuestP2pOptions,
+    HostP2pOptions, RemotePeerView, TransportStatus,
 };
 use crate::constants::{
     COLLAB_BIND_ANY, COLLAB_BIND_LOOPBACK, COLLAB_EVENT_QUEUE_CAP, COLLAB_LOOPBACK_HOST,
@@ -123,12 +125,14 @@ fn accept_awareness_requires_matching_origin_known_peer_and_increasing_seq() {
         display_name: "Ana".into(),
         role: PeerRole::Editor,
         color: "#60a5fa".into(),
+        capabilities: Vec::new(),
     };
     let mut peers = HashMap::from([(
         "p1".into(),
         RemotePeerView {
             info: peer,
             awareness: None,
+            direct_link: false,
         },
     )]);
     let aw = |peer_id: &str, seq: u64| PeerAwareness {
@@ -170,12 +174,12 @@ fn bind_and_invite_host_respects_mode_and_lan_fallback() {
 
 #[test]
 fn rate_window_and_ip_slots_enforce_limits() {
-    let mut w = RateWindow::new(2);
     let t0 = Instant::now();
-    assert!(w.allow_at(t0));
-    assert!(w.allow_at(t0));
-    assert!(!w.allow_at(t0));
-    assert!(w.allow_at(t0 + Duration::from_secs(2)));
+    let mut w = RateWindow::new(2, t0);
+    assert!(w.allow(t0));
+    assert!(w.allow(t0));
+    assert!(!w.allow(t0));
+    assert!(w.allow(t0 + Duration::from_secs(2)));
 
     let slots = IpSlots::default();
     let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
@@ -339,11 +343,12 @@ fn join(
     room.handle_actor(super::host::HostActorMsg::Join {
         role: PeerRole::Editor,
         display_name: name.into(),
+        capabilities: Vec::new(),
         writer: tx,
         reply: reply_tx,
     });
-    let (info, _) = reply_rx.try_recv().unwrap().unwrap();
-    (info.peer_id, rx)
+    let joined = reply_rx.try_recv().unwrap().unwrap();
+    (joined.peer_info.peer_id, rx)
 }
 
 fn drain_frames(rx: &mut tokio::sync::mpsc::Receiver<super::host::HostOutbound>) -> Vec<Vec<u8>> {
@@ -368,7 +373,13 @@ fn aw_frame(room: &super::host::HostRoom, peer_id: &str, seq: u64) -> Vec<u8> {
         dragging_table: None,
         viewport: None,
     };
-    collab::encode_awareness_frame(&aw, ROOM, Some(&room.room_key), &room.nonces).unwrap()
+    collab::encode_awareness_frame(
+        &aw,
+        ROOM,
+        Some(room.room_key().unwrap()),
+        room.nonces().unwrap(),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -407,14 +418,14 @@ fn slow_peer_is_dropped_and_others_get_peer_left() {
     sink.drain();
 
     for (seq, next) in [(1, "Table a {}\n// 1"), (2, "Table a {}\n// 12")] {
-        let base = room.doc.dbml_text();
+        let base = room.doc().unwrap().dbml_text();
         room.handle_cmd(super::BridgeCommand::PushSource {
             base,
             next: next.into(),
             seq,
         });
     }
-    assert!(!room.peers.contains_key(&slow));
+    assert!(!room.peers().contains_key(&slow));
     let left = drain_frames(&mut rx_a).into_iter().any(|f| {
         matches!(
             collab::decode_frame(&f, ROOM, None),
@@ -444,6 +455,10 @@ fn client_state(role: PeerRole, hydrated: bool) -> super::client::ClientState {
         hydrated,
         invite: None,
         relay_admin: None,
+        host_public_key: None,
+        allow_p2p: false,
+        stun_servers: Vec::new(),
+        host_identity: None,
     })
 }
 
@@ -653,7 +668,7 @@ fn embedded_host_announces_itself_and_publishes_routed_awareness() {
         let (from, inner) = collab::decode_routed_frame(f).unwrap();
         assert_eq!(from, crate::constants::COLLAB_HOST_PEER_ID);
         let collab::DecodedFrame::Awareness(aw) =
-            collab::decode_frame(inner, ROOM, Some(&room.room_key)).unwrap()
+            collab::decode_frame(inner, ROOM, Some(room.room_key().unwrap())).unwrap()
         else {
             panic!("esperava awareness");
         };
@@ -791,7 +806,7 @@ fn embedded_host_drops_control_unknown_and_oversized_frames() {
     big.resize(collab::constants::MAX_AWARENESS_FRAME_BYTES + 1, 0);
     inbound(&mut room, &a, big);
     assert_eq!(drain_frames(&mut rx_b), Vec::<Vec<u8>>::new());
-    assert!(room.peers.contains_key(&a));
+    assert!(room.peers().contains_key(&a));
 }
 
 #[test]
@@ -802,21 +817,22 @@ fn sync_step2_to_full_queue_disconnects_slow_peer_with_peer_left() {
     drain_frames(&mut rx_a);
     // enche a fila do lento sem drenar
     while rx_slow.try_recv().is_ok() {}
-    let _ = room.peers[&slow]
-        .writer
+    let _ = room.peers()[&slow]
+        .ws_writer
+        .0
         .try_send(super::host::HostOutbound::Binary(vec![0]));
     sink.drain();
     let step1 = collab::encode_data_frame(
         collab::constants::FRAME_SYNC_STEP1,
         ROOM,
         &CollabDoc::with_client_id(3).encode_sync_step1(),
-        Some(&room.room_key),
-        &room.nonces,
+        Some(room.room_key().unwrap()),
+        room.nonces().unwrap(),
     )
     .unwrap();
     inbound(&mut room, &slow, step1);
     assert!(
-        !room.peers.contains_key(&slow),
+        !room.peers().contains_key(&slow),
         "SyncStep2 perdido = peer lento"
     );
     let left = drain_frames(&mut rx_a).into_iter().any(|f| {
@@ -826,7 +842,7 @@ fn sync_step2_to_full_queue_disconnects_slow_peer_with_peer_left() {
         )
     });
     assert!(left);
-    assert!(room.peers.contains_key(&a));
+    assert!(room.peers().contains_key(&a));
 }
 
 #[test]
@@ -873,7 +889,7 @@ fn stop_announces_room_closed_and_close_to_every_peer() {
         }
     }
     assert!(got_closed && got_close);
-    assert!(room.peers.is_empty());
+    assert!(room.peers().is_empty());
 }
 
 #[test]
@@ -886,7 +902,7 @@ fn stop_with_full_queue_still_delivers_room_closed() {
         let (mut room, _sink) = host_room();
         let (_a, mut rx_a) = join(&mut room, "Ana", 1);
         drain_frames(&mut rx_a);
-        let _ = room.peers.values().next().unwrap().writer.try_send(
+        let _ = room.peers().values().next().unwrap().ws_writer.0.try_send(
             super::host::HostOutbound::Binary(vec![0]),
         );
         room.handle_cmd(super::BridgeCommand::Stop {
@@ -916,7 +932,7 @@ fn host_external_disk_change_enters_room_as_line_diff() {
         text: "Table a {}\r\nTable b {}\r\n".into(),
         seq: 1,
     });
-    assert_eq!(room.doc.dbml_text(), "Table a {}\nTable b {}\n");
+    assert_eq!(room.doc().unwrap().dbml_text(), "Table a {}\nTable b {}\n");
     assert_eq!(drain_frames(&mut rx_a).len(), 1);
 }
 
@@ -930,7 +946,8 @@ fn style_changes_flow_from_host_to_guest() {
     guest
         .apply_sync_update(
             &room
-                .doc
+                .doc()
+                .unwrap()
                 .handle_sync_step1(&guest.encode_sync_step1())
                 .unwrap(),
         )
@@ -949,7 +966,7 @@ fn style_changes_flow_from_host_to_guest() {
     ));
     for f in drain_frames(&mut rx_a) {
         if let Ok(collab::DecodedFrame::SyncUpdate(u)) =
-            collab::decode_frame(&f, ROOM, Some(&room.room_key))
+            collab::decode_frame(&f, ROOM, Some(room.room_key().unwrap()))
         {
             guest.apply_sync_update(&u).unwrap();
         }
@@ -1074,6 +1091,7 @@ fn embedded_host_keeps_session_on_text_and_ping_frames() {
             protocol_version: collab::constants::PROTOCOL_VERSION,
             token: link.token.clone(),
             display_name: "Ana".into(),
+            capabilities: Vec::new(),
         })
         .unwrap();
         ws.send(WsMsg::Binary(hello.into())).await.unwrap();
@@ -1108,5 +1126,701 @@ fn embedded_host_keeps_session_on_text_and_ping_frames() {
         .unwrap_or(false);
         assert!(got_step2, "sessão deve seguir viva após Text/Ping/Pong");
     });
+    host.stop_or_leave();
+}
+
+// ---- Task 6.2: P2P WebRTC opt-in, upgrade progressivo, fallback convergente e relay bridge ----
+
+fn wait_connected_urls(bridge: &mut CollabBridge) -> (String, String) {
+    wait_until(3000, || {
+        bridge.poll_events().into_iter().find_map(|ev| match ev {
+            CollabEvent::Connected {
+                editor_url: Some(e),
+                viewer_url: Some(v),
+                ..
+            } => Some((e, v)),
+            _ => None,
+        })
+    })
+}
+
+fn wait_for_dbml(bridge: &mut CollabBridge, expected: &str) {
+    wait_until(4000, || {
+        bridge
+            .poll_events()
+            .into_iter()
+            .any(|ev| matches!(ev, CollabEvent::RemoteDbml { ref text, .. } if text == expected))
+            .then_some(())
+    });
+}
+
+fn wait_for_rtc_status(host: &mut CollabBridge, guest: &mut CollabBridge, status: TransportStatus) {
+    wait_until(8000, || {
+        let _ = host.poll_events();
+        let _ = guest.poll_events();
+        (host.transport_status() == status && guest.transport_status() == status).then_some(())
+    });
+}
+
+fn wait_for_peer_cursor(
+    receiver: &mut CollabBridge,
+    other: &mut CollabBridge,
+    matcher: impl Fn(&RemotePeerView) -> bool,
+) -> collab::PeerCursor {
+    wait_until(4000, || {
+        let _ = other.poll_events();
+        receiver.poll_events().into_iter().find_map(|ev| match ev {
+            CollabEvent::PeersUpdated(peers) => peers
+                .into_iter()
+                .find(|p| matcher(p))
+                .and_then(|p| p.awareness)
+                .and_then(|a| a.cursor),
+            _ => None,
+        })
+    })
+}
+
+#[test]
+fn desktop_host_with_p2p_disabled_has_no_host_key_and_no_p2p_capability() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message as WsMsg;
+
+    let mut host = CollabBridge::new();
+    host.start_local_host(
+        "Table users {\n  id int [pk]\n}",
+        &SidecarLayoutSnapshot::default(),
+        CollabHostMode::Localhost,
+        "Host",
+    )
+    .unwrap();
+    assert!(!host.p2p_enabled());
+    assert_eq!(host.transport_status(), TransportStatus::Ws);
+
+    let (editor_url, viewer_url) = wait_connected_urls(&mut host);
+    let editor_link = collab::InviteLink::parse(&editor_url).unwrap();
+    let viewer_link = collab::InviteLink::parse(&viewer_url).unwrap();
+    assert!(
+        editor_link.host_key.is_none(),
+        "D15: sem #h= quando P2P desligado"
+    );
+    assert!(
+        viewer_link.host_key.is_none(),
+        "D15: sem #h= quando P2P desligado"
+    );
+
+    let ws_url = room_ws_url(&editor_link.room_id, None, &editor_link.base_url);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let (mut ws, _) = tokio_tungstenite::connect_async(ws_url.as_str())
+            .await
+            .unwrap();
+        let hello = collab::encode_control_frame(&collab::ControlMessage::ClientHello {
+            protocol_version: collab::constants::PROTOCOL_VERSION,
+            token: editor_link.token.clone(),
+            display_name: "Ana".into(),
+            capabilities: vec![collab::constants::CAP_P2P_V1.to_string()],
+        })
+        .unwrap();
+        ws.send(WsMsg::Binary(hello.into())).await.unwrap();
+        let welcome_bytes = tokio::time::timeout(Duration::from_secs(3), async {
+            while let Some(Ok(msg)) = ws.next().await {
+                if let WsMsg::Binary(b) = msg {
+                    return Some(b);
+                }
+            }
+            None
+        })
+        .await
+        .unwrap()
+        .expect("welcome");
+        let collab::DecodedFrame::Control(collab::ControlMessage::Welcome { peers, .. }) =
+            collab::decode_frame(&welcome_bytes, &editor_link.room_id, None).unwrap()
+        else {
+            panic!("esperava Welcome");
+        };
+        let host_peer = peers
+            .iter()
+            .find(|p| p.role == PeerRole::Host)
+            .expect("host peer");
+        assert!(
+            !host_peer.has_capability(collab::constants::CAP_P2P_V1),
+            "D15: Host não pode anunciar p2p-v1 quando enable_p2p == false"
+        );
+    });
+
+    let mut guest = CollabBridge::new();
+    guest.join_link(&editor_url, "Ana").unwrap();
+    wait_until(3000, || {
+        guest
+            .poll_events()
+            .into_iter()
+            .any(|ev| matches!(ev, CollabEvent::RemoteDbml { .. }))
+            .then_some(())
+    });
+    assert_eq!(guest.transport_status(), TransportStatus::Ws);
+    assert!(!guest.p2p_enabled());
+
+    guest.stop_or_leave();
+    host.stop_or_leave();
+}
+
+#[test]
+fn desktop_p2p_upgrade_edits_awareness_and_convergent_force_relay_recovery() {
+    let initial = "Table users {\n  id int [pk]\n}\nTable posts {\n  id int [pk]\n}\n";
+    let mut host = CollabBridge::new();
+    host.start_local_host_with_p2p(
+        initial,
+        &SidecarLayoutSnapshot::default(),
+        CollabHostMode::Localhost,
+        "Host",
+        HostP2pOptions {
+            enable_p2p: true,
+            stun_servers: Vec::new(),
+        },
+    )
+    .unwrap();
+    assert!(host.p2p_enabled());
+
+    let (editor_url, viewer_url) = wait_connected_urls(&mut host);
+    let editor_link = collab::InviteLink::parse(&editor_url).unwrap();
+    let viewer_link = collab::InviteLink::parse(&viewer_url).unwrap();
+    assert!(editor_link.host_key.is_some(), "P2P deve incluir #h=");
+    assert_eq!(editor_link.host_key, viewer_link.host_key);
+
+    let mut guest = CollabBridge::new();
+    guest
+        .join_link_with_p2p(
+            &editor_url,
+            "Ana",
+            GuestP2pOptions {
+                allow_p2p: true,
+                stun_servers: Vec::new(),
+            },
+        )
+        .unwrap();
+    assert!(guest.p2p_enabled());
+
+    wait_until(8000, || {
+        let _ = host.poll_events();
+        let _ = guest.poll_events();
+        (guest.can_publish()
+            && guest.transport_status() == TransportStatus::Rtc
+            && host.transport_status() == TransportStatus::Rtc)
+            .then_some(())
+    });
+
+    let guest_edit =
+        "Table users {\n  id int [pk]\n  name text\n}\nTable posts {\n  id int [pk]\n}\n";
+    guest.push_local_source(guest_edit);
+    wait_for_dbml(&mut host, guest_edit);
+
+    let both_edit = "Table users {\n  id int [pk]\n  name text\n}\nTable posts {\n  id int [pk]\n  title text\n}\n";
+    host.push_local_source(both_edit);
+    wait_for_dbml(&mut guest, both_edit);
+
+    let guest_aw = super::AwarenessDraft::from_canvas(
+        Some((11.0, 22.0)),
+        Some("users".into()),
+        None,
+        (0.0, 0.0),
+        1.0,
+    );
+    assert!(guest.push_local_awareness_at(guest_aw, Instant::now()));
+    let got_guest_cursor =
+        wait_for_peer_cursor(&mut host, &mut guest, |p| p.info.display_name == "Ana");
+    assert_eq!((got_guest_cursor.x, got_guest_cursor.y), (11.0, 22.0));
+
+    let host_aw =
+        super::AwarenessDraft::from_canvas(Some((33.0, 44.0)), None, None, (0.0, 0.0), 1.0);
+    assert!(host.push_local_awareness_at(host_aw, Instant::now()));
+    let got_host_cursor =
+        wait_for_peer_cursor(&mut guest, &mut host, |p| p.info.role == PeerRole::Host);
+    assert_eq!((got_host_cursor.x, got_host_cursor.y), (33.0, 44.0));
+
+    // Manual `force_relay()` derruba o DataChannel, volta para Ws e converge via WS
+    guest.force_relay();
+    assert!(!guest.p2p_enabled());
+    wait_for_rtc_status(&mut host, &mut guest, TransportStatus::Ws);
+
+    let post_relay_host = "Table users {\n  id int [pk]\n  name text\n  active bool\n}\nTable posts {\n  id int [pk]\n  title text\n}\n";
+    host.push_local_source(post_relay_host);
+    wait_for_dbml(&mut guest, post_relay_host);
+
+    let post_relay_guest = "Table users {\n  id int [pk]\n  name text\n  active bool\n}\nTable posts {\n  id int [pk]\n  title text\n  body text\n}\n";
+    guest.push_local_source(post_relay_guest);
+    wait_for_dbml(&mut host, post_relay_guest);
+
+    // Reabilitar P2P via `set_p2p_enabled(true)` refaz upgrade e volta a `Rtc`
+    guest.set_p2p_enabled(true);
+    assert!(guest.p2p_enabled());
+    wait_for_rtc_status(&mut host, &mut guest, TransportStatus::Rtc);
+
+    // Host desliga P2P -> queda RTC com recuperação convergente para `Ws`
+    host.force_relay();
+    wait_for_rtc_status(&mut host, &mut guest, TransportStatus::Ws);
+
+    let final_edit = "Table users {\n  id int [pk]\n  name text\n  active bool\n}\nTable posts {\n  id int [pk]\n  title text\n  body text\n  published bool\n}\n";
+    guest.push_local_source(final_edit);
+    wait_for_dbml(&mut host, final_edit);
+
+    guest.stop_or_leave();
+    host.stop_or_leave();
+}
+
+#[test]
+fn desktop_guest_aborts_on_bad_host_key_and_discards_stale_awareness_seq() {
+    let mut host = CollabBridge::new();
+    host.start_local_host_with_p2p(
+        "Table t {}",
+        &SidecarLayoutSnapshot::default(),
+        CollabHostMode::Localhost,
+        "Host",
+        HostP2pOptions {
+            enable_p2p: true,
+            stun_servers: Vec::new(),
+        },
+    )
+    .unwrap();
+    let (editor_url, _) = wait_connected_urls(&mut host);
+
+    let mut tampered = collab::InviteLink::parse(&editor_url).unwrap();
+    let rogue_id = collab::HostIdentity::generate().unwrap();
+    tampered.host_key = Some(rogue_id.public_key().to_base64url());
+
+    let mut guest = CollabBridge::new();
+    guest
+        .join_link_with_p2p(
+            &tampered.to_url(),
+            "Ana",
+            GuestP2pOptions {
+                allow_p2p: true,
+                stun_servers: Vec::new(),
+            },
+        )
+        .unwrap();
+
+    wait_until(4000, || {
+        let _ = host.poll_events();
+        guest
+            .poll_events()
+            .into_iter()
+            .any(|ev| matches!(ev, CollabEvent::RemoteDbml { .. }))
+            .then_some(())
+    });
+
+    let deadline = Instant::now() + Duration::from_millis(600);
+    while Instant::now() < deadline {
+        let _ = host.poll_events();
+        let _ = guest.poll_events();
+        assert_ne!(guest.transport_status(), TransportStatus::Rtc);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(guest.transport_status(), TransportStatus::Ws);
+
+    guest.push_local_source("Table t {\n  id int\n}");
+    wait_for_dbml(&mut host, "Table t {\n  id int\n}");
+
+    // Presença com seq <= last_seq recebida depois da troca de transporte é descartada
+    let sink = EventSink::default();
+    let mut st = client_state(PeerRole::Editor, true);
+    let host_info = PeerInfo {
+        peer_id: "host".into(),
+        display_name: "Host".into(),
+        color: "#589aed".into(),
+        role: PeerRole::Host,
+        capabilities: vec![collab::constants::CAP_P2P_V1.into()],
+    };
+    st.handle_decoded(
+        collab::DecodedFrame::Control(collab::ControlMessage::Welcome {
+            peer_id: "peer-1".into(),
+            role: PeerRole::Editor,
+            color: "#00b1ba".into(),
+            room_id: ROOM.into(),
+            peers: vec![host_info],
+            host_connected: true,
+        }),
+        None,
+        &sink,
+    );
+    let make_aw = |seq: u64, x: f64| {
+        collab::DecodedFrame::Awareness(PeerAwareness {
+            peer_id: "host".into(),
+            display_name: "Host".into(),
+            color: "#589aed".into(),
+            role: PeerRole::Host,
+            seq,
+            cursor: Some(collab::PeerCursor { x, y: 0.0 }),
+            selected_table: None,
+            dragging_table: None,
+            viewport: None,
+        })
+    };
+    st.handle_decoded(make_aw(5, 50.0), Some("host"), &sink);
+    assert_eq!(st.peers["host"].awareness.as_ref().unwrap().seq, 5);
+    st.handle_decoded(make_aw(4, 40.0), Some("host"), &sink);
+    st.handle_decoded(make_aw(5, 99.0), Some("host"), &sink);
+    assert_eq!(st.peers["host"].awareness.as_ref().unwrap().seq, 5);
+    assert_eq!(
+        st.peers["host"]
+            .awareness
+            .as_ref()
+            .unwrap()
+            .cursor
+            .unwrap()
+            .x,
+        50.0
+    );
+
+    guest.stop_or_leave();
+    host.stop_or_leave();
+}
+
+mod test_relay {
+    use std::collections::HashMap;
+    use std::net::SocketAddr;
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+    use axum::extract::{Path, State};
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use axum::routing::{delete, get};
+    use axum::{Json, Router};
+    use collab::PeerRole;
+    use collab::hub::{
+        CollabHub, HubEvent, JoinRequest, OutboundFrame as HubOutbound, PeerSink, RoomTokenHashes,
+        SinkError, authenticate_client_hello,
+    };
+    use futures_util::{SinkExt, StreamExt};
+    use serde::Deserialize;
+    use tokio::sync::{mpsc, oneshot};
+
+    struct RelaySink(mpsc::Sender<HubOutbound>);
+    impl PeerSink for RelaySink {
+        fn try_send(&mut self, frame: HubOutbound) -> Result<(), SinkError> {
+            self.0.try_send(frame).map_err(|e| match e {
+                mpsc::error::TrySendError::Full(_) => SinkError::Full,
+                mpsc::error::TrySendError::Closed(_) => SinkError::Closed,
+            })
+        }
+    }
+
+    enum RelayCmd {
+        Join {
+            role: PeerRole,
+            display_name: String,
+            capabilities: Vec<String>,
+            writer: mpsc::Sender<HubOutbound>,
+            reply: oneshot::Sender<Result<collab::hub::JoinReply, u16>>,
+        },
+        Leave {
+            peer_id: String,
+        },
+        Inbound {
+            peer_id: String,
+            bytes: Vec<u8>,
+        },
+    }
+
+    type RoomRegistry = Arc<Mutex<HashMap<String, (RoomTokenHashes, mpsc::Sender<RelayCmd>)>>>;
+
+    #[derive(Clone, Default)]
+    struct TestRelayState {
+        rooms: RoomRegistry,
+    }
+
+    #[derive(Deserialize)]
+    struct RegBody {
+        room_id: String,
+        host_token_hash: String,
+        editor_token_hash: String,
+        viewer_token_hash: String,
+    }
+
+    async fn register_handler(
+        State(state): State<TestRelayState>,
+        Json(body): Json<RegBody>,
+    ) -> impl IntoResponse {
+        let hashes = RoomTokenHashes {
+            host_hash: body.host_token_hash,
+            editor_hash: body.editor_token_hash,
+            viewer_hash: body.viewer_token_hash,
+        };
+        let (tx, mut rx) = mpsc::channel::<RelayCmd>(256);
+        let room_id = body.room_id.clone();
+        state
+            .rooms
+            .lock()
+            .unwrap()
+            .insert(room_id.clone(), (hashes, tx));
+        tokio::spawn(async move {
+            let mut hub: CollabHub<RelaySink> = CollabHub::new_relay(room_id, Instant::now());
+            while let Some(cmd) = rx.recv().await {
+                let now = Instant::now();
+                let events = match cmd {
+                    RelayCmd::Join {
+                        role,
+                        display_name,
+                        capabilities,
+                        writer,
+                        reply,
+                    } => {
+                        let req =
+                            JoinRequest::new(role, display_name).with_capabilities(capabilities);
+                        match hub.join_peer(&req, RelaySink(writer), now) {
+                            Ok(outcome) => {
+                                let _ = reply.send(Ok(outcome.reply));
+                                outcome.events
+                            }
+                            Err(code) => {
+                                let _ = reply.send(Err(code));
+                                Vec::new()
+                            }
+                        }
+                    }
+                    RelayCmd::Leave { peer_id } => hub.leave_peer(&peer_id, now),
+                    RelayCmd::Inbound { peer_id, bytes } => {
+                        hub.inbound_frame(&peer_id, &bytes, now)
+                    }
+                };
+                for ev in events {
+                    if let HubEvent::CloseSlowPeer { ws_writer, .. } = ev {
+                        let _ = ws_writer.0.try_send(HubOutbound::Close {
+                            code: collab::constants::WS_CLOSE_SLOW_CONSUMER,
+                            reason: collab::constants::REASON_SLOW_CONSUMER,
+                        });
+                    }
+                }
+            }
+        });
+        StatusCode::CREATED
+    }
+
+    async fn delete_handler(
+        Path(room_id): Path<String>,
+        State(state): State<TestRelayState>,
+    ) -> impl IntoResponse {
+        state.rooms.lock().unwrap().remove(&room_id);
+        StatusCode::NO_CONTENT
+    }
+
+    async fn ws_handler(
+        ws: WebSocketUpgrade,
+        Path(room_id): Path<String>,
+        State(state): State<TestRelayState>,
+    ) -> impl IntoResponse {
+        let entry = state.rooms.lock().unwrap().get(&room_id).cloned();
+        let Some((hashes, tx)) = entry else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        ws.on_upgrade(move |socket| serve_ws(socket, room_id, hashes, tx))
+    }
+
+    async fn serve_ws(
+        mut socket: WebSocket,
+        room_id: String,
+        hashes: RoomTokenHashes,
+        tx: mpsc::Sender<RelayCmd>,
+    ) {
+        let Some(Ok(Message::Binary(hello))) = socket.recv().await else {
+            return;
+        };
+        let Some(auth) = authenticate_client_hello(&hello, &room_id, &hashes) else {
+            return;
+        };
+        let (writer_tx, mut writer_rx) = mpsc::channel(128);
+        let (reply_tx, reply_rx) = oneshot::channel();
+        if tx
+            .send(RelayCmd::Join {
+                role: auth.role,
+                display_name: auth.display_name,
+                capabilities: auth.capabilities,
+                writer: writer_tx,
+                reply: reply_tx,
+            })
+            .await
+            .is_err()
+        {
+            return;
+        }
+        let Ok(Ok(joined)) = reply_rx.await else {
+            return;
+        };
+        let peer_id = joined.peer_info.peer_id.clone();
+        let welcome = collab::encode_control_frame(&joined.to_welcome(&room_id)).unwrap();
+        if socket.send(Message::Binary(welcome.into())).await.is_err() {
+            let _ = tx.send(RelayCmd::Leave { peer_id }).await;
+            return;
+        }
+        let (mut ws_tx, mut ws_rx) = socket.split();
+        let writer_task = tokio::spawn(async move {
+            while let Some(out) = writer_rx.recv().await {
+                match out {
+                    HubOutbound::Binary { bytes, .. } => {
+                        if ws_tx.send(Message::Binary(bytes.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    HubOutbound::Close { .. } => break,
+                }
+            }
+        });
+        while let Some(Ok(msg)) = ws_rx.next().await {
+            if let Message::Binary(bytes) = msg
+                && tx
+                    .send(RelayCmd::Inbound {
+                        peer_id: peer_id.clone(),
+                        bytes: bytes.to_vec(),
+                    })
+                    .await
+                    .is_err()
+            {
+                break;
+            }
+        }
+        writer_task.abort();
+        let _ = tx.send(RelayCmd::Leave { peer_id }).await;
+    }
+
+    pub(super) fn spawn() -> (tokio::runtime::Runtime, SocketAddr) {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let addr = rt.block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let app = Router::new()
+                .route("/api/relay/rooms", axum::routing::post(register_handler))
+                .route("/api/relay/rooms/{room_id}", delete(delete_handler))
+                .route("/ws/room/{room_id}", get(ws_handler))
+                .with_state(TestRelayState::default());
+            tokio::spawn(async move {
+                let _ = axum::serve(listener, app).await;
+            });
+            addr
+        });
+        (rt, addr)
+    }
+}
+
+#[test]
+fn desktop_relay_host_bridges_p2p_guest_and_ws_only_guest_via_forwarded_frames() {
+    let (_relay_rt, relay_addr) = test_relay::spawn();
+    let relay_url = format!("ws://{relay_addr}");
+
+    // Regressão: `start_relay_host` padrão (enable_p2p: false) sem #h=
+    let mut legacy_host = CollabBridge::new();
+    legacy_host
+        .start_relay_host(
+            &relay_url,
+            None,
+            "Table a {}",
+            &SidecarLayoutSnapshot::default(),
+            "H",
+        )
+        .unwrap();
+    let (legacy_url, _) = wait_connected_urls(&mut legacy_host);
+    assert!(
+        collab::InviteLink::parse(&legacy_url)
+            .unwrap()
+            .host_key
+            .is_none()
+    );
+    legacy_host.stop_or_leave();
+
+    // Host via relay com `enable_p2p: true` + convidado P2P + convidado só-WS
+    let mut host = CollabBridge::new();
+    host.start_relay_host_with_p2p(
+        &relay_url,
+        None,
+        "Table users {\n  id int [pk]\n}",
+        &SidecarLayoutSnapshot::default(),
+        "Host",
+        HostP2pOptions {
+            enable_p2p: true,
+            stun_servers: Vec::new(),
+        },
+    )
+    .unwrap();
+    let (editor_url, viewer_url) = wait_connected_urls(&mut host);
+    let editor_parsed = collab::InviteLink::parse(&editor_url).unwrap();
+    assert!(editor_parsed.host_key.is_some());
+    assert!(editor_parsed.relay.is_some());
+
+    let mut p2p_guest = CollabBridge::new();
+    p2p_guest
+        .join_link_with_p2p(
+            &editor_url,
+            "Ana",
+            GuestP2pOptions {
+                allow_p2p: true,
+                stun_servers: Vec::new(),
+            },
+        )
+        .unwrap();
+
+    let mut ws_viewer = CollabBridge::new();
+    ws_viewer
+        .join_link_with_p2p(
+            &viewer_url,
+            "Bia",
+            GuestP2pOptions {
+                allow_p2p: false,
+                stun_servers: Vec::new(),
+            },
+        )
+        .unwrap();
+
+    wait_until(8000, || {
+        let _ = host.poll_events();
+        let _ = p2p_guest.poll_events();
+        let _ = ws_viewer.poll_events();
+        (p2p_guest.can_publish()
+            && p2p_guest.transport_status() == TransportStatus::Rtc
+            && host.transport_status() == TransportStatus::Rtc
+            && ws_viewer.is_viewer())
+        .then_some(())
+    });
+    assert_eq!(ws_viewer.transport_status(), TransportStatus::Ws);
+
+    // Edição + presença do convidado P2P via DataChannel -> Host + Viewer só-WS (FRAME_FORWARDED 0x07)
+    let p2p_edit = "Table users {\n  id int [pk]\n  email text\n}";
+    p2p_guest.push_local_source(p2p_edit);
+    wait_for_dbml(&mut host, p2p_edit);
+    wait_for_dbml(&mut ws_viewer, p2p_edit);
+
+    let p2p_aw = super::AwarenessDraft::from_canvas(
+        Some((77.0, 88.0)),
+        Some("users".into()),
+        None,
+        (0.0, 0.0),
+        1.0,
+    );
+    assert!(p2p_guest.push_local_awareness_at(p2p_aw, Instant::now()));
+    let viewer_saw_ana =
+        wait_for_peer_cursor(&mut ws_viewer, &mut host, |p| p.info.display_name == "Ana");
+    assert_eq!((viewer_saw_ana.x, viewer_saw_ana.y), (77.0, 88.0));
+
+    // Edição do Host chega ao convidado P2P (RTC) e ao Viewer só-WS (WS)
+    let host_edit = "Table users {\n  id int [pk]\n  email text\n  role text\n}";
+    host.push_local_source(host_edit);
+    wait_for_dbml(&mut p2p_guest, host_edit);
+    wait_for_dbml(&mut ws_viewer, host_edit);
+
+    // Fallback convergente no relay host via `force_relay()`
+    p2p_guest.force_relay();
+    wait_for_rtc_status(&mut host, &mut p2p_guest, TransportStatus::Ws);
+    let after_fallback = "Table users {\n  id int [pk]\n  email text\n  role text\n  org text\n}";
+    p2p_guest.push_local_source(after_fallback);
+    wait_for_dbml(&mut host, after_fallback);
+    wait_for_dbml(&mut ws_viewer, after_fallback);
+
+    p2p_guest.stop_or_leave();
+    ws_viewer.stop_or_leave();
     host.stop_or_leave();
 }

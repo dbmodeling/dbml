@@ -231,6 +231,32 @@ fn non_finite_coordinates_are_rejected() {
 }
 
 #[test]
+fn invite_link_direct_offer_params_roundtrip_and_stay_compatible_with_legacy_links() {
+    let key = RoomKey::from_bytes(GOLDEN_KEY_BYTES).to_base64url();
+    let host_key = crate::signal::HostIdentity::generate()
+        .expect("id")
+        .public_key()
+        .to_base64url();
+    let link = InviteLink {
+        base_url: String::new(),
+        room_id: GOLDEN_ROOM_ID.into(),
+        token: "abcdef1234567890".into(),
+        key: Some(key),
+        relay: None,
+        host_key: Some(host_key),
+        offer: Some("T2ZmZXItY2lmcmFkbw".into()),
+        offer_sig: Some("U2lnbmF0dXJl".into()),
+    };
+    let url = link.to_url();
+    assert!(url.contains("&o=T2ZmZXItY2lmcmFkbw&os=U2lnbmF0dXJl"));
+    assert_eq!(InviteLink::parse(&url).expect("parse"), link);
+
+    // Link antigo (sem `#o=`) continua válido e sem oferta direta.
+    let legacy = InviteLink::parse(url.split("&o=").next().expect("head")).expect("legacy");
+    assert!(legacy.offer.is_none() && legacy.offer_sig.is_none());
+}
+
+#[test]
 fn invite_link_and_control_frame_roundtrip() {
     let key = RoomKey::from_bytes(GOLDEN_KEY_BYTES).to_base64url();
     let link = InviteLink {
@@ -239,6 +265,9 @@ fn invite_link_and_control_frame_roundtrip() {
         token: "abcdef1234567890".into(),
         key: Some(key.clone()),
         relay: Some("wss://relay.example.com/ws/room".into()),
+        host_key: None,
+        offer: None,
+        offer_sig: None,
     };
     let url = link.to_url();
     assert!(url.contains("#room=room_golden_01&t=abcdef1234567890&k="));
@@ -251,6 +280,7 @@ fn invite_link_and_control_frame_roundtrip() {
         protocol_version: PROTOCOL_VERSION,
         token: "tok".into(),
         display_name: clamp_display_name("🚀".repeat(20).as_str()),
+        capabilities: Vec::new(),
     };
     let frame = encode_control_frame(&hello).expect("encode control");
     assert_eq!(frame[0], FRAME_CONTROL);
@@ -562,4 +592,790 @@ fn from_initial_and_external_source_normalize_crlf_to_lf() {
     );
     assert_eq!(doc.dbml_text(), "Table a {\n  id int\n  n text\n}\nRef x\n");
     assert_eq!(crate::doc::normalize_eol("a\r\nb\rc\n"), "a\nb\nc\n");
+}
+
+// ---- Phase 2 (Task 2.2): capabilities, TransportSwitched, #h=, FRAME_FORWARDED, R6 ----
+
+#[test]
+fn client_hello_and_peer_info_capabilities_backwards_compatible_and_sanitized() {
+    use crate::constants::{CAP_P2P_V1, MAX_CAPABILITIES, MAX_CAPABILITY_BYTES};
+    use crate::protocol::{PeerInfo, sanitize_capabilities};
+
+    // Legacy JSON without "capabilities" deserializes cleanly
+    let legacy_hello_json =
+        r#"{"type":"client_hello","protocol_version":1,"token":"t","display_name":"Ana"}"#;
+    let legacy_hello: ControlMessage =
+        serde_json::from_str(legacy_hello_json).expect("deserialize legacy hello");
+    assert_eq!(
+        legacy_hello,
+        ControlMessage::ClientHello {
+            protocol_version: PROTOCOL_VERSION,
+            token: "t".into(),
+            display_name: "Ana".into(),
+            capabilities: Vec::new(),
+        }
+    );
+    // Empty capabilities must be omitted during serialization
+    let reserialized = serde_json::to_string(&legacy_hello).expect("serialize");
+    assert!(!reserialized.contains("capabilities"));
+
+    let legacy_peer: PeerInfo = serde_json::from_str(
+        r##"{"peer_id":"peer-0","display_name":"Ana","color":"#589aed","role":"editor"}"##,
+    )
+    .expect("legacy peer");
+    assert_eq!(legacy_peer.capabilities, Vec::<String>::new());
+    assert!(
+        !serde_json::to_string(&legacy_peer)
+            .expect("ser")
+            .contains("capabilities")
+    );
+
+    // With capabilities
+    let p2p_peer = PeerInfo {
+        peer_id: "host".into(),
+        display_name: "Host".into(),
+        color: "#589aed".into(),
+        role: PeerRole::Host,
+        capabilities: vec![CAP_P2P_V1.into()],
+    };
+    assert!(p2p_peer.has_capability(CAP_P2P_V1));
+    assert!(
+        serde_json::to_string(&p2p_peer)
+            .expect("ser")
+            .contains("p2p-v1")
+    );
+
+    // Sanitization & truncation limits
+    let mut raw_caps = vec![
+        "  ".into(),
+        String::new(),
+        format!(" {CAP_P2P_V1} "),
+        CAP_P2P_V1.into(), // duplicate
+        "x".repeat(MAX_CAPABILITY_BYTES + 10),
+    ];
+    for i in 0..MAX_CAPABILITIES + 5 {
+        raw_caps.push(format!("cap-{i}"));
+    }
+    let clean = sanitize_capabilities(&raw_caps);
+    assert_eq!(clean.len(), MAX_CAPABILITIES);
+    assert_eq!(clean[0], CAP_P2P_V1);
+    assert_eq!(clean[1].len(), MAX_CAPABILITY_BYTES);
+    assert!(!clean.iter().any(String::is_empty));
+}
+
+#[test]
+fn transport_switched_control_message_roundtrips() {
+    use crate::protocol::TransportVia;
+
+    for (via, expected_json) in [
+        (
+            TransportVia::Rtc,
+            r#"{"type":"transport_switched","via":"rtc"}"#,
+        ),
+        (
+            TransportVia::Ws,
+            r#"{"type":"transport_switched","via":"ws"}"#,
+        ),
+    ] {
+        let msg = ControlMessage::TransportSwitched { via };
+        assert_eq!(serde_json::to_string(&msg).expect("json"), expected_json);
+        let wire = encode_control_frame(&msg).expect("encode");
+        assert_eq!(
+            decode_frame(&wire, GOLDEN_ROOM_ID, None).expect("decode"),
+            DecodedFrame::Control(msg)
+        );
+    }
+}
+
+#[test]
+fn invite_link_with_and_without_host_key_hash_param() {
+    use crate::signal::HostIdentity;
+
+    let key = RoomKey::from_bytes(GOLDEN_KEY_BYTES).to_base64url();
+    let host_id = HostIdentity::from_bytes(&[0x33; 32]).expect("id");
+    let host_key_b64 = host_id.public_key().to_base64url();
+
+    // Legacy link without #h=
+    let legacy = InviteLink::parse(&format!(
+        "https://example.com/#room={GOLDEN_ROOM_ID}&t=tok&k={key}"
+    ))
+    .expect("legacy");
+    assert_eq!(legacy.host_key, None);
+    assert_eq!(legacy.host_public_key().expect("none"), None);
+
+    // P2P link with #h=
+    let p2p_link = InviteLink {
+        base_url: "https://example.com".into(),
+        room_id: GOLDEN_ROOM_ID.into(),
+        token: "tok".into(),
+        key: Some(key),
+        relay: Some("wss://relay.example.com/ws/room".into()),
+        host_key: Some(host_key_b64.clone()),
+        offer: None,
+        offer_sig: None,
+    };
+    let url = p2p_link.to_url();
+    assert!(url.contains(&format!("&h={host_key_b64}")));
+    let parsed = InviteLink::parse(&url).expect("parse p2p");
+    assert_eq!(parsed, p2p_link);
+    assert_eq!(
+        parsed.host_public_key().expect("pk"),
+        Some(host_id.public_key())
+    );
+
+    // Malformed #h= must be rejected
+    let bad_h = url.replace(&host_key_b64, "invalid_key");
+    assert!(InviteLink::parse(&bad_h).is_err());
+}
+
+#[test]
+fn forwarded_frame_roundtrips_and_enforces_envelope_rules() {
+    use crate::constants::{FRAME_FORWARDED, MAX_FORWARDED_FRAME_BYTES, MAX_ROUTED_PEER_ID_BYTES};
+    use crate::protocol::{decode_forwarded_frame, encode_forwarded_frame, max_bytes_for_tag};
+
+    let inner = [FRAME_SYNC_UPDATE | 0x80, 0x01, 0x02];
+    let wire = encode_forwarded_frame("peer-2", &inner).expect("encode forwarded");
+    assert_eq!(wire[0], FRAME_FORWARDED);
+    assert_eq!(wire[1], 6);
+    let (origin, decoded_inner) = decode_forwarded_frame(&wire).expect("decode forwarded");
+    assert_eq!(origin, "peer-2");
+    assert_eq!(decoded_inner, inner);
+
+    assert_eq!(
+        max_bytes_for_tag(FRAME_FORWARDED).expect("max"),
+        MAX_FORWARDED_FRAME_BYTES
+    );
+
+    // Rejects invalid origin_peer_id, nested envelopes, control, encrypted flag 0x87, signal
+    assert!(encode_forwarded_frame("", &inner).is_err());
+    assert!(encode_forwarded_frame(&"p".repeat(MAX_ROUTED_PEER_ID_BYTES + 1), &inner).is_err());
+    assert!(encode_forwarded_frame("peer-2", &[FRAME_CONTROL, b'{']).is_err());
+    assert!(encode_forwarded_frame("peer-2", &wire).is_err());
+    assert!(encode_forwarded_frame("peer-2", &GOLDEN_ROUTED_FRAME).is_err());
+    assert!(encode_forwarded_frame("peer-2", &[0x85, 0x01]).is_err());
+
+    let mut encrypted_flag = wire.clone();
+    encrypted_flag[0] = FRAME_FORWARDED | 0x80;
+    assert!(decode_forwarded_frame(&encrypted_flag).is_err());
+    assert!(decode_frame(&wire, GOLDEN_ROOM_ID, None).is_err());
+}
+
+#[test]
+fn routed_validation_and_limits_allow_encrypted_signal_0x85_and_0x07_and_reject_plaintext_0x05() {
+    use crate::constants::{
+        FRAME_FORWARDED, FRAME_SIGNAL, FRAME_SIGNAL_ENCRYPTED, MAX_SIGNAL_FRAME_BYTES,
+    };
+    use crate::protocol::{
+        decode_routed_frame, encode_forwarded_frame, encode_routed_frame, max_bytes_for_tag,
+    };
+    use crate::signal::{SignalMessage, encode_signal_frame};
+
+    assert_eq!(
+        max_bytes_for_tag(FRAME_SIGNAL).expect("signal max"),
+        MAX_SIGNAL_FRAME_BYTES
+    );
+
+    let key = RoomKey::from_bytes(GOLDEN_KEY_BYTES);
+    let nonces = NonceGenerator::from_parts(GOLDEN_SALT, GOLDEN_COUNTER);
+    let sig_msg = SignalMessage::IceEnd {
+        upgrade_id: "upg-1".into(),
+    };
+    let enc_signal = encode_signal_frame(&sig_msg, GOLDEN_ROOM_ID, &key, &nonces).expect("sig");
+    assert_eq!(enc_signal[0], FRAME_SIGNAL_ENCRYPTED);
+
+    // Encrypted 0x85 allowed inside FRAME_ROUTED
+    let routed_sig = encode_routed_frame("peer-1", &enc_signal).expect("routed 0x85");
+    let (target, inner) = decode_routed_frame(&routed_sig).expect("decode routed 0x85");
+    assert_eq!(target, "peer-1");
+    assert_eq!(inner, enc_signal.as_slice());
+
+    // Plaintext 0x05 MUST be rejected in encode_routed_frame, decode_routed_frame, and decode_frame!
+    let plain_signal = [FRAME_SIGNAL, b'{', b'}'];
+    assert!(matches!(
+        encode_routed_frame("peer-1", &plain_signal),
+        Err(CollabError::UnencryptedFrameRejected(FRAME_SIGNAL))
+    ));
+    let mut forged_routed = vec![0x04, 0x06];
+    forged_routed.extend_from_slice(b"peer-1");
+    forged_routed.extend_from_slice(&plain_signal);
+    assert!(matches!(
+        decode_routed_frame(&forged_routed),
+        Err(CollabError::UnencryptedFrameRejected(FRAME_SIGNAL))
+    ));
+    assert!(matches!(
+        decode_frame(&plain_signal, GOLDEN_ROOM_ID, None),
+        Err(CollabError::UnencryptedFrameRejected(FRAME_SIGNAL))
+    ));
+
+    // 0x07 allowed in max_bytes_for_tag and validate_routed_inner (while rejecting 0x87)
+    let fwd = encode_forwarded_frame("peer-2", &[FRAME_SYNC_UPDATE | 0x80, 1, 2]).expect("fwd");
+    let routed_fwd = encode_routed_frame("peer-1", &fwd).expect("routed 0x07");
+    let (_, fwd_inner) = decode_routed_frame(&routed_fwd).expect("decode routed 0x07");
+    assert_eq!(fwd_inner[0], FRAME_FORWARDED);
+
+    let mut bad_fwd = fwd;
+    bad_fwd[0] = FRAME_FORWARDED | 0x80;
+    assert!(encode_routed_frame("peer-1", &bad_fwd).is_err());
+}
+
+// ---- Phase 2 (Task 2.6): Golden fixture v1 (`crates/collab/fixtures/golden-v1.json`) ----
+
+#[derive(serde::Deserialize)]
+struct GoldenFixtureV1 {
+    version: u16,
+    protocol_version: u16,
+    e2ee: GoldenE2ee,
+    routed: GoldenRouted,
+    forwarded: GoldenForwarded,
+    control: GoldenControl,
+    invite_links: GoldenInviteLinks,
+    p2p_signature: GoldenP2pSignature,
+    signal: GoldenSignals,
+    chunk: GoldenChunks,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenE2ee {
+    room_id: String,
+    key_hex: String,
+    key_b64: String,
+    salt_hex: String,
+    counter: u32,
+    nonce_hex: String,
+    plaintext_utf8: String,
+    encrypted_sync_update_hex: String,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenRouted {
+    peer_id: String,
+    inner_hex: String,
+    wire_hex: String,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenForwarded {
+    origin_peer_id: String,
+    inner_hex: String,
+    wire_hex: String,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenControlWire {
+    json: serde_json::Value,
+    wire_hex: String,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenControl {
+    client_hello_p2p: GoldenControlWire,
+    client_hello_legacy: GoldenControlWire,
+    peer_info_p2p: serde_json::Value,
+    peer_info_legacy: serde_json::Value,
+    transport_switched_rtc: GoldenControlWire,
+    transport_switched_ws: GoldenControlWire,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenInviteVector {
+    url: String,
+    room_id: String,
+    token: String,
+    key: String,
+    relay: Option<String>,
+    host_key: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenInviteLinks {
+    legacy: GoldenInviteVector,
+    p2p: GoldenInviteVector,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenAnswerSig {
+    room_id: String,
+    upgrade_id: String,
+    guest_peer_id: String,
+    answer_sdp: String,
+    sig_hex: String,
+    sig_b64: String,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenDirectOfferSig {
+    room_id: String,
+    upgrade_id: String,
+    compact_sdp_hex: String,
+    sig_hex: String,
+    sig_b64: String,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenP2pSignature {
+    host_secret_key_hex: String,
+    host_public_key_compressed_hex: String,
+    host_public_key_compressed_b64: String,
+    host_public_key_uncompressed_hex: String,
+    answer: GoldenAnswerSig,
+    direct_offer: GoldenDirectOfferSig,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenSignalCase {
+    nonce_counter: u32,
+    message: crate::signal::SignalMessage,
+    wire_hex: String,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenSignals {
+    offer: GoldenSignalCase,
+    answer: GoldenSignalCase,
+    ice: GoldenSignalCase,
+    ice_end: GoldenSignalCase,
+    abort_bad_signature: GoldenSignalCase,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenChunkCase {
+    frame_b64: String,
+    chunks_b64: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenChunks {
+    raw_small: GoldenChunkCase,
+    two_chunks: GoldenChunkCase,
+    three_chunks: GoldenChunkCase,
+}
+
+#[test]
+fn golden_v1_fixture_verifies_all_vectors() {
+    let raw = include_str!("../fixtures/golden-v1.json");
+    let fixture: GoldenFixtureV1 = serde_json::from_str(raw).expect("parse golden-v1.json");
+    assert_eq!(fixture.version, 1);
+    assert_eq!(fixture.protocol_version, PROTOCOL_VERSION);
+
+    verify_golden_e2ee_and_envelopes(&fixture);
+    verify_golden_control_and_invites(&fixture);
+    verify_golden_p2p_signatures(&fixture);
+    verify_golden_signal_and_chunks(&fixture);
+}
+
+fn verify_golden_e2ee_and_envelopes(fixture: &GoldenFixtureV1) {
+    use crate::crypto::nonce_from_parts;
+    use crate::protocol::{
+        decode_forwarded_frame, decode_routed_frame, encode_forwarded_frame, encode_routed_frame,
+    };
+
+    let key_bytes: [u8; 32] = from_hex(&fixture.e2ee.key_hex)
+        .try_into()
+        .expect("32-byte key");
+    let key = RoomKey::from_bytes(key_bytes);
+    assert_eq!(key.to_base64url(), fixture.e2ee.key_b64);
+    let salt: [u8; 8] = from_hex(&fixture.e2ee.salt_hex)
+        .try_into()
+        .expect("8-byte salt");
+    let nonce = nonce_from_parts(salt, fixture.e2ee.counter);
+    assert_eq!(to_hex(&nonce), fixture.e2ee.nonce_hex);
+    let enc = key
+        .encrypt_frame(
+            FRAME_SYNC_UPDATE,
+            &fixture.e2ee.room_id,
+            fixture.e2ee.plaintext_utf8.as_bytes(),
+            nonce,
+        )
+        .expect("encrypt");
+    assert_eq!(to_hex(&enc), fixture.e2ee.encrypted_sync_update_hex);
+    let (tag, dec_plain) = key
+        .decrypt_frame(
+            &from_hex(&fixture.e2ee.encrypted_sync_update_hex),
+            &fixture.e2ee.room_id,
+        )
+        .expect("decrypt");
+    assert_eq!(tag, FRAME_SYNC_UPDATE);
+    assert_eq!(dec_plain, fixture.e2ee.plaintext_utf8.as_bytes());
+
+    let routed_inner = from_hex(&fixture.routed.inner_hex);
+    let routed_wire =
+        encode_routed_frame(&fixture.routed.peer_id, &routed_inner).expect("encode routed");
+    assert_eq!(to_hex(&routed_wire), fixture.routed.wire_hex);
+    let routed_raw = from_hex(&fixture.routed.wire_hex);
+    let (r_peer, r_inner) = decode_routed_frame(&routed_raw).expect("decode routed");
+    assert_eq!(r_peer, fixture.routed.peer_id);
+    assert_eq!(r_inner, routed_inner);
+
+    let fwd_inner = from_hex(&fixture.forwarded.inner_hex);
+    let fwd_wire =
+        encode_forwarded_frame(&fixture.forwarded.origin_peer_id, &fwd_inner).expect("encode fwd");
+    assert_eq!(fwd_wire[0], crate::constants::FRAME_FORWARDED);
+    assert_eq!(to_hex(&fwd_wire), fixture.forwarded.wire_hex);
+    let fwd_raw = from_hex(&fixture.forwarded.wire_hex);
+    let (f_peer, f_inner) = decode_forwarded_frame(&fwd_raw).expect("decode fwd");
+    assert_eq!(f_peer, fixture.forwarded.origin_peer_id);
+    assert_eq!(f_inner, fwd_inner);
+}
+
+fn verify_golden_control_and_invites(fixture: &GoldenFixtureV1) {
+    use crate::protocol::PeerInfo;
+
+    for case in [
+        &fixture.control.client_hello_p2p,
+        &fixture.control.client_hello_legacy,
+        &fixture.control.transport_switched_rtc,
+        &fixture.control.transport_switched_ws,
+    ] {
+        let msg: ControlMessage =
+            serde_json::from_value(case.json.clone()).expect("control from json");
+        let wire = encode_control_frame(&msg).expect("encode control");
+        assert_eq!(to_hex(&wire), case.wire_hex);
+        assert_eq!(
+            decode_frame(&from_hex(&case.wire_hex), &fixture.e2ee.room_id, None).expect("dec"),
+            DecodedFrame::Control(msg)
+        );
+    }
+    let p2p_peer: PeerInfo =
+        serde_json::from_value(fixture.control.peer_info_p2p.clone()).expect("p2p peer");
+    assert_eq!(
+        serde_json::to_value(&p2p_peer).expect("val"),
+        fixture.control.peer_info_p2p
+    );
+    let legacy_peer: PeerInfo =
+        serde_json::from_value(fixture.control.peer_info_legacy.clone()).expect("legacy peer");
+    assert_eq!(
+        serde_json::to_value(&legacy_peer).expect("val"),
+        fixture.control.peer_info_legacy
+    );
+
+    for inv in [&fixture.invite_links.legacy, &fixture.invite_links.p2p] {
+        let parsed = InviteLink::parse(&inv.url).expect("parse invite");
+        assert_eq!(parsed.room_id, inv.room_id);
+        assert_eq!(parsed.token, inv.token);
+        assert_eq!(parsed.key.as_deref(), Some(inv.key.as_str()));
+        assert_eq!(parsed.relay, inv.relay);
+        assert_eq!(parsed.host_key, inv.host_key);
+        assert_eq!(parsed.to_url(), inv.url);
+    }
+}
+
+fn verify_golden_p2p_signatures(fixture: &GoldenFixtureV1) {
+    use crate::signal::{HostIdentity, HostPublicKey, verify_answer, verify_direct_offer};
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+    let sk_bytes: [u8; 32] = from_hex(&fixture.p2p_signature.host_secret_key_hex)
+        .try_into()
+        .expect("32-byte sk");
+    let identity = HostIdentity::from_bytes(&sk_bytes).expect("host identity");
+    let pk_compressed = identity.public_key();
+    assert_eq!(
+        to_hex(&pk_compressed.to_compressed_bytes()),
+        fixture.p2p_signature.host_public_key_compressed_hex
+    );
+    assert_eq!(
+        pk_compressed.to_base64url(),
+        fixture.p2p_signature.host_public_key_compressed_b64
+    );
+    assert_eq!(
+        to_hex(&pk_compressed.to_uncompressed_bytes()),
+        fixture.p2p_signature.host_public_key_uncompressed_hex
+    );
+
+    let pk_from_h =
+        HostPublicKey::from_base64url(&fixture.p2p_signature.host_public_key_compressed_b64)
+            .expect("from #h=");
+    let pk_from_uncomp = HostPublicKey::from_sec1_bytes(&from_hex(
+        &fixture.p2p_signature.host_public_key_uncompressed_hex,
+    ))
+    .expect("from uncompressed");
+    assert_eq!(pk_from_h, pk_compressed);
+    assert_eq!(pk_from_uncomp, pk_compressed);
+
+    let ans = &fixture.p2p_signature.answer;
+    let produced_sig = identity.sign_answer(
+        &ans.room_id,
+        &ans.upgrade_id,
+        &ans.guest_peer_id,
+        &ans.answer_sdp,
+    );
+    assert_eq!(produced_sig, ans.sig_b64);
+    assert_eq!(
+        to_hex(&URL_SAFE_NO_PAD.decode(&produced_sig).expect("b64")),
+        ans.sig_hex
+    );
+    verify_answer(
+        &pk_from_h,
+        &ans.room_id,
+        &ans.upgrade_id,
+        &ans.guest_peer_id,
+        &ans.answer_sdp,
+        &ans.sig_b64,
+    )
+    .expect("verify answer compressed");
+    verify_answer(
+        &pk_from_uncomp,
+        &ans.room_id,
+        &ans.upgrade_id,
+        &ans.guest_peer_id,
+        &ans.answer_sdp,
+        &ans.sig_b64,
+    )
+    .expect("verify answer uncompressed");
+
+    let dir = &fixture.p2p_signature.direct_offer;
+    let compact_sdp = from_hex(&dir.compact_sdp_hex);
+    let produced_dir_sig = identity.sign_direct_offer(&dir.room_id, &dir.upgrade_id, &compact_sdp);
+    assert_eq!(produced_dir_sig, dir.sig_b64);
+    assert_eq!(
+        to_hex(&URL_SAFE_NO_PAD.decode(&produced_dir_sig).expect("b64")),
+        dir.sig_hex
+    );
+    verify_direct_offer(
+        &pk_from_h,
+        &dir.room_id,
+        &dir.upgrade_id,
+        &compact_sdp,
+        &dir.sig_b64,
+    )
+    .expect("verify direct offer");
+}
+
+fn verify_golden_signal_and_chunks(fixture: &GoldenFixtureV1) {
+    use crate::chunk::{Reassembler, chunk_frame};
+    use crate::constants::FRAME_SIGNAL_ENCRYPTED;
+    use crate::signal::{decode_signal_frame, encode_signal_frame};
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+    let key_bytes: [u8; 32] = from_hex(&fixture.e2ee.key_hex)
+        .try_into()
+        .expect("32-byte key");
+    let key = RoomKey::from_bytes(key_bytes);
+    let salt: [u8; 8] = from_hex(&fixture.e2ee.salt_hex)
+        .try_into()
+        .expect("8-byte salt");
+
+    for sig_case in [
+        &fixture.signal.offer,
+        &fixture.signal.answer,
+        &fixture.signal.ice,
+        &fixture.signal.ice_end,
+        &fixture.signal.abort_bad_signature,
+    ] {
+        let nonces = NonceGenerator::from_parts(salt, sig_case.nonce_counter);
+        let wire = encode_signal_frame(&sig_case.message, &fixture.e2ee.room_id, &key, &nonces)
+            .expect("encode signal");
+        assert_eq!(wire[0], FRAME_SIGNAL_ENCRYPTED);
+        assert_eq!(to_hex(&wire), sig_case.wire_hex);
+        let decoded =
+            decode_signal_frame(&from_hex(&sig_case.wire_hex), &fixture.e2ee.room_id, &key)
+                .expect("decode signal");
+        assert_eq!(decoded, sig_case.message);
+        assert_eq!(
+            decode_frame(&wire, &fixture.e2ee.room_id, Some(&key)).expect("decode_frame sig"),
+            DecodedFrame::Signal(sig_case.message.clone())
+        );
+    }
+
+    for chunk_case in [
+        &fixture.chunk.raw_small,
+        &fixture.chunk.two_chunks,
+        &fixture.chunk.three_chunks,
+    ] {
+        let raw_frame = URL_SAFE_NO_PAD
+            .decode(&chunk_case.frame_b64)
+            .expect("decode frame_b64");
+        let expected_chunks: Vec<Vec<u8>> = chunk_case
+            .chunks_b64
+            .iter()
+            .map(|c| URL_SAFE_NO_PAD.decode(c).expect("decode chunk_b64"))
+            .collect();
+        let produced_chunks = chunk_frame(&raw_frame).expect("chunk_frame");
+        assert_eq!(produced_chunks, expected_chunks);
+
+        let mut reassembler = Reassembler::new();
+        let mut out = None;
+        for (idx, chunk) in expected_chunks.iter().enumerate() {
+            let res = reassembler
+                .push(chunk, PeerRole::Editor)
+                .expect("reassemble chunk");
+            if idx + 1 < expected_chunks.len() {
+                assert!(res.is_none());
+            } else {
+                out = res;
+            }
+        }
+        assert_eq!(out, Some(raw_frame));
+    }
+}
+
+// ---- Fase 6A.1: vetor golden do SDP compacto (`golden-v1.json` → `compact_sdp`) ----
+
+const GOLDEN_COMPACT_OFFER_NONCE_COUNTER: u32 = 40;
+const GOLDEN_COMPACT_ANSWER_NONCE_COUNTER: u32 = 41;
+
+#[derive(serde::Deserialize)]
+struct GoldenCompactSdp {
+    room_id: String,
+    key_hex: String,
+    salt_hex: String,
+    host_secret_key_hex: String,
+    offer: GoldenCompactOffer,
+    answer: GoldenCompactAnswer,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenCompactOffer {
+    input_sdp: String,
+    compact_hex: String,
+    reconstructed_sdp: String,
+    upgrade_id: String,
+    nonce_counter: u32,
+    sealed_b64: String,
+    sig_b64: String,
+    sealed_b64_len: usize,
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenCompactAnswer {
+    input_sdp: String,
+    compact_hex: String,
+    reconstructed_sdp: String,
+    upgrade_id: String,
+    nonce_counter: u32,
+    code: String,
+}
+
+fn golden_compact_inputs() -> (RoomKey, [u8; 8], crate::signal::HostIdentity) {
+    let key = RoomKey::from_bytes(GOLDEN_KEY_BYTES);
+    let identity = crate::signal::HostIdentity::from_bytes(&[0x42; 32]).expect("identity");
+    (
+        key,
+        [0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8],
+        identity,
+    )
+}
+
+fn crlf_fixture(raw: &str) -> String {
+    raw.replace("\r\n", "\n").replace('\n', "\r\n")
+}
+
+/// Regenera o bloco `compact_sdp` do `golden-v1.json`:
+/// `cargo test -p collab --offline print_compact_sdp_golden -- --ignored --nocapture`.
+#[test]
+#[ignore = "gerador manual do vetor golden; a verificação roda em golden_v1_compact_sdp_vectors"]
+fn print_compact_sdp_golden() {
+    use crate::compact_sdp::{CompactSdp, DirectAnswer, DirectOffer, SdpKind};
+
+    let (key, salt, identity) = golden_compact_inputs();
+    let offer_sdp = crlf_fixture(include_str!("../fixtures/browser-sdp/chrome-offer.sdp"));
+    let answer_sdp = crlf_fixture(include_str!("../fixtures/browser-sdp/firefox-answer.sdp"));
+
+    let offer = CompactSdp::from_sdp(&offer_sdp).expect("offer");
+    let offer_bytes = offer.to_postcard().expect("bytes");
+    let offer_nonces = NonceGenerator::from_parts(salt, GOLDEN_COMPACT_OFFER_NONCE_COUNTER);
+    let direct =
+        DirectOffer::seal(&offer, &identity, GOLDEN_ROOM_ID, &key, &offer_nonces).expect("seal");
+
+    let answer = CompactSdp::from_sdp(&answer_sdp).expect("answer");
+    let answer_bytes = answer.to_postcard().expect("bytes");
+    let answer_nonces = NonceGenerator::from_parts(salt, GOLDEN_COMPACT_ANSWER_NONCE_COUNTER);
+    let code = DirectAnswer {
+        upgrade_id: direct.upgrade_id.clone(),
+        sdp: answer.clone(),
+    }
+    .seal_code(GOLDEN_ROOM_ID, &key, &answer_nonces)
+    .expect("code");
+
+    let json = serde_json::json!({
+        "room_id": GOLDEN_ROOM_ID,
+        "key_hex": to_hex(key.as_bytes()),
+        "salt_hex": to_hex(&salt),
+        "host_secret_key_hex": to_hex(&[0x42u8; 32]),
+        "offer": {
+            "input_sdp": offer_sdp,
+            "compact_hex": to_hex(&offer_bytes),
+            "reconstructed_sdp": offer.to_sdp(SdpKind::Offer).expect("sdp"),
+            "upgrade_id": direct.upgrade_id,
+            "nonce_counter": GOLDEN_COMPACT_OFFER_NONCE_COUNTER,
+            "sealed_b64": direct.sealed_b64,
+            "sig_b64": direct.sig_b64,
+            "sealed_b64_len": direct.sealed_b64.len(),
+        },
+        "answer": {
+            "input_sdp": answer_sdp,
+            "compact_hex": to_hex(&answer_bytes),
+            "reconstructed_sdp": answer.to_sdp(SdpKind::Answer).expect("sdp"),
+            "upgrade_id": direct.upgrade_id,
+            "nonce_counter": GOLDEN_COMPACT_ANSWER_NONCE_COUNTER,
+            "code": code,
+        },
+    });
+    println!("{}", serde_json::to_string_pretty(&json).expect("json"));
+}
+
+#[test]
+fn golden_v1_compact_sdp_vectors() {
+    use crate::compact_sdp::{CompactSdp, DirectAnswer, DirectOffer, SdpKind};
+
+    let raw: serde_json::Value =
+        serde_json::from_str(include_str!("../fixtures/golden-v1.json")).expect("parse");
+    let golden: GoldenCompactSdp =
+        serde_json::from_value(raw["compact_sdp"].clone()).expect("compact_sdp block");
+    let (key, salt, identity) = golden_compact_inputs();
+    assert_eq!(golden.room_id, GOLDEN_ROOM_ID);
+    assert_eq!(golden.key_hex, to_hex(key.as_bytes()));
+    assert_eq!(golden.salt_hex, to_hex(&salt));
+    assert_eq!(golden.host_secret_key_hex, to_hex(&[0x42u8; 32]));
+
+    // Offer: SDP de navegador -> compacto -> SDP reconstruído -> cifra/assinatura determinísticas.
+    let offer = CompactSdp::from_sdp(&golden.offer.input_sdp).expect("offer");
+    let offer_bytes = offer.to_postcard().expect("bytes");
+    assert_eq!(to_hex(&offer_bytes), golden.offer.compact_hex);
+    assert_eq!(
+        CompactSdp::from_postcard(&from_hex(&golden.offer.compact_hex)).expect("decode"),
+        offer
+    );
+    assert_eq!(
+        offer.to_sdp(SdpKind::Offer).expect("sdp"),
+        golden.offer.reconstructed_sdp
+    );
+    let nonces = NonceGenerator::from_parts(salt, golden.offer.nonce_counter);
+    let direct = DirectOffer::seal(&offer, &identity, GOLDEN_ROOM_ID, &key, &nonces).expect("seal");
+    assert_eq!(direct.upgrade_id, golden.offer.upgrade_id);
+    assert_eq!(direct.sealed_b64, golden.offer.sealed_b64);
+    assert_eq!(direct.sig_b64, golden.offer.sig_b64);
+    assert_eq!(direct.sealed_b64.len(), golden.offer.sealed_b64_len);
+    assert!(direct.sealed_b64.len() <= crate::constants::MAX_COMPACT_SDP_B64_CHARS);
+    DirectOffer::open_verified(
+        &golden.offer.sealed_b64,
+        &golden.offer.sig_b64,
+        GOLDEN_ROOM_ID,
+        &key,
+        &identity.public_key(),
+    )
+    .expect("open verified");
+
+    // Answer.
+    let answer = CompactSdp::from_sdp(&golden.answer.input_sdp).expect("answer");
+    assert_eq!(
+        to_hex(&answer.to_postcard().expect("bytes")),
+        golden.answer.compact_hex
+    );
+    assert_eq!(
+        answer.to_sdp(SdpKind::Answer).expect("sdp"),
+        golden.answer.reconstructed_sdp
+    );
+    let nonces = NonceGenerator::from_parts(salt, golden.answer.nonce_counter);
+    let code = DirectAnswer {
+        upgrade_id: golden.answer.upgrade_id.clone(),
+        sdp: answer.clone(),
+    }
+    .seal_code(GOLDEN_ROOM_ID, &key, &nonces)
+    .expect("code");
+    assert_eq!(code, golden.answer.code);
+    let opened = DirectAnswer::open_code(&golden.answer.code, GOLDEN_ROOM_ID, &key).expect("open");
+    assert_eq!(opened.sdp, answer);
+    assert_eq!(opened.upgrade_id, golden.offer.upgrade_id);
 }
