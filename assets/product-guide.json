@@ -81,6 +81,23 @@
   ],
   "releases": [
     {
+      "version": "0.7.0",
+      "date": "2026-12-09",
+      "highlights": [
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Salas ao vivo P2P",
+            "en": "P2P Live Rooms"
+          },
+          "detail": {
+            "pt": "Nova opção de hospedagem: na sala P2P o convidado entra pelo relay e passa a falar direto com o Host (WebRTC); se a conexão direta falhar ou cair, a sala segue pelo relay sem perder edições. Na sala P2P direta não há servidor: troque um convite e um código de resposta por qualquer canal. Tudo continua cifrado de ponta a ponta, no Desktop, no navegador e no VS Code.",
+            "en": "New hosting option: in a P2P room guests join through the relay and then talk directly to the host (WebRTC); if the direct link fails or drops, the room keeps running over the relay without losing edits. A direct P2P room needs no server at all: exchange an invite and an answer code over any channel. Everything stays end-to-end encrypted across Desktop, the browser and VS Code."
+          }
+        }
+      ]
+    },
+    {
       "version": "0.6.0",
       "date": "2026-12-08",
       "highlights": [

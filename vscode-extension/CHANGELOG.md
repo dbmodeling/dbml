@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-09
 
 ### Added
 - **P2P Live Rooms (WebRTC)**: a new hosting option next to relay and local network.

@@ -600,7 +600,7 @@ function __wbg_get_imports() {
             const ret = Object.entries(arg0);
             return ret;
         },
-        __wbg_error_cf90f4b01ee650e9: function(arg0, arg1) {
+        __wbg_error_ee4fc0028c52224e: function(arg0, arg1) {
             console.error(getStringFromWasm0(arg0, arg1));
         },
         __wbg_get_658f6698067d9515: function() { return handleError(function (arg0, arg1) {
