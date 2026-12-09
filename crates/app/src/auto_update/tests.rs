@@ -15,7 +15,7 @@ use super::logic::*;
 use super::worker::*;
 use super::*;
 use crate::update_install::{InstallError, UnsupportedInstaller};
-use crate::updater_ui::{DisabledText, KEY_UNSUPPORTED_PLATFORM, UpdateNotice};
+use crate::updater_ui::{DisabledText, KEY_SYSTEM_MANAGED, KEY_UNSUPPORTED_PLATFORM, UpdateNotice};
 
 const WAIT: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(300);
@@ -270,6 +270,21 @@ fn manual_desativado_mostra_a_razao_sem_pedir_rodada() {
 }
 
 #[test]
+fn manual_em_instalacao_gerenciada_pelo_sistema_nao_pede_rodada_nem_acessa_a_rede() {
+    // Bundle do `.pkg` (`root:wheel`): a política desativa antes de qualquer rede.
+    let shared = Shared::new(Availability::Disabled(DisabledReason::SystemManaged), true);
+    shared.check_now();
+    assert!(
+        !lock(&shared.inner).manual_pending,
+        "sem pedido de rodada, o worker não chama o runner"
+    );
+    assert_eq!(
+        shared.view(),
+        UpdateView::Disabled(DisabledText::Key(KEY_SYSTEM_MANAGED))
+    );
+}
+
+#[test]
 fn aviso_passageiro_so_e_dispensado_enquanto_estiver_na_tela() {
     let controller = Controller {
         shared: Arc::new(Shared::new(Availability::Enabled, true)),
@@ -478,6 +493,12 @@ fn install_recalcula_hash_antes_de_chamar_instalador_e_grava_aviso() {
             Some(path.to_path_buf())
         }
         fn is_writable(&self, _dir: &std::path::Path) -> bool {
+            true
+        }
+        fn tree_updatable(&self, _root: &std::path::Path) -> bool {
+            true
+        }
+        fn owned_by_current_user(&self, _path: &std::path::Path) -> bool {
             true
         }
     }

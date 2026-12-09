@@ -10,7 +10,13 @@ struct FakeEnv {
     os: Option<TargetOs>,
     app_dir: Option<PathBuf>,
     writable: bool,
+    /// Resposta de `tree_updatable` (todos os diretórios do bundle graváveis).
+    tree_updatable: bool,
+    /// Resposta de `owned_by_current_user` (bundle do usuário atual).
+    owned: bool,
     probed: RefCell<Vec<PathBuf>>,
+    /// Raízes cuja árvore foi sondada por `tree_updatable`.
+    tree_probed: RefCell<Vec<PathBuf>>,
 }
 
 impl FakeEnv {
@@ -21,7 +27,10 @@ impl FakeEnv {
             os: Some(os),
             app_dir: None,
             writable: true,
+            tree_updatable: true,
+            owned: true,
             probed: RefCell::new(Vec::new()),
+            tree_probed: RefCell::new(Vec::new()),
         }
     }
 
@@ -44,6 +53,18 @@ impl FakeEnv {
         self.writable = false;
         self
     }
+
+    /// Algum diretório dentro do bundle não é gravável.
+    fn tree_read_only(mut self) -> Self {
+        self.tree_updatable = false;
+        self
+    }
+
+    /// O bundle pertence a outro usuário (ex.: `root`, instalação pelo `.pkg`).
+    fn owned_by_other(mut self) -> Self {
+        self.owned = false;
+        self
+    }
 }
 
 impl PolicyEnv for FakeEnv {
@@ -62,6 +83,13 @@ impl PolicyEnv for FakeEnv {
     fn is_writable(&self, dir: &Path) -> bool {
         self.probed.borrow_mut().push(dir.to_path_buf());
         self.writable
+    }
+    fn tree_updatable(&self, root: &Path) -> bool {
+        self.tree_probed.borrow_mut().push(root.to_path_buf());
+        self.tree_updatable
+    }
+    fn owned_by_current_user(&self, _path: &Path) -> bool {
+        self.owned
     }
 }
 
@@ -208,8 +236,53 @@ fn macos_sem_escrita_desativa_e_sonda_o_pai_do_bundle() {
 
 #[test]
 fn macos_em_applications_com_escrita_permite() {
+    // Pasta pai gravável, árvore do bundle gravável e dono = usuário atual (instalação pelo `.dmg`).
     let env = FakeEnv::new(TargetOs::MacOs).app("/Applications/DB Modeling.app");
     assert_eq!(disabled_reason(&env), None);
+    assert_eq!(
+        *env.tree_probed.borrow(),
+        vec![PathBuf::from("/Applications/DB Modeling.app")],
+        "a árvore sondada é a do próprio bundle"
+    );
+}
+
+#[test]
+fn macos_bundle_do_root_com_applications_gravavel_e_gerenciado_pelo_sistema() {
+    // Caso do `.pkg`: `/Applications` é `root:admin 775` (admin escreve), mas o bundle é `root:wheel 755`.
+    let env = FakeEnv::new(TargetOs::MacOs)
+        .app("/Applications/DB Modeling.app")
+        .tree_read_only()
+        .owned_by_other();
+    assert_eq!(disabled_reason(&env), Some(DisabledReason::SystemManaged));
+}
+
+#[test]
+fn macos_bundle_do_usuario_com_subdiretorio_sem_escrita_nao_e_gravavel() {
+    let env = FakeEnv::new(TargetOs::MacOs)
+        .app("/Applications/DB Modeling.app")
+        .tree_read_only();
+    assert_eq!(disabled_reason(&env), Some(DisabledReason::NotWritable));
+}
+
+#[test]
+fn macos_pai_sem_escrita_vence_a_sonda_da_arvore() {
+    let env = FakeEnv::new(TargetOs::MacOs)
+        .app("/Applications/DB Modeling.app")
+        .read_only()
+        .tree_read_only()
+        .owned_by_other();
+    assert_eq!(disabled_reason(&env), Some(DisabledReason::NotWritable));
+    assert_eq!(*env.tree_probed.borrow(), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn windows_nao_sonda_a_arvore_nem_o_dono() {
+    let env = FakeEnv::new(TargetOs::Windows)
+        .app(r"D:\Apps\DB Modeling")
+        .tree_read_only()
+        .owned_by_other();
+    assert_eq!(disabled_reason(&env), None);
+    assert_eq!(*env.tree_probed.borrow(), Vec::<PathBuf>::new());
 }
 
 #[test]
@@ -313,4 +386,260 @@ fn sistema_diretorio_somente_leitura_nao_e_gravavel() {
 fn sistema_linux_nao_tem_diretorio_de_app_e_nao_e_bloqueado_por_ele() {
     assert_eq!(SystemEnv.app_dir(), None);
     assert_eq!(SystemEnv.target_os(), Some(TargetOs::Linux));
+}
+
+/// Cria um diretório imitando um bundle (`X.app/Contents/MacOS`) e devolve (raiz, `MacOS`).
+#[cfg(unix)]
+fn fake_bundle() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let bundle = tmp.path().join("X.app");
+    let macos = bundle.join("Contents").join("MacOS");
+    fs::create_dir_all(&macos).expect("mkdir");
+    fs::write(macos.join("bin"), b"x").expect("bin");
+    (tmp, bundle, macos)
+}
+
+/// Lista (ordenada) todos os caminhos sob `root`, sem seguir links.
+#[cfg(unix)]
+fn list_tree(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).expect("ls").flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push(path.clone());
+            }
+            out.push(path);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Restaura o modo `0o755` ao sair de escopo, mesmo se o teste entrar em pânico.
+#[cfg(unix)]
+struct RestoreMode(PathBuf);
+
+#[cfg(unix)]
+impl RestoreMode {
+    /// Aplica `mode` em `path` e devolve a guarda que restaura o modo de diretório comum.
+    fn apply(path: &Path, mode: u32) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("chmod");
+        Self(path.to_path_buf())
+    }
+}
+
+#[cfg(unix)]
+impl Drop for RestoreMode {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(RESTORED_DIR_MODE));
+    }
+}
+
+/// Modo de diretório restaurado pela guarda.
+#[cfg(unix)]
+const RESTORED_DIR_MODE: u32 = 0o755;
+/// Modo somente leitura/execução usado para simular diretório sem escrita.
+#[cfg(unix)]
+const READ_ONLY_DIR_MODE: u32 = 0o555;
+
+#[cfg(unix)]
+#[test]
+fn sistema_arvore_gravavel_nao_cria_arquivos_no_bundle() {
+    let (_tmp, bundle, _macos) = fake_bundle();
+    let before = list_tree(&bundle);
+    assert!(SystemEnv.tree_updatable(&bundle));
+    assert_eq!(list_tree(&bundle), before, "a sonda não pode tocar no selo");
+}
+
+#[cfg(unix)]
+#[test]
+fn sistema_arvore_com_subdiretorio_sem_escrita_nao_e_gravavel() {
+    let (_tmp, bundle, macos) = fake_bundle();
+    let before = list_tree(&bundle);
+    let _restore = RestoreMode::apply(&macos, READ_ONLY_DIR_MODE);
+    let writable = SystemEnv.tree_updatable(&bundle);
+    let after = list_tree(&bundle);
+    // Como root o `access(2)` passa mesmo assim: não há o que afirmar.
+    if unix_fs::effective_uid() != 0 {
+        assert!(!writable);
+    }
+    assert_eq!(after, before, "nenhum arquivo criado no bundle");
+}
+
+#[cfg(unix)]
+#[test]
+fn sistema_arvore_inexistente_nao_e_gravavel() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    assert!(!SystemEnv.tree_updatable(&dir.path().join("nao-existe.app")));
+}
+
+#[cfg(unix)]
+#[test]
+fn sistema_arvore_nao_segue_symlink_para_diretorio_sem_escrita() {
+    use std::os::unix::fs::symlink;
+    let (tmp, bundle, _macos) = fake_bundle();
+    let outside = tmp.path().join("fora");
+    fs::create_dir(&outside).expect("mkdir");
+    symlink(&outside, bundle.join("Contents").join("link")).expect("symlink");
+    let _restore = RestoreMode::apply(&outside, READ_ONLY_DIR_MODE);
+    let writable = SystemEnv.tree_updatable(&bundle);
+    assert!(writable, "o alvo do symlink fica fora do bundle");
+}
+
+#[cfg(unix)]
+#[test]
+fn sistema_dono_do_bundle_criado_pelo_usuario_e_o_usuario_atual() {
+    let (_tmp, bundle, _macos) = fake_bundle();
+    assert!(SystemEnv.owned_by_current_user(&bundle));
+}
+
+#[cfg(unix)]
+#[test]
+fn sistema_dono_de_caminho_inexistente_nao_e_o_usuario() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    assert!(!SystemEnv.owned_by_current_user(&dir.path().join("nao-existe")));
+}
+
+// --- Decisão por entrada (pura, sem FFI) ---------------------------------------------------------
+
+/// UID de um usuário comum nos testes da decisão.
+#[cfg(unix)]
+const TEST_UID: u32 = 501;
+/// UID de outro usuário (ex.: `root`) nos testes da decisão.
+#[cfg(unix)]
+const OTHER_UID: u32 = 0;
+/// UID efetivo de um usuário comum diferente do dono, para o caso "grupo grava mas é de outro".
+#[cfg(unix)]
+const OTHER_USER_UID: u32 = 502;
+
+#[cfg(unix)]
+#[test]
+fn entrada_diretorio_do_usuario_gravavel_nao_bloqueia() {
+    assert!(!unix_fs::entry_blocks_update(
+        TEST_UID, TEST_UID, true, true, 0
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn entrada_diretorio_gravavel_pelo_grupo_mas_de_outro_dono_bloqueia() {
+    // `root:admin 775`: `access(2)` passa pelo grupo, mas `utimes`/`chmod` exigem ser o dono.
+    assert!(unix_fs::entry_blocks_update(
+        OTHER_USER_UID,
+        TEST_UID,
+        true,
+        true,
+        0
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn entrada_diretorio_de_outro_dono_nao_bloqueia_para_root() {
+    assert!(!unix_fs::entry_blocks_update(
+        TEST_UID, OTHER_UID, true, true, 0
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn entrada_diretorio_sem_escrita_bloqueia_mesmo_sendo_do_usuario() {
+    assert!(unix_fs::entry_blocks_update(
+        TEST_UID, TEST_UID, true, false, 0
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn entrada_arquivo_nao_exige_escrita_nem_dono() {
+    // O `rsync` troca arquivos pelo diretório que os contém; só as flags importam.
+    assert!(!unix_fs::entry_blocks_update(
+        OTHER_UID, TEST_UID, false, false, 0
+    ));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn entrada_com_flag_imutavel_ou_append_bloqueia_em_qualquer_tipo() {
+    for flag in [
+        libc::UF_IMMUTABLE,
+        libc::SF_IMMUTABLE,
+        libc::UF_APPEND,
+        libc::SF_APPEND,
+    ] {
+        for is_dir in [false, true] {
+            assert!(
+                unix_fs::entry_blocks_update(TEST_UID, TEST_UID, is_dir, true, flag),
+                "flag {flag:#x}, dir={is_dir}"
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn entrada_com_flag_irrelevante_nao_bloqueia() {
+    // `UF_NODUMP` não impede escrita nem troca de arquivo.
+    assert!(!unix_fs::entry_blocks_update(
+        TEST_UID,
+        TEST_UID,
+        false,
+        true,
+        libc::UF_NODUMP
+    ));
+}
+
+// --- `chflags uchg` num arquivo do bundle (macOS) ------------------------------------------------
+
+/// Binário do macOS que altera flags de arquivo (só nos testes).
+#[cfg(target_os = "macos")]
+const CHFLAGS_BIN: &str = "chflags";
+/// Liga a flag imutável do usuário.
+#[cfg(target_os = "macos")]
+const CHFLAGS_SET_IMMUTABLE: &str = "uchg";
+/// Desliga a flag imutável do usuário.
+#[cfg(target_os = "macos")]
+const CHFLAGS_CLEAR_IMMUTABLE: &str = "nouchg";
+
+/// Remove `uchg` ao sair de escopo (o `tempdir` não consegue apagar arquivo imutável).
+#[cfg(target_os = "macos")]
+struct ClearImmutable(PathBuf);
+
+#[cfg(target_os = "macos")]
+impl ClearImmutable {
+    /// Liga `uchg` em `path`; `None` se o `chflags` não estiver disponível ou falhar.
+    fn set(path: &Path) -> Option<Self> {
+        let ok = std::process::Command::new(CHFLAGS_BIN)
+            .arg(CHFLAGS_SET_IMMUTABLE)
+            .arg(path)
+            .status()
+            .is_ok_and(|status| status.success());
+        ok.then(|| Self(path.to_path_buf()))
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for ClearImmutable {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new(CHFLAGS_BIN)
+            .arg(CHFLAGS_CLEAR_IMMUTABLE)
+            .arg(&self.0)
+            .status();
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn sistema_arvore_com_arquivo_imutavel_nao_e_atualizavel() {
+    let (_tmp, bundle, macos) = fake_bundle();
+    let binary = macos.join("bin");
+    assert!(SystemEnv.tree_updatable(&bundle), "antes da flag");
+    let Some(_clear) = ClearImmutable::set(&binary) else {
+        return; // sem `chflags` utilizável neste ambiente
+    };
+    assert!(!SystemEnv.tree_updatable(&bundle), "arquivo com uchg");
 }

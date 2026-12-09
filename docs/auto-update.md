@@ -139,9 +139,22 @@ arquivo baixado fica no cache do usuário até o root o ler (janela de TOCTOU a 
 5. Windows ou macOS com o local do app indeterminável (macOS: binário fora de um `.app`). A política **falha fechada**.
 6. **Windows** com o diretório do app sob `%ProgramFiles%` (`ProgramFiles`, `ProgramFiles(x86)` ou `ProgramW6432`).
 7. **macOS** com o bundle sob App Translocation (`/AppTranslocation/` no caminho).
-8. **Sem escrita** onde o app seria atualizado: no Windows, a pasta do app; no macOS, a pasta **pai** do bundle (nunca
-   dentro do `.app`, para não quebrar o selo do `codesign`). É uma aproximação por arquivo de sonda: ACLs, volumes
-   somente leitura e cotas podem divergir do resultado real.
+8. **Sem escrita** onde o app seria atualizado. No Windows, a sonda é um arquivo criado na pasta do app. No macOS são
+   duas sondas, e as duas precisam passar: (a) um arquivo de sonda na pasta **pai** do bundle (o `rsync` pode precisar
+   recriar o `.app`); (b) varredura da árvore do bundle, sem seguir links simbólicos, em que **cada diretório**
+   (a raiz inclusive) precisa de `faccessat(W_OK, AT_EACCESS)` (uid efetivo) **e** ser do usuário efetivo (ou o
+   processo ser `root`): o `rsync -a` aplica `utimes`/`chmod` nos diretórios, e `utimes(2)` exige ser o dono, então
+   um diretório gravável só pelo grupo (`root:admin 775`) falharia. Além disso, nenhuma entrada (arquivo, diretório ou
+   link) pode ter flag imutável ou só-anexar (`UF_IMMUTABLE`, `SF_IMMUTABLE`, `UF_APPEND`, `SF_APPEND`, via
+   `st_flags`). A sonda (b) nunca cria arquivos dentro do `.app`, para não quebrar o selo do `codesign`. Qualquer erro
+   de leitura da árvore conta como não atualizável. São aproximações: ACLs, volumes somente leitura, cotas e o TCC
+   "App Management" (macOS 13+) podem divergir do resultado real.
+9. **macOS, instalação gerenciada** (`SystemManaged`): a sonda (b) falha **e** o dono da **raiz** do bundle não é o
+   usuário efetivo. É o caso do `.pkg`, que instala `/Applications/DB Modeling.app` como `root:wheel 755` enquanto
+   `/Applications` (`root:admin 775`) continua gravável por administradores, de modo que a sonda (a) sozinha passaria
+   e o `rsync` falharia com `Permission denied`. A UI mostra a orientação (instalar o `.pkg` novo ou reinstalar pelo
+   `.dmg` para ter atualização automática) e nenhum download acontece. Se o dono da raiz é o usuário atual mas a
+   árvore falha (ACL, flag imutável, volume somente leitura), a razão continua `NotWritable`.
 
 Combinação de `auto_update` e razão: automática só com `auto_update` ligado **e** nenhuma razão; manual só com nenhuma
 razão.
@@ -429,6 +442,13 @@ também está pendente. O ticket 10 registra executor e data de cada item.
    direto do executável no relançamento.
 8. Compilar `cargo clippy -p app --all-targets -- -D warnings` no macOS (primeira vez que `install_macos/` roda com
    `cfg(macos)`).
+9. Instalado pelo `.pkg` (bundle `root:wheel`): mostra a mensagem de instalação gerenciada, sem download;
+   `~/Library/Caches/db-modeling/updates` não recebe versão nova.
+10. Bundle `root:admin 775` (grupo gravável, dono `root`) em `/Applications`: mostra a mensagem de instalação
+    gerenciada e não baixa nada (o `access(2)` passa pelo grupo, mas o dono não é o usuário).
+11. Limite conhecido: o TCC "App Management" (macOS 13+) pode negar a escrita no bundle sem que a sonda perceba.
+    Conferir que a falha fica registrada em `~/.config/db-modeling/logs/db-modeling.log` e que a UI mostra
+    "Update failed".
 
 ### Linux (Ubuntu 22.04/24.04 e Fedora 40/41)
 
