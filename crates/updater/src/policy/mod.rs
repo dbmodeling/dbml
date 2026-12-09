@@ -147,6 +147,13 @@ mod unix_fs {
     /// - diretório exige escrita **e** ser do usuário efetivo (ou o processo ser `root`), porque
     ///   `-a` aplica `utimes`/`chmod` nos diretórios e `utimes(2)` exige ser o dono; arquivos e
     ///   links são trocados pelo diretório que os contém, então não pedem dono nem escrita.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        allow(
+            clippy::bad_bit_mask,
+            reason = "fora do macOS não há st_flags e BLOCKING_FLAGS é 0 de propósito"
+        )
+    )]
     pub(super) fn entry_blocks_update(
         uid: u32,
         euid: u32,

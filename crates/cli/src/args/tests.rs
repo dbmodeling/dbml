@@ -27,6 +27,53 @@ fn exposure_flags_parse_and_default_to_restricted() {
 }
 
 #[test]
+fn share_p2p_and_stun_flags_default_to_opt_in_and_parse_custom_servers() {
+    // D15: --p2p MUST default to false and STUN defaults to DEFAULT_STUN_SERVERS.
+    let cli = Cli::try_parse_from(["dbml", "run", "a.dbml", "--share"]).unwrap();
+    let cfg = cli.resolve_config().unwrap();
+    assert!(cfg.share.share);
+    assert!(!cfg.share.p2p);
+    assert_eq!(
+        cfg.share.resolved_stun_servers(),
+        collab::constants::DEFAULT_STUN_SERVERS
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect::<Vec<_>>()
+    );
+
+    // Repeatable and comma-separated --stun
+    let cli = Cli::try_parse_from([
+        "dbml",
+        "run",
+        "a.dbml",
+        "--share",
+        "--p2p",
+        "--stun",
+        "stun:a.example:3478,stun:b.example:3478",
+        "--stun",
+        "stun:c.example:3478",
+    ])
+    .unwrap();
+    let cfg = cli.resolve_config().unwrap();
+    assert!(cfg.share.p2p);
+    assert_eq!(
+        cfg.share.resolved_stun_servers(),
+        vec![
+            "stun:a.example:3478",
+            "stun:b.example:3478",
+            "stun:c.example:3478"
+        ]
+    );
+
+    // Empty --stun disables STUN (D10: [])
+    let cli =
+        Cli::try_parse_from(["dbml", "run", "a.dbml", "--share", "--p2p", "--stun", ""]).unwrap();
+    let cfg = cli.resolve_config().unwrap();
+    assert!(cfg.share.p2p);
+    assert_eq!(cfg.share.resolved_stun_servers(), Vec::<String>::new());
+}
+
+#[test]
 fn max_connections_parses_and_rejects_zero() {
     let cli = Cli::try_parse_from(["dbml", "run", "a.dbml", "--max-connections", "500"]).unwrap();
     assert_eq!(

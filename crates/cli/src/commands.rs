@@ -28,6 +28,13 @@ pub(crate) async fn run(command: Commands) -> anyhow::Result<()> {
             dbml_cli::room::http::run_relay_server(&host, port, secret, max_rooms, trust_proxy)
                 .await
         }
+        Commands::RtcEdge => {
+            // O stdin do processo pode ter uma leitura bloqueante pendente quando o encerramento
+            // parte do edge (ex.: convite recusado): sair direto evita esperar por ela.
+            let outcome = dbml_cli::rtc_edge::run_stdio().await;
+            let code = i32::from(outcome.is_err());
+            std::process::exit(code);
+        }
         Commands::Export {
             file,
             format,

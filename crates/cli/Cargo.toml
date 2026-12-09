@@ -25,6 +25,8 @@ tracing.workspace = true
 colored.workspace = true
 opener.workspace = true
 getrandom = "0.3"
+base64.workspace = true
+tokio-tungstenite.workspace = true
 schema.workspace = true
 dbml-syntax.workspace = true
 dbml-analysis.workspace = true
@@ -34,6 +36,7 @@ sql-import.workspace = true
 db-introspect.workspace = true
 acp-client.workspace = true
 collab.workspace = true
+collab-rtc.workspace = true
 layout.workspace = true
 diagram-export = { path = "../diagram-export", default-features = false }
 
@@ -41,6 +44,6 @@ diagram-export = { path = "../diagram-export", default-features = false }
 workspace = true
 
 [dev-dependencies]
+collab = { workspace = true, features = ["conformance"] }
 rusqlite = { version = "=0.42.0", features = ["bundled"] }
 tempfile.workspace = true
-tokio-tungstenite = "0.29"

@@ -49,6 +49,8 @@
   "walkthrough.step.importOrExport.description": "Import existing SQL DDL, connect to a database, or export to SQL, Mermaid, PNG, JPEG, or SVG.\n[Import SQL DDL](command:dbmodeling.importSql)",
   "config.collabDisplayName.description": "Display name shown to peers in Live Collaborative Rooms (clamped to 48 UTF-8 bytes). Asked on first use when empty.",
   "config.collabRelayUrl.description": "Stateless E2EE relay URL used by \"Host Live Room via Relay\" (e.g. wss://relay.example.com).",
+  "config.collabP2pAllowAsGuest.description": "Allow joining P2P rooms over a direct connection (peers see your IP). When off, you stay on the relay.",
+  "config.collabP2pStunServers.description": "STUN servers used to find the direct path in P2P rooms (up to two public ones by default; [] turns STUN off). Applies to the next room.",
   "command.collab.hostRelay.title": "Host Live Room via Relay",
   "command.collab.hostLan.title": "Host Live Room on Local Network",
   "command.collab.join.title": "Join Live Room with Link",
@@ -57,6 +59,11 @@
   "command.collab.leave.title": "Leave / End Live Room",
   "command.collab.follow.title": "Follow Participant",
   "command.collab.showActions.title": "Live Room Actions",
+  "command.collab.hostP2p.title": "Collaboration: Host P2P Room",
+  "command.collab.toggleP2p.title": "Collaboration: Toggle Direct Connection (P2P)",
+  "command.collab.forceRelay.title": "Collaboration: Force Relay",
+  "command.collab.inviteDirect.title": "Collaboration: Invite Without Server",
+  "command.collab.acceptAnswer.title": "Collaboration: Accept Guest Answer",
   "view.participants.name": "Participants",
-  "view.participants.welcome": "No live room for this diagram.\n[Host via Relay](command:dbmodeling.collab.hostRelay)\n[Host on Local Network](command:dbmodeling.collab.hostLan)\n[Join with Link](command:dbmodeling.collab.join)"
+  "view.participants.welcome": "No live room for this diagram.\n[Host via Relay](command:dbmodeling.collab.hostRelay)\n[Host on Local Network](command:dbmodeling.collab.hostLan)\n[Host P2P Room](command:dbmodeling.collab.hostP2p)\n[Join with Link](command:dbmodeling.collab.join)"
 }

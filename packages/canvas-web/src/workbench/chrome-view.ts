@@ -3,7 +3,7 @@
  */
 
 import { WHITE, WHITE_30, WHITE_20, WHITE_75, BLACK_20, BLACK_30, getGlass, UI_BASE } from '../glass';
-import { ID_TOOL_COLLAB } from '../constants';
+import { COLLAB_LABEL, ID_COLLAB_TRANSPORT_STATUS, ID_TOOL_COLLAB } from '../constants';
 import { IconName } from '../icons';
 import { t, t as translate } from '../i18n';
 import { MOTION, noMotion } from '../motion';
@@ -185,6 +185,14 @@ export class ChromeView extends WorkbenchPart {
     return `<span class="stat conn" role="status" data-conn="${this.s.connection}" style="color:var(--${offline ? 'danger' : 'warning'})">${ICON(offline ? 'CircleX' : 'TriangleAlert', 12)}${esc(label)}</span>`;
   }
 
+  /** Estado do transporte da Sala P2P (`Direto (P2P)` · `Conectando direto…` · `Via relay`); vazio nas demais salas. */
+  private transportHtml(): string {
+    const status = this.ctx.collab.transportStatus();
+    if (status === null) return '';
+    const label = this.ctx.collab.transportStatusText() ?? '';
+    return `<span class="stat transport" role="status" id="${ID_COLLAB_TRANSPORT_STATUS}" data-transport="${status}" title="${esc(t(COLLAB_LABEL.STATUS_TITLE))}">${ICON(status === 'rtc' ? 'Link2' : 'Radio', 12)}${esc(label)}</span>`;
+  }
+
   renderStatus(): void {
     const errs = this.errorCount();
     const dark = this.s.prefs.mode === 'dark';
@@ -193,7 +201,7 @@ export class ChromeView extends WorkbenchPart {
     this.s.els['status'].innerHTML = `
       <span class="stat" data-act="ShowProblems" title="${t("Problemas")}" style="color:${errs ? 'var(--danger)' : problems ? 'var(--warning)' : 'var(--ok)'}">${ICON(problems ? 'CircleX' : 'CircleCheck', 12)}${probTxt}</span>
       <span class="cnts">${ICON('Table2', 12)}${t('{} tabelas · {} relações', this.s.schema.tables.length, this.s.schema.refs.length)}</span>
-      ${this.connectionHtml()}${this.engineHtml()}
+      ${this.connectionHtml()}${this.transportHtml()}${this.engineHtml()}
       <span class="hint">${esc(this.hint())}</span>
       <span>${Math.round(this.s.zoom * 100)}%</span><span>DBML</span><button type="button" class="ver-btn" data-act="ShowWhatsNew" title="${esc(t('Ver novidades desta versão'))}">v${APP_VERSION}</button>
       <span class="theme" data-act="ToggleTheme" title="${t("Alternar tema · Ctrl+T")}">${ICON(dark ? 'Moon' : 'Sun', 12)}${t(dark ? 'Escuro' : 'Claro')}</span>`;

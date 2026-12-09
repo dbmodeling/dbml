@@ -3,19 +3,25 @@
 //! A sala fica presa à aba em que foi criada/aberta (`collab_doc_id`): só ela recebe texto e
 //! layout remotos e publica edições, mesmo que o usuário troque de aba.
 
+use super::collab_p2p::{
+    DirectInviteView, JoinTarget, classify_join_link, direct_error_notice, validity_minutes,
+};
 use super::*;
 use crate::collab_bridge::{
-    CollabEvent, CollabHostMode, DisconnectReason, FailureKind, RemotePeerView, StyleChange,
+    CollabEvent, CollabHostMode, DisconnectReason, FailureKind, HostP2pOptions, RemotePeerView,
+    StyleChange,
 };
 use crate::constants::{
-    COLLAB_DEFAULT_GUEST_NAME, COLLAB_DEFAULT_HOST_NAME, COLLAB_DIVIDER_H_PX,
-    COLLAB_JOIN_PLACEHOLDER, COLLAB_MAX_RELAY_SECRET_LEN, COLLAB_MAX_RELAY_URL_LEN,
-    COLLAB_MODE_GAP_PX, COLLAB_PEER_TEXT_PX, COLLAB_POLL_MS, COLLAB_POPOVER_BOTTOM_PX,
-    COLLAB_POPOVER_GAP_PX, COLLAB_POPOVER_LEFT_PX, COLLAB_POPOVER_PAD_PX, COLLAB_POPOVER_RADIUS_PX,
-    COLLAB_POPOVER_TITLE_TEXT_PX, COLLAB_POPOVER_W_PX, COLLAB_RELAY_PLACEHOLDER,
-    COLLAB_ROLE_EDITOR, COLLAB_ROLE_HOST, COLLAB_ROLE_VIEWER, COLLAB_SECTION_GAP_PX,
-    ID_COLLAB_CLOSE, ID_COLLAB_COPY_EDITOR, ID_COLLAB_COPY_VIEWER, ID_COLLAB_JOIN, ID_COLLAB_LEAVE,
-    ID_COLLAB_MODE_LOCAL, ID_COLLAB_MODE_LOCALHOST, ID_COLLAB_MODE_RELAY, ID_COLLAB_POPOVER,
+    COLLAB_DEFAULT_GUEST_NAME, COLLAB_DEFAULT_HOST_NAME, COLLAB_DIRECT_ACCEPTED_NOTICE,
+    COLLAB_DIVIDER_H_PX, COLLAB_ERR_INVITE_EXPIRED, COLLAB_JOIN_PLACEHOLDER,
+    COLLAB_MAX_RELAY_SECRET_LEN, COLLAB_MAX_RELAY_URL_LEN, COLLAB_MODE_GAP_PX,
+    COLLAB_MODE_P2P_DIRECT_LABEL, COLLAB_MODE_P2P_RELAY_LABEL, COLLAB_PEER_TEXT_PX, COLLAB_POLL_MS,
+    COLLAB_POPOVER_BOTTOM_PX, COLLAB_POPOVER_GAP_PX, COLLAB_POPOVER_LEFT_PX, COLLAB_POPOVER_PAD_PX,
+    COLLAB_POPOVER_RADIUS_PX, COLLAB_POPOVER_TITLE_TEXT_PX, COLLAB_POPOVER_W_PX,
+    COLLAB_RELAY_PLACEHOLDER, COLLAB_ROLE_EDITOR, COLLAB_ROLE_HOST, COLLAB_ROLE_VIEWER,
+    COLLAB_SECTION_GAP_PX, ID_COLLAB_CLOSE, ID_COLLAB_COPY_EDITOR, ID_COLLAB_COPY_VIEWER,
+    ID_COLLAB_JOIN, ID_COLLAB_LEAVE, ID_COLLAB_MODE_LOCAL, ID_COLLAB_MODE_LOCALHOST,
+    ID_COLLAB_MODE_P2P_DIRECT, ID_COLLAB_MODE_P2P_RELAY, ID_COLLAB_MODE_RELAY, ID_COLLAB_POPOVER,
     ID_COLLAB_START, ID_COLLAB_STOP,
 };
 use collab::constants::{HASH_PARAM_KEY, HASH_PARAM_ROOM, HASH_PARAM_TOKEN};
@@ -225,9 +231,22 @@ impl Shell {
             }));
         }
         if self.collab_join_input.is_none() {
-            self.collab_join_input =
-                Some(cx.new(|cx| InputState::new(window, cx).placeholder(COLLAB_JOIN_PLACEHOLDER)));
+            let join =
+                cx.new(|cx| InputState::new(window, cx).placeholder(COLLAB_JOIN_PLACEHOLDER));
+            // Enter no campo entra na sala (teclado, sem tocar no botão)
+            let sub = cx.subscribe_in(
+                &join,
+                window,
+                |this: &mut Shell, _, ev: &InputEvent, window, cx| {
+                    if matches!(ev, InputEvent::PressEnter { .. }) {
+                        this.join_collab_room(window, cx);
+                    }
+                },
+            );
+            self.subs.push(sub);
+            self.collab_join_input = Some(join);
         }
+        self.ensure_answer_input(window, cx);
         if self.collab_secret_input.is_none() {
             let secret = self.collab_relay_secret.clone();
             self.collab_secret_input = Some(cx.new(|cx| {
@@ -287,27 +306,37 @@ impl Shell {
             return;
         };
         let (dbml, layout) = self.current_collab_seed(cx);
+        let name = initial_display_name(&self.collab_display_name);
         let started = match self.collab_host_mode {
-            CollabHostMode::Relay => {
+            mode @ (CollabHostMode::Relay | CollabHostMode::P2pRelay) => {
                 if self.collab_relay_url.is_empty() {
                     window.push_notification(crate::i18n::t("Informe a URL do relay"), cx);
                     return;
                 }
-                let name = initial_display_name(&self.collab_display_name);
                 let secret = self.collab_relay_secret.clone();
-                self.collab_bridge.start_relay_host(
+                // só a variante P2P liga o upgrade WebRTC (D15); o relay puro segue como na v0.6
+                let p2p = HostP2pOptions {
+                    enable_p2p: mode == CollabHostMode::P2pRelay,
+                    stun_servers: self.collab_p2p.stun_servers.clone(),
+                };
+                self.collab_bridge.start_relay_host_with_p2p(
                     &self.collab_relay_url,
                     Some(secret.as_str()),
                     &dbml,
                     &layout,
                     &name,
+                    p2p,
                 )
             }
-            mode => {
-                let name = initial_display_name(&self.collab_display_name);
-                self.collab_bridge
-                    .start_local_host(&dbml, &layout, mode, &name)
-            }
+            CollabHostMode::P2pDirect => self.collab_bridge.start_direct_host(
+                &dbml,
+                &layout,
+                &name,
+                self.collab_p2p.stun_servers.clone(),
+            ),
+            mode => self
+                .collab_bridge
+                .start_local_host(&dbml, &layout, mode, &name),
         };
         if let Err(err) = started {
             tracing::error!("Failed to start live room: {err:#}");
@@ -341,7 +370,22 @@ impl Shell {
             }
         };
         let name = join_display_name(&self.collab_display_name).to_string();
-        if let Err(err) = self.collab_bridge.join_link(&raw_link, &name) {
+        let direct = classify_join_link(&link) == JoinTarget::Direct;
+        if direct {
+            // sala direta: a assinatura do Host é verificada antes de qualquer socket; o código de
+            // resposta aparece inline no popover (que continua aberto)
+            if let Err(kind) = self.collab_bridge.join_direct(
+                &raw_link,
+                &name,
+                self.collab_p2p.stun_servers.clone(),
+            ) {
+                window.push_notification(direct_error_notice(&kind), cx);
+                return;
+            }
+        } else if let Err(err) =
+            self.collab_bridge
+                .join_link_with_p2p(&raw_link, &name, self.collab_p2p.guest_options())
+        {
             tracing::error!("Failed to join live room: {err:#}");
             window.push_notification(crate::i18n::t("Link de sala inválido"), cx);
             return;
@@ -360,7 +404,9 @@ impl Shell {
         };
         self.collab_doc_id = Some(doc_id);
         self.collab_style = SidecarLayoutSnapshot::default();
-        self.collab_popover_open = false;
+        // convite direto: o popover fica aberto para mostrar o código de resposta
+        self.collab_popover_open = direct;
+        self.collab_p2p.reset_session();
         self.start_collab_poll(window, cx);
         self.sync_canvas_collab_state(cx);
         cx.notify();
@@ -381,6 +427,7 @@ impl Shell {
         self.collab_reconnecting = None;
         self.collab_doc_id = None;
         self.collab_style = SidecarLayoutSnapshot::default();
+        self.collab_p2p.reset_session();
     }
 
     fn start_collab_poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -420,7 +467,15 @@ impl Shell {
         let mut ended = false;
         for ev in events {
             match ev {
-                CollabEvent::Connected { .. } | CollabEvent::HostReconnected => {
+                CollabEvent::Connected { .. } => {
+                    self.collab_host_disconnected = false;
+                    self.collab_reconnecting = None;
+                    // convidado da sala direta conectado: o código de resposta já cumpriu o papel
+                    if !self.collab_bridge.is_host() {
+                        self.collab_p2p.answer = None;
+                    }
+                }
+                CollabEvent::HostReconnected => {
                     self.collab_host_disconnected = false;
                     self.collab_reconnecting = None;
                 }
@@ -448,6 +503,41 @@ impl Shell {
                 CollabEvent::RoomClosed => {
                     window.push_notification(crate::i18n::t("A sala foi encerrada"), cx);
                     ended = true;
+                }
+                // o status vive na ponte (`transport_status`); a UI só relê ao redesenhar
+                CollabEvent::TransportStatusChanged(_) => {}
+                CollabEvent::DirectInvite {
+                    upgrade_id,
+                    link,
+                    role,
+                    expires_in_ms,
+                } => {
+                    self.collab_p2p.invite = Some(DirectInviteView {
+                        upgrade_id,
+                        link,
+                        role,
+                        valid_for_min: validity_minutes(expires_in_ms),
+                    });
+                }
+                CollabEvent::DirectInviteExpired { upgrade_id } => {
+                    if self
+                        .collab_p2p
+                        .invite
+                        .as_ref()
+                        .is_some_and(|i| i.upgrade_id == upgrade_id)
+                    {
+                        self.collab_p2p.invite = None;
+                    }
+                    window.push_notification(crate::i18n::t(COLLAB_ERR_INVITE_EXPIRED), cx);
+                }
+                CollabEvent::DirectAccepted => {
+                    // o convite foi consumido (uso único): some o link e o QR
+                    self.collab_p2p.invite = None;
+                    window.push_notification(crate::i18n::t(COLLAB_DIRECT_ACCEPTED_NOTICE), cx);
+                }
+                CollabEvent::DirectAnswer { code } => self.collab_p2p.answer = Some(code),
+                CollabEvent::DirectFailed(kind) => {
+                    window.push_notification(direct_error_notice(&kind), cx);
                 }
                 CollabEvent::Error(failure) => {
                     tracing::warn!("Collab error: {:?} {}", failure.kind, failure.detail);
@@ -663,14 +753,25 @@ impl Shell {
         let peer_rows: Vec<AnyElement> = self
             .collab_peers
             .iter()
-            .map(|p: &RemotePeerView| {
+            .enumerate()
+            .map(|(index, p): (usize, &RemotePeerView)| {
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
                     .text_size(px(COLLAB_PEER_TEXT_PX))
                     .text_color(g.text)
-                    .child(p.info.display_name.clone())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(COLLAB_MODE_GAP_PX))
+                            .child(p.info.display_name.clone())
+                            .when_some(
+                                self.peer_link_icon(g, p, index),
+                                gpui_kit::ParentElement::child,
+                            ),
+                    )
                     .child(
                         div()
                             .text_size(TEXT_XS)
@@ -680,6 +781,7 @@ impl Shell {
                     .into_any_element()
             })
             .collect();
+        let p2p_section = self.render_p2p_session_section(g, cx);
 
         div()
             .flex()
@@ -715,6 +817,7 @@ impl Shell {
                         }),
                 )
             })
+            .when_some(p2p_section, gpui_kit::ParentElement::child)
             .children(peer_rows)
             .child(
                 Button::new(exit_id)
@@ -748,7 +851,8 @@ impl Shell {
     }
 
     fn render_idle_room_section(&self, g: &Glass, cx: &mut Context<Self>) -> AnyElement {
-        let relay_on = self.collab_host_mode == CollabHostMode::Relay;
+        let relay_on = self.collab_host_mode.uses_relay();
+        let p2p_on = self.collab_host_mode.is_p2p();
         div()
             .flex()
             .flex_col()
@@ -778,8 +882,22 @@ impl Shell {
                         "Relay E2EE",
                         CollabHostMode::Relay,
                         cx,
+                    ))
+                    .child(self.mode_button(
+                        ID_COLLAB_MODE_P2P_RELAY,
+                        COLLAB_MODE_P2P_RELAY_LABEL,
+                        CollabHostMode::P2pRelay,
+                        cx,
+                    ))
+                    .child(self.mode_button(
+                        ID_COLLAB_MODE_P2P_DIRECT,
+                        COLLAB_MODE_P2P_DIRECT_LABEL,
+                        CollabHostMode::P2pDirect,
+                        cx,
                     )),
             )
+            // aviso inline (sem modal) só ao escolher P2P: os outros modos não ganham texto novo
+            .when(p2p_on, |d| d.child(Self::p2p_ip_notice(g)))
             .when(relay_on, |d| {
                 d.when_some(self.collab_relay_input.clone(), |d, inp| {
                     d.child(Input::new(&inp).small())

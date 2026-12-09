@@ -49,6 +49,8 @@
   "walkthrough.step.importOrExport.description": "Importe SQL DDL existente, conecte a um banco ou exporte para SQL, Mermaid, PNG, JPEG ou SVG.\n[Importar SQL DDL](command:dbmodeling.importSql)",
   "config.collabDisplayName.description": "Nome mostrado aos participantes das salas ao vivo (até 48 bytes UTF-8). Se vazio, é perguntado no primeiro uso.",
   "config.collabRelayUrl.description": "URL do relay E2EE sem estado usado por \"Hospedar sala ao vivo via relay\" (ex.: wss://relay.exemplo.com).",
+  "config.collabP2pAllowAsGuest.description": "Permite entrar em salas P2P por conexão direta (os participantes veem seu IP). Desligada, você fica sempre no relay.",
+  "config.collabP2pStunServers.description": "Servidores STUN usados para achar o caminho direto nas salas P2P (por padrão, até dois públicos; [] desliga o STUN). Vale a partir da próxima sala.",
   "command.collab.hostRelay.title": "Hospedar sala ao vivo via relay",
   "command.collab.hostLan.title": "Hospedar sala ao vivo na rede local",
   "command.collab.join.title": "Entrar na sala ao vivo com link",
@@ -57,6 +59,11 @@
   "command.collab.leave.title": "Sair / Encerrar sala ao vivo",
   "command.collab.follow.title": "Seguir participante",
   "command.collab.showActions.title": "Ações da sala ao vivo",
+  "command.collab.hostP2p.title": "Colaboração: hospedar sala P2P",
+  "command.collab.toggleP2p.title": "Colaboração: alternar conexão direta (P2P)",
+  "command.collab.forceRelay.title": "Colaboração: forçar via relay",
+  "command.collab.inviteDirect.title": "Colaboração: convidar sem servidor",
+  "command.collab.acceptAnswer.title": "Colaboração: aceitar resposta de convidado",
   "view.participants.name": "Participantes",
-  "view.participants.welcome": "Nenhuma sala ao vivo neste diagrama.\n[Hospedar via relay](command:dbmodeling.collab.hostRelay)\n[Hospedar na rede local](command:dbmodeling.collab.hostLan)\n[Entrar com link](command:dbmodeling.collab.join)"
+  "view.participants.welcome": "Nenhuma sala ao vivo neste diagrama.\n[Hospedar via relay](command:dbmodeling.collab.hostRelay)\n[Hospedar na rede local](command:dbmodeling.collab.hostLan)\n[Hospedar sala P2P](command:dbmodeling.collab.hostP2p)\n[Entrar com link](command:dbmodeling.collab.join)"
 }

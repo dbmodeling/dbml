@@ -40,6 +40,7 @@ async fn connect(addr: SocketAddr, token: &str, name: &str) -> (TestWs, String) 
         protocol_version: PROTOCOL_VERSION,
         token: token.to_string(),
         display_name: name.to_string(),
+        capabilities: Vec::new(),
     })
     .expect("hello");
     ws.send(WsMsg::Binary(hello.into())).await.expect("send");
@@ -221,6 +222,7 @@ mod awareness_origin {
         tx.send(RoomCommand::JoinPeer {
             role,
             display_name: name.to_string(),
+            capabilities: Vec::new(),
             writer,
             reply,
         })
@@ -385,5 +387,277 @@ mod awareness_origin {
         assert!(saw_closed_msg, "RoomClosed antes do close");
         assert_eq!(close_code, Some(WS_CLOSE_ROOM_CLOSED));
         assert!(tx.is_closed(), "actor encerrado");
+    }
+}
+
+// ---- Phase 3 (R1–R6): capabilities, Host-routed sync, FRAME_FORWARDED, TransportSwitched, SIGNAL ----
+
+mod p2p_relay_r1_r6 {
+    use std::net::SocketAddr;
+    use std::time::Duration;
+
+    use collab::constants::{
+        CAP_P2P_V1, FRAME_ROUTED, FRAME_SIGNAL, FRAME_SYNC_UPDATE, MAX_CAPABILITIES, ORIGIN_LOCAL,
+        PROTOCOL_VERSION,
+    };
+    use collab::{
+        CollabDoc, ControlMessage, DecodedFrame, NonceGenerator, PeerAwareness, PeerRole, RoomKey,
+        SignalMessage, TransportVia, decode_frame, decode_routed_frame, encode_awareness_frame,
+        encode_control_frame, encode_data_frame, encode_forwarded_frame, encode_routed_frame,
+        encode_signal_frame, sha256_hex,
+    };
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message as WsMsg;
+
+    use super::{ROOM, TestWs, drain_data, send, spawn_relay_server};
+    use crate::room::{RoomHub, RoomTokenHashes};
+
+    async fn connect_with_caps(
+        addr: SocketAddr,
+        token: &str,
+        name: &str,
+        capabilities: Vec<String>,
+    ) -> (TestWs, ControlMessage) {
+        let url = format!("ws://{addr}/ws/room/{ROOM}");
+        let (mut ws, _) = tokio_tungstenite::connect_async(&url)
+            .await
+            .expect("ws connect");
+        let hello = encode_control_frame(&ControlMessage::ClientHello {
+            protocol_version: PROTOCOL_VERSION,
+            token: token.to_string(),
+            display_name: name.to_string(),
+            capabilities,
+        })
+        .expect("hello");
+        ws.send(WsMsg::Binary(hello.into())).await.expect("send");
+        let msg = tokio::time::timeout(Duration::from_secs(2), ws.next())
+            .await
+            .expect("welcome timeout")
+            .expect("item")
+            .expect("ok");
+        let WsMsg::Binary(bytes) = msg else {
+            panic!("expected binary welcome, got {msg:?}");
+        };
+        let DecodedFrame::Control(welcome @ ControlMessage::Welcome { .. }) =
+            decode_frame(&bytes, ROOM, None).expect("welcome")
+        else {
+            panic!("expected Welcome");
+        };
+        (ws, welcome)
+    }
+
+    async fn spawn_p2p_relay() -> SocketAddr {
+        let hub = RoomHub::new(16, None);
+        hub.register_relay_room(
+            ROOM.into(),
+            RoomTokenHashes {
+                host_hash: sha256_hex("h1"),
+                editor_hash: sha256_hex("e1"),
+                viewer_hash: sha256_hex("v1"),
+            },
+        )
+        .expect("register");
+        spawn_relay_server(hub).await
+    }
+
+    #[tokio::test]
+    async fn relay_ws_r1_capabilities_and_r2_host_origin() {
+        let addr = spawn_p2p_relay().await;
+
+        // R1: Host advertises p2p-v1 (plus duplicates/overflow to test sanitization).
+        let mut host_caps = vec![CAP_P2P_V1.to_string(), CAP_P2P_V1.to_string()];
+        for i in 0..MAX_CAPABILITIES {
+            host_caps.push(format!("extra-{i}"));
+        }
+        let (mut host_ws, _) = connect_with_caps(addr, "h1", "Host", host_caps).await;
+
+        // Guest A connects with p2p-v1 and sees Host's sanitized capabilities in Welcome.
+        let (mut a_ws, a_welcome) =
+            connect_with_caps(addr, "e1", "Alice", vec![CAP_P2P_V1.to_string()]).await;
+        let ControlMessage::Welcome {
+            peer_id: a_id,
+            peers: a_seen,
+            ..
+        } = a_welcome
+        else {
+            unreachable!();
+        };
+        assert_eq!(a_seen.len(), 1);
+        assert_eq!(a_seen[0].capabilities.len(), MAX_CAPABILITIES);
+        assert!(a_seen[0].has_capability(CAP_P2P_V1));
+
+        // Guest B (WS-only Viewer) connects with no capabilities.
+        let (mut b_ws, b_welcome) = connect_with_caps(addr, "v1", "Bob", Vec::new()).await;
+        let ControlMessage::Welcome { peers: b_seen, .. } = b_welcome else {
+            unreachable!();
+        };
+        assert!(
+            b_seen
+                .iter()
+                .any(|p| p.peer_id == a_id && p.has_capability(CAP_P2P_V1))
+        );
+
+        drain_data(&mut host_ws).await;
+        drain_data(&mut a_ws).await;
+        drain_data(&mut b_ws).await;
+
+        let key = RoomKey::generate().expect("key");
+        let a_nonces = NonceGenerator::new().expect("nonces");
+
+        // R2: Editor A sends SyncUpdate -> Host gets FRAME_ROUTED(A, upd), Viewer B gets raw upd.
+        let doc = CollabDoc::with_client_id(31);
+        let upd = encode_data_frame(
+            FRAME_SYNC_UPDATE,
+            ROOM,
+            &doc.apply_text_patch(0, 0, "Table orders { id int }", ORIGIN_LOCAL),
+            Some(&key),
+            &a_nonces,
+        )
+        .expect("upd");
+        send(&mut a_ws, upd.clone()).await;
+
+        let host_got = drain_data(&mut host_ws).await;
+        assert_eq!(host_got.len(), 1);
+        let (origin, inner) = decode_routed_frame(&host_got[0]).expect("routed to host");
+        assert_eq!(origin, a_id);
+        assert_eq!(inner, upd.as_slice());
+
+        let b_got = drain_data(&mut b_ws).await;
+        assert_eq!(b_got, vec![upd]);
+    }
+
+    #[tokio::test]
+    async fn relay_ws_r3_forwarded_r5_transport_switched_and_r6_signal() {
+        let addr = spawn_p2p_relay().await;
+        let (mut host_ws, host_welcome) =
+            connect_with_caps(addr, "h1", "Host", vec![CAP_P2P_V1.to_string()]).await;
+        let ControlMessage::Welcome {
+            peer_id: host_id, ..
+        } = host_welcome
+        else {
+            unreachable!();
+        };
+        let (mut a_ws, a_welcome) =
+            connect_with_caps(addr, "e1", "Alice", vec![CAP_P2P_V1.to_string()]).await;
+        let ControlMessage::Welcome { peer_id: a_id, .. } = a_welcome else {
+            unreachable!();
+        };
+        let (mut b_ws, _) = connect_with_caps(addr, "v1", "Bob", Vec::new()).await;
+
+        drain_data(&mut host_ws).await;
+        drain_data(&mut a_ws).await;
+        drain_data(&mut b_ws).await;
+
+        let key = RoomKey::generate().expect("key");
+        let a_nonces = NonceGenerator::new().expect("nonces");
+        let host_nonces = NonceGenerator::new().expect("nonces");
+        let b_nonces = NonceGenerator::new().expect("nonces");
+
+        let doc = CollabDoc::with_client_id(32);
+        let upd = encode_data_frame(
+            FRAME_SYNC_UPDATE,
+            ROOM,
+            &doc.apply_text_patch(0, 0, "Table items { id int }", ORIGIN_LOCAL),
+            Some(&key),
+            &host_nonces,
+        )
+        .expect("upd");
+
+        // R5: Guest A switches to RTC -> relay suppresses data broadcasts to A, but delivers 0x85.
+        let to_rtc = encode_control_frame(&ControlMessage::TransportSwitched {
+            via: TransportVia::Rtc,
+        })
+        .expect("ctrl");
+        send(&mut a_ws, to_rtc).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        send(&mut host_ws, upd.clone()).await;
+        assert_eq!(
+            drain_data(&mut a_ws).await,
+            Vec::<Vec<u8>>::new(),
+            "RTC peer must not receive relay data broadcasts"
+        );
+        assert_eq!(drain_data(&mut b_ws).await, vec![upd.clone()]);
+
+        // Unicast encrypted signaling (0x85) DOES reach A even while via == rtc.
+        let sig = encode_signal_frame(
+            &SignalMessage::IceEnd {
+                upgrade_id: "dXBncmFkZS0x".into(),
+            },
+            ROOM,
+            &key,
+            &host_nonces,
+        )
+        .expect("sig");
+        send(
+            &mut host_ws,
+            encode_routed_frame(&a_id, &sig).expect("routed sig"),
+        )
+        .await;
+        let a_sig = drain_data(&mut a_ws).await;
+        assert_eq!(a_sig.len(), 1);
+        let (sig_origin, sig_inner) = decode_routed_frame(&a_sig[0]).expect("routed sig");
+        assert_eq!(sig_origin, host_id);
+        assert_eq!(sig_inner, sig.as_slice());
+
+        // R6: Plaintext 0x05 signaling from Viewer B is rejected by relay; encrypted 0x85 succeeds.
+        let id_len = u8::try_from(host_id.len()).expect("len");
+        let mut fake_routed = vec![FRAME_ROUTED, id_len];
+        fake_routed.extend_from_slice(host_id.as_bytes());
+        fake_routed.extend_from_slice(&[FRAME_SIGNAL, b'{', b'}']);
+        send(&mut b_ws, fake_routed).await;
+        assert_eq!(drain_data(&mut host_ws).await, Vec::<Vec<u8>>::new());
+
+        let viewer_sig = encode_signal_frame(
+            &SignalMessage::IceEnd {
+                upgrade_id: "dXBncmFkZS0y".into(),
+            },
+            ROOM,
+            &key,
+            &b_nonces,
+        )
+        .expect("viewer sig");
+        send(
+            &mut b_ws,
+            encode_routed_frame(&host_id, &viewer_sig).expect("routed viewer sig"),
+        )
+        .await;
+        assert_eq!(drain_data(&mut host_ws).await.len(), 1);
+
+        // R3: Host sends FRAME_FORWARDED(origin = A, awareness) -> B receives FRAME_ROUTED(A, aw).
+        let aw = PeerAwareness {
+            peer_id: a_id.clone(),
+            display_name: "Alice".into(),
+            color: "#589aed".into(),
+            role: PeerRole::Editor,
+            seq: 1,
+            cursor: None,
+            selected_table: None,
+            dragging_table: None,
+            viewport: None,
+        };
+        let aw_frame = encode_awareness_frame(&aw, ROOM, Some(&key), &a_nonces).expect("aw");
+        let fwd_aw = encode_forwarded_frame(&a_id, &aw_frame).expect("fwd aw");
+        send(&mut host_ws, fwd_aw.clone()).await;
+
+        let b_aw = drain_data(&mut b_ws).await;
+        assert_eq!(b_aw.len(), 1);
+        let (aw_origin, aw_inner) = decode_routed_frame(&b_aw[0]).expect("routed aw");
+        assert_eq!(aw_origin, a_id, "C1 anti-spoof origin preserved");
+        assert_eq!(aw_inner, aw_frame.as_slice());
+        assert_eq!(drain_data(&mut a_ws).await, Vec::<Vec<u8>>::new());
+
+        // Non-Host sending FRAME_FORWARDED is dropped.
+        send(&mut a_ws, fwd_aw).await;
+        assert_eq!(drain_data(&mut b_ws).await, Vec::<Vec<u8>>::new());
+
+        // R5: Guest A switches back to WS -> resumes receiving broadcasts.
+        let to_ws = encode_control_frame(&ControlMessage::TransportSwitched {
+            via: TransportVia::Ws,
+        })
+        .expect("ctrl");
+        send(&mut a_ws, to_ws).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        send(&mut host_ws, upd.clone()).await;
+        assert_eq!(drain_data(&mut a_ws).await, vec![upd]);
     }
 }

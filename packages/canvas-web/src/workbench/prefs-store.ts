@@ -2,10 +2,11 @@
  * Preferências de aparência (`PrefsStore`) e snapshots de sessão por documento em `localStorage` (`SessionStore`).
  */
 
-import { DIFF_PANE_ID, LOCAL_SESSION_PREFIX, MAX_LOCAL_SESSIONS } from '../constants';
+import { COLLAB_P2P_SETTINGS, DIFF_PANE_ID, LOCAL_SESSION_PREFIX, MAX_LOCAL_SESSIONS } from '../constants';
 import { SessionSnapshot } from '../types';
 import { Mode } from '../glass';
 import { Language, systemLanguage } from '../i18n';
+import { normalizeStunServers } from './collab-p2p';
 import { UI_STEPS } from './shared';
 import { WorkbenchPart } from './part';
 
@@ -19,6 +20,10 @@ export interface Prefs {
   sidebar: boolean;
   legend: boolean;
   minimap: boolean;
+  /** `collab.p2p.allowAsGuest`: o convidado pode tentar a conexão direta (padrão `true`). */
+  collabP2pAllowAsGuest: boolean;
+  /** `collab.p2p.stunServers`: no máximo 2 públicos por padrão; `[]` desliga o STUN. */
+  collabStunServers: string[];
 }
 
 export function loadPrefs(): Prefs {
@@ -32,11 +37,20 @@ export function loadPrefs(): Prefs {
     sidebar: true,
     legend: false,
     minimap: true,
+    collabP2pAllowAsGuest: COLLAB_P2P_SETTINGS.ALLOW_AS_GUEST_DEFAULT,
+    collabStunServers: [...COLLAB_P2P_SETTINGS.STUN_SERVERS_DEFAULT],
   };
   try {
     const { glass: _legacyGlass, glassLevel: _legacyLevel, translucent_cards: _legacyCards, ...saved } = JSON.parse(localStorage.getItem('dbmodeling.prefs') || '{}');
     // transparência desativada (decisão de produto, 2026-11-16): ignora preferência antiga
-    return { ...d, ...saved, translucent: false };
+    return {
+      ...d,
+      ...saved,
+      translucent: false,
+      collabP2pAllowAsGuest:
+        typeof saved.collabP2pAllowAsGuest === 'boolean' ? saved.collabP2pAllowAsGuest : d.collabP2pAllowAsGuest,
+      collabStunServers: normalizeStunServers(saved.collabStunServers),
+    };
   } catch {
     return d;
   }

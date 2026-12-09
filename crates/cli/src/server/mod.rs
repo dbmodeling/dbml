@@ -9,8 +9,9 @@ pub use auth::{allowed_hosts, allowed_hosts_with_extra, request_allowed};
 
 use crate::assets::static_handler;
 use crate::constants::{
-    CONTENT_TYPE_JSON, HEALTH_BODY_OK, HEALTH_ROUTE, ROUTE_API_ROOM_START, ROUTE_API_ROOM_STATUS,
-    ROUTE_API_ROOM_STOP, ROUTE_WS_ROOM,
+    CONTENT_TYPE_JSON, HEALTH_BODY_OK, HEALTH_ROUTE, ROUTE_API_ROOM_DIRECT_ACCEPT,
+    ROUTE_API_ROOM_DIRECT_INVITE, ROUTE_API_ROOM_DIRECT_START, ROUTE_API_ROOM_START,
+    ROUTE_API_ROOM_STATUS, ROUTE_API_ROOM_STOP, ROUTE_WS_ROOM,
 };
 use crate::state::AppState;
 use axum::{
@@ -78,6 +79,18 @@ fn build_router(state: AppState, allowed: Vec<String>, use_connect_info: bool) -
         .route(
             ROUTE_API_ROOM_STOP,
             post(crate::room::http::stop_room_handler),
+        )
+        .route(
+            ROUTE_API_ROOM_DIRECT_START,
+            post(crate::room::direct::start_direct_room_handler),
+        )
+        .route(
+            ROUTE_API_ROOM_DIRECT_INVITE,
+            post(crate::room::direct::direct_invite_handler),
+        )
+        .route(
+            ROUTE_API_ROOM_DIRECT_ACCEPT,
+            post(crate::room::direct::direct_accept_handler),
         )
         .route(
             ROUTE_API_ROOM_STATUS,

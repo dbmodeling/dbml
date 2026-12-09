@@ -11,6 +11,7 @@ import {
 } from '../../../packages/collab-protocol/src/index.js';
 import type { CollabStateBody } from '../../shared/protocol.js';
 import type { NoticeKind, SessionUi } from '../collab/session.js';
+import { edgeWsUrl, type EdgeTransportStatus, type RtcEdge, type RtcEdgeCommand, type RtcEdgeEvent, type RtcEdgeMode } from '../collab/rtcEdge.js';
 import type { DocumentPort } from '../collab/textBinding.js';
 
 export const TEST_ROOM_ID = 'room_test_01';
@@ -124,3 +125,47 @@ export class FakeSessionUi implements SessionUi {
     return this.states[this.states.length - 1];
   }
 }
+
+/** `rtc-edge` falso: guarda o que a extensão mandou e deixa o teste injetar eventos. */
+export class FakeRtcEdge implements RtcEdge {
+  readonly port = FAKE_EDGE_PORT;
+  readonly token = FAKE_EDGE_TOKEN;
+  status: EdgeTransportStatus = 'ws';
+  stopped = 0;
+  sent: RtcEdgeCommand[] = [];
+  private readonly listeners = new Set<(event: RtcEdgeEvent) => void>();
+  private exitListener: (() => void) | undefined;
+  private readonly events = new Map<string, RtcEdgeEvent>();
+  constructor(
+    readonly mode: RtcEdgeMode,
+    readonly hostKey: string | undefined = undefined
+  ) {}
+  wsUrl = (roomId: string): string => edgeWsUrl(FAKE_EDGE_PORT, roomId, FAKE_EDGE_TOKEN);
+  send(command: RtcEdgeCommand): void {
+    this.sent.push(command);
+  }
+  latest<K extends RtcEdgeEvent['event']>(kind: K): Extract<RtcEdgeEvent, { event: K }> | undefined {
+    return this.events.get(kind) as Extract<RtcEdgeEvent, { event: K }> | undefined;
+  }
+  onEvent(listener: (event: RtcEdgeEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  onExit(listener: () => void): void {
+    this.exitListener = listener;
+  }
+  stop(): void {
+    this.stopped += 1;
+  }
+  emit(event: RtcEdgeEvent): void {
+    this.events.set(event.event, event);
+    if (event.event === 'transport') this.status = event.via;
+    for (const listener of [...this.listeners]) listener(event);
+  }
+  exit(): void {
+    this.exitListener?.();
+  }
+}
+
+export const FAKE_EDGE_PORT = 40999;
+export const FAKE_EDGE_TOKEN = 'edge-token-fake';

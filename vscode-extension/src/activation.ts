@@ -118,9 +118,11 @@ export function activateExtension(
 
   // Sala colaborativa ao vivo (ADR 0013): comandos, status bar e view Participantes; presença no webview
   const launchRelay = cli.launchLocalRelay?.bind(cli);
+  const launchEdge = cli.launchRtcEdge?.bind(cli);
   const collab = new CollabManager(diagramStore, provider, {
     launchRelay,
-    resolveCliPath: launchRelay ? () => getTrustedCliPath(context) : undefined,
+    launchEdge,
+    resolveCliPath: launchRelay || launchEdge ? () => getTrustedCliPath(context) : undefined,
   });
   provider.setCollabHooks(collab);
   collab.register(context);

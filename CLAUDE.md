@@ -93,6 +93,7 @@ comandos, e palavras-chave estruturais do OpenSpec.
 - **Web & Wasm:** `wasm-bindgen` 0.2.129, `serde-wasm-bindgen` 0.6, `axum` 0.8, `tokio` 1.x, `tokio-tungstenite` 0.29, `rust-embed` 8.x.
 - **Frontend:** TypeScript 5.7, Vite 6.x, Vitest 5.x, esbuild 0.25.
 - **Auto-update (Desktop):** modelo do Zed, manifesto assinado com minisign (`minisign-verify` =0.3.0, `sha2` =0.11.1, `semver` =1.0.28); cliente `ureq` =3.5.2 com `rustls-native-certs` =0.8.5, `url` =2.5.9, `fs4` =1.1.0 e `windows-sys` =0.61.2. Spec em `.scratch/auto-update-desktop/`.
+- **Salas ao Vivo / P2P (WebRTC):** `yrs` 0.21, `aes-gcm` 0.10, `p256` =0.14.0, `postcard` =1.2.0, `str0m` =0.26.0 (`rust-crypto`, Rust puro sem OpenSSL de sistema). Pesquisa em `docs/pesquisa/str0m.md` e ADR em `openspec/adr/0014-transporte-p2p-webrtc.md`.
 - A API do GPUI muda muito: consultar o código-fonte da versão fixada (docs.rs / repositório) em vez de confiar em exemplos antigos.
 
 ## Comandos Rápidos

@@ -625,3 +625,86 @@ async fn git_base_requires_the_session_token() {
     let url = format!("ws://{}/ws", h.addr);
     assert!(tokio_tungstenite::connect_async(&url).await.is_err());
 }
+
+fn post_json(addr: SocketAddr, path: &str, token: Option<&str>, body: &str) -> String {
+    let auth = token.map_or_else(String::new, |t| format!("Authorization: Bearer {t}\r\n"));
+    format!(
+        "POST {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Type: application/json\r\n{auth}Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+#[tokio::test]
+async fn direct_room_endpoints_require_the_session_token() {
+    let h = spawn("direct_auth").await;
+    for path in [
+        "/api/room/direct/start",
+        "/api/room/direct/invite",
+        "/api/room/direct/accept",
+    ] {
+        let (status, _) = http(h.addr, &post_json(h.addr, path, None, "{}")).await;
+        assert_eq!(status, 401, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn direct_room_http_flow_issues_invite_and_rejects_bad_answers() {
+    let h = spawn("direct_flow").await;
+    let token = h.state.token().to_string();
+    let t = Some(token.as_str());
+
+    // Sem sala direta: 404 com código estável.
+    let (status, body) = http(
+        h.addr,
+        &post_json(h.addr, "/api/room/direct/invite", t, "{}"),
+    )
+    .await;
+    assert_eq!(status, 404, "{body}");
+    assert!(body.contains("no_direct_room"), "{body}");
+
+    let (status, body) = http(
+        h.addr,
+        &post_json(
+            h.addr,
+            "/api/room/direct/start",
+            t,
+            r#"{"stun_servers":[]}"#,
+        ),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let info: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(info["host_key"].as_str().is_some_and(|k| !k.is_empty()));
+    assert!(!info["editor_url"].as_str().unwrap().contains("&o="));
+
+    let (status, body) = http(
+        h.addr,
+        &post_json(h.addr, "/api/room/direct/invite", t, r#"{"role":"viewer"}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let invite: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(invite["role"], "viewer");
+    let link = invite["link"].as_str().unwrap();
+    assert!(link.contains("&o=") && link.contains("&os="), "{link}");
+
+    let (status, body) = http(
+        h.addr,
+        &post_json(h.addr, "/api/room/direct/invite", t, r#"{"role":"host"}"#),
+    )
+    .await;
+    assert_eq!(status, 400, "{body}");
+
+    let (status, body) = http(
+        h.addr,
+        &post_json(h.addr, "/api/room/direct/accept", t, r#"{"code":"lixo"}"#),
+    )
+    .await;
+    assert_eq!(status, 400, "{body}");
+    assert!(body.contains("invite_invalid"), "{body}");
+
+    // Encerrar a sala (rota existente) derruba a sala direta.
+    let (status, _) = http(h.addr, &post_json(h.addr, "/api/room/stop", t, "")).await;
+    assert!(status == 204 || status == 200, "{status}");
+    assert!(h.state.rooms.direct_runtime().is_none());
+}

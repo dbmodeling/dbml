@@ -59,13 +59,19 @@ async fn run_server(config: RunConfig) -> anyhow::Result<()> {
                 doc.layout_path.clone(),
             )
         };
-        if let Ok(room_info) = state.rooms.start_host_room(
+        let room_options = dbml_cli::room::HostRoomOptions {
+            relay: config.share.relay.clone(),
+            p2p: config.share.p2p,
+            stun_servers: config.share.resolved_stun_servers(),
+            host_display_name: config.share.room_name.clone(),
+        };
+        if let Ok(room_info) = state.rooms.start_host_room_with_options(
             &base_origin,
             &dbml,
             &layout_snap,
             dbml_path,
             layout_path,
-            config.share.relay.clone(),
+            room_options,
         ) {
             println!("  {} {}", "Live Room:".bold(), room_info.room_id.cyan());
             println!("  {} {}", "Editor:   ".bold(), room_info.editor_url.green());
@@ -74,6 +80,13 @@ async fn run_server(config: RunConfig) -> anyhow::Result<()> {
                 "Viewer:   ".bold(),
                 room_info.viewer_url.yellow()
             );
+            if room_info.p2p {
+                println!(
+                    "  {} {}",
+                    "P2P:      ".bold(),
+                    dbml_cli::constants::P2P_IP_EXPOSURE_NOTICE.yellow()
+                );
+            }
         }
     }
 

@@ -1,0 +1,17 @@
+v=0
+o=- 2051867340192874635 2 IN IP4 127.0.0.1
+s=-
+t=0 0
+a=group:BUNDLE 0
+m=application 9 UDP/DTLS/SCTP webrtc-datachannel
+c=IN IP4 0.0.0.0
+a=candidate:1 1 udp 2113937151 172.16.4.9 58120 typ host generation 0
+a=candidate:2 1 udp 1677729535 198.51.100.200 58120 typ srflx raddr 0.0.0.0 rport 0 generation 0
+a=ice-ufrag:vB7n
+a=ice-pwd:Zx8cVb2NmAs6DfGh3JkLq9wE
+a=ice-options:trickle
+a=fingerprint:sha-256 0A:E4:57:C1:9D:38:B6:2F:71:84:DA:13:6E:F9:A2:4C:55:B0:E8:3D:97:1A:CF:62:08:7B:D4:A9:E3:50:2C:F1
+a=setup:passive
+a=mid:0
+a=sctp-port:5000
+a=max-message-size:262144

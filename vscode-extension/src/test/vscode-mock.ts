@@ -135,6 +135,9 @@ export interface MockState {
   messages: { warnings: Array<{ message: string; items: string[] }>; infos: string[]; errors: string[] };
   /** Respostas (em ordem) para `showWarningMessage` com botões; padrão: `undefined` (descartado). */
   warningAnswers: Array<string | undefined>;
+  /** Respostas (em ordem) para `showInformationMessage` com botões; os botões de cada chamada ficam em `infoItems`. */
+  infoAnswers: Array<string | undefined>;
+  infoItems: string[][];
   saveDialogResult: Uri | undefined;
   writeError: Error | undefined;
   registeredEditors: Array<{ viewType: string; provider: unknown; options: any }>;
@@ -217,6 +220,8 @@ function fresh(): MockState {
     textListeners: [],
     messages: { warnings: [], infos: [], errors: [] },
     warningAnswers: [],
+    infoAnswers: [],
+    infoItems: [],
     saveDialogResult: undefined,
     writeError: undefined,
     registeredEditors: [],
@@ -490,9 +495,10 @@ export const window = {
     mockState.shownDocuments.push(doc.uri);
     mockState.textDocumentShows.push({ uri: doc.uri, options });
   },
-  async showInformationMessage(message: string): Promise<undefined> {
+  async showInformationMessage(message: string, ...rest: unknown[]): Promise<string | undefined> {
     mockState.messages.infos.push(message);
-    return undefined;
+    mockState.infoItems.push(rest.filter((r): r is string => typeof r === 'string'));
+    return mockState.infoAnswers.shift();
   },
   async showWarningMessage(message: string, ...rest: unknown[]): Promise<string | undefined> {
     const items = rest.filter((r): r is string => typeof r === 'string');
@@ -557,6 +563,8 @@ export class TreeItem {
 /** `TreeView` falso: guarda os `reveal` pedidos e deixa o teste disparar a seleção do usuário. */
 export class MockTreeView {
   visible = true;
+  /** Texto de apoio ao lado do título da view (`TreeView.description`). */
+  description: string | undefined;
   readonly revealed: Array<{ element: unknown; options: unknown }> = [];
   private readonly selectionListeners: Array<Listener<{ selection: readonly unknown[] }>> = [];
   constructor(readonly id: string, readonly options: any) {}

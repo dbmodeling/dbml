@@ -455,6 +455,9 @@ impl Shell {
                     .child(branch.clone()),
             );
         }
+        if let Some(chip) = self.collab_status_chip(g) {
+            bar = bar.child(chip);
+        }
         let theme_icon = if self.mode == Mode::Dark {
             IconName::Moon
         } else {

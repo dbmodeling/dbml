@@ -283,6 +283,6 @@ pub fn generate_js_safe_client_id() -> Result<u64, CollabError> {
     Ok(u64::from(raw.max(1)))
 }
 
-fn fill_random(dest: &mut [u8]) -> Result<(), CollabError> {
+pub(crate) fn fill_random(dest: &mut [u8]) -> Result<(), CollabError> {
     getrandom::fill(dest).map_err(|e| CollabError::EntropyUnavailable(e.to_string()))
 }

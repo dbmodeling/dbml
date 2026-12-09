@@ -81,6 +81,28 @@ pub const ROUTE_API_ROOM_START: &str = "/api/room/start";
 pub const ROUTE_API_ROOM_STOP: &str = "/api/room/stop";
 /// Host-only endpoint to query the active live collaborative room status.
 pub const ROUTE_API_ROOM_STATUS: &str = "/api/room/status";
+/// Host-only endpoint to start a direct P2P room (no relay, no WebSocket for guests).
+pub const ROUTE_API_ROOM_DIRECT_START: &str = "/api/room/direct/start";
+/// Host-only endpoint to issue a single-use direct-room invite (`#o=`/`#os=`).
+pub const ROUTE_API_ROOM_DIRECT_INVITE: &str = "/api/room/direct/invite";
+/// Host-only endpoint to consume a guest `dbml-answer:` code.
+pub const ROUTE_API_ROOM_DIRECT_ACCEPT: &str = "/api/room/direct/accept";
+/// JSON `code` for an invite already consumed by an accepted answer.
+pub const DIRECT_ERR_INVITE_USED: &str = "invite_used";
+/// JSON `code` for an invite past `DIRECT_INVITE_TTL_MS`.
+pub const DIRECT_ERR_INVITE_EXPIRED: &str = "invite_expired";
+/// JSON `code` for an unknown, malformed or tampered invite/answer.
+pub const DIRECT_ERR_INVITE_INVALID: &str = "invite_invalid";
+/// JSON `code` when the pending-invite limit (`MAX_PENDING_DIRECT_INVITES`) is reached.
+pub const DIRECT_ERR_INVITE_LIMIT: &str = "invite_limit";
+/// JSON `code` when no direct room is active or the room already stopped.
+pub const DIRECT_ERR_NO_ROOM: &str = "no_direct_room";
+/// Default role of a direct-room invite when the request omits `role`.
+pub const DIRECT_INVITE_DEFAULT_ROLE: &str = "editor";
+/// Viewer role name accepted by the direct-room invite endpoint.
+pub const DIRECT_INVITE_VIEWER_ROLE: &str = "viewer";
+/// Reason sent to peers when a direct room is replaced or stopped.
+pub const DIRECT_ROOM_CLOSED_REASON: &str = "Host stopped the room";
 /// Stateless relay endpoint to register a new zero-knowledge room.
 pub const ROUTE_API_RELAY_ROOMS: &str = "/api/relay/rooms";
 /// Default port for `dbml relay`.
@@ -128,3 +150,60 @@ pub const ROOM_CLOSED_FILE_SWITCH_REASON: &str = "Host switched the active file"
 pub const WATCHER_DEBOUNCE_MS: u64 = 60;
 /// Tipo da mensagem WebSocket que avisa os clientes de uma alteração externa no documento.
 pub const WS_MSG_EXTERNAL_CHANGE: &str = "external_change";
+/// Nome padrão exibido para o Host da CLI em `Welcome.peers` quando `--p2p` está ativo.
+pub const DEFAULT_HOST_DISPLAY_NAME: &str = "Host";
+/// `host:porta` usado para montar a URL base do convite quando a requisição não traz `Host`.
+pub const DIRECT_FALLBACK_HOST_PORT: &str = "127.0.0.1:3000";
+/// Folga em ms somada a `RTC_SHUTDOWN_GRACE_MS` ao aguardar o encerramento da task `RtcHostAcceptor`.
+pub const RTC_SHUTDOWN_JOIN_SLACK_MS: u64 = 200;
+/// Aviso exibido no terminal quando o Host sobe uma sala com `--p2p` (exposição de IP, D15).
+pub const P2P_IP_EXPOSURE_NOTICE: &str = "Direct connection enabled (participants see your IP)";
+
+// ---- `dbml rtc-edge` (sidecar WebRTC do VS Code, ADR-0014 §10.1) ----
+
+/// Parâmetro de query do WebSocket local que carrega o token efêmero do edge.
+pub const RTC_EDGE_TOKEN_QUERY_PARAM: &str = "edge_token";
+/// Tamanho mínimo, em caracteres, do token efêmero do edge (entropia suficiente contra adivinhação).
+pub const RTC_EDGE_MIN_TOKEN_LEN: usize = 16;
+/// Teto, em bytes, de uma linha JSON lida do stdin (configuração ou comando).
+pub const RTC_EDGE_STDIN_LINE_MAX_BYTES: usize = 64 * 1024;
+/// Tempo máximo, em ms, para a extensão enviar a linha de configuração depois de subir o processo.
+pub const RTC_EDGE_CONFIG_TIMEOUT_MS: u64 = 10_000;
+/// Tempo máximo, em ms, para abrir o WebSocket remoto (relay ou Host) de um convidado/Host.
+pub const RTC_EDGE_UPSTREAM_CONNECT_TIMEOUT_MS: u64 = 10_000;
+/// Quadros que o edge guarda do cliente local enquanto o link RTC da sala direta ainda abre.
+pub const RTC_EDGE_PENDING_LOCAL_FRAMES: usize = 256;
+/// Capacidade da fila de saída (edge -> extensão) de cada sessão local.
+pub const RTC_EDGE_LOCAL_QUEUE_CAPACITY: usize = 512;
+/// Código de fechamento enviado ao cliente local quando o upstream cai (não terminal: o cliente reconecta).
+pub const RTC_EDGE_CLOSE_UPSTREAM_LOST: u16 = 1011;
+/// Código de fechamento enviado ao cliente local quando ele viola o protocolo do edge.
+pub const RTC_EDGE_CLOSE_PROTOCOL: u16 = 1002;
+/// Código de fechamento da sala direta: o link RTC terminou e o convite não pode ser reusado.
+pub const RTC_EDGE_CLOSE_DIRECT_LOST: u16 = 4410;
+/// Endereço de loopback em que o edge escuta (porta efêmera, nunca outra interface).
+pub const RTC_EDGE_BIND_IP: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+/// Papel do convidado quando o comando `create_direct_invite` não informa nenhum.
+pub const RTC_EDGE_DEFAULT_INVITE_ROLE: collab::PeerRole = collab::PeerRole::Editor;
+/// Códigos estáveis do evento `error` (a extensão escolhe a mensagem a partir deles).
+pub const RTC_EDGE_ERR_BAD_CONFIG: &str = "bad_config";
+pub const RTC_EDGE_ERR_BAD_COMMAND: &str = "bad_command";
+pub const RTC_EDGE_ERR_INVALID_INVITE: &str = "invalid_invite";
+pub const RTC_EDGE_ERR_DIRECT_FAILED: &str = "direct_failed";
+/// Convidado recusado na admissão (evento sem pedido: não responde a nenhum comando).
+pub const RTC_EDGE_ERR_DIRECT_REFUSED: &str = "direct_refused";
+pub const RTC_EDGE_ERR_UPSTREAM: &str = "upstream";
+pub const RTC_EDGE_ERR_P2P_UNAVAILABLE: &str = "p2p_unavailable";
+pub const RTC_EDGE_ERR_INVITE_EXPIRED: &str = "invite_expired";
+/// Motivo informado no evento `direct_closed` quando o ator da sala direta parou sem motivo próprio.
+pub const RTC_EDGE_DIRECT_STOPPED_REASON: &str = "stopped";
+/// Motivo do fechamento do WS local quando já existe uma sessão ativa nesse papel.
+pub const RTC_EDGE_REASON_BUSY: &str = "session already active";
+/// Motivo do fechamento do WS local quando o limite de conexões do hub local estourou.
+pub const RTC_EDGE_REASON_TOO_MANY: &str = "too many connections";
+/// Motivo do fechamento do WS local quando o convite direto já foi ligado a outra sessão.
+pub const RTC_EDGE_REASON_USED: &str = "session already used";
+
+/// Multiplicador dos orçamentos de taxa de um convidado do Host-ponte (`1` = orçamento de um
+/// convidado comum do hub).
+pub const PEER_LIMITS_SCALE: u32 = 1;
