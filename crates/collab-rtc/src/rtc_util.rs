@@ -23,12 +23,14 @@ pub(crate) struct DrainedRtc {
     pub next_timeout: Instant,
 }
 
-/// Builds a full-ICE `RtcConfig` (never ICE-lite) sized for `RTC_BUFFERED_HIGH_WATER` backpressure.
+/// Builds a full-ICE `RtcConfig` (never ICE-lite) sized for `RTC_BUFFERED_HIGH_WATER` backpressure,
+/// com o provedor DTLS de prazo longo (ver [`crate::dtls_provider`]).
 #[must_use]
 pub(crate) fn build_rtc_config() -> RtcConfig {
     RtcConfig::new()
         .set_ice_lite(false)
         .set_sctp_max_buffered_amount(RTC_SCTP_MAX_BUFFERED_AMOUNT)
+        .set_crypto_provider(crate::dtls_provider::crypto_provider())
 }
 
 /// Adds local host and server-reflexive candidates to `rtc`.

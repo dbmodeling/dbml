@@ -19,6 +19,8 @@ const GUEST_ADDR: &str = "10.0.0.1:40001";
 const SRFLX_ADDR: &str = "203.0.113.7:51000";
 const STEP: Duration = Duration::from_millis(20);
 const MAX_STEPS: usize = 4_000;
+/// Tempo realista de troca manual (chat/QR) entre convite e resposta; acima dos 40 s do DTLS.
+const SLOW_MANUAL_EXCHANGE: Duration = Duration::from_secs(90);
 
 fn addr(raw: &str) -> SocketAddr {
     raw.parse().expect("addr")
@@ -182,6 +184,60 @@ fn frames_for(events: &[DirectEvent]) -> Vec<Vec<u8>> {
             _ => None,
         })
         .collect()
+}
+
+/// Troca manual entre computadores leva bem mais que o timeout de handshake DTLS (40 s no
+/// dimpl): o `Rtc` guardado com o convite não pode chegar à aceitação com o relógio parado na
+/// criação, senão o DTLS arma o prazo no passado e falha com `timeout: connect` na hora.
+#[test]
+fn answer_accepted_long_after_the_invite_still_connects() {
+    let identity = HostIdentity::generate().expect("identity");
+    let mut host = new_host(&identity);
+    let t0 = Instant::now();
+    let invite = host.create_invite(&host_local(), t0).expect("invite");
+    let link = invite_link(&identity, &invite);
+    let later = t0 + SLOW_MANUAL_EXCHANGE;
+    let mut guest = DirectGuestCore::new(&link).expect("guest");
+    let answer = guest.accept_invite(&guest_local(), later).expect("answer");
+    host.accept_answer(&answer.code, later).expect("accept");
+    let mut pair = Pair {
+        host,
+        guest,
+        now: later + STEP,
+        drop_network: false,
+        host_events: Vec::new(),
+        guest_events: Vec::new(),
+    };
+    pair.run_until(|p| p.host_saw(is_open) && p.guest_saw(is_open));
+}
+
+/// O convidado responde na hora e espera o Host colar a resposta muito depois.
+#[test]
+fn guest_waiting_long_for_the_host_still_connects() {
+    let identity = HostIdentity::generate().expect("identity");
+    let mut host = new_host(&identity);
+    let t0 = Instant::now();
+    let invite = host.create_invite(&host_local(), t0).expect("invite");
+    let link = invite_link(&identity, &invite);
+    let mut guest = DirectGuestCore::new(&link).expect("guest");
+    let answer = guest.accept_invite(&guest_local(), t0).expect("answer");
+    let mut now = t0;
+    let later = t0 + SLOW_MANUAL_EXCHANGE;
+    while now < later {
+        now += STEP;
+        guest.handle_timeout(now);
+        let _ = guest.drain_transmits();
+    }
+    host.accept_answer(&answer.code, later).expect("accept");
+    let mut pair = Pair {
+        host,
+        guest,
+        now: later + STEP,
+        drop_network: false,
+        host_events: Vec::new(),
+        guest_events: Vec::new(),
+    };
+    pair.run_until(|p| p.host_saw(is_open) && p.guest_saw(is_open));
 }
 
 #[test]

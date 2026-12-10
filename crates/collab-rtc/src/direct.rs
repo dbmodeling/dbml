@@ -417,10 +417,11 @@ impl DirectEngine {
         else {
             return false;
         };
-        let handled = self
-            .links
-            .get_mut(&link_id)
-            .is_some_and(|l| l.rtc.handle_input(input).is_ok());
+        // Avança o relógio antes do datagrama: um link ocioso (convidado esperando o Host colar a
+        // resposta) fica sem `Input::Timeout` e o DTLS armaria o prazo do handshake no passado.
+        let handled = self.links.get_mut(&link_id).is_some_and(|l| {
+            l.rtc.handle_input(Input::Timeout(now)).is_ok() && l.rtc.handle_input(input).is_ok()
+        });
         if handled {
             self.pump(&link_id, now);
         } else {
@@ -457,10 +458,13 @@ impl DirectEngine {
             .is_some_and(|at| !link.first_frame_seen && now > at + auth_timeout())
         {
             Some(REASON_RTC_AUTH_TIMEOUT)
-        } else if link
-            .disconnected_since
-            .is_some_and(|since| now >= since + Duration::from_millis(DISCONNECTED_TEARDOWN_MS))
+        } else if link.opened_at.is_some()
+            && link
+                .disconnected_since
+                .is_some_and(|since| now >= since + Duration::from_millis(DISCONNECTED_TEARDOWN_MS))
         {
+            // antes de abrir, só `connect_deadline` vale: o convidado da sala direta fica com o
+            // ICE "desconectado" enquanto espera o Host colar a resposta (minutos)
             Some(REASON_RTC_DETACHED)
         } else {
             None
@@ -1004,6 +1008,9 @@ impl DirectHostCore {
         else {
             return Err(CollabRtcError::DirectInviteUnknown);
         };
+        // O `Rtc` ficou parado desde `create_invite` (a troca manual leva minutos): sem avançar
+        // o relógio, o DTLS arma o prazo do handshake no instante da criação e estoura na hora.
+        rtc.handle_input(Input::Timeout(now))?;
         let answer_sdp = answer.sdp.to_sdp(SdpKind::Answer)?;
         let parsed = SdpAnswer::from_sdp_string(&answer_sdp)?;
         rtc.sdp_api().accept_answer(pending_offer, parsed)?;

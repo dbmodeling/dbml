@@ -1,6 +1,6 @@
 //! Constants, timeouts, buffer watermarks, and RFC 5389 STUN / SDP tokens for `crates/collab-rtc`.
 
-use collab::constants::{RTC_BUFFERED_HIGH_WATER, RTC_MAX_UPGRADE_ATTEMPTS};
+use collab::constants::{DIRECT_INVITE_TTL_MS, RTC_BUFFERED_HIGH_WATER, RTC_MAX_UPGRADE_ATTEMPTS};
 
 // ---- DataChannel labels ----
 
@@ -24,6 +24,19 @@ pub const RTC_EVENT_QUEUE_CAPACITY: usize = 256;
 
 /// Extra milliseconds added to `RTC_SHUTDOWN_GRACE_MS` while awaiting the actor task on shutdown.
 pub const RTC_SHUTDOWN_JOIN_SLACK_MS: u64 = 200;
+
+// ---- DTLS ----
+
+/// Folga somada ao TTL do convite direto no prazo de handshake DTLS (rede + relógios).
+pub const RTC_DTLS_HANDSHAKE_SLACK_MS: u64 = 60_000;
+
+/// Prazo de handshake DTLS do `dimpl` (padrão 40 s), contado do último instante que ele viu.
+///
+/// No convidado da sala direta (servidor DTLS passivo) esse instante é a criação da resposta, e o
+/// `ClientHello` do Host só chega quando ele cola a resposta, o que pode levar até
+/// [`DIRECT_INVITE_TTL_MS`]. Falhas reais continuam detectadas pelos prazos do próprio crate
+/// (`RTC_UPGRADE_TIMEOUT_MS`, `connect_deadline`, ICE desconectado), não por este.
+pub const RTC_DTLS_HANDSHAKE_TIMEOUT_MS: u64 = DIRECT_INVITE_TTL_MS + RTC_DTLS_HANDSHAKE_SLACK_MS;
 
 /// Milliseconds past an invite's strict expiry at which the actor wakes to prune it.
 pub const INVITE_EXPIRY_WAKE_SLACK_MS: u64 = 1;
