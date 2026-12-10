@@ -30,6 +30,10 @@ use crate::state::{AppState, DocState, INITIAL_VERSION, atomic_write, compute_ha
 pub(super) const RECV_TIMEOUT: Duration = Duration::from_secs(2);
 /// Folga somada ao timeout de handshake do servidor ao esperar o `Close(4401)`.
 const HANDSHAKE_SLACK: Duration = Duration::from_secs(3);
+/// Prazo para o Host gravar a edição no disco (runners Windows são lentos; espera ativa).
+const DISK_FLUSH_DEADLINE: Duration = Duration::from_secs(10);
+/// Intervalo entre leituras do arquivo enquanto espera a gravação.
+const DISK_POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// Capacidade (pequena) da fila do consumidor lento simulado.
 const SLOW_QUEUE_CAPACITY: usize = 4;
 /// Atualizações enviadas além da capacidade da fila lenta (abaixo do limite de 60 sync/s).
@@ -213,9 +217,16 @@ async fn host_room_syncs_two_peers_and_enforces_viewer_read_only() {
         .await
         .expect("send good");
 
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    let on_disk = tokio::fs::read_to_string(&dbml_path).await.expect("read");
-    assert_eq!(on_disk, format!("// Valid\n{initial}"));
+    let expected = format!("// Valid\n{initial}");
+    let deadline = Instant::now() + DISK_FLUSH_DEADLINE;
+    let on_disk = loop {
+        let text = tokio::fs::read_to_string(&dbml_path).await.expect("read");
+        if text == expected || Instant::now() >= deadline {
+            break text;
+        }
+        tokio::time::sleep(DISK_POLL_INTERVAL).await;
+    };
+    assert_eq!(on_disk, expected);
     assert!(!on_disk.contains("HACKED"));
 
     let handle = hub.active_host_handle().expect("handle");
