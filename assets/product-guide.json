@@ -81,6 +81,23 @@
   ],
   "releases": [
     {
+      "version": "0.7.1",
+      "date": "2026-12-09",
+      "highlights": [
+        {
+          "kind": "fixed",
+          "title": {
+            "pt": "Sala P2P direta entre computadores",
+            "en": "Direct P2P room across computers"
+          },
+          "detail": {
+            "pt": "A sala P2P direta agora conecta mesmo quando a resposta é colada minutos depois do convite e tenta reconectar sozinha até 3 vezes se a conexão cair, sem trocar códigos de novo. A CLI dbml passa a vir junto com o app e a se atualizar com ele, e dbml run funciona sem arquivo (abre a pasta atual).",
+            "en": "The direct P2P room now connects even when the answer is pasted minutes after the invite, and reconnects on its own up to 3 times if the link drops, without exchanging codes again. The dbml CLI now ships with the app and updates with it, and dbml run works without a file (it opens the current folder)."
+          }
+        }
+      ]
+    },
+    {
       "version": "0.7.0",
       "date": "2026-12-09",
       "highlights": [

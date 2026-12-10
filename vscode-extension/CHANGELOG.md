@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.1 — 2026-12-09
+
+### Added
+- **Direct P2P room: automatic reconnect.** If the direct link fails to open or drops, it retries up to 3 times (2 s, 5 s, 10 s) reusing the invite and answer already exchanged, with no new codes to paste. The status shows *Retrying (2/3)…*; after the last attempt: *Could not connect. Create a new invite.* Other pending invites stay valid.
+
+### Fixed
+- Direct P2P room no longer fails right away (`DTLS timeout: connect`) when the answer is pasted more than ~40 s after the invite, as happens when exchanging codes between two computers.
+- Browser guests no longer give up after ~30–40 s while waiting for the host to paste the answer; the invite validity governs the wait.
+
+### Changed
+- The minimum `dbml` CLI version is now 0.7.0 (the first with `dbml rtc-edge`). The CLI ships inside the DB Modeling desktop app package and is updated together with it.
+
 ## 0.7.0 — 2026-12-09
 
 ### Added
@@ -10,9 +22,6 @@
   - In VS Code the WebRTC transport runs in the `dbml rtc-edge` helper of the CLI; vscode.dev guests stay on the relay and share the room with direct guests.
   - Payloads stay end-to-end encrypted (AES-256-GCM) over the DataChannel too.
 - New settings: `dbmodeling.collab.p2p.allowAsGuest` and `dbmodeling.collab.p2p.stunServers` (at most 2 public STUN servers by default; an empty list disables STUN).
-
-### Changed
-- The minimum `dbml` CLI version is now 0.7.0 (the first with `dbml rtc-edge`). The CLI ships inside the DB Modeling desktop app package and is updated together with it.
 
 ## 0.6.0 — 2026-12-08
 
