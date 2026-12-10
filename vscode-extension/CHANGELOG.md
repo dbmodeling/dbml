@@ -11,6 +11,9 @@
   - Payloads stay end-to-end encrypted (AES-256-GCM) over the DataChannel too.
 - New settings: `dbmodeling.collab.p2p.allowAsGuest` and `dbmodeling.collab.p2p.stunServers` (at most 2 public STUN servers by default; an empty list disables STUN).
 
+### Changed
+- The minimum `dbml` CLI version is now 0.7.0 (the first with `dbml rtc-edge`). The CLI ships inside the DB Modeling desktop app package and is updated together with it.
+
 ## 0.6.0 — 2026-12-08
 
 ### Added

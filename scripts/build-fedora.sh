@@ -19,7 +19,7 @@ if ! command -v rpmbuild >/dev/null 2>&1; then
 fi
 
 echo "==> Building binary in release mode (v${VERSION})..."
-cargo build --release -p app
+cargo build --release -p app -p dbml-cli
 
 echo "==> Preparing rpmbuild tree at ${RPMBUILD_DIR}..."
 rm -rf "${RPMBUILD_DIR}"
@@ -38,6 +38,11 @@ mkdir -p "${STAGE_ROOT}/usr/share/licenses/${PKG_NAME}"
 cp "${ROOT_DIR}/target/release/app" "${STAGE_ROOT}/usr/bin/${PKG_NAME}"
 strip "${STAGE_ROOT}/usr/bin/${PKG_NAME}" || true
 chmod 0755 "${STAGE_ROOT}/usr/bin/${PKG_NAME}"
+
+# CLI `dbml` no mesmo pacote: o self-update (reinstala o pacote) a atualiza junto do app.
+cp "${ROOT_DIR}/target/release/dbml" "${STAGE_ROOT}/usr/bin/dbml"
+strip "${STAGE_ROOT}/usr/bin/dbml" || true
+chmod 0755 "${STAGE_ROOT}/usr/bin/dbml"
 
 cp "${ROOT_DIR}/LICENSE" "${STAGE_ROOT}/usr/share/licenses/${PKG_NAME}/LICENSE"
 cp "${ROOT_DIR}/crates/app/assets/brand/icon.svg" "${STAGE_ROOT}/usr/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg"
@@ -107,6 +112,7 @@ fi
 
 %files
 /usr/bin/${PKG_NAME}
+/usr/bin/dbml
 /usr/share/applications/${PKG_NAME}.desktop
 /usr/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg
 /usr/share/icons/hicolor/256x256/apps/${PKG_NAME}.png
