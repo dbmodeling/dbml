@@ -255,6 +255,8 @@ export const COLLAB_RTC = {
   REASON_RTC_QUEUE_FULL: 'rtc_queue_full',
   REASON_RTC_CLOSED: 'rtc_closed',
   REASON_RTC_DETACHED: 'rtc_detached',
+  /** Sala direta: o link não abriu (ou não voltou) dentro das retentativas/prazo do convite. */
+  REASON_DIRECT_RECONNECT_EXHAUSTED: 'direct_reconnect_exhausted',
   VIA_RTC: 'rtc',
   VIA_WS: 'ws',
   STATUS_WS: 'ws',

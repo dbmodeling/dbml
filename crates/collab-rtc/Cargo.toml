@@ -9,6 +9,7 @@ description = "Sans-IO str0m WebRTC transport, dual-stack UDP/STUN, Host accepto
 
 [dependencies]
 collab = { workspace = true }
+dimpl = { workspace = true }
 getrandom = { workspace = true }
 sha2 = { workspace = true }
 socket2 = { workspace = true }

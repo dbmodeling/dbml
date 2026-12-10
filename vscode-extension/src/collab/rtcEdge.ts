@@ -60,6 +60,7 @@ export type RtcEdgeEvent =
   | { event: typeof COLLAB_RTC_EDGE.EVENT.DIRECT_ANSWER; code: string; upgrade_id: string }
   | { event: typeof COLLAB_RTC_EDGE.EVENT.DIRECT_ACCEPTED; link_id: string }
   | { event: typeof COLLAB_RTC_EDGE.EVENT.DIRECT_CLOSED; reason: string }
+  | { event: typeof COLLAB_RTC_EDGE.EVENT.DIRECT_RECONNECTING; attempt: number; max: number }
   | { event: typeof COLLAB_RTC_EDGE.EVENT.ERROR; code: string; message: string };
 
 const KNOWN_EVENTS: ReadonlySet<string> = new Set(Object.values(COLLAB_RTC_EDGE.EVENT));

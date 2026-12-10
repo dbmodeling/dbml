@@ -33,6 +33,7 @@ import {
   COLLAB_CAPABILITY,
   COLLAB_CLOSE_CODE,
   COLLAB_DEFAULT_DISPLAY_NAME,
+  COLLAB_RTC,
   CollabCipher,
   CollabClient,
   type CollabLayoutSnapshot,
@@ -733,8 +734,11 @@ export class CollabController extends WorkbenchPart {
     if (state !== 'closed' || !this.client) return;
     const code = this.client.closeInfo()?.code;
     const direct = this.roomKind === ROOM_KIND.DIRECT && this.directHostInfo === null;
+    const exhausted = this.client.closeInfo()?.reason === COLLAB_RTC.REASON_DIRECT_RECONNECT_EXHAUSTED;
     const message = direct
-      ? COLLAB_MSG.DIRECT_CONNECTION_LOST
+      ? exhausted
+        ? COLLAB_MSG.DIRECT_RECONNECT_EXHAUSTED
+        : COLLAB_MSG.DIRECT_CONNECTION_LOST
       : code === COLLAB_CLOSE_CODE.UNAUTHORIZED
         ? COLLAB_MSG.ROOM_UNAUTHORIZED
         : code === COLLAB_CLOSE_CODE.ROOM_FULL

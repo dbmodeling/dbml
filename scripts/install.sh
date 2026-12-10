@@ -4,8 +4,9 @@
 # Suporta: Linux (qualquer distro x86_64), Ubuntu/Debian, Fedora/RHEL e macOS.
 #
 # Linux, por padrão (SEM sudo): instala o tarball `db-modeling-linux-x86_64.tar.gz` em
-# ~/.local/db-modeling.app, cria o symlink ~/.local/bin/db-modeling, o atalho .desktop, os
-# ícones e o tipo MIME do usuário. É a instalação que se atualiza sozinha dentro do app.
+# ~/.local/db-modeling.app, cria os symlinks ~/.local/bin/db-modeling e ~/.local/bin/dbml (a CLI
+# vem no mesmo pacote e se atualiza junto com o app), o atalho .desktop, os ícones e o tipo MIME
+# do usuário. É a instalação que se atualiza sozinha dentro do app.
 # Linux `--system`: instala o .deb/.rpm com sudo (e as dependências gráficas), como antes;
 # essa instalação NÃO se atualiza sozinha (atualize com apt/dnf).
 #
@@ -27,6 +28,7 @@ set -euo pipefail
 
 REPO="${DBML_REPO:-dbmodeling/dbml}"
 APP_NAME="db-modeling"
+CLI_NAME="dbml"
 DISPLAY_NAME="dbmodeling"
 SUMS_FILE="SHA256SUMS.txt"
 
@@ -147,6 +149,23 @@ write_desktop_entry() {
     chmod 0644 "$dest"
 }
 
+# Cria `<prefixo>/bin/dbml` -> `<app>/bin/dbml`, se o tarball trouxe a CLI e o destino está livre
+# (arquivo comum ou link de outro destino do usuário nunca é sobrescrito).
+#   link_cli <pasta-do-app> <prefixo>
+link_cli() {
+    local app="$1" prefix="$2" link
+    link="${prefix}/bin/${CLI_NAME}"
+    [ -f "${app}/bin/${CLI_NAME}" ] || return 0
+    if [ -e "$link" ] || [ -L "$link" ]; then
+        if [ -L "$link" ] && [ "$(readlink "$link")" = "${app}/bin/${CLI_NAME}" ]; then
+            return 0
+        fi
+        echo -e "${YELLOW}${link} já existe e não é o nosso symlink; mantido como está.${RESET}" >&2
+        return 0
+    fi
+    ln -s "${app}/bin/${CLI_NAME}" "$link"
+}
+
 # Instala o tarball em ~/.local SEM sudo: pasta do app, symlink, .desktop, ícones e MIME.
 #   install_user_bundle <tarball>
 install_user_bundle() {
@@ -185,6 +204,7 @@ install_user_bundle() {
     else
         ln -sfn "${app}/bin/${APP_NAME}" "$link"
     fi
+    link_cli "$app" "$prefix"
 
     write_desktop_entry "${app}/share/applications/${APP_NAME}.desktop" \
         "${data}/applications/${APP_NAME}.desktop" "$app"
@@ -223,6 +243,10 @@ uninstall_user_bundle() {
     rm -rf "$app"
     # só apaga o symlink se for o nosso
     if [ -L "$link" ] && [ "$(readlink "$link")" = "${app}/bin/${APP_NAME}" ]; then
+        rm -f "$link"
+    fi
+    link="${prefix}/bin/${CLI_NAME}"
+    if [ -L "$link" ] && [ "$(readlink "$link")" = "${app}/bin/${CLI_NAME}" ]; then
         rm -f "$link"
     fi
     rm -f "${data}/applications/${APP_NAME}.desktop" "${data}/mime/packages/${APP_MIME_FILE}"
@@ -314,6 +338,7 @@ run_user_install() {
     echo ""
     echo -e "${BOLD}Você já pode abrir o ${DISPLAY_NAME} pelo menu do seu sistema ou digitando:${RESET}"
     echo -e "  • App Desktop:      ${GREEN}${prefix}/bin/db-modeling${RESET}"
+    echo -e "  • CLI Web Server:   ${GREEN}${prefix}/bin/dbml run schema.dbml${RESET} (vem no pacote e se atualiza com o app)"
     exit 0
 }
 
@@ -439,4 +464,4 @@ esac
 echo ""
 echo -e "${BOLD}Você já pode abrir o ${DISPLAY_NAME} pelo menu do seu sistema ou digitando:${RESET}"
 echo -e "  • App Desktop:      ${GREEN}db-modeling${RESET}"
-echo -e "  • CLI Web Server:   ${GREEN}dbml run schema.dbml${RESET}"
+echo -e "  • CLI Web Server:   ${GREEN}dbml run schema.dbml${RESET} (vem no pacote e se atualiza com o app)"

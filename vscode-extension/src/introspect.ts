@@ -92,11 +92,15 @@ export function runTestConnection(cliPath: string, req: IntrospectRequest): Prom
   );
 }
 
-/** Versão mínima da CLI que a extensão suporta (`import --url/--test/--password-stdin`). */
-export const MIN_CLI_VERSION: readonly [number, number, number] = [0, 1, 4];
+/**
+ * Versão mínima da CLI que a extensão suporta: 0.7.0 é a primeira com `dbml rtc-edge` (sala P2P),
+ * além de `import --url/--test/--password-stdin`. A CLI vem no pacote do app Desktop e se atualiza
+ * com ele.
+ */
+export const MIN_CLI_VERSION: readonly [number, number, number] = [0, 7, 0];
 
 const INSTALL_HELP =
-  'Install it from https://github.com/dbmodeling/dbml/releases (or run the install script from the README) and make sure it is on PATH, or set "dbmodeling.cliPath".';
+  'The dbml CLI ships with the DB Modeling desktop app (and updates with it); install or update the app from https://github.com/dbmodeling/dbml/releases (or run the install script from the README) and make sure dbml is on PATH, or set "dbmodeling.cliPath".';
 
 /** Extrai `x.y.z` da saída de `dbml --version` (ex.: `dbml 0.1.4`). */
 export function parseCliVersion(output: string): [number, number, number] | undefined {

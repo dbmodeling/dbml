@@ -72,6 +72,7 @@ trait DirectCore: Send + 'static {
     fn close_link(&mut self, link_id: &str, reason: &'static str);
     fn is_ready(&self, link_id: &str) -> bool;
     fn link_ids(&self) -> Vec<String>;
+    fn refresh_local_candidates(&mut self, local: &LocalCandidates);
     fn keepalive_due(&mut self, _now: Instant) -> bool {
         false
     }
@@ -111,6 +112,9 @@ impl DirectCore for DirectHostCore {
     fn link_ids(&self) -> Vec<String> {
         Self::link_ids(self)
     }
+    fn refresh_local_candidates(&mut self, local: &LocalCandidates) {
+        Self::refresh_local_candidates(self, local);
+    }
     fn keepalive_due(&mut self, now: Instant) -> bool {
         Self::keepalive_due(self, now)
     }
@@ -149,6 +153,9 @@ impl DirectCore for DirectGuestCore {
     }
     fn link_ids(&self) -> Vec<String> {
         self.link_id().map(str::to_string).into_iter().collect()
+    }
+    fn refresh_local_candidates(&mut self, local: &LocalCandidates) {
+        Self::refresh_local_candidates(self, local);
     }
 }
 
@@ -362,7 +369,14 @@ impl DirectGuestConnector {
             srflx,
         };
         let answer = core.accept_invite(&local, Instant::now())?;
-        let (handle, events_rx, task) = run_actor(core, socket, host_addrs, local, stun_targets);
+        let (handle, events_rx, task) = run_actor(
+            core,
+            socket,
+            host_addrs,
+            local,
+            stun_targets,
+            include_loopback,
+        );
         Ok((
             Self {
                 handle,
@@ -414,7 +428,14 @@ async fn spawn_actor<C: DirectCore>(
         host: host_addrs.clone(),
         srflx,
     };
-    Ok(run_actor(core, socket, host_addrs, local, stun_targets))
+    Ok(run_actor(
+        core,
+        socket,
+        host_addrs,
+        local,
+        stun_targets,
+        include_loopback,
+    ))
 }
 
 fn run_actor<C: DirectCore>(
@@ -423,6 +444,7 @@ fn run_actor<C: DirectCore>(
     host_addrs: Vec<SocketAddr>,
     local: LocalCandidates,
     stun_targets: Vec<SocketAddr>,
+    include_loopback: bool,
 ) -> (
     DirectHandle<C>,
     mpsc::Receiver<DirectRoomEvent>,
@@ -442,6 +464,8 @@ fn run_actor<C: DirectCore>(
         socket,
         host_addrs,
         stun_targets,
+        include_loopback,
+        regather: false,
         cmd_rx,
         events_tx,
         shutdown_rx,
@@ -476,8 +500,21 @@ async fn discover_srflx(
         }
     }
 
+    let srflx = discover_srflx_from(socket, host_addrs, &targets).await;
+    (srflx, targets)
+}
+
+/// Descobre os candidatos `srflx` a partir de destinos STUN já resolvidos.
+async fn discover_srflx_from(
+    socket: &DualStackUdpSocket,
+    host_addrs: &[SocketAddr],
+    targets: &[SocketAddr],
+) -> Vec<(SocketAddr, SocketAddr)> {
+    if targets.is_empty() {
+        return Vec::new();
+    }
     let mut discovery = StunDiscovery::new(true);
-    discovery.set_targets(targets.clone(), Instant::now());
+    discovery.set_targets(targets.to_vec(), Instant::now());
     let mut buf = vec![0u8; UDP_RECV_BUF_LEN];
     while !discovery.is_done() {
         if discovery.drive_probes(socket, Instant::now()).await {
@@ -501,7 +538,7 @@ async fn discover_srflx(
             () = tokio::time::sleep_until(wake) => {}
         }
     }
-    (discovery.discovered().to_vec(), targets)
+    discovery.discovered().to_vec()
 }
 
 struct DirectActor<C: DirectCore> {
@@ -509,6 +546,9 @@ struct DirectActor<C: DirectCore> {
     socket: DualStackUdpSocket,
     host_addrs: Vec<SocketAddr>,
     stun_targets: Vec<SocketAddr>,
+    include_loopback: bool,
+    /// Um link entrou em retentativa: recoletar endereços locais (o público pode ter mudado).
+    regather: bool,
     cmd_rx: mpsc::Receiver<Job<C>>,
     events_tx: mpsc::Sender<DirectRoomEvent>,
     shutdown_rx: watch::Receiver<bool>,
@@ -536,6 +576,9 @@ impl<C: DirectCore> DirectActor<C> {
                 break;
             }
             self.flush().await;
+            if std::mem::take(&mut self.regather) {
+                self.regather_local_candidates().await;
+            }
             let now = Instant::now();
             let deadline = self
                 .core
@@ -602,6 +645,16 @@ impl<C: DirectCore> DirectActor<C> {
         }
     }
 
+    /// Recoleta interfaces e `srflx` (STUN) e entrega ao núcleo antes da próxima retentativa.
+    async fn regather_local_candidates(&mut self) {
+        self.host_addrs = self.socket.local_host_addrs(self.include_loopback);
+        let srflx = discover_srflx_from(&self.socket, &self.host_addrs, &self.stun_targets).await;
+        self.core.refresh_local_candidates(&LocalCandidates {
+            host: self.host_addrs.clone(),
+            srflx,
+        });
+    }
+
     /// Binding Request periódico: mantém aberto o mapeamento NAT do socket enquanto há convite
     /// pendente. A resposta é ignorada (nenhum `Rtc` a aceita).
     async fn send_stun_keepalive(socket: &DualStackUdpSocket, targets: &[SocketAddr]) {
@@ -650,9 +703,18 @@ impl<C: DirectCore> DirectActor<C> {
                     .await;
             }
             other => {
-                if let DirectEvent::LinkClosed { link_id, .. } = &other {
-                    self.outbound.remove(link_id);
-                    self.order.retain(|id| id != link_id);
+                match &other {
+                    DirectEvent::LinkClosed { link_id, .. } => {
+                        self.outbound.remove(link_id);
+                        self.order.retain(|id| id != link_id);
+                    }
+                    // a sessão daquele link acabou: o próximo `Open` traz um escritor novo
+                    DirectEvent::Reconnecting { link_id, .. } => {
+                        self.outbound.remove(link_id);
+                        self.order.retain(|id| id != link_id);
+                        self.regather = true;
+                    }
+                    _ => {}
                 }
                 let _ = self.events_tx.send(DirectRoomEvent::Event(other)).await;
             }

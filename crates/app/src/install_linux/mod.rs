@@ -18,7 +18,9 @@
 //!   outro caminho (build de desenvolvimento) é "indisponível": não baixa nem copia nada, porque a
 //!   atualização iria para um lugar que o processo em execução não usa.
 //! - `.desktop`, ícones e o symlink `~/.local/bin/db-modeling` são do `install.sh`; o updater só
-//!   troca a pasta `db-modeling.app` inteira (o `--delete` só age dentro dela).
+//!   troca a pasta `db-modeling.app` inteira (o `--delete` só age dentro dela). A CLI `dbml` vem
+//!   no tarball (`db-modeling.app/bin/dbml`) e é atualizada junto; o updater também cria, se
+//!   faltar, o symlink `<prefixo>/bin/dbml` ([`ensure_cli_link`]) para instalações antigas.
 //!
 //! A lógica pura (detecção, comandos) é testada sem tocar o disco; a execução real do tarball é
 //! testada em diretório temporário com `tar` e `rsync` reais (os testes pulam se faltarem).
@@ -41,8 +43,8 @@ use updater_net::private_dir::ensure_private_dir;
 use updater_net::round::VerifiedUpdate;
 
 use crate::constants::{
-    ENV_PATH, LINUX_APP_DIR_NAME, LINUX_BIN_DIR_NAME, LINUX_EXE_NAME, LINUX_EXTRACT_DIR_NAME,
-    LINUX_MISSING_TOOL_HINT, LINUX_PKEXEC_BIN, UNIX_EXEC_BITS,
+    ENV_PATH, LINUX_APP_DIR_NAME, LINUX_BIN_DIR_NAME, LINUX_CLI_EXE_NAME, LINUX_EXE_NAME,
+    LINUX_EXTRACT_DIR_NAME, LINUX_MISSING_TOOL_HINT, LINUX_PKEXEC_BIN, UNIX_EXEC_BITS,
 };
 use crate::update_install::{InstallError, Installer};
 use crate::updater_ui::{
@@ -257,7 +259,38 @@ pub fn install_artifact(
 
     run(&tar_command(tarball, &extract))?;
     let app_dir = validate_extracted(&extract)?;
-    run(&rsync_command(&app_dir, prefix))
+    run(&rsync_command(&app_dir, prefix))?;
+    ensure_cli_link(prefix);
+    Ok(())
+}
+
+/// Garante `<prefixo>/bin/dbml -> <prefixo>/db-modeling.app/bin/dbml` depois da troca do app, para
+/// a CLI entrar no `PATH` também em instalações antigas (que não tinham o link). Idempotente e de
+/// melhor esforço: só cria se o `dbml` veio no tarball e se o destino está livre (um arquivo ou
+/// link do usuário nunca é sobrescrito); uma falha aqui não desfaz a atualização do app.
+fn ensure_cli_link(prefix: &Path) {
+    let target = prefix
+        .join(LINUX_APP_DIR_NAME)
+        .join(LINUX_BIN_DIR_NAME)
+        .join(LINUX_CLI_EXE_NAME);
+    if !target.is_file() {
+        return;
+    }
+    let bin_dir = prefix.join(LINUX_BIN_DIR_NAME);
+    let link = bin_dir.join(LINUX_CLI_EXE_NAME);
+    match std::fs::symlink_metadata(&link) {
+        Ok(_) => return, // já existe (nosso ou do usuário): não mexe
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            tracing::warn!(%error, "não foi possível inspecionar o link da CLI dbml");
+            return;
+        }
+    }
+    let created =
+        std::fs::create_dir_all(&bin_dir).and_then(|()| std::os::unix::fs::symlink(&target, &link));
+    if let Err(error) = created {
+        tracing::warn!(%error, link = %link.display(), "não foi possível criar o link da CLI dbml");
+    }
 }
 
 /// Instala o pacote verificado por cima do instalado, com `pkexec` (o polkit pede a senha).

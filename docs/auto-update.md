@@ -1,9 +1,10 @@
 # Auto-update do App Desktop
 
 O App Desktop se atualiza sozinho, no modelo do Zed: checa ao abrir e a cada hora, baixa, verifica, instala os
-arquivos na hora e mostra **Reiniciar para atualizar** na title bar. Só o desktop: a CLI Web e a extensão do VS Code
-ficam de fora (a extensão atualiza pelo Marketplace). É uma exceção consciente à sincronia das três modalidades,
-registrada no [ADR 0010](../openspec/adr/0010-auto-update-desktop.md).
+arquivos na hora e mostra **Reiniciar para atualizar** na title bar. Só o desktop tem o mecanismo, mas a **CLI `dbml`
+vai dentro do pacote do app em todos os sistemas e é atualizada junto com ele** (revogação de 2026-12-09, no
+[ADR 0010](../openspec/adr/0010-auto-update-desktop.md)); a extensão do VS Code fica de fora (atualiza pelo
+Marketplace) e exige `dbml >= 0.7.0`. É uma exceção consciente à sincronia das três modalidades, registrada no ADR.
 
 Este documento descreve o comportamento **que existe no código** da branch `feat/auto-update-desktop`. O que ainda
 não existe ou não foi verificado está marcado como lacuna, "não verificado" ou "pendente". A parte de interface
@@ -341,8 +342,12 @@ Texto para colar nas notas da Release `v0.4.0`:
 - **`rsync` interrompido no macOS** pode deixar o bundle inconsistente (e o selo do `codesign` inválido); não há
   rollback. É o mesmo risco do Zed, aceito no ADR; a saída é reinstalar.
 - **Windows por máquina** (`%ProgramFiles%`) ou sem escrita: só a explicação, sem UAC.
-- **A CLI `dbml` não vem no tarball nem nos pacotes Linux** (o `.deb`/`.rpm` também não a entregam). No Windows ela
-  é trocada com o app; se estiver em uso (`dbml run`), a atualização falha de forma limpa.
+- **A CLI `dbml` vem no pacote do Desktop e se atualiza com ele**: Windows (`dbml.exe` ao lado do app, trocado
+  pelo helper; se estiver em uso por `dbml run`, a atualização falha de forma limpa), macOS (`Contents/MacOS/dbml`;
+  `/usr/local/bin/dbml` do `.pkg` é symlink para ele), Linux tarball (`bin/dbml` + symlink `~/.local/bin/dbml`, criado
+  pelo `install.sh` e, se faltar, pelo próprio updater) e `.deb`/`.rpm` (`/usr/bin/dbml`). Instalações macOS feitas
+  por um `.pkg` antigo têm em `/usr/local/bin/dbml` uma cópia que não acompanha o app: reinstalar o `.pkg` novo uma
+  vez (ou `sudo ln -sf "/Applications/DB Modeling.app/Contents/MacOS/dbml" /usr/local/bin/dbml`).
 - **Pré-release fora**: `releases/latest/download` não enxerga pré-lançamentos; só existe o canal `stable`, sem
   seletor.
 - **Sem proteção contra replay/freeze** do manifesto (sem `expires`).
@@ -427,6 +432,7 @@ também está pendente. O ticket 10 registra executor e data de cada item.
     `artifact-configuration-slug`.
 13. ACL do diretório de download (`updater-net`, SDDL `D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)`): conferir com `icacls`.
 14. Arquivo `dbml.exe` somente leitura: a checagem "em uso" dá falso positivo; confirmar o comportamento.
+15. Depois do update, `dbml --version` num terminal novo mostra a versão N+1 (o `PATH` do usuário aponta para `{app}`).
 
 ### macOS Apple Silicon
 
@@ -449,6 +455,9 @@ também está pendente. O ticket 10 registra executor e data de cada item.
 11. Limite conhecido: o TCC "App Management" (macOS 13+) pode negar a escrita no bundle sem que a sonda perceba.
     Conferir que a falha fica registrada em `~/.config/db-modeling/logs/db-modeling.log` e que a UI mostra
     "Update failed".
+12. Depois do update, `dbml --version` mostra a versão N+1; `ls -l /usr/local/bin/dbml` mostra um **symlink** para
+    `/Applications/DB Modeling.app/Contents/MacOS/dbml`. Instalar o `.pkg` novo por cima de um `.pkg` antigo (que
+    copiava o `dbml`): o preinstall troca a cópia pelo symlink.
 
 ### Linux (Ubuntu 22.04/24.04 e Fedora 40/41)
 
@@ -463,6 +472,12 @@ também está pendente. O ticket 10 registra executor e data de cada item.
    `/usr/lib/db-modeling/update-explanation` **não** está no pacote; instalar um `.deb`/`.rpm` antigo e atualizar pelo
    app (ou por `scripts/migrate-package.sh`) com `pkexec` real.
 9. Rodar `shellcheck` nos scripts (não estava instalado).
+10. Tarball: `tar -tzf dist/db-modeling-linux-x86_64.tar.gz` lista `db-modeling.app/bin/dbml`. Depois do
+    `install.sh` e depois de cada update (inclusive partindo de uma instalação antiga sem o link),
+    `readlink ~/.local/bin/dbml` aponta para `~/.local/db-modeling.app/bin/dbml` e `dbml --version` mostra a versão
+    N+1. Um `~/.local/bin/dbml` do usuário (arquivo comum) não é sobrescrito.
+11. `.deb`/`.rpm`: `dpkg -L db-modeling` / `rpm -ql db-modeling` listam `/usr/bin/dbml`; depois do self-update
+    (`pkexec`), `dbml --version` mostra a versão N+1.
 
 ### Ensaio de rollout (ticket 10)
 

@@ -332,6 +332,18 @@ fn events_serialize_as_one_json_object_with_event_discriminant() {
     );
 }
 
+/// Evento novo da sala direta: a extensão mostra "Tentando de novo (2/3)…" (versões antigas o
+/// ignoram por ser um `event` desconhecido).
+#[test]
+fn direct_reconnecting_event_carries_attempt_and_max() {
+    let line =
+        serde_json::to_string(&EdgeEvent::DirectReconnecting { attempt: 2, max: 3 }).expect("json");
+    let value: Value = serde_json::from_str(&line).expect("parse");
+    assert_eq!(value["event"], "direct_reconnecting");
+    assert_eq!(value["attempt"], 2);
+    assert_eq!(value["max"], 3);
+}
+
 #[test]
 fn commands_parse_and_reject_unknown_ones() {
     let invite: EdgeCommand =

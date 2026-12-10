@@ -34,6 +34,10 @@ describe.skipIf(process.platform === 'win32')('checkCli', () => {
   };
   const current = MIN_CLI_VERSION.join('.');
 
+  it('exige a CLI que traz `rtc-edge` (0.7.0)', () => {
+    expect(MIN_CLI_VERSION).toEqual([0, 7, 0]);
+  });
+
   it('aceita CLI com versão suficiente', async () => {
     await expect(checkCli(script('ok', `echo "dbml ${current}"`))).resolves.toBe(current);
     await expect(checkCli(script('newer', 'echo "dbml 99.0.0"'))).resolves.toBe('99.0.0');

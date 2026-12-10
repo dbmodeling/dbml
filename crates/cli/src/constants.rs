@@ -97,6 +97,9 @@ pub const DIRECT_ERR_INVITE_INVALID: &str = "invite_invalid";
 pub const DIRECT_ERR_INVITE_LIMIT: &str = "invite_limit";
 /// JSON `code` when no direct room is active or the room already stopped.
 pub const DIRECT_ERR_NO_ROOM: &str = "no_direct_room";
+/// Nome do arquivo do documento em memória de uma pasta sem nenhum `.dbml`: só vai ao disco na
+/// primeira gravação (edição ou salvar).
+pub const DEFAULT_WORKSPACE_FILE: &str = "schema.dbml";
 /// Default role of a direct-room invite when the request omits `role`.
 pub const DIRECT_INVITE_DEFAULT_ROLE: &str = "editor";
 /// Viewer role name accepted by the direct-room invite endpoint.

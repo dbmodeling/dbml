@@ -1,7 +1,9 @@
 use std::fs;
 
 use super::*;
-use crate::constants::{LINUX_RSYNC_BIN, LINUX_STDERR_MAX_CHARS, LINUX_TAR_BIN};
+use crate::constants::{
+    LINUX_CLI_EXE_NAME, LINUX_RSYNC_BIN, LINUX_STDERR_MAX_CHARS, LINUX_TAR_BIN,
+};
 
 const HOME_EXE: &str = "/home/u/.local/db-modeling.app/bin/db-modeling";
 const FORBIDDEN_PROGRAMS: [&str; 7] = ["sudo", "su", "pkexec", "apt", "apt-get", "dnf", "doas"];
@@ -445,6 +447,79 @@ fn atualiza_trocando_so_a_pasta_do_app() {
     );
     // e a extração não sobra no diretório de updates
     assert!(!work.join(LINUX_EXTRACT_DIR_NAME).exists());
+}
+
+/// Atualiza `prefix` com um tarball que leva a CLI `dbml` ao lado do executável do app.
+fn update_with_cli(dir: &Path, prefix: &Path) {
+    let stage = dir.join("stage");
+    put(&stage, "bin/db-modeling", "novo");
+    put(&stage, "bin/dbml", "cli-nova");
+    let tarball = dir.join("com-cli.tar.gz");
+    make_tarball(&stage, &tarball);
+    let work = dir.join("updates");
+    fs::create_dir_all(&work).unwrap();
+    install_artifact(&tarball, &work, prefix).unwrap();
+}
+
+#[test]
+fn atualizacao_cria_o_link_da_cli_no_path_de_instalacao_antiga() {
+    if !tools_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("local");
+    // instalação antiga: sem `dbml` e sem `~/.local/bin/dbml`
+    old_install(&prefix);
+    let link = prefix.join(LINUX_BIN_DIR_NAME).join(LINUX_CLI_EXE_NAME);
+    assert!(!link.exists());
+
+    update_with_cli(dir.path(), &prefix);
+
+    let app_cli = prefix
+        .join(LINUX_APP_DIR_NAME)
+        .join(LINUX_BIN_DIR_NAME)
+        .join(LINUX_CLI_EXE_NAME);
+    assert_eq!(fs::read_link(&link).unwrap(), app_cli);
+    assert_eq!(fs::read_to_string(&link).unwrap(), "cli-nova");
+
+    // idempotente: uma segunda rodada mantém o mesmo link
+    update_with_cli(dir.path(), &prefix);
+    assert_eq!(fs::read_link(&link).unwrap(), app_cli);
+}
+
+#[test]
+fn atualizacao_nao_sobrescreve_dbml_do_usuario() {
+    if !tools_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("local");
+    old_install(&prefix);
+    let mine = prefix.join(LINUX_BIN_DIR_NAME).join(LINUX_CLI_EXE_NAME);
+    fs::write(&mine, "meu-dbml").unwrap();
+
+    update_with_cli(dir.path(), &prefix);
+
+    assert!(!fs::symlink_metadata(&mine).unwrap().is_symlink());
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "meu-dbml");
+}
+
+#[test]
+fn tarball_sem_cli_nao_cria_link() {
+    if !tools_available() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("local");
+    old_install(&prefix);
+    let tarball = new_tarball(dir.path());
+    let work = dir.path().join("updates");
+    fs::create_dir(&work).unwrap();
+
+    install_artifact(&tarball, &work, &prefix).unwrap();
+
+    let link = prefix.join(LINUX_BIN_DIR_NAME).join(LINUX_CLI_EXE_NAME);
+    assert!(fs::symlink_metadata(link).is_err());
 }
 
 #[test]

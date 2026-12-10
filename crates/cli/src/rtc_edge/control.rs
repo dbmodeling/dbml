@@ -338,6 +338,14 @@ pub enum EdgeEvent {
         /// Link RTC que está abrindo.
         link_id: String,
     },
+    /// O link direto caiu (ou não abriu) e está sendo recriado com o material já trocado, sem
+    /// nova troca manual (`direct-guest`).
+    DirectReconnecting {
+        /// Tentativa em curso (1-based).
+        attempt: u32,
+        /// Total de tentativas.
+        max: u32,
+    },
     /// O link RTC da sala direta terminou (sem canal de sinalização: só com convite novo).
     DirectClosed {
         /// Motivo estático.

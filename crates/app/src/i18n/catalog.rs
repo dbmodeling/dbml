@@ -1069,6 +1069,11 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "Conexão perdida — peça um novo convite",
         "Connection lost — ask for a new invite",
     ),
+    (
+        "Não foi possível conectar. Gere um convite novo.",
+        "Could not connect. Generate a new invite.",
+    ),
+    ("Tentando de novo ({}/{})…", "Trying again ({}/{})…"),
     ("Falha na sala direta: {}", "Direct room failure: {}"),
     ("Colaboração", "Collaboration"),
     (

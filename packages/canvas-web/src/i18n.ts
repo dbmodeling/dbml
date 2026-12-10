@@ -472,6 +472,7 @@ export const translations: ReadonlyArray<readonly [string, string]> = [
   ["Convite expirado — gere um novo", "Invite expired — generate a new one"],
   ["Convite inválido ou adulterado", "Invalid or tampered invite"],
   ["Conexão perdida — peça um novo convite", "Connection lost — ask for a new invite"],
+  ["Não foi possível conectar. Gere um convite novo.", "Could not connect. Generate a new invite."],
   ["Sala direta indisponível neste servidor", "Direct room unavailable on this server"],
   ["Conexão direta encerrada: sala via relay", "Direct connection closed: room via relay"],
   ["Não há conexão direta ativa", "No direct connection is active"],

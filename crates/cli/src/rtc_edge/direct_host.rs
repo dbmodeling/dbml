@@ -257,19 +257,33 @@ fn on_direct_event(
                 dispatch_events(hub.inbound_rtc_frame(peer_id, &bytes, Instant::now()), None);
             }
         }
-        DirectRoomEvent::Event(DirectEvent::LinkClosed { link_id, .. }) => {
-            waiting.remove(&link_id);
-            if let Some(peer_id) = links.remove(&link_id) {
-                dispatch_events(
-                    hub.detach_rtc_writer(&peer_id, REASON_RTC_CLOSED, Instant::now()),
-                    None,
-                );
-            }
+        // Em retentativa, a sessão do convidado acabou; ao reabrir, ele entra de novo pelo
+        // `ClientHello`. O aviso "Tentando de novo" é do convidado (o Host só vê o participante
+        // sair e voltar).
+        DirectRoomEvent::Event(
+            DirectEvent::LinkClosed { link_id, .. } | DirectEvent::Reconnecting { link_id, .. },
+        ) => {
+            detach_link(hub, &link_id, waiting, links);
         }
         DirectRoomEvent::Event(DirectEvent::InviteExpired { upgrade_id }) => {
             events.emit(EdgeEvent::error(RTC_EDGE_ERR_INVITE_EXPIRED, upgrade_id));
         }
         DirectRoomEvent::Event(_) | _ => {}
+    }
+}
+
+fn detach_link(
+    hub: &mut CollabHub<CliPeerSink, RtcWriter>,
+    link_id: &str,
+    waiting: &mut HashMap<String, (Instant, RtcWriter)>,
+    links: &mut HashMap<String, String>,
+) {
+    waiting.remove(link_id);
+    if let Some(peer_id) = links.remove(link_id) {
+        dispatch_events(
+            hub.detach_rtc_writer(&peer_id, REASON_RTC_CLOSED, Instant::now()),
+            None,
+        );
     }
 }
 

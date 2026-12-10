@@ -61,6 +61,11 @@ dbml run schema.dbml --share --p2p --stun ""
 - `--share` abre a sala na subida e imprime os links de convite. Sem `--share`, use o botão
   **Ao vivo** do workbench: o popover tem o mesmo seletor de modos (**Rede local**, **Relay E2EE**,
   **Sala P2P (com relay de sinalização)** e **Sala P2P direta (sem servidor)**).
+- O arquivo é opcional. A ordem do alvo é: argumento > pasta/arquivo da sessão anterior (se ainda
+  existe) > diretório atual. Quem só quer **entrar** numa sala roda `dbml run` numa pasta qualquer
+  (sem `.dbml`): o servidor sobe com um documento vazio **só em memória** (nada é criado no disco
+  até a primeira edição, que grava `schema.dbml` na pasta), a pasta vazia não vira
+  "sessão anterior", e o convite é colado no popover **Ao vivo** ou em **Colaboração: entrar em sala**.
 - Sem `--p2p`, a CLI não gera o `#h=`, não anuncia `p2p-v1` e não abre porta UDP.
 - Para rodar o seu próprio relay: `dbml relay --host 0.0.0.0 --port 8080` (o `--secret` opcional
   exige `Authorization: Bearer` para registrar salas). Ponha-o atrás de TLS (proxy reverso) e, se
@@ -142,8 +147,23 @@ Regras:
 - **Sem fallback:** se a conexão direta falhar (UDP bloqueado, NAT restritivo), **não existe outro
   caminho**. A interface diz isso e oferece gerar um convite novo.
 - **Reconexão:** quedas curtas se recuperam sozinhas, e uma troca de rede com a conexão ainda viva
-  é renegociada dentro da própria conexão. Se a conexão cair de vez, o convidado vê "Conexão
-  perdida — peça um novo convite".
+  é renegociada dentro da própria conexão.
+- **Retentativas automáticas (sem trocar convite de novo):** se a conexão não abrir depois que o Host
+  aceita a resposta, ou cair de vez com a conexão já aberta, o Desktop, a CLI (`dbml run`) e o VS
+  Code recriam a conexão sozinhos até **3 vezes** (esperas de 2 s, 5 s e 10 s), reaproveitando o
+  convite e a resposta já trocados. O convidado vê "Tentando de novo (2/3)…"; o Host vê o
+  participante sair e voltar. Antes da primeira abertura, as tentativas só valem dentro da validade
+  do convite. Se o convidado trocou de rede no meio, o endereço novo é descoberto de novo (STUN) e
+  aceito pelo Host na primeira checagem. Se nenhuma tentativa conectar, aparece "Não foi possível
+  conectar. Gere um convite novo.". Outros convites abertos não são afetados.
+- **Limite das retentativas:** elas não atravessam o que impede a conexão direta. Com UDP bloqueado
+  ou com os dois lados atrás de NAT simétrico/CGNAT, nenhuma tentativa conecta; nesse caso use a
+  **Sala P2P com relay de sinalização** ou um relay/TURN.
+- **Convidado no navegador:** o navegador não permite fixar as credenciais da conexão nem recriá-la
+  sem trocar códigos de novo. Antes da primeira abertura ele espera o Host (inclusive as
+  retentativas do Host) até a validade do convite, mesmo que o navegador marque a conexão como
+  falha enquanto o Host ainda não colou a resposta. Depois de aberta, uma queda que não se recupere
+  sozinha exige um convite novo ("Conexão perdida — peça um novo convite").
 - **Limite de convites abertos:** no máximo 16 convites pendentes por sala. O limite de
   participantes da sala é 32.
 - **QR:** o convite cabe num QR de tamanho comum. Se o convite ficar grande demais (muitos
