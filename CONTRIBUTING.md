@@ -83,7 +83,7 @@ main    ──▶ hotfix/<desc> ───PR (merge commit)─▶ main ──PR m
 
 | Pull request into | Accepted source branches |
 | :--- | :--- |
-| `develop` | `feat/…`, `bug/…`, `improve/…`, `chore/…`, `ci/…` (lowercase kebab-case), `dependabot/…`, `main` (hotfix back-merge) |
+| `develop` | `feat/…`, `fix/…`, `bug/…`, `improve/…`, `chore/…`, `ci/…` (lowercase kebab-case), `dependabot/…`, `main` (hotfix back-merge) |
 | `main` | `develop`, `release/vX.Y.Z`, `hotfix/…`, `dependabot/…` (security updates) |
 
 * `develop` and `main` only change through pull requests. The single required check is **`CI ok`**.
