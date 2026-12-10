@@ -266,3 +266,50 @@ fn cli_parses_docs_subcommand() {
         })
     ));
 }
+
+#[test]
+fn resolve_target_prioriza_argumento_depois_sessao_depois_diretorio_atual() {
+    let cwd = || Ok(PathBuf::from("/cwd/atual"));
+    let existente = std::env::temp_dir();
+
+    // Argumento vence a sessão e o diretório atual.
+    let alvo = resolve_target(Some(PathBuf::from("a.dbml")), Some(existente.clone()), cwd);
+    assert_eq!(alvo.unwrap(), PathBuf::from("a.dbml"));
+
+    // Sem argumento, a sessão anterior (se ainda existe) vence o diretório atual.
+    let alvo = resolve_target(None, Some(existente.clone()), cwd);
+    assert_eq!(alvo.unwrap(), existente);
+}
+
+#[test]
+fn resolve_target_sem_argumento_nem_sessao_valida_usa_diretorio_atual() {
+    let cwd = || Ok(PathBuf::from("/cwd/atual"));
+    assert_eq!(
+        resolve_target(None, None, cwd).unwrap(),
+        PathBuf::from("/cwd/atual")
+    );
+    // Sessão apontando para um caminho que não existe mais é ignorada.
+    let sumido = std::env::temp_dir().join("dbml_alvo_que_nao_existe_xyz");
+    assert_eq!(
+        resolve_target(None, Some(sumido), cwd).unwrap(),
+        PathBuf::from("/cwd/atual")
+    );
+}
+
+#[test]
+fn resolve_target_propaga_erro_do_diretorio_atual() {
+    let cwd = || Err(std::io::Error::other("sem cwd"));
+    assert!(resolve_target(None, None, cwd).is_err());
+}
+
+#[test]
+fn comando_run_sem_arquivo_parseia_e_o_arquivo_fica_opcional() {
+    for argv in [["dbml", "run"], ["dbml", "serve"]] {
+        let cli = Cli::try_parse_from(argv).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Run { file: None, .. } | Commands::Serve { file: None, .. })
+        ));
+    }
+    assert!(Cli::try_parse_from(["dbml"]).unwrap().file.is_none());
+}

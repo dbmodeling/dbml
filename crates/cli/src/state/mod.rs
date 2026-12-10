@@ -12,7 +12,7 @@ pub use fs::{
 };
 use fs::{is_file, layout_path_for, path_exists, scan_dbml_dir};
 
-use crate::constants::{GIT_BASE_ERR_OTHER, WS_MSG_GIT_BASE_RESULT};
+use crate::constants::{DEFAULT_WORKSPACE_FILE, GIT_BASE_ERR_OTHER, WS_MSG_GIT_BASE_RESULT};
 use crate::git_base::read_head_blob;
 use anyhow::Context;
 use serde::Serialize;
@@ -89,8 +89,12 @@ impl AppState {
         let target_is_dir = tokio::fs::metadata(&target_abs)
             .await
             .is_ok_and(|m| m.is_dir());
+        // Pasta sem nenhum `.dbml` (ex.: `dbml run` num diretório vazio ou só para entrar numa sala):
+        // documento vazio em memória, sem escrever no disco nem lembrar a pasta na sessão.
+        let mut empty_workspace = false;
         let (project_dir, file_path) = if target_is_dir {
             let files = scan_dbml_dir(&target_abs).await;
+            empty_workspace = files.is_empty();
             let session = crate::session::load_async().await;
             let remembered = match session.active_file {
                 Some(p) if p.starts_with(&target_abs) && is_file(&p).await => Some(p),
@@ -98,7 +102,7 @@ impl AppState {
             };
             let chosen = remembered
                 .or_else(|| files.into_iter().next())
-                .unwrap_or_else(|| target_abs.join("schema.dbml"));
+                .unwrap_or_else(|| target_abs.join(DEFAULT_WORKSPACE_FILE));
             (Some(target_abs.clone()), chosen)
         } else {
             let parent = target_abs.parent().map(Path::to_path_buf);
@@ -112,15 +116,20 @@ impl AppState {
             clean_stale_temp_files(dir, STALE_TEMP_AGE).await;
         }
 
-        // Cria arquivo com template inicial se não existir
-        if !path_exists(&file_path).await {
+        // Cria arquivo com template inicial se não existir (pasta vazia fica só em memória)
+        let in_memory = empty_workspace && !path_exists(&file_path).await;
+        if !in_memory && !path_exists(&file_path).await {
             let initial_dbml = "// DBML Document\n\nTable users {\n  id int [pk]\n  name varchar\n  email varchar [unique]\n}\n\nTable posts {\n  id int [pk]\n  user_id int\n  title varchar\n}\n\nRef: posts.user_id > users.id\n";
             atomic_write(&file_path, initial_dbml).await?;
         }
 
-        let content = tokio::fs::read_to_string(&file_path)
-            .await
-            .with_context(|| format!("Could not read file '{}'", file_path.display()))?;
+        let content = if in_memory {
+            String::new()
+        } else {
+            tokio::fs::read_to_string(&file_path)
+                .await
+                .with_context(|| format!("Could not read file '{}'", file_path.display()))?
+        };
 
         let hash = compute_hash(&content);
 
@@ -128,11 +137,13 @@ impl AppState {
 
         let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
 
-        crate::session::save_async(crate::session::CliSession {
-            last_target: Some(target_abs.clone()),
-            active_file: Some(file_path.clone()),
-        })
-        .await;
+        if !in_memory {
+            crate::session::save_async(crate::session::CliSession {
+                last_target: Some(target_abs.clone()),
+                active_file: Some(file_path.clone()),
+            })
+            .await;
+        }
 
         Ok(Self {
             token: generate_token().into(),

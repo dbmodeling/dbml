@@ -61,6 +61,11 @@ dbml run schema.dbml --share --p2p --stun ""
 - `--share` abre a sala na subida e imprime os links de convite. Sem `--share`, use o botão
   **Ao vivo** do workbench: o popover tem o mesmo seletor de modos (**Rede local**, **Relay E2EE**,
   **Sala P2P (com relay de sinalização)** e **Sala P2P direta (sem servidor)**).
+- O arquivo é opcional. A ordem do alvo é: argumento > pasta/arquivo da sessão anterior (se ainda
+  existe) > diretório atual. Quem só quer **entrar** numa sala roda `dbml run` numa pasta qualquer
+  (sem `.dbml`): o servidor sobe com um documento vazio **só em memória** (nada é criado no disco
+  até a primeira edição, que grava `schema.dbml` na pasta), a pasta vazia não vira
+  "sessão anterior", e o convite é colado no popover **Ao vivo** ou em **Colaboração: entrar em sala**.
 - Sem `--p2p`, a CLI não gera o `#h=`, não anuncia `p2p-v1` e não abre porta UDP.
 - Para rodar o seu próprio relay: `dbml relay --host 0.0.0.0 --port 8080` (o `--secret` opcional
   exige `Authorization: Bearer` para registrar salas). Ponha-o atrás de TLS (proxy reverso) e, se
