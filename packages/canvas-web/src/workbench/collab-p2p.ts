@@ -121,6 +121,8 @@ export const DIRECT_FAILURE = {
   EXPIRED: 'expired',
   INVALID: 'invalid',
   LOST: 'lost',
+  /** O link não abriu até o prazo do convite. */
+  EXHAUSTED: 'exhausted',
   UNAVAILABLE: 'unavailable',
 } as const;
 
@@ -131,6 +133,7 @@ const DIRECT_FAILURE_MESSAGE: Record<DirectFailure, string> = {
   [DIRECT_FAILURE.EXPIRED]: COLLAB_MSG.DIRECT_INVITE_EXPIRED,
   [DIRECT_FAILURE.INVALID]: COLLAB_MSG.DIRECT_INVITE_INVALID,
   [DIRECT_FAILURE.LOST]: COLLAB_MSG.DIRECT_CONNECTION_LOST,
+  [DIRECT_FAILURE.EXHAUSTED]: COLLAB_MSG.DIRECT_RECONNECT_EXHAUSTED,
   [DIRECT_FAILURE.UNAVAILABLE]: COLLAB_MSG.DIRECT_UNAVAILABLE,
 };
 
@@ -239,6 +242,8 @@ export interface DirectGuestOptions {
   gatherTimeoutMs?: number;
   /** Janela de `disconnected` antes de desistir do link. */
   iceDisconnectedGraceMs?: number;
+  /** Prazo para o link abrir pela primeira vez (padrão: validade do convite). */
+  connectDeadlineMs?: number;
 }
 
 export interface DirectGuestSession {
@@ -251,6 +256,13 @@ export interface DirectGuestSession {
 /**
  * Transporte do convidado da Sala direta: todo o protocolo (`ClientHello`/`Welcome` incluídos) passa
  * pelo DataChannel `sync`; sem WebSocket, a queda do link encerra a sessão (peça novo convite).
+ *
+ * Antes da primeira conexão, `failed`/`disconnected` do ICE são ignorados: o navegador desiste das
+ * checagens em ~30 s quando o Host ainda não colou a resposta, mas continua respondendo às checagens
+ * que chegam depois (as do Host, inclusive as das retentativas dele, feitas com as mesmas
+ * credenciais). Só o prazo próprio (validade do convite) encerra, com
+ * `REASON_DIRECT_RECONNECT_EXHAUSTED`. Depois de aberto não há como recriar o link sem sinalização
+ * (o navegador não deixa fixar `ufrag`/`pwd` locais nem retomar o DTLS), então a queda encerra.
  */
 export class DirectGuestTransport implements CollabTransport {
   private readonly frameListeners = new Set<(frame: Uint8Array, fromPeerId?: string) => void>();
@@ -260,9 +272,20 @@ export class DirectGuestTransport implements CollabTransport {
   private info: CollabCloseInfo | null = null;
   private closed = false;
   private disconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
+  private everConnected = false;
   private rtc: WebRtcCollabTransport | null = null;
 
-  constructor(private readonly hello: Uint8Array, private readonly graceMs: number) {}
+  constructor(
+    private readonly hello: Uint8Array,
+    private readonly graceMs: number,
+    connectDeadlineMs: number = COLLAB_LIMITS.DIRECT_INVITE_TTL_MS,
+  ) {
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null;
+      if (!this.everConnected) this.close(0, COLLAB_RTC.REASON_DIRECT_RECONNECT_EXHAUSTED);
+    }, connectDeadlineMs);
+  }
 
   /** Liga o transporte WebRTC já criado (chamado por `startDirectGuest`). */
   attach(rtc: WebRtcCollabTransport): void {
@@ -273,6 +296,8 @@ export class DirectGuestTransport implements CollabTransport {
     rtc.onStateChange((state) => {
       if (this.closed) return;
       if (state === 'connected') {
+        this.everConnected = true;
+        this.clearConnectTimer();
         // `ClientHello` é o primeiro frame do canal `sync` (a Sala direta não tem WebSocket).
         rtc.send(this.hello, 'reliable');
         this.setStatus(COLLAB_RTC.STATUS_RTC);
@@ -283,10 +308,17 @@ export class DirectGuestTransport implements CollabTransport {
     });
   }
 
-  /** Eventos ICE do `RTCPeerConnection` (`disconnected` tem janela de graça; `failed` encerra). */
+  /**
+   * Eventos ICE do `RTCPeerConnection`: depois de aberto, `disconnected` tem janela de graça e
+   * `failed` encerra; antes, só `closed` encerra (o prazo do convite governa o resto).
+   */
   handleIceState(state: string): void {
     if (this.closed) return;
-    if (state === COLLAB_RTC.ICE_STATE_FAILED || state === COLLAB_RTC.ICE_STATE_CLOSED) {
+    if (state === COLLAB_RTC.ICE_STATE_CLOSED) {
+      this.close(0, COLLAB_RTC.REASON_RTC_CLOSED);
+    } else if (!this.everConnected) {
+      return;
+    } else if (state === COLLAB_RTC.ICE_STATE_FAILED) {
       this.close(0, COLLAB_RTC.REASON_RTC_CLOSED);
     } else if (state === COLLAB_RTC.ICE_STATE_DISCONNECTED) {
       this.disconnectTimer ??= setTimeout(() => this.close(0, COLLAB_RTC.REASON_RTC_CLOSED), this.graceMs);
@@ -332,10 +364,16 @@ export class DirectGuestTransport implements CollabTransport {
     this.closed = true;
     if (this.disconnectTimer !== null) clearTimeout(this.disconnectTimer);
     this.disconnectTimer = null;
+    this.clearConnectTimer();
     this.info = { code, reason };
     this.rtc?.close(code, reason);
     this.setStatus(COLLAB_RTC.STATUS_WS);
     this.emitState('closed');
+  }
+
+  private clearConnectTimer(): void {
+    if (this.connectTimer !== null) clearTimeout(this.connectTimer);
+    this.connectTimer = null;
   }
 
   private setStatus(next: CollabTransportStatus): void {
@@ -380,7 +418,11 @@ export async function startDirectGuest(options: DirectGuestOptions): Promise<Dir
     display_name: clampDisplayName(options.displayName),
     capabilities: [COLLAB_CAPABILITY.P2P_V1],
   });
-  const transport = new DirectGuestTransport(hello, graceMs);
+  const transport = new DirectGuestTransport(
+    hello,
+    graceMs,
+    options.connectDeadlineMs ?? COLLAB_LIMITS.DIRECT_INVITE_TTL_MS,
+  );
 
   let gathered!: () => void;
   const gatheredPromise = new Promise<void>((resolve) => {

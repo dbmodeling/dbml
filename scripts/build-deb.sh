@@ -13,7 +13,7 @@ STAGE_DIR="${ROOT_DIR}/target/deb/${DEB_NAME}"
 DIST_DIR="${ROOT_DIR}/dist"
 
 echo "==> Building binary in release mode (v${VERSION})..."
-cargo build --release -p app
+cargo build --release -p app -p dbml-cli
 
 echo "==> Preparing package structure at ${STAGE_DIR}..."
 rm -rf "${STAGE_DIR}"
@@ -30,6 +30,11 @@ mkdir -p "${STAGE_DIR}/usr/share/doc/${PKG_NAME}"
 cp "${ROOT_DIR}/target/release/app" "${STAGE_DIR}/usr/bin/${PKG_NAME}"
 strip "${STAGE_DIR}/usr/bin/${PKG_NAME}" || true
 chmod 0755 "${STAGE_DIR}/usr/bin/${PKG_NAME}"
+
+# CLI `dbml` no mesmo pacote: o self-update (reinstala o pacote) a atualiza junto do app.
+cp "${ROOT_DIR}/target/release/dbml" "${STAGE_DIR}/usr/bin/dbml"
+strip "${STAGE_DIR}/usr/bin/dbml" || true
+chmod 0755 "${STAGE_DIR}/usr/bin/dbml"
 
 cp "${ROOT_DIR}/LICENSE" "${STAGE_DIR}/usr/share/doc/${PKG_NAME}/copyright"
 cp "${ROOT_DIR}/crates/app/assets/brand/icon.svg" "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg"

@@ -62,15 +62,24 @@ pub async fn run_session(
     let handle = connector.handle();
     let mut writer: Option<RtcWriter> = None;
     let mut pending: VecDeque<Vec<u8>> = VecDeque::new();
+    // Primeiro quadro da extensão (o `ClientHello`): reenviado quando uma retentativa reabre o
+    // link, porque o Host recomeça a sessão daquele convidado.
+    let mut hello: Option<Vec<u8>> = None;
+    let mut reopening = false;
     loop {
         tokio::select! {
             _ = shutdown.changed() => break,
             frame = local.recv() => match frame {
-                Some(bytes) => match writer.as_mut() {
-                    Some(w) => send(w, bytes),
-                    None if pending.len() < RTC_EDGE_PENDING_LOCAL_FRAMES => pending.push_back(bytes),
-                    None => {}
-                },
+                Some(bytes) => {
+                    if hello.is_none() {
+                        hello = Some(bytes.clone());
+                    }
+                    match writer.as_mut() {
+                        Some(w) => send(w, bytes),
+                        None if pending.len() < RTC_EDGE_PENDING_LOCAL_FRAMES => pending.push_back(bytes),
+                        None => {}
+                    }
+                }
                 None => break,
             },
             ev = connector.recv_event() => match ev {
@@ -80,11 +89,25 @@ pub async fn run_session(
                     return;
                 }
                 Some(DirectRoomEvent::Open { writer: mut w, .. }) => {
+                    let reopened = std::mem::take(&mut reopening);
+                    if reopened && let Some(hello) = hello.clone() {
+                        send(&mut w, hello);
+                    }
                     while let Some(bytes) = pending.pop_front() {
                         send(&mut w, bytes);
                     }
                     writer = Some(w);
                     events.emit(EdgeEvent::Transport { via: TransportStatus::Rtc });
+                    if reopened {
+                        // quadros em trânsito na queda se perderam: a extensão reconcilia o Y.Doc
+                        events.emit(EdgeEvent::Reconcile);
+                    }
+                }
+                Some(DirectRoomEvent::Event(DirectEvent::Reconnecting { attempt, max, .. })) => {
+                    writer = None;
+                    reopening = true;
+                    events.emit(EdgeEvent::DirectReconnecting { attempt, max });
+                    events.emit(EdgeEvent::Transport { via: TransportStatus::Connecting });
                 }
                 Some(DirectRoomEvent::Event(DirectEvent::Frame { bytes, .. })) => {
                     if !local.send(bytes).await {

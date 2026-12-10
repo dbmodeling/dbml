@@ -120,7 +120,7 @@ export const ACP_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1
 export const ACP_REGISTRY_FALLBACK_URL =
   'https://github.com/agentclientprotocol/registry/releases/latest/download/registry.json';
 /** Versão anunciada em `clientInfo` no `initialize` do ACP. */
-export const ACP_CLIENT_VERSION = '0.7.0';
+export const ACP_CLIENT_VERSION = '0.7.1';
 export const ACP_PERMISSION_ID_PREFIX = 'perm-';
 export const ACP_DEFAULT_STOP_REASON = 'end_turn';
 export const ACP_REGISTRY_SOURCE = 'registry';
@@ -681,8 +681,12 @@ export const COLLAB_RTC_EDGE = {
     DIRECT_ANSWER: 'direct_answer',
     DIRECT_ACCEPTED: 'direct_accepted',
     DIRECT_CLOSED: 'direct_closed',
+    /** Retentativa automática da sala direta (`attempt`/`max`); versões antigas da extensão a ignoram. */
+    DIRECT_RECONNECTING: 'direct_reconnecting',
     ERROR: 'error',
   },
+  /** Motivo do `direct_closed` quando as retentativas automáticas se esgotaram. */
+  REASON_DIRECT_RECONNECT_EXHAUSTED: 'direct_reconnect_exhausted',
   CMD: {
     CREATE_DIRECT_INVITE: 'create_direct_invite',
     ACCEPT_ANSWER: 'accept_answer',
@@ -847,6 +851,8 @@ export const COLLAB_TEXT = {
   INVITE_EXPIRED: 'Convite expirado — gere um novo',
   INVITE_INVALID: 'Convite inválido ou adulterado',
   DIRECT_LOST: 'Conexão perdida — peça um novo convite',
+  DIRECT_RECONNECT_EXHAUSTED: 'Não foi possível conectar. Gere um convite novo.',
+  directRetrying: (attempt: number, max: number) => `Tentando de novo (${attempt}/${max})…`,
   directFailed: (detail: string) => `Não foi possível concluir a conexão direta: ${detail}`,
   INVALID_DIRECT_LINK: 'Convite direto inválido: esperado um link com #o= (offer) e #os= (assinatura) além da chave e de #h=.',
 } as const;

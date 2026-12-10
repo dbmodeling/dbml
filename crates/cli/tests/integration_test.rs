@@ -570,3 +570,40 @@ async fn concurrent_patches_never_lose_an_edit() {
     );
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
+
+#[tokio::test]
+async fn pasta_vazia_abre_sem_criar_arquivo_ate_a_primeira_gravacao() {
+    let dir = std::env::temp_dir().join(format!("dbml_empty_ws_{}", std::process::id()));
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+    tokio::fs::create_dir_all(&dir).await.unwrap();
+
+    let state = dbml_cli::state::AppState::new(dir.clone()).await.unwrap();
+    let canonical = tokio::fs::canonicalize(&dir).await.unwrap();
+    let schema = canonical.join(dbml_cli::constants::DEFAULT_WORKSPACE_FILE);
+
+    {
+        let doc = state.doc.read().await;
+        assert_eq!(doc.file_path, schema);
+        assert!(
+            doc.content.is_empty(),
+            "pasta vazia começa com documento vazio"
+        );
+    }
+    assert!(
+        !schema.exists(),
+        "abrir pasta vazia não pode criar arquivo no disco"
+    );
+    let init = state.init_message().await;
+    assert!(init.contains("\"type\":\"init\""), "{init}");
+
+    state
+        .save_content("Table a { id int [pk] }\n".to_string())
+        .await
+        .unwrap();
+    assert_eq!(
+        tokio::fs::read_to_string(&schema).await.unwrap(),
+        "Table a { id int [pk] }\n"
+    );
+
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}

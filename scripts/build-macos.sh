@@ -276,11 +276,25 @@ if command -v pkgbuild &>/dev/null; then
     PKG_ROOT="$BUILD_DIR/pkg_root"
     mkdir -p "$PKG_ROOT/Applications" "$PKG_ROOT/usr/local/bin"
     cp -R "$APP_DIR" "$PKG_ROOT/Applications/"
+    # Symlink (e não cópia) para o `dbml` do bundle: o auto-update troca o bundle inteiro em
+    # /Applications, então a CLI do PATH acompanha a versão do app em vez de ficar velha.
     if [ -f "$APP_DIR/Contents/MacOS/dbml" ]; then
-        cp "$APP_DIR/Contents/MacOS/dbml" "$PKG_ROOT/usr/local/bin/dbml"
-        chmod 0755 "$PKG_ROOT/usr/local/bin/dbml"
+        ln -sf "/Applications/DB Modeling.app/Contents/MacOS/dbml" "$PKG_ROOT/usr/local/bin/dbml"
     fi
     ln -sf "/Applications/DB Modeling.app/Contents/MacOS/db-modeling" "$PKG_ROOT/usr/local/bin/db-modeling"
+    # Pacotes antigos copiavam o `dbml` para /usr/local/bin (cópia que ficava velha): o preinstall
+    # remove a cópia comum para o symlink do payload entrar no lugar.
+    PKG_SCRIPTS="$BUILD_DIR/pkg_scripts"
+    rm -rf "$PKG_SCRIPTS"
+    mkdir -p "$PKG_SCRIPTS"
+    cat > "$PKG_SCRIPTS/preinstall" <<'PREINSTALL'
+#!/bin/sh
+if [ -f /usr/local/bin/dbml ] && [ ! -L /usr/local/bin/dbml ]; then
+    rm -f /usr/local/bin/dbml
+fi
+exit 0
+PREINSTALL
+    chmod 0755 "$PKG_SCRIPTS/preinstall"
     PKG_SIGN=()
     if [ -n "${MACOS_INSTALLER_IDENTITY:-}" ]; then
         PKG_SIGN=(--sign "$MACOS_INSTALLER_IDENTITY" --timestamp)
@@ -288,6 +302,7 @@ if command -v pkgbuild &>/dev/null; then
     pkgbuild --identifier "com.dbmodeling.app" \
              --version "${VERSION}" \
              --root "$PKG_ROOT" \
+             --scripts "$PKG_SCRIPTS" \
              --install-location "/" \
              ${PKG_SIGN[@]+"${PKG_SIGN[@]}"} \
              "$PKG_OUT"

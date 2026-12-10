@@ -24,7 +24,7 @@ New to DBML? Run **Help: Get Started** and pick **Get Started with DB Modeling**
 ## Settings
 
 - `dbmodeling.defaultEditor` (`both` | `text` | `canvas`, default `both`): how `.dbml` files open. `both` shows the text and the diagram as two tabs; `text` opens only the text (the diagram is one click away in the editor title bar); `canvas` opens only the diagram. Source Control diffs and merge conflicts always stay in the text editor.
-- `dbmodeling.cliPath`: path to the `dbml` CLI used by **Connect to Database**. It is only read from your user settings (a workspace cannot set it), a path other than `dbml` asks for confirmation before first use, and the CLI must be version 0.1.4 or newer.
+- `dbmodeling.cliPath`: path to the `dbml` CLI used by **Connect to Database**. It is only read from your user settings (a workspace cannot set it), a path other than `dbml` asks for confirmation before first use, and the CLI must be version 0.7.0 or newer. The CLI ships inside the DB Modeling desktop app package and is updated together with it.
 
 ## Trust and virtual workspaces
 

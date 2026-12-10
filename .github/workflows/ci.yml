@@ -65,8 +65,8 @@ jobs:
         run: |
           case "$BASE_REF" in
             develop)
-              pattern='^((feat|bug|improve|chore|ci)/[a-z0-9][a-z0-9._-]*|dependabot/.+|main)$'
-              examples='feat/pdf-export, bug/parser-crlf, improve/zoom, chore/deps, ci/cache' ;;
+              pattern='^((feat|fix|bug|improve|chore|ci)/[a-z0-9][a-z0-9._-]*|dependabot/.+|main)$'
+              examples='feat/pdf-export, fix/popover-focus, bug/parser-crlf, improve/zoom, chore/deps, ci/cache' ;;
             main)
               pattern='^(develop|release/v?[0-9]+\.[0-9]+(\.[0-9]+)?(-[a-z0-9.]+)?|hotfix/[a-z0-9][a-z0-9._-]*|dependabot/.+)$'
               examples='develop, release/v0.3.0, hotfix/crash-on-open' ;;

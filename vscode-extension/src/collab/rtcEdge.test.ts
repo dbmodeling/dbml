@@ -19,6 +19,11 @@ describe('parseEdgeEvent', () => {
   it('aceita eventos conhecidos e descarta o resto', () => {
     expect(parseEdgeEvent('{"event":"reconcile"}')).toEqual({ event: 'reconcile' });
     expect(parseEdgeEvent('{"event":"transport","via":"rtc"}')).toEqual({ event: 'transport', via: 'rtc' });
+    expect(parseEdgeEvent('{"event":"direct_reconnecting","attempt":2,"max":3}')).toEqual({
+      event: 'direct_reconnecting',
+      attempt: 2,
+      max: 3,
+    });
     expect(parseEdgeEvent('')).toBeUndefined();
     expect(parseEdgeEvent('não é json')).toBeUndefined();
     expect(parseEdgeEvent('{"event":"outro"}')).toBeUndefined();

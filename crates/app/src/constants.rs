@@ -93,6 +93,8 @@ pub const LOG_FILE_NAME: &str = "db-modeling.log";
 pub const LOG_ROTATED_FILE_NAME: &str = "db-modeling.log.1";
 pub const MAX_LOG_FILE_BYTES: u64 = 1024 * 1024;
 pub const MAX_LOG_LINE_BYTES: usize = 8 * 1024;
+/// Nível mais verboso gravado no arquivo de log (`TRACE` fica de fora).
+pub const MAX_LOG_LEVEL: tracing::Level = tracing::Level::DEBUG;
 pub const LOG_TRUNCATED_SUFFIX: &str = "...[truncated]";
 
 /// Chaves de persistência e limites do tour guiado / modal de novidades em `settings.txt`.
@@ -221,6 +223,10 @@ pub const LINUX_BIN_DIR_NAME: &str = "bin";
 /// Linux: nome do executável dentro de `bin/`.
 #[cfg(target_os = "linux")]
 pub const LINUX_EXE_NAME: &str = "db-modeling";
+/// Linux: nome da CLI `dbml` (entregue ao lado do app, dentro de `bin/`, e ligada em
+/// `<prefixo>/bin/dbml` para entrar no `PATH`).
+#[cfg(target_os = "linux")]
+pub const LINUX_CLI_EXE_NAME: &str = "dbml";
 /// Linux: subpasta (dentro do diretório privado de updates) onde o tarball é extraído.
 #[cfg(target_os = "linux")]
 pub const LINUX_EXTRACT_DIR_NAME: &str = "linux-extract";
@@ -657,6 +663,10 @@ pub const COLLAB_ERR_INVITE_USED: &str = "Convite já usado";
 pub const COLLAB_ERR_INVITE_EXPIRED: &str = "Convite expirado — gere um novo";
 pub const COLLAB_ERR_INVITE_INVALID: &str = "Convite inválido ou adulterado";
 pub const COLLAB_ERR_CONNECTION_LOST: &str = "Conexão perdida — peça um novo convite";
+pub const COLLAB_ERR_DIRECT_RECONNECT_EXHAUSTED: &str =
+    "Não foi possível conectar. Gere um convite novo.";
+/// Sala direta: o link está sendo recriado sozinho (tentativa `{}` de `{}`).
+pub const COLLAB_DIRECT_RETRYING_LABEL: &str = "Tentando de novo ({}/{})…";
 pub const COLLAB_ERR_DIRECT_ROOM_FULL: &str = "A sala está cheia";
 pub const COLLAB_ERR_DIRECT_OTHER: &str = "Falha na sala direta: {}";
 

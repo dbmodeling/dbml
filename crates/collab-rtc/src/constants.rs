@@ -1,6 +1,6 @@
 //! Constants, timeouts, buffer watermarks, and RFC 5389 STUN / SDP tokens for `crates/collab-rtc`.
 
-use collab::constants::{RTC_BUFFERED_HIGH_WATER, RTC_MAX_UPGRADE_ATTEMPTS};
+use collab::constants::{DIRECT_INVITE_TTL_MS, RTC_BUFFERED_HIGH_WATER, RTC_MAX_UPGRADE_ATTEMPTS};
 
 // ---- DataChannel labels ----
 
@@ -25,12 +25,37 @@ pub const RTC_EVENT_QUEUE_CAPACITY: usize = 256;
 /// Extra milliseconds added to `RTC_SHUTDOWN_GRACE_MS` while awaiting the actor task on shutdown.
 pub const RTC_SHUTDOWN_JOIN_SLACK_MS: u64 = 200;
 
+// ---- DTLS ----
+
+/// Folga somada ao TTL do convite direto no prazo de handshake DTLS (rede + relógios).
+pub const RTC_DTLS_HANDSHAKE_SLACK_MS: u64 = 60_000;
+
+/// Prazo de handshake DTLS do `dimpl` (padrão 40 s), contado do último instante que ele viu.
+///
+/// No convidado da sala direta (servidor DTLS passivo) esse instante é a criação da resposta, e o
+/// `ClientHello` do Host só chega quando ele cola a resposta, o que pode levar até
+/// [`DIRECT_INVITE_TTL_MS`]. Falhas reais continuam detectadas pelos prazos do próprio crate
+/// (`RTC_UPGRADE_TIMEOUT_MS`, `connect_deadline`, ICE desconectado), não por este.
+pub const RTC_DTLS_HANDSHAKE_TIMEOUT_MS: u64 = DIRECT_INVITE_TTL_MS + RTC_DTLS_HANDSHAKE_SLACK_MS;
+
 /// Milliseconds past an invite's strict expiry at which the actor wakes to prune it.
 pub const INVITE_EXPIRY_WAKE_SLACK_MS: u64 = 1;
 
 /// Maximum ICE restart offers (`0x85` signals) a Host accepts per direct link (design: up to 3
 /// attempts per session); further offers are ignored.
 pub const MAX_DIRECT_ICE_RESTARTS_PER_LINK: u32 = RTC_MAX_UPGRADE_ATTEMPTS;
+
+/// Retentativas automáticas de um link da sala direta (sem nova troca manual): o link é recriado
+/// com o mesmo certificado DTLS e as mesmas credenciais ICE já trocadas no convite/resposta.
+pub const DIRECT_MAX_RECONNECT_ATTEMPTS: u32 = 3;
+
+/// Espera antes de cada retentativa (1ª, 2ª, 3ª), em milissegundos.
+pub const DIRECT_RECONNECT_BACKOFF_MS: [u64; DIRECT_MAX_RECONNECT_ATTEMPTS as usize] =
+    [2_000, 5_000, 10_000];
+
+/// Janela de cada tentativa recriada para abrir os `DataChannel`s (também o prazo para abrir
+/// depois que o ICE conecta antes da primeira abertura).
+pub const DIRECT_RECONNECT_ATTEMPT_WINDOW_MS: u64 = 15_000;
 
 /// UDP datagram receive buffer capacity in bytes (sufficient for DTLS/STUN MTUs).
 pub const UDP_RECV_BUF_LEN: usize = 2048;

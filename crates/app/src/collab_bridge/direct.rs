@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use collab::constants::{PROTOCOL_VERSION, REASON_RTC_CLOSED};
+use collab::constants::{PROTOCOL_VERSION, REASON_DIRECT_RECONNECT_EXHAUSTED, REASON_RTC_CLOSED};
 use collab::hub::{DeliveryChannel, OutboundFrame, PeerSink as _, RoomTokenHashes, classify_frame};
 use collab::{ControlMessage, InviteLink, PeerRole, RoomKey, encode_control_frame};
 use collab_rtc::{
@@ -170,7 +170,11 @@ impl DirectHostLoop {
             DirectRoomEvent::Event(DirectEvent::Frame { link_id, bytes }) => {
                 self.on_frame(link_id, &bytes);
             }
-            DirectRoomEvent::Event(DirectEvent::LinkClosed { link_id, .. }) => {
+            // Em retentativa, a sessão daquele convidado acabou: ao reabrir ele entra de novo
+            // pelo `ClientHello`.
+            DirectRoomEvent::Event(
+                DirectEvent::LinkClosed { link_id, .. } | DirectEvent::Reconnecting { link_id, .. },
+            ) => {
                 self.waiting.remove(&link_id);
                 if let Some(peer_id) = self.links.remove(&link_id) {
                     self.room.direct_link_closed(&peer_id);
@@ -388,8 +392,18 @@ pub(crate) async fn run_direct_guest(
                         break end;
                     }
                 }
-                Some(DirectRoomEvent::Event(DirectEvent::LinkClosed { .. })) => {
+                Some(DirectRoomEvent::Event(DirectEvent::LinkClosed { reason, .. })) => {
+                    if reason == REASON_DIRECT_RECONNECT_EXHAUSTED {
+                        sink.emit(CollabEvent::DirectFailed(DirectErrorKind::ReconnectExhausted));
+                        break SessionEnd::Terminal(DisconnectReason::Failed);
+                    }
                     break SessionEnd::Lost;
+                }
+                Some(DirectRoomEvent::Event(DirectEvent::Reconnecting { attempt, max, .. })) => {
+                    // o link é recriado com o material já trocado; ao reabrir, novo `ClientHello`
+                    writer = None;
+                    sync_transport_status(&mut status, TransportStatus::Connecting, &sink);
+                    sink.emit(CollabEvent::DirectReconnecting { attempt, max });
                 }
                 Some(DirectRoomEvent::Event(DirectEvent::IceDisconnected { .. })) => {
                     // a rede mudou com o canal vivo: o ICE restart é sinalizado dentro do `sync`

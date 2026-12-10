@@ -4,8 +4,9 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use collab::constants::{
-    AUTH_HANDSHAKE_TIMEOUT_MS, DIRECT_INVITE_TTL_MS, PROTOCOL_VERSION, REASON_RTC_AUTH_TIMEOUT,
-    RTC_MAX_UPGRADE_ATTEMPTS, RTC_UPGRADE_TIMEOUT_MS, STUN_KEEPALIVE_MS,
+    AUTH_HANDSHAKE_TIMEOUT_MS, DIRECT_INVITE_TTL_MS, PROTOCOL_VERSION,
+    REASON_DIRECT_RECONNECT_EXHAUSTED, REASON_RTC_AUTH_TIMEOUT, RTC_MAX_UPGRADE_ATTEMPTS,
+    RTC_UPGRADE_TIMEOUT_MS, STUN_KEEPALIVE_MS,
 };
 use collab::hub::FrameReliability;
 use collab::signal::HostIdentity;
@@ -18,7 +19,11 @@ const HOST_ADDR: &str = "10.0.0.2:40002";
 const GUEST_ADDR: &str = "10.0.0.1:40001";
 const SRFLX_ADDR: &str = "203.0.113.7:51000";
 const STEP: Duration = Duration::from_millis(20);
-const MAX_STEPS: usize = 4_000;
+/// Passos de relógio de um `run_until` (200 s): cobre uma queda pós-abertura (~37 s até o
+/// teardown) seguida das 3 retentativas com espera e janela.
+const MAX_STEPS: usize = 10_000;
+/// Tempo realista de troca manual (chat/QR) entre convite e resposta; acima dos 40 s do DTLS.
+const SLOW_MANUAL_EXCHANGE: Duration = Duration::from_secs(90);
 
 fn addr(raw: &str) -> SocketAddr {
     raw.parse().expect("addr")
@@ -78,25 +83,43 @@ struct Pair {
     guest: DirectGuestCore,
     now: Instant,
     drop_network: bool,
+    /// Endereço atual do convidado (muda quando ele troca de rede).
+    guest_addr: SocketAddr,
     host_events: Vec<DirectEvent>,
     guest_events: Vec<DirectEvent>,
 }
 
 impl Pair {
+    fn new(host: DirectHostCore, guest: DirectGuestCore, now: Instant) -> Self {
+        Self {
+            host,
+            guest,
+            now,
+            drop_network: false,
+            guest_addr: addr(GUEST_ADDR),
+            host_events: Vec::new(),
+            guest_events: Vec::new(),
+        }
+    }
+
     fn deliver(&mut self) -> bool {
         let mut moved = false;
         for tx in self.host.drain_transmits() {
             moved = true;
-            if !self.drop_network && tx.destination == addr(GUEST_ADDR) {
+            if !self.drop_network && tx.destination == self.guest_addr {
                 self.guest
-                    .receive(self.now, addr(HOST_ADDR), addr(GUEST_ADDR), &tx.contents);
+                    .receive(self.now, addr(HOST_ADDR), self.guest_addr, &tx.contents);
             }
         }
         for tx in self.guest.drain_transmits() {
             moved = true;
-            if !self.drop_network && tx.destination == addr(HOST_ADDR) {
+            // só sai pela interface atual: a antiga deixou de existir
+            if !self.drop_network
+                && tx.source == self.guest_addr
+                && tx.destination == addr(HOST_ADDR)
+            {
                 self.host
-                    .receive(self.now, addr(GUEST_ADDR), addr(HOST_ADDR), &tx.contents);
+                    .receive(self.now, self.guest_addr, addr(HOST_ADDR), &tx.contents);
             }
         }
         self.host_events.extend(self.host.drain_events());
@@ -162,14 +185,7 @@ fn connect() -> (Pair, String, HostIdentity) {
     let link_id = host.accept_answer(&answer.code, now).expect("accept");
     assert_eq!(link_id, invite.upgrade_id);
     now += STEP;
-    let mut pair = Pair {
-        host,
-        guest,
-        now,
-        drop_network: false,
-        host_events: Vec::new(),
-        guest_events: Vec::new(),
-    };
+    let mut pair = Pair::new(host, guest, now);
     pair.run_until(|p| p.host_saw(is_open) && p.guest_saw(is_open));
     (pair, link_id, identity)
 }
@@ -182,6 +198,46 @@ fn frames_for(events: &[DirectEvent]) -> Vec<Vec<u8>> {
             _ => None,
         })
         .collect()
+}
+
+/// Troca manual entre computadores leva bem mais que o timeout de handshake DTLS (40 s no
+/// dimpl): o `Rtc` guardado com o convite não pode chegar à aceitação com o relógio parado na
+/// criação, senão o DTLS arma o prazo no passado e falha com `timeout: connect` na hora.
+#[test]
+fn answer_accepted_long_after_the_invite_still_connects() {
+    let identity = HostIdentity::generate().expect("identity");
+    let mut host = new_host(&identity);
+    let t0 = Instant::now();
+    let invite = host.create_invite(&host_local(), t0).expect("invite");
+    let link = invite_link(&identity, &invite);
+    let later = t0 + SLOW_MANUAL_EXCHANGE;
+    let mut guest = DirectGuestCore::new(&link).expect("guest");
+    let answer = guest.accept_invite(&guest_local(), later).expect("answer");
+    host.accept_answer(&answer.code, later).expect("accept");
+    let mut pair = Pair::new(host, guest, later + STEP);
+    pair.run_until(|p| p.host_saw(is_open) && p.guest_saw(is_open));
+}
+
+/// O convidado responde na hora e espera o Host colar a resposta muito depois.
+#[test]
+fn guest_waiting_long_for_the_host_still_connects() {
+    let identity = HostIdentity::generate().expect("identity");
+    let mut host = new_host(&identity);
+    let t0 = Instant::now();
+    let invite = host.create_invite(&host_local(), t0).expect("invite");
+    let link = invite_link(&identity, &invite);
+    let mut guest = DirectGuestCore::new(&link).expect("guest");
+    let answer = guest.accept_invite(&guest_local(), t0).expect("answer");
+    let mut now = t0;
+    let later = t0 + SLOW_MANUAL_EXCHANGE;
+    while now < later {
+        now += STEP;
+        guest.handle_timeout(now);
+        let _ = guest.drain_transmits();
+    }
+    host.accept_answer(&answer.code, later).expect("accept");
+    let mut pair = Pair::new(host, guest, later + STEP);
+    pair.run_until(|p| p.host_saw(is_open) && p.guest_saw(is_open));
 }
 
 #[test]
@@ -575,4 +631,198 @@ fn network_loss_raises_ice_disconnected_and_a_restart_recovers_the_link() {
     pair.guest.restart_ice(pair.now).expect("restart");
     pair.run_until(|p| p.guest_saw(|e| matches!(e, DirectEvent::IceRestarted { .. })));
     assert!(!pair.host_saw(|e| matches!(e, DirectEvent::LinkClosed { .. })));
+}
+
+// ---- Retentativas automáticas (sem nova troca manual) ----
+
+const GUEST_NEW_ADDR: &str = "10.0.0.77:40077";
+
+fn is_reconnecting(ev: &DirectEvent) -> bool {
+    matches!(ev, DirectEvent::Reconnecting { .. })
+}
+
+fn is_exhausted(ev: &DirectEvent) -> bool {
+    matches!(ev, DirectEvent::LinkClosed { reason, .. } if *reason == REASON_DIRECT_RECONNECT_EXHAUSTED)
+}
+
+fn count(events: &[DirectEvent], pred: impl Fn(&DirectEvent) -> bool) -> usize {
+    events.iter().filter(|e| pred(e)).count()
+}
+
+/// Convite aceito pelo Host com a rede já fora do ar (o par ainda não abriu).
+fn accepted_with_network_down() -> (Pair, String, HostIdentity) {
+    let identity = HostIdentity::generate().expect("identity");
+    let mut host = new_host(&identity);
+    let now = Instant::now();
+    let invite = host.create_invite(&host_local(), now).expect("invite");
+    let mut guest = DirectGuestCore::new(&invite_link(&identity, &invite)).expect("guest");
+    let answer = guest.accept_invite(&guest_local(), now).expect("answer");
+    let link_id = host.accept_answer(&answer.code, now).expect("accept");
+    let mut pair = Pair::new(host, guest, now + STEP);
+    pair.drop_network = true;
+    (pair, link_id, identity)
+}
+
+/// Link aberto e autenticado (`ClientHello` entregue) e depois a rede cai.
+fn open_then_network_down() -> (Pair, String) {
+    let (mut pair, link_id, _) = connect();
+    pair.guest
+        .send_frame(&hello_frame(), FrameReliability::Reliable, pair.now)
+        .expect("hello");
+    pair.run_until(|p| !frames_for(&p.host_events).is_empty());
+    pair.host_events.clear();
+    pair.guest_events.clear();
+    pair.drop_network = true;
+    (pair, link_id)
+}
+
+/// Depois de reabrir, o convidado manda um `ClientHello` novo e os dois lados trocam frames.
+fn assert_session_resumes(pair: &mut Pair, link_id: &str) {
+    pair.host_events.clear();
+    pair.guest_events.clear();
+    let hello = hello_frame();
+    pair.guest
+        .send_frame(&hello, FrameReliability::Reliable, pair.now)
+        .expect("hello de novo");
+    pair.run_until(|p| !frames_for(&p.host_events).is_empty());
+    assert_eq!(frames_for(&pair.host_events), vec![hello]);
+    pair.host
+        .send_frame(link_id, &[0x00, 4, 2], FrameReliability::Reliable, pair.now)
+        .expect("host frame");
+    pair.run_until(|p| !frames_for(&p.guest_events).is_empty());
+    assert_eq!(frames_for(&pair.guest_events), vec![vec![0x00, 4, 2]]);
+}
+
+#[test]
+fn network_down_before_open_recovers_on_an_automatic_retry() {
+    let (mut pair, link_id, _) = accepted_with_network_down();
+    pair.run_until(|p| p.host_saw(is_reconnecting));
+    assert!(pair.host_saw(|e| matches!(
+        e,
+        DirectEvent::Reconnecting { attempt: 1, max, .. } if *max == DIRECT_MAX_RECONNECT_ATTEMPTS
+    )));
+    assert!(!pair.host_saw(is_open));
+
+    pair.drop_network = false;
+    pair.run_until(|p| p.host_saw(is_open) && p.guest_saw(is_open));
+    assert!(!pair.host_saw(|e| matches!(e, DirectEvent::LinkClosed { .. })));
+    assert!(!pair.guest_saw(|e| matches!(e, DirectEvent::LinkClosed { .. })));
+    assert_session_resumes(&mut pair, &link_id);
+}
+
+#[test]
+fn outage_after_open_longer_than_in_band_restart_reconnects_by_itself() {
+    let (mut pair, link_id) = open_then_network_down();
+    pair.run_until(|p| p.host_saw(is_reconnecting) && p.guest_saw(is_reconnecting));
+    pair.drop_network = false;
+    pair.host_events.clear();
+    pair.guest_events.clear();
+    pair.run_until(|p| p.host_saw(is_open) && p.guest_saw(is_open));
+    assert!(!pair.host_saw(|e| matches!(e, DirectEvent::LinkClosed { .. })));
+    assert!(!pair.guest_saw(|e| matches!(e, DirectEvent::LinkClosed { .. })));
+    assert_session_resumes(&mut pair, &link_id);
+}
+
+#[test]
+fn network_that_never_returns_ends_after_three_attempts_with_a_distinct_reason() {
+    let (mut pair, link_id) = open_then_network_down();
+    pair.run_until(|p| p.host_saw(is_exhausted) && p.guest_saw(is_exhausted));
+    let max = usize::try_from(DIRECT_MAX_RECONNECT_ATTEMPTS).expect("max");
+    assert_eq!(count(&pair.host_events, is_reconnecting), max);
+    assert_eq!(count(&pair.guest_events, is_reconnecting), max);
+    for attempt in 1..=DIRECT_MAX_RECONNECT_ATTEMPTS {
+        assert!(pair.guest_saw(|e| matches!(
+            e,
+            DirectEvent::Reconnecting { attempt: a, .. } if *a == attempt
+        )));
+    }
+    assert_eq!(pair.host.link_ids(), Vec::<String>::new());
+    assert_eq!(pair.guest.engine.all_link_ids(), Vec::<String>::new());
+    assert!(!pair.host_saw(|e| matches!(
+        e,
+        DirectEvent::LinkClosed { link_id: id, reason } if id == &link_id && *reason != REASON_DIRECT_RECONNECT_EXHAUSTED
+    )));
+}
+
+#[test]
+fn guest_address_change_between_attempts_still_reconnects() {
+    let (mut pair, link_id) = open_then_network_down();
+    pair.run_until(|p| p.guest_saw(is_reconnecting));
+    // O convidado trocou de rede durante a espera: endereço novo, que o Host nunca viu.
+    pair.guest_addr = addr(GUEST_NEW_ADDR);
+    pair.guest.refresh_local_candidates(&LocalCandidates {
+        host: vec![addr(GUEST_NEW_ADDR)],
+        srflx: Vec::new(),
+    });
+    pair.drop_network = false;
+    pair.host_events.clear();
+    pair.guest_events.clear();
+    pair.run_until(|p| p.host_saw(is_open) && p.guest_saw(is_open));
+    assert_session_resumes(&mut pair, &link_id);
+}
+
+#[test]
+fn pre_open_retries_stop_at_the_invite_ttl() {
+    let identity = HostIdentity::generate().expect("identity");
+    let mut host = new_host(&identity);
+    let t0 = Instant::now();
+    let invite = host.create_invite(&host_local(), t0).expect("invite");
+    let mut guest = DirectGuestCore::new(&invite_link(&identity, &invite)).expect("guest");
+    let answer = guest.accept_invite(&guest_local(), t0).expect("answer");
+    // O Host cola a resposta a segundos do fim do TTL: não cabe nenhuma retentativa.
+    let late = t0 + Duration::from_millis(DIRECT_INVITE_TTL_MS - 1_000);
+    host.accept_answer(&answer.code, late).expect("accept");
+    let mut pair = Pair::new(host, guest, late + STEP);
+    pair.drop_network = true;
+    pair.run_until(|p| p.host_saw(is_exhausted));
+    assert!(!pair.host_saw(is_reconnecting));
+}
+
+/// Host com 2 convites pendentes de outros convidados + 1 link em retentativa: as tentativas
+/// (com sucesso ou esgotadas) não consomem, não expiram nem invalidam os outros convites, e um
+/// convite novo criado durante a retentativa não afeta o link.
+#[test]
+fn retries_never_touch_other_pending_invites() {
+    for recover in [true, false] {
+        let (mut pair, link_id, identity) = accepted_with_network_down();
+        let other_a = pair
+            .host
+            .create_invite(&host_local(), pair.now)
+            .expect("convite A");
+        let other_b = pair
+            .host
+            .create_invite(&host_local(), pair.now)
+            .expect("convite B");
+        assert_eq!(pair.host.pending_invites(), 2);
+
+        pair.run_until(|p| p.host_saw(is_reconnecting));
+        // Convite novo durante a retentativa.
+        let during = pair
+            .host
+            .create_invite(&host_local(), pair.now)
+            .expect("convite durante a retentativa");
+        assert_eq!(pair.host.pending_invites(), 3);
+
+        if recover {
+            pair.drop_network = false;
+            pair.run_until(|p| p.host_saw(is_open) && p.guest_saw(is_open));
+            assert_session_resumes(&mut pair, &link_id);
+        } else {
+            pair.run_until(|p| p.host_saw(is_exhausted));
+        }
+        assert_eq!(pair.host.pending_invites(), 3, "recover={recover}");
+
+        for invite in [&other_a, &other_b, &during] {
+            let mut other = DirectGuestCore::new(&invite_link(&identity, invite)).expect("guest");
+            let answer = other
+                .accept_invite(&guest_local(), pair.now)
+                .expect("answer");
+            let id = pair
+                .host
+                .accept_answer(&answer.code, pair.now)
+                .expect("o outro convite continua válido");
+            assert_eq!(id, invite.upgrade_id);
+        }
+        assert_eq!(pair.host.pending_invites(), 0);
+    }
 }

@@ -1,3 +1,4 @@
+use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
@@ -203,7 +204,8 @@ pub struct Cli {
     #[command(subcommand)]
     pub command: Option<Commands>,
 
-    /// Path to the .dbml file (when executed directly as `dbml schema.dbml`)
+    /// Path to the .dbml file or project folder (optional: defaults to the previous session's target,
+    /// then the current directory)
     #[arg(value_name = "FILE")]
     pub file: Option<PathBuf>,
 
@@ -234,7 +236,8 @@ pub struct Cli {
 pub enum Commands {
     /// Start the local server and open the visual canvas in the browser
     Run {
-        /// Path to the .dbml file or project folder
+        /// Path to the .dbml file or project folder (optional: defaults to the previous session's
+        /// target, then the current directory)
         #[arg(value_name = "FILE")]
         file: Option<PathBuf>,
 
@@ -262,7 +265,8 @@ pub enum Commands {
     },
     /// Alias to start the web server
     Serve {
-        /// Path to the .dbml file or project folder
+        /// Path to the .dbml file or project folder (optional: defaults to the previous session's
+        /// target, then the current directory)
         #[arg(value_name = "FILE")]
         file: Option<PathBuf>,
 
@@ -437,6 +441,24 @@ pub struct RunConfig {
     pub share: ShareArgs,
 }
 
+/// Alvo do servidor, por prioridade: argumento > sessão anterior (se ainda existe) > diretório atual.
+///
+/// Sem argumento e sem sessão válida o servidor abre a pasta atual como workspace (mesmo sem
+/// nenhum `.dbml`), então `dbml run` nunca exige um arquivo.
+fn resolve_target(
+    file: Option<PathBuf>,
+    last_target: Option<PathBuf>,
+    current_dir: impl FnOnce() -> std::io::Result<PathBuf>,
+) -> anyhow::Result<PathBuf> {
+    if let Some(file) = file {
+        return Ok(file);
+    }
+    if let Some(previous) = last_target.filter(|p| p.exists()) {
+        return Ok(previous);
+    }
+    current_dir().context("Could not determine the current directory; pass a .dbml file or folder")
+}
+
 /// Tamanho mínimo de um token fixo (`--token`/`DBML_TOKEN`).
 pub const MIN_FIXED_TOKEN_LEN: usize = 16;
 
@@ -445,7 +467,7 @@ impl Cli {
     ///
     /// # Errors
     ///
-    /// Returns an error if no target file or folder was provided and no previous session exists.
+    /// Returns an error if the flags are invalid or the current directory cannot be read.
     pub fn resolve_config(self) -> anyhow::Result<RunConfig> {
         let (file, port, host, no_open, no_watch, exposure, share) = match self.command {
             Some(
@@ -497,17 +519,11 @@ impl Cli {
             ),
         };
 
-        let resolved_file = if let Some(f) = file {
-            f
-        } else {
-            let session = crate::session::load();
-            match session.last_target {
-                Some(prev) if prev.exists() => prev,
-                _ => anyhow::bail!(
-                    "No .dbml file or folder specified and no previous session found. Usage: dbml <file.dbml | folder>"
-                ),
-            }
-        };
+        let resolved_file = resolve_target(
+            file,
+            crate::session::load().last_target,
+            std::env::current_dir,
+        )?;
 
         anyhow::ensure!(
             exposure.max_connections != Some(0),

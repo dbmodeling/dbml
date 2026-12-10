@@ -2,7 +2,7 @@
 
 use crate::constants::{
     LOG_FILE_NAME, LOG_ROTATED_FILE_NAME, LOG_TRUNCATED_SUFFIX, LOGS_DIR_NAME, MAX_LOG_FILE_BYTES,
-    MAX_LOG_LINE_BYTES,
+    MAX_LOG_LEVEL, MAX_LOG_LINE_BYTES,
 };
 use std::borrow::Cow;
 use std::fmt::Write as _;
@@ -128,8 +128,9 @@ fn write_rotating(dir: &Path, line: &str, max_bytes: u64) {
 }
 
 impl Subscriber for RotatingFileSubscriber {
-    fn enabled(&self, _metadata: &Metadata<'_>) -> bool {
-        true
+    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+        // `TRACE` (laço de eventos do GPUI/calloop) enche e rotaciona o arquivo em segundos
+        *metadata.level() <= MAX_LOG_LEVEL
     }
 
     fn new_span(&self, _span: &Attributes<'_>) -> Id {

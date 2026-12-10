@@ -507,6 +507,7 @@ export const COLLAB_MSG = {
   DIRECT_INVITE_EXPIRED: 'Convite expirado — gere um novo',
   DIRECT_INVITE_INVALID: 'Convite inválido ou adulterado',
   DIRECT_CONNECTION_LOST: 'Conexão perdida — peça um novo convite',
+  DIRECT_RECONNECT_EXHAUSTED: 'Não foi possível conectar. Gere um convite novo.',
   DIRECT_UNAVAILABLE: 'Sala direta indisponível neste servidor',
   P2P_FORCED_RELAY: 'Conexão direta encerrada: sala via relay',
   P2P_NOT_ACTIVE: 'Não há conexão direta ativa',
