@@ -63,20 +63,45 @@ pub(crate) fn create_initial_offer_with_channels(
     rtc: &mut Rtc,
 ) -> Option<(ChannelId, ChannelId, SdpOffer, SdpPendingOffer)> {
     let mut changes = rtc.sdp_api();
-    let sync_cid = changes.add_channel_with_config(ChannelConfig {
+    let sync_cid = changes.add_channel_with_config(sync_channel_config());
+    let presence_cid = changes.add_channel_with_config(presence_channel_config());
+    let (offer, pending) = changes.apply()?;
+    Some((sync_cid, presence_cid, offer, pending))
+}
+
+/// Canal `"sync"`: confiável e ordenado.
+pub(crate) fn sync_channel_config() -> ChannelConfig {
+    ChannelConfig {
         label: SYNC_CHANNEL_LABEL.to_string(),
         ordered: true,
         reliability: Reliability::Reliable,
         ..Default::default()
-    });
-    let presence_cid = changes.add_channel_with_config(ChannelConfig {
+    }
+}
+
+/// Canal `"presence"`: sem ordem e sem retransmissão (`maxRetransmits: 0`).
+pub(crate) fn presence_channel_config() -> ChannelConfig {
+    ChannelConfig {
         label: PRESENCE_CHANNEL_LABEL.to_string(),
         ordered: false,
         reliability: Reliability::MaxRetransmits { retransmits: 0 },
         ..Default::default()
-    });
-    let (offer, pending) = changes.apply()?;
-    Some((sync_cid, presence_cid, offer, pending))
+    }
+}
+
+/// Gera um certificado DTLS autoassinado pelo provedor do crate (guardado para recriar o `Rtc`
+/// com o mesmo fingerprint nas retentativas da sala direta).
+///
+/// # Errors
+///
+/// [`CollabRtcError::InvalidConfig`] se o provedor não conseguir gerar o certificado.
+pub(crate) fn generate_dtls_cert() -> Result<str0m::crypto::dtls::DtlsCert, CollabRtcError> {
+    crate::dtls_provider::crypto_provider()
+        .dtls_provider
+        .generate_certificate()
+        .ok_or(CollabRtcError::InvalidConfig(
+            "could not generate a DTLS certificate",
+        ))
 }
 
 /// Drains `rtc.poll_output()` until `Output::Timeout`, upholding `str0m`'s single-mutation invariant.

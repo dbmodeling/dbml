@@ -45,6 +45,18 @@ pub const INVITE_EXPIRY_WAKE_SLACK_MS: u64 = 1;
 /// attempts per session); further offers are ignored.
 pub const MAX_DIRECT_ICE_RESTARTS_PER_LINK: u32 = RTC_MAX_UPGRADE_ATTEMPTS;
 
+/// Retentativas automáticas de um link da sala direta (sem nova troca manual): o link é recriado
+/// com o mesmo certificado DTLS e as mesmas credenciais ICE já trocadas no convite/resposta.
+pub const DIRECT_MAX_RECONNECT_ATTEMPTS: u32 = 3;
+
+/// Espera antes de cada retentativa (1ª, 2ª, 3ª), em milissegundos.
+pub const DIRECT_RECONNECT_BACKOFF_MS: [u64; DIRECT_MAX_RECONNECT_ATTEMPTS as usize] =
+    [2_000, 5_000, 10_000];
+
+/// Janela de cada tentativa recriada para abrir os `DataChannel`s (também o prazo para abrir
+/// depois que o ICE conecta antes da primeira abertura).
+pub const DIRECT_RECONNECT_ATTEMPT_WINDOW_MS: u64 = 15_000;
+
 /// UDP datagram receive buffer capacity in bytes (sufficient for DTLS/STUN MTUs).
 pub const UDP_RECV_BUF_LEN: usize = 2048;
 

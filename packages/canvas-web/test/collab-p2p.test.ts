@@ -4,6 +4,7 @@ import golden from '../../../crates/collab/fixtures/golden-v1.json';
 import {
   COLLAB_CAPABILITY,
   COLLAB_FRAME,
+  COLLAB_LIMITS,
   COLLAB_RTC,
   CollabCipher,
   HybridCollabTransport,
@@ -113,6 +114,7 @@ describe('estado do transporte e QR', () => {
     expect(directFailureMessage(DIRECT_FAILURE.EXPIRED)).toBe('Convite expirado — gere um novo');
     expect(directFailureMessage(DIRECT_FAILURE.INVALID)).toBe('Convite inválido ou adulterado');
     expect(directFailureMessage(DIRECT_FAILURE.LOST)).toBe('Conexão perdida — peça um novo convite');
+    expect(directFailureMessage(DIRECT_FAILURE.EXHAUSTED)).toBe('Não foi possível conectar. Gere um convite novo.');
   });
 });
 
@@ -292,6 +294,62 @@ describe('convidado da Sala direta no navegador', () => {
     pc.oniceconnectionstatechange?.({});
     expect(states.at(-1)).toBe('closed');
     expect(pc.closed).toBe(true);
+  });
+
+  it('ICE "failed" antes da primeira conexão não encerra: o Host pode colar a resposta depois', async () => {
+    vi.useFakeTimers();
+    try {
+      const pc = new FakePc();
+      const { transport } = await startDirectGuest({
+        invite: directInvite(),
+        displayName: 'Ana',
+        stunServers: [],
+        peerConnectionFactory: () => pc,
+        connectDeadlineMs: 60_000,
+      });
+      const states: string[] = [];
+      transport.onStateChange((s) => states.push(s));
+      // O navegador desiste das checagens em ~30 s sem resposta (o Host ainda não colou a resposta).
+      pc.iceConnectionState = 'failed';
+      pc.oniceconnectionstatechange?.({});
+      pc.iceConnectionState = 'disconnected';
+      pc.oniceconnectionstatechange?.({});
+      vi.advanceTimersByTime(30_000);
+      expect(states).toEqual([]);
+      expect(pc.closed).toBe(false);
+      // As checagens do Host chegam e o link abre normalmente.
+      pc.iceConnectionState = 'connected';
+      pc.oniceconnectionstatechange?.({});
+      pc.openChannels();
+      expect(states).toEqual(['connected']);
+      vi.advanceTimersByTime(120_000);
+      expect(states).toEqual(['connected']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sem abrir até o prazo do convite: encerra com motivo distinto (gere um convite novo)', async () => {
+    vi.useFakeTimers();
+    try {
+      const pc = new FakePc();
+      const { transport } = await startDirectGuest({
+        invite: directInvite(),
+        displayName: 'Ana',
+        stunServers: [],
+        peerConnectionFactory: () => pc,
+        connectDeadlineMs: 60_000,
+      });
+      pc.iceConnectionState = 'failed';
+      pc.oniceconnectionstatechange?.({});
+      vi.advanceTimersByTime(59_999);
+      expect(transport.closeInfo()).toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(transport.closeInfo()?.reason).toBe(COLLAB_RTC.REASON_DIRECT_RECONNECT_EXHAUSTED);
+      expect(pc.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([
@@ -722,5 +780,25 @@ describe('Sala direta no controlador', () => {
     pc.oniceconnectionstatechange?.({});
     expect(toasts.at(-1)).toBe('Conexão perdida — peça um novo convite');
     expect(controller.isActive()).toBe(false);
+  });
+
+  it('Convidado: sem conectar até o prazo avisa "Não foi possível conectar. Gere um convite novo."', async () => {
+    vi.useFakeTimers();
+    try {
+      const pc = new FakePc();
+      vi.stubGlobal('RTCPeerConnection', function () {
+        return pc;
+      });
+      const { controller, toasts } = controllerSetup();
+      await controller.joinFromLink(directLink);
+      pc.iceConnectionState = 'failed';
+      pc.oniceconnectionstatechange?.({});
+      expect(controller.isActive()).toBe(true);
+      vi.advanceTimersByTime(COLLAB_LIMITS.DIRECT_INVITE_TTL_MS);
+      expect(toasts.at(-1)).toBe('Não foi possível conectar. Gere um convite novo.');
+      expect(controller.isActive()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

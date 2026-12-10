@@ -10,8 +10,9 @@ use crate::collab_bridge::{
 use crate::constants::{
     COLLAB_ACCEPT_ANSWER_LABEL, COLLAB_ANSWER_PLACEHOLDER, COLLAB_COPY_ANSWER_LABEL,
     COLLAB_COPY_INVITE_LABEL, COLLAB_DIRECT_GUEST_HINT, COLLAB_DIRECT_HOST_HINT,
-    COLLAB_DIRECT_INVITE_ROLE_EDITOR, COLLAB_DIRECT_INVITE_ROLE_VIEWER, COLLAB_ENABLE_P2P_LABEL,
-    COLLAB_ERR_CONNECTION_LOST, COLLAB_ERR_DIRECT_OTHER, COLLAB_ERR_DIRECT_ROOM_FULL,
+    COLLAB_DIRECT_INVITE_ROLE_EDITOR, COLLAB_DIRECT_INVITE_ROLE_VIEWER,
+    COLLAB_DIRECT_RETRYING_LABEL, COLLAB_ENABLE_P2P_LABEL, COLLAB_ERR_CONNECTION_LOST,
+    COLLAB_ERR_DIRECT_OTHER, COLLAB_ERR_DIRECT_RECONNECT_EXHAUSTED, COLLAB_ERR_DIRECT_ROOM_FULL,
     COLLAB_ERR_INVITE_EXPIRED, COLLAB_ERR_INVITE_INVALID, COLLAB_ERR_INVITE_USED,
     COLLAB_FORCE_RELAY_LABEL, COLLAB_INVITE_EDITOR_LABEL, COLLAB_INVITE_VIEWER_LABEL,
     COLLAB_P2P_IP_NOTICE, COLLAB_PEER_LINK_TOOLTIP, COLLAB_QR_BOX_PX, COLLAB_QR_MAX_MODULE_PX,
@@ -57,6 +58,8 @@ pub(super) struct CollabP2pState {
     pub answer: Option<String>,
     /// Campo inline "Colar código de resposta" (Host).
     pub answer_input: Option<Entity<InputState>>,
+    /// Retentativa automática em curso (convidado da sala direta): `(tentativa, total)`.
+    pub retry: Option<(u32, u32)>,
 }
 
 impl CollabP2pState {
@@ -67,6 +70,7 @@ impl CollabP2pState {
             invite: None,
             answer: None,
             answer_input: None,
+            retry: None,
         }
     }
 
@@ -74,6 +78,7 @@ impl CollabP2pState {
     pub(super) fn reset_session(&mut self) {
         self.invite = None;
         self.answer = None;
+        self.retry = None;
     }
 
     /// Opções de P2P ao entrar numa sala como convidado.
@@ -93,6 +98,19 @@ pub(super) const fn transport_label(status: TransportStatus) -> &'static str {
         TransportStatus::Rtc => COLLAB_TRANSPORT_RTC_LABEL,
         TransportStatus::Connecting => COLLAB_TRANSPORT_CONNECTING_LABEL,
         TransportStatus::Ws => COLLAB_TRANSPORT_WS_LABEL,
+    }
+}
+
+/// Texto do status (i18n já aplicado): durante uma retentativa da sala direta mostra
+/// "Tentando de novo (2/3)…" no lugar de "Conectando…".
+pub(super) fn transport_text(status: TransportStatus, retry: Option<(u32, u32)>) -> String {
+    match retry {
+        Some((attempt, max)) if status != TransportStatus::Rtc => {
+            crate::i18n::t(COLLAB_DIRECT_RETRYING_LABEL)
+                .replacen("{}", &attempt.to_string(), 1)
+                .replacen("{}", &max.to_string(), 1)
+        }
+        _ => crate::i18n::t(transport_label(status)).to_string(),
     }
 }
 
@@ -193,6 +211,9 @@ pub(super) fn direct_error_notice(kind: &DirectErrorKind) -> String {
         DirectErrorKind::InviteExpired => crate::i18n::t(COLLAB_ERR_INVITE_EXPIRED).to_string(),
         DirectErrorKind::InviteInvalid => crate::i18n::t(COLLAB_ERR_INVITE_INVALID).to_string(),
         DirectErrorKind::ConnectionLost => crate::i18n::t(COLLAB_ERR_CONNECTION_LOST).to_string(),
+        DirectErrorKind::ReconnectExhausted => {
+            crate::i18n::t(COLLAB_ERR_DIRECT_RECONNECT_EXHAUSTED).to_string()
+        }
         DirectErrorKind::RoomFull => crate::i18n::t(COLLAB_ERR_DIRECT_ROOM_FULL).to_string(),
         DirectErrorKind::Other(detail) => {
             crate::i18n::t(COLLAB_ERR_DIRECT_OTHER).replace("{}", detail)
@@ -311,7 +332,7 @@ impl Shell {
             .text_size(TEXT_XS)
             .text_color(g.text_muted)
             .child(Icon::new(transport_icon(status)).size(px(COLLAB_STATUS_ICON_PX)))
-            .child(crate::i18n::t(transport_label(status)))
+            .child(transport_text(status, self.collab_p2p.retry))
     }
 
     /// Chip do status do transporte na statusbar (só em sala com P2P).
@@ -327,7 +348,7 @@ impl Shell {
             return None;
         }
         let status = display_transport(bridge.is_direct_room(), bridge.transport_status());
-        let label = crate::i18n::t(transport_label(status));
+        let label = SharedString::from(transport_text(status, self.collab_p2p.retry));
         let color = if status == TransportStatus::Rtc {
             g.ok
         } else {
@@ -337,7 +358,7 @@ impl Shell {
             div()
                 .id(ID_STATUS_COLLAB_TRANSPORT)
                 .role(Role::Status)
-                .aria_label(label)
+                .aria_label(label.clone())
                 .flex()
                 .items_center()
                 .gap(px(COLLAB_STATUS_GAP_PX))
@@ -846,6 +867,27 @@ mod tests {
             "Conexão perdida — peça um novo convite"
         );
         assert!(direct_error_notice(&DirectErrorKind::Other("boom".into())).contains("boom"));
+        assert_eq!(
+            direct_error_notice(&DirectErrorKind::ReconnectExhausted),
+            "Não foi possível conectar. Gere um convite novo."
+        );
+    }
+
+    #[::core::prelude::v1::test]
+    fn direct_retry_replaces_connecting_until_the_link_reopens() {
+        assert_eq!(
+            transport_text(TransportStatus::Connecting, Some((2, 3))),
+            "Tentando de novo (2/3)…"
+        );
+        assert_eq!(
+            transport_text(TransportStatus::Connecting, None),
+            crate::i18n::t(COLLAB_TRANSPORT_CONNECTING_LABEL)
+        );
+        // reaberto: o resto da retentativa não aparece mais
+        assert_eq!(
+            transport_text(TransportStatus::Rtc, Some((2, 3))),
+            crate::i18n::t(COLLAB_TRANSPORT_RTC_LABEL)
+        );
     }
 
     #[::core::prelude::v1::test]

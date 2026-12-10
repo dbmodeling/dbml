@@ -505,7 +505,14 @@ impl Shell {
                     ended = true;
                 }
                 // o status vive na ponte (`transport_status`); a UI só relê ao redesenhar
-                CollabEvent::TransportStatusChanged(_) => {}
+                CollabEvent::TransportStatusChanged(status) => {
+                    if status == crate::collab_bridge::TransportStatus::Rtc {
+                        self.collab_p2p.retry = None;
+                    }
+                }
+                CollabEvent::DirectReconnecting { attempt, max } => {
+                    self.collab_p2p.retry = Some((attempt, max));
+                }
                 CollabEvent::DirectInvite {
                     upgrade_id,
                     link,

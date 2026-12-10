@@ -18,13 +18,13 @@ use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use collab::compact_sdp::{CompactSdp, DirectAnswer, DirectOffer, SdpKind};
+use collab::compact_sdp::{CompactSdp, CompactSetup, DirectAnswer, DirectOffer, SdpKind};
 use collab::constants::{
     AUTH_HANDSHAKE_TIMEOUT_MS, DIRECT_INVITE_TTL_MS, FRAME_ENCRYPTED_FLAG, FRAME_SIGNAL,
-    MAX_PENDING_DIRECT_INVITES, MAX_RTC_PEERS, MAX_SEEN_UPGRADE_IDS, REASON_RTC_AUTH_TIMEOUT,
-    REASON_RTC_CHUNK_PROTOCOL, REASON_RTC_CLOSED, REASON_RTC_DETACHED,
-    RTC_ICE_DISCONNECTED_GRACE_MS, RTC_MAX_UPGRADE_ATTEMPTS, RTC_UPGRADE_TIMEOUT_MS,
-    STUN_KEEPALIVE_MS,
+    MAX_PENDING_DIRECT_INVITES, MAX_RTC_PEERS, MAX_SEEN_UPGRADE_IDS,
+    REASON_DIRECT_RECONNECT_EXHAUSTED, REASON_RTC_AUTH_TIMEOUT, REASON_RTC_CHUNK_PROTOCOL,
+    REASON_RTC_CLOSED, REASON_RTC_DETACHED, RTC_ICE_DISCONNECTED_GRACE_MS,
+    RTC_MAX_UPGRADE_ATTEMPTS, RTC_UPGRADE_TIMEOUT_MS, STUN_KEEPALIVE_MS,
 };
 use collab::hub::FrameReliability;
 use collab::signal::{
@@ -32,16 +32,20 @@ use collab::signal::{
 };
 use collab::{AbortReason, InviteLink, NonceGenerator, PeerRole, RoomKey};
 use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
+use str0m::crypto::dtls::DtlsCert;
 use str0m::net::{Protocol, Receive, Transmit};
 use str0m::{Event, IceConnectionState, Input, Rtc};
 
-use crate::constants::{INVITE_EXPIRY_WAKE_SLACK_MS, MAX_DIRECT_ICE_RESTARTS_PER_LINK};
+use crate::constants::{
+    DIRECT_MAX_RECONNECT_ATTEMPTS, INVITE_EXPIRY_WAKE_SLACK_MS, MAX_DIRECT_ICE_RESTARTS_PER_LINK,
+};
 use crate::error::CollabRtcError;
 use crate::rtc_util::{
     add_local_candidates, build_rtc_config, create_initial_offer_with_channels, drain_rtc_outputs,
-    min_opt_instant, parse_remote_candidate,
+    generate_dtls_cert, min_opt_instant, parse_remote_candidate,
 };
 use crate::writer::DataChannelPipe;
+use reconnect::{PendingReconnect, ReconnectPlan, attempt_window, backoff, remote_material};
 
 /// Tempo que um `Disconnected` do ICE precisa durar antes de o link ser dado como perdido
 /// (mesma conta do Host com relay: tolerância + tentativa de recuperação).
@@ -93,6 +97,18 @@ pub enum DirectEvent {
     RestartFailed {
         /// Link afetado.
         link_id: String,
+    },
+    /// O link caiu (ou não abriu) e será recriado com o material já trocado, sem nova troca
+    /// manual. Do lado do Host, a sessão do convidado acabou: ao reabrir (`LinkOpen` com o mesmo
+    /// `link_id`) o primeiro frame volta a ser um `ClientHello`. Esgotadas as tentativas, vem
+    /// `LinkClosed` com [`REASON_DIRECT_RECONNECT_EXHAUSTED`].
+    Reconnecting {
+        /// Link afetado.
+        link_id: String,
+        /// Número da tentativa (1-based).
+        attempt: u32,
+        /// Total de tentativas ([`DIRECT_MAX_RECONNECT_ATTEMPTS`]).
+        max: u32,
     },
     /// Um convite pendente passou do TTL e seu `Rtc` foi descartado.
     InviteExpired {
@@ -203,6 +219,12 @@ impl DirectInviteBook {
         Ok(())
     }
 
+    /// Validade do convite pendente `upgrade_id` (só leitura; não consome nada).
+    #[must_use]
+    pub fn expires_at(&self, upgrade_id: &str) -> Option<Instant> {
+        self.pending.get(upgrade_id).copied()
+    }
+
     /// Remove os convites vencidos e devolve seus identificadores.
     pub fn sweep(&mut self, now: Instant) -> Vec<String> {
         let expired: Vec<String> = self
@@ -288,6 +310,10 @@ struct DirectLink {
     disconnect_notified: bool,
     restart: Option<PendingRestart>,
     restart_attempts: u32,
+    /// Material para recriar o link sem nova troca manual.
+    plan: Option<ReconnectPlan>,
+    /// Retentativas já gastas desde a última abertura.
+    reconnect_attempts: u32,
 }
 
 enum Notice {
@@ -314,7 +340,15 @@ impl DirectLink {
             disconnect_notified: false,
             restart: None,
             restart_attempts: 0,
+            plan: None,
+            reconnect_attempts: 0,
         }
+    }
+
+    fn with_plan(mut self, plan: ReconnectPlan, reconnect_attempts: u32) -> Self {
+        self.plan = Some(plan);
+        self.reconnect_attempts = reconnect_attempts;
+        self
     }
 
     /// Aplica um evento do `str0m`; devolve `Some(motivo)` se o link deve ser encerrado.
@@ -329,6 +363,11 @@ impl DirectLink {
                 let both = self.pipe.on_channel_open(&mut self.rtc, id, &label);
                 if both && self.opened_at.is_none() {
                     self.opened_at = Some(now);
+                    // aberto: a próxima queda ganha tentativas novas, sem o limite do TTL
+                    self.reconnect_attempts = 0;
+                    if let Some(plan) = &mut self.plan {
+                        plan.pre_open_limit = None;
+                    }
                     notices.push(Notice::Open);
                 }
                 None
@@ -358,6 +397,12 @@ impl DirectLink {
                     IceConnectionState::Connected | IceConnectionState::Completed => {
                         self.disconnected_since = None;
                         self.disconnect_notified = false;
+                        // O ICE chegou ao par: daqui o DTLS/SCTP tem uma janela curta para abrir
+                        // (o convidado esperava o Host colar a resposta com o prazo do TTL).
+                        if self.opened_at.is_none() {
+                            self.connect_deadline =
+                                self.connect_deadline.min(now + attempt_window());
+                        }
                     }
                     _ => {}
                 }
@@ -381,6 +426,10 @@ struct DirectEngine {
     nonces: NonceGenerator,
     side: Side,
     links: HashMap<String, DirectLink>,
+    /// Links caídos aguardando a próxima retentativa (sem `Rtc`).
+    reconnecting: HashMap<String, PendingReconnect>,
+    /// Candidatos locais mais recentes (usados ao recriar um link).
+    local: LocalCandidates,
     transmits: Vec<Transmit>,
     events: VecDeque<DirectEvent>,
 }
@@ -393,6 +442,8 @@ impl DirectEngine {
             nonces: NonceGenerator::new()?,
             side,
             links: HashMap::new(),
+            reconnecting: HashMap::new(),
+            local: LocalCandidates::default(),
             transmits: Vec::new(),
             events: VecDeque::new(),
         })
@@ -425,12 +476,13 @@ impl DirectEngine {
         if handled {
             self.pump(&link_id, now);
         } else {
-            self.close_link(&link_id, REASON_RTC_DETACHED);
+            self.fail_link(&link_id, REASON_RTC_DETACHED, now);
         }
         true
     }
 
     fn handle_timeout(&mut self, now: Instant) {
+        self.run_due_reconnects(now);
         let ids: Vec<String> = self.links.keys().cloned().collect();
         for id in ids {
             self.link_timeouts(&id, now);
@@ -439,10 +491,87 @@ impl DirectEngine {
                 && now >= link.next_timeout
             {
                 if link.rtc.handle_input(Input::Timeout(now)).is_err() {
-                    self.close_link(&id, REASON_RTC_DETACHED);
+                    self.fail_link(&id, REASON_RTC_DETACHED, now);
                     continue;
                 }
                 self.pump(&id, now);
+            }
+        }
+    }
+
+    /// Falha de transporte: com material guardado e tentativas sobrando, agenda a recriação do
+    /// link; senão encerra. Só `REASON_RTC_DETACHED` (ICE/DTLS sem rota) tenta de novo — canal
+    /// fechado pelo par, prazo de autenticação e violação de chunk encerram direto.
+    fn fail_link(&mut self, link_id: &str, reason: &'static str, now: Instant) {
+        let retryable = reason == REASON_RTC_DETACHED
+            && self.links.get(link_id).is_some_and(|l| l.plan.is_some());
+        if !retryable {
+            self.close_link(link_id, reason);
+            return;
+        }
+        let Some(mut link) = self.links.remove(link_id) else {
+            return;
+        };
+        // O `Rtc` antigo é descartado sem `close()`: um `close_notify`/ABORT que ainda chegasse
+        // ao par derrubaria o lado de lá, que pode estar só esperando a rota voltar.
+        let Some(plan) = link.plan.take() else {
+            return;
+        };
+        self.schedule_reconnect(link_id, plan, link.reconnect_attempts + 1, now);
+    }
+
+    fn schedule_reconnect(
+        &mut self,
+        link_id: &str,
+        plan: ReconnectPlan,
+        attempt: u32,
+        now: Instant,
+    ) {
+        let at = now + backoff(attempt);
+        let within_ttl = plan.pre_open_limit.is_none_or(|limit| at < limit);
+        if attempt > DIRECT_MAX_RECONNECT_ATTEMPTS || !within_ttl {
+            self.events.push_back(DirectEvent::LinkClosed {
+                link_id: link_id.to_string(),
+                reason: REASON_DIRECT_RECONNECT_EXHAUSTED,
+            });
+            return;
+        }
+        self.events.push_back(DirectEvent::Reconnecting {
+            link_id: link_id.to_string(),
+            attempt,
+            max: DIRECT_MAX_RECONNECT_ATTEMPTS,
+        });
+        self.reconnecting
+            .insert(link_id.to_string(), PendingReconnect { plan, attempt, at });
+    }
+
+    /// Recria os links cuja espera venceu, com o mesmo certificado e as mesmas credenciais ICE.
+    fn run_due_reconnects(&mut self, now: Instant) {
+        let due: Vec<String> = self
+            .reconnecting
+            .iter()
+            .filter(|(_, r)| now >= r.at)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in due {
+            let Some(PendingReconnect { plan, attempt, .. }) = self.reconnecting.remove(&id) else {
+                continue;
+            };
+            match plan.rebuild(&self.local, now) {
+                Ok(rtc) => {
+                    let window_end = now + attempt_window();
+                    let deadline = plan
+                        .pre_open_limit
+                        .map_or(window_end, |limit| window_end.min(limit));
+                    let link =
+                        DirectLink::new(rtc, plan.role, deadline, plan.first_frame_seen, now)
+                            .with_plan(plan, attempt);
+                    self.add_link(&id, link, now);
+                }
+                Err(err) => {
+                    tracing::debug!(?err, "falha ao recriar o link direto");
+                    self.schedule_reconnect(&id, plan, attempt + 1, now);
+                }
             }
         }
     }
@@ -470,7 +599,7 @@ impl DirectEngine {
             None
         };
         if let Some(reason) = reason {
-            self.close_link(id, reason);
+            self.fail_link(id, reason, now);
             return;
         }
         if let Some(since) = link.disconnected_since
@@ -495,6 +624,9 @@ impl DirectEngine {
 
     fn next_deadline(&self) -> Option<Instant> {
         let mut earliest = None;
+        for pending in self.reconnecting.values() {
+            earliest = min_opt_instant(earliest, Some(pending.at));
+        }
         for link in self.links.values() {
             if link.rtc.is_alive() {
                 earliest = min_opt_instant(earliest, Some(link.next_timeout));
@@ -536,7 +668,7 @@ impl DirectEngine {
                 Ok(d) => d,
                 Err(err) => {
                     tracing::debug!(?err, "erro no poll_output do link direto");
-                    self.close_link(link_id, REASON_RTC_DETACHED);
+                    self.fail_link(link_id, REASON_RTC_DETACHED, now);
                     return;
                 }
             };
@@ -670,6 +802,10 @@ impl DirectEngine {
             self.send_signal(link_id, &abort);
             return true;
         };
+        let local_creds = link.rtc.direct_api().local_ice_credentials();
+        if let Some(plan) = &mut link.plan {
+            plan.refresh_after_restart(local_creds, remote_material(offer_sdp));
+        }
         let answer_sdp = answer.to_sdp_string();
         let sig = identity.sign_answer(&self.room_id, link_id, link_id, &answer_sdp);
         self.events.push_back(DirectEvent::IceRestarted {
@@ -712,6 +848,12 @@ impl DirectEngine {
                     .accept_answer(restart.pending, answer)
                     .is_ok()
             });
+        if applied {
+            let local_creds = link.rtc.direct_api().local_ice_credentials();
+            if let Some(plan) = &mut link.plan {
+                plan.refresh_after_restart(local_creds, remote_material(answer_sdp));
+            }
+        }
         self.events.push_back(if applied {
             DirectEvent::IceRestarted {
                 link_id: link_id.to_string(),
@@ -782,6 +924,7 @@ impl DirectEngine {
     }
 
     fn refresh_local_candidates(&mut self, local: &LocalCandidates) {
+        self.local = local.clone();
         for link in self.links.values_mut() {
             add_local_candidates(&mut link.rtc, &local.host, &local.srflx);
         }
@@ -816,6 +959,13 @@ impl DirectEngine {
     }
 
     fn close_link(&mut self, link_id: &str, reason: &'static str) {
+        if self.reconnecting.remove(link_id).is_some() {
+            self.events.push_back(DirectEvent::LinkClosed {
+                link_id: link_id.to_string(),
+                reason,
+            });
+            return;
+        }
         let Some(mut link) = self.links.remove(link_id) else {
             return;
         };
@@ -829,6 +979,19 @@ impl DirectEngine {
             link_id: link_id.to_string(),
             reason,
         });
+    }
+
+    /// Links vivos ou aguardando retentativa.
+    fn link_count(&self) -> usize {
+        self.links.len() + self.reconnecting.len()
+    }
+
+    fn all_link_ids(&self) -> Vec<String> {
+        self.links
+            .keys()
+            .chain(self.reconnecting.keys())
+            .cloned()
+            .collect()
     }
 }
 
@@ -864,6 +1027,8 @@ impl DirectInvite {
 struct PendingInvite {
     rtc: Rtc,
     pending_offer: SdpPendingOffer,
+    /// Certificado do `Rtc` (o mesmo fingerprint do convite) para as retentativas.
+    cert: DtlsCert,
 }
 
 /// Configuração do núcleo Host da sala direta.
@@ -954,7 +1119,9 @@ impl DirectHostCore {
         if !self.invites.has_capacity() {
             return Err(CollabRtcError::CapacityExceeded);
         }
-        let mut rtc = build_rtc_config().build(now);
+        self.engine.local = local.clone();
+        let cert = generate_dtls_cert()?;
+        let mut rtc = build_rtc_config().set_dtls_cert(cert.clone()).build(now);
         add_local_candidates(&mut rtc, &local.host, &local.srflx);
         let (_, _, offer, pending_offer) = create_initial_offer_with_channels(&mut rtc).ok_or(
             CollabRtcError::InvalidConfig("could not build the direct offer"),
@@ -975,7 +1142,11 @@ impl DirectHostCore {
         let expires_at = self.invites.register(direct.upgrade_id.clone(), now)?;
         self.pending.insert(
             direct.upgrade_id.clone(),
-            PendingInvite { rtc, pending_offer },
+            PendingInvite {
+                rtc,
+                pending_offer,
+                cert,
+            },
         );
         Ok(DirectInvite {
             upgrade_id: direct.upgrade_id,
@@ -997,13 +1168,15 @@ impl DirectHostCore {
     pub fn accept_answer(&mut self, code: &str, now: Instant) -> Result<String, CollabRtcError> {
         self.expire(now);
         let answer = DirectAnswer::open_code(code, &self.engine.room_id, &self.engine.key)?;
-        if self.engine.links.len() >= MAX_RTC_PEERS {
+        if self.engine.link_count() >= MAX_RTC_PEERS {
             return Err(CollabRtcError::CapacityExceeded);
         }
+        let expires_at = self.invites.expires_at(&answer.upgrade_id);
         self.invites.take(&answer.upgrade_id, now)?;
         let Some(PendingInvite {
             mut rtc,
             pending_offer,
+            cert,
         }) = self.pending.remove(&answer.upgrade_id)
         else {
             return Err(CollabRtcError::DirectInviteUnknown);
@@ -1014,13 +1187,28 @@ impl DirectHostCore {
         let answer_sdp = answer.sdp.to_sdp(SdpKind::Answer)?;
         let parsed = SdpAnswer::from_sdp_string(&answer_sdp)?;
         rtc.sdp_api().accept_answer(pending_offer, parsed)?;
-        let link = DirectLink::new(
+        let plan = remote_material(&answer_sdp).map(|remote| ReconnectPlan {
+            cert,
+            local_creds: rtc.direct_api().local_ice_credentials(),
+            remote_creds: remote.creds,
+            remote_fingerprint: remote.fingerprint,
+            remote_candidates: remote.candidates,
+            controlling: true,
+            // o convidado `active` inicia o DTLS; `passive` espera o Host
+            dtls_active: answer.sdp.setup == CompactSetup::Passive,
+            opens_channels: true,
+            role: PeerRole::Viewer,
+            first_frame_seen: false,
+            pre_open_limit: expires_at,
+        });
+        let mut link = DirectLink::new(
             rtc,
             PeerRole::Viewer,
             now + Duration::from_millis(RTC_UPGRADE_TIMEOUT_MS),
             false,
             now,
         );
+        link.plan = plan;
         let link_id = answer.upgrade_id;
         self.engine.add_link(&link_id, link, now);
         Ok(link_id)
@@ -1113,7 +1301,7 @@ impl DirectHostCore {
     /// Identificadores dos links ativos.
     #[must_use]
     pub fn link_ids(&self) -> Vec<String> {
-        self.engine.links.keys().cloned().collect()
+        self.engine.all_link_ids()
     }
 }
 
@@ -1215,11 +1403,28 @@ impl DirectGuestCore {
             &self.engine.key,
             &self.host_key,
         )?;
-        let offer = SdpOffer::from_sdp_string(&compact.to_sdp(SdpKind::Offer)?)?;
-        let mut rtc = build_rtc_config().build(now);
+        let offer_sdp = compact.to_sdp(SdpKind::Offer)?;
+        let offer = SdpOffer::from_sdp_string(&offer_sdp)?;
+        self.engine.local = local.clone();
+        let cert = generate_dtls_cert()?;
+        let mut rtc = build_rtc_config().set_dtls_cert(cert.clone()).build(now);
         add_local_candidates(&mut rtc, &local.host, &local.srflx);
         let answer = rtc.sdp_api().accept_offer(offer)?;
         let mut answer_compact = CompactSdp::from_sdp(&answer.to_sdp_string())?;
+        let ttl_end = now + Duration::from_millis(DIRECT_INVITE_TTL_MS);
+        let plan = remote_material(&offer_sdp).map(|remote| ReconnectPlan {
+            cert,
+            local_creds: rtc.direct_api().local_ice_credentials(),
+            remote_creds: remote.creds,
+            remote_fingerprint: remote.fingerprint,
+            remote_candidates: remote.candidates,
+            controlling: false,
+            dtls_active: answer_compact.setup == CompactSetup::Active,
+            opens_channels: false,
+            role: PeerRole::Host,
+            first_frame_seen: true,
+            pre_open_limit: Some(ttl_end),
+        });
         answer_compact.trim_candidates_to_budget(collab::constants::UPGRADE_ID_BYTES_LEN);
         let code = DirectAnswer {
             upgrade_id: upgrade_id.clone(),
@@ -1227,13 +1432,8 @@ impl DirectGuestCore {
         }
         .seal_code(&self.engine.room_id, &self.engine.key, &self.engine.nonces)?;
 
-        let link = DirectLink::new(
-            rtc,
-            PeerRole::Host,
-            now + Duration::from_millis(DIRECT_INVITE_TTL_MS),
-            true,
-            now,
-        );
+        let mut link = DirectLink::new(rtc, PeerRole::Host, ttl_end, true, now);
+        link.plan = plan;
         self.engine.add_link(&upgrade_id, link, now);
         self.link_id = Some(upgrade_id.clone());
         Ok(DirectGuestAnswer { code, upgrade_id })
@@ -1319,6 +1519,8 @@ impl DirectGuestCore {
         self.engine.restart_ice(&id, now)
     }
 }
+
+mod reconnect;
 
 #[cfg(test)]
 mod interop_tests;

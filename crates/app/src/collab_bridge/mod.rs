@@ -85,6 +85,9 @@ pub enum CollabEvent {
     DirectAccepted,
     /// Sala direta (convidado): código de resposta (`dbml-answer:`) para devolver ao Host.
     DirectAnswer { code: String },
+    /// Sala direta (convidado): o link caiu ou não abriu e está sendo recriado sozinho, sem
+    /// nova troca de convite/resposta (tentativa `attempt` de `max`).
+    DirectReconnecting { attempt: u32, max: u32 },
     /// Sala direta: falha classificada (convite usado/expirado/inválido, conexão perdida...).
     DirectFailed(DirectErrorKind),
     /// Falha não fatal (ou acompanhada de `Disconnected`).
@@ -114,6 +117,8 @@ pub enum DirectErrorKind {
     InviteInvalid,
     /// O link direto caiu: é preciso um convite novo.
     ConnectionLost,
+    /// As retentativas automáticas se esgotaram sem conectar: é preciso um convite novo.
+    ReconnectExhausted,
     /// A sala já tem o máximo de participantes.
     RoomFull,
     /// Outra falha (detalhe técnico do transporte).

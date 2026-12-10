@@ -663,6 +663,10 @@ pub const COLLAB_ERR_INVITE_USED: &str = "Convite já usado";
 pub const COLLAB_ERR_INVITE_EXPIRED: &str = "Convite expirado — gere um novo";
 pub const COLLAB_ERR_INVITE_INVALID: &str = "Convite inválido ou adulterado";
 pub const COLLAB_ERR_CONNECTION_LOST: &str = "Conexão perdida — peça um novo convite";
+pub const COLLAB_ERR_DIRECT_RECONNECT_EXHAUSTED: &str =
+    "Não foi possível conectar. Gere um convite novo.";
+/// Sala direta: o link está sendo recriado sozinho (tentativa `{}` de `{}`).
+pub const COLLAB_DIRECT_RETRYING_LABEL: &str = "Tentando de novo ({}/{})…";
 pub const COLLAB_ERR_DIRECT_ROOM_FULL: &str = "A sala está cheia";
 pub const COLLAB_ERR_DIRECT_OTHER: &str = "Falha na sala direta: {}";
 

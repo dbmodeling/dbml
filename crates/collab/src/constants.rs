@@ -261,6 +261,9 @@ pub const REASON_RTC_CHUNK_PROTOCOL: &str = "chunk_protocol";
 pub const REASON_RTC_DETACHED: &str = "rtc_detached";
 /// RTC link teardown reason when a direct-room guest sends no first frame within `AUTH_HANDSHAKE_TIMEOUT_MS`.
 pub const REASON_RTC_AUTH_TIMEOUT: &str = "auth_timeout";
+/// Direct-room link teardown reason after the automatic reconnect attempts are exhausted
+/// (the UI asks for a new invite).
+pub const REASON_DIRECT_RECONNECT_EXHAUSTED: &str = "direct_reconnect_exhausted";
 
 // ---- Flat CRDT schema root names & key prefixes ----
 

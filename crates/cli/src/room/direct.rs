@@ -421,7 +421,11 @@ fn on_direct_event(
                 dispatch_events(hub.inbound_rtc_frame(peer_id, &bytes, Instant::now()), None);
             }
         }
-        DirectRoomEvent::Event(DirectEvent::LinkClosed { link_id, .. }) => {
+        // Em retentativa, a sessão daquele convidado acabou: ao reabrir ele entra de novo pelo
+        // `ClientHello` (o navegador como convidado não recria o link; ver docs da sala direta).
+        DirectRoomEvent::Event(
+            DirectEvent::LinkClosed { link_id, .. } | DirectEvent::Reconnecting { link_id, .. },
+        ) => {
             waiting.remove(&link_id);
             if let Some(peer_id) = links.remove(&link_id) {
                 dispatch_events(

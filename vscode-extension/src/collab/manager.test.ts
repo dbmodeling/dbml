@@ -675,6 +675,30 @@ describe('P2P via rtc-edge (API interna, fase 6B.4)', () => {
     expect(mockState.messages.warnings.map((w) => w.message)).toContain(COLLAB_TEXT.INVITE_EXPIRED);
   });
 
+  it('sala direta (convidado): "Tentando de novo (2/3)…" durante a retentativa e falha final distinta', async () => {
+    const h = setupEdge('ok', COLLAB_RTC_EDGE.MODE.DIRECT_GUEST);
+    const pending = run(COLLAB_COMMAND.JOIN, `${p2pLink}&o=OFFER&os=SIG`);
+    await settle();
+    firstEdge(h).emit({ event: 'direct_answer', code: 'dbml-answer:xyz', upgrade_id: 'u1' });
+    await pending;
+    welcome(h.transports[0], 'me', 'editor', [{ peer_id: 'desk', display_name: 'Bia', color: '#00b1ba', role: 'host' }]);
+    const view = mockState.treeViews.at(-1)!;
+
+    firstEdge(h).emit({ event: 'direct_reconnecting', attempt: 2, max: 3 });
+    expect(statusItem().text).toContain(COLLAB_TEXT.directRetrying(2, 3));
+    expect(view.description).toBe(COLLAB_TEXT.directRetrying(2, 3));
+
+    firstEdge(h).emit({ event: 'transport', via: 'rtc' });
+    expect(view.description).toBe(COLLAB_TEXT.TRANSPORT_DIRECT);
+    // a próxima queda começa do zero: sem retentativa anunciada, volta a "Conectando direto…"
+    firstEdge(h).emit({ event: 'transport', via: 'connecting' });
+    expect(view.description).toBe(COLLAB_TEXT.TRANSPORT_CONNECTING);
+
+    firstEdge(h).emit({ event: 'direct_closed', reason: COLLAB_RTC_EDGE.REASON_DIRECT_RECONNECT_EXHAUSTED });
+    expect(mockState.messages.errors).toContain(COLLAB_TEXT.DIRECT_RECONNECT_EXHAUSTED);
+    expect(mockState.messages.errors).not.toContain(COLLAB_TEXT.DIRECT_LOST);
+  });
+
   it('Host de sala direta: todo participante aparece com o ícone de link direto', async () => {
     const h = setupEdge('ok', COLLAB_RTC_EDGE.MODE.DIRECT_HOST, HOST_KEY);
     await h.manager.hostDirect();

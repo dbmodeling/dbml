@@ -150,6 +150,8 @@ export class CollabManager implements CollabEditorHooks, vscode.TreeDataProvider
   private participantsView: vscode.TreeView<ParticipantNode> | undefined;
   /** P2P ligado na sessão (chave: documento): alimenta o "alternar conexão direta". */
   private readonly p2pOn = new Map<string, boolean>();
+  /** Retentativa automática em curso da sala direta (convidado), por documento. */
+  private readonly directRetry = new Map<string, { attempt: number; max: number }>();
 
   constructor(
     private readonly store: DiagramEditorStore,
@@ -813,6 +815,7 @@ export class CollabManager implements CollabEditorHooks, vscode.TreeDataProvider
           this.hostedRooms.delete(documentId);
           if (opts.edge && this.edges.get(documentId) === opts.edge) {
             this.edges.delete(documentId);
+            this.directRetry.delete(documentId);
             this.p2pOn.delete(documentId);
           }
           opts.edge?.stop();
@@ -829,9 +832,16 @@ export class CollabManager implements CollabEditorHooks, vscode.TreeDataProvider
       this.p2pOn.set(documentId, opts.p2pOn ?? true);
       edge.onEvent((event) => {
         if (this.sessions.get(documentId) !== session) return;
-        if (event.event === COLLAB_RTC_EDGE.EVENT.TRANSPORT) this.refresh();
-        else if (event.event === COLLAB_RTC_EDGE.EVENT.DIRECT_CLOSED && edge.mode === COLLAB_RTC_EDGE.MODE.DIRECT_GUEST) {
-          void vscode.window.showErrorMessage(COLLAB_TEXT.DIRECT_LOST);
+        if (event.event === COLLAB_RTC_EDGE.EVENT.TRANSPORT) {
+          if (event.via === COLLAB_RTC.STATUS_RTC) this.directRetry.delete(documentId);
+          this.refresh();
+        } else if (event.event === COLLAB_RTC_EDGE.EVENT.DIRECT_RECONNECTING) {
+          this.directRetry.set(documentId, { attempt: event.attempt, max: event.max });
+          this.refresh();
+        } else if (event.event === COLLAB_RTC_EDGE.EVENT.DIRECT_CLOSED && edge.mode === COLLAB_RTC_EDGE.MODE.DIRECT_GUEST) {
+          this.directRetry.delete(documentId);
+          const exhausted = event.reason === COLLAB_RTC_EDGE.REASON_DIRECT_RECONNECT_EXHAUSTED;
+          void vscode.window.showErrorMessage(exhausted ? COLLAB_TEXT.DIRECT_RECONNECT_EXHAUSTED : COLLAB_TEXT.DIRECT_LOST);
         } else if (event.event === COLLAB_RTC_EDGE.EVENT.ERROR && event.code === COLLAB_RTC_EDGE.ERROR_INVITE_EXPIRED) {
           void vscode.window.showWarningMessage(COLLAB_TEXT.INVITE_EXPIRED);
         }
@@ -987,7 +997,9 @@ export class CollabManager implements CollabEditorHooks, vscode.TreeDataProvider
     if (!edge) return undefined;
     if (edge.mode === COLLAB_RTC_EDGE.MODE.DIRECT_HOST) return COLLAB_TEXT.TRANSPORT_DIRECT;
     if (edge.mode === COLLAB_RTC_EDGE.MODE.DIRECT_GUEST) {
-      return edge.status === COLLAB_RTC.STATUS_RTC ? COLLAB_TEXT.TRANSPORT_DIRECT : COLLAB_TEXT.TRANSPORT_CONNECTING;
+      if (edge.status === COLLAB_RTC.STATUS_RTC) return COLLAB_TEXT.TRANSPORT_DIRECT;
+      const retry = this.directRetry.get(documentId);
+      return retry ? COLLAB_TEXT.directRetrying(retry.attempt, retry.max) : COLLAB_TEXT.TRANSPORT_CONNECTING;
     }
     if (edge.status === COLLAB_RTC.STATUS_RTC) return COLLAB_TEXT.TRANSPORT_DIRECT;
     return edge.status === COLLAB_RTC.STATUS_CONNECTING ? COLLAB_TEXT.TRANSPORT_CONNECTING : COLLAB_TEXT.TRANSPORT_RELAY;
