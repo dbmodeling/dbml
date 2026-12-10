@@ -93,6 +93,8 @@ pub const LOG_FILE_NAME: &str = "db-modeling.log";
 pub const LOG_ROTATED_FILE_NAME: &str = "db-modeling.log.1";
 pub const MAX_LOG_FILE_BYTES: u64 = 1024 * 1024;
 pub const MAX_LOG_LINE_BYTES: usize = 8 * 1024;
+/// Nível mais verboso gravado no arquivo de log (`TRACE` fica de fora).
+pub const MAX_LOG_LEVEL: tracing::Level = tracing::Level::DEBUG;
 pub const LOG_TRUNCATED_SUFFIX: &str = "...[truncated]";
 
 /// Chaves de persistência e limites do tour guiado / modal de novidades em `settings.txt`.
@@ -221,6 +223,10 @@ pub const LINUX_BIN_DIR_NAME: &str = "bin";
 /// Linux: nome do executável dentro de `bin/`.
 #[cfg(target_os = "linux")]
 pub const LINUX_EXE_NAME: &str = "db-modeling";
+/// Linux: nome da CLI `dbml` (entregue ao lado do app, dentro de `bin/`, e ligada em
+/// `<prefixo>/bin/dbml` para entrar no `PATH`).
+#[cfg(target_os = "linux")]
+pub const LINUX_CLI_EXE_NAME: &str = "dbml";
 /// Linux: subpasta (dentro do diretório privado de updates) onde o tarball é extraído.
 #[cfg(target_os = "linux")]
 pub const LINUX_EXTRACT_DIR_NAME: &str = "linux-extract";
