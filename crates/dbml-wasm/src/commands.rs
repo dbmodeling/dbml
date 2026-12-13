@@ -333,6 +333,54 @@ fn apply_enum_index_command(
             dbml_edit::delete_index(source, &table, index_idx)
                 .ok_or_else(|| format!("Index #{index_idx} not found in table '{table}'"))?
         }
+        Command::DeleteInheritedColumn {
+            table,
+            column,
+            from_partial,
+        } => dbml_edit::delete_inherited_column(source, &table, &column, from_partial)
+            .ok_or_else(|| format!("Column '{column}' not found in table '{table}'"))?,
+        Command::AddRecordRow {
+            table,
+            columns,
+            values,
+        } => {
+            let col_refs: Vec<&str> = columns.iter().map(String::as_str).collect();
+            let val_refs: Vec<&str> = values.iter().map(String::as_str).collect();
+            dbml_edit::add_record_row(source, &table, &col_refs, &val_refs)
+                .ok_or_else(|| format!("Table '{table}' not found when adding record row"))?
+        }
+        Command::UpdateRecordRow {
+            table,
+            row_index,
+            values,
+        } => {
+            let val_refs: Vec<&str> = values.iter().map(String::as_str).collect();
+            dbml_edit::update_record_row(source, &table, row_index, &val_refs)
+                .ok_or_else(|| format!("Record row #{row_index} not found in table '{table}'"))?
+        }
+        Command::DeleteRecordRow { table, row_index } => {
+            dbml_edit::delete_record_row(source, &table, row_index)
+                .ok_or_else(|| format!("Record row #{row_index} not found in table '{table}'"))?
+        }
+        Command::SetCustomProperty {
+            target_kind,
+            target,
+            column,
+            key,
+            value,
+        } => {
+            let prop_target = match target_kind.to_ascii_lowercase().as_str() {
+                "table" => dbml_edit::PropertyTarget::Table(&target),
+                "column" => dbml_edit::PropertyTarget::Column {
+                    table: &target,
+                    column: column.as_deref().unwrap_or(""),
+                },
+                "group" => dbml_edit::PropertyTarget::Group(&target),
+                other => return Err(format!("Unsupported property target kind: {other}")),
+            };
+            dbml_edit::set_custom_property(source, prop_target, &key, value.as_deref())
+                .ok_or_else(|| format!("Target '{target}' not found for custom property '{key}'"))?
+        }
         other => return Err(format!("Unhandled command: {other:?}")),
     })
 }

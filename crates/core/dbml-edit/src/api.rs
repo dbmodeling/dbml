@@ -8,7 +8,8 @@
 use crate::eol::eol_fn;
 use crate::format as formatting;
 use crate::model::RefUpdate;
-use crate::{ColumnPreset, enums, groups, indexes, model};
+use crate::{ColumnPreset, enums, groups, indexes, model, props, records};
+use props::PropertyTarget;
 use schema::IndexDef;
 
 eol_fn! {
@@ -115,6 +116,12 @@ eol_fn! {
     delete_column(table: &str, col: &str) -> Option<String> => model::delete_column
 }
 eol_fn! {
+    /// Removes an inherited column either from its `TablePartial` (`from_partial = true`) or locally
+    /// in `table` by expanding the remaining partial columns (`from_partial = false`).
+    delete_inherited_column(table: &str, col: &str, from_partial: bool) -> Option<String>
+        => model::delete_inherited_column
+}
+eol_fn! {
     /// Renames `table.old` and every reference to it.
     rename_column(table: &str, old: &str, new: &str) -> Option<String> => model::rename_column
 }
@@ -143,4 +150,27 @@ eol_fn! {
     /// Rewrites the ref between `from` and `to` according to `update`.
     update_ref(from: (&str, &str), to: (&str, &str), update: RefUpdate) -> String
         => model::update_ref
+}
+eol_fn! {
+    /// Appends a new row to the `Records` block of `table`, creating a top-level block if needed.
+    add_record_row(table: &str, columns: &[&str], values: &[&str]) -> Option<String>
+        => records::add_record_row
+}
+eol_fn! {
+    /// Replaces the `row_index`-th row inside `table`'s `Records` block.
+    update_record_row(table: &str, row_index: usize, values: &[&str]) -> Option<String>
+        => records::update_record_row
+}
+eol_fn! {
+    /// Deletes the `row_index`-th row inside `table`'s `Records` block.
+    delete_record_row(table: &str, row_index: usize) -> Option<String>
+        => records::delete_record_row
+}
+eol_fn! {
+    /// Sets (`Some(value_literal)`) or removes (`None`) a custom property on `target`.
+    set_custom_property(
+        target: PropertyTarget<'_>,
+        key: &str,
+        value_literal: Option<&str>,
+    ) -> Option<String> => props::set_custom_property
 }

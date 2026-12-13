@@ -512,6 +512,15 @@ impl Shell {
         self.with_diagram(cx, |d| d.minimap_open = !d.minimap_open);
     }
 
+    pub(super) fn toggle_lineage(
+        &mut self,
+        _: &ToggleLineage,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.with_diagram(cx, |d| d.show_lineage = !d.show_lineage);
+    }
+
     pub(super) fn fit(&mut self, _: &FitView, _: &mut Window, cx: &mut Context<Self>) {
         self.with_diagram(cx, crate::canvas::Diagram::fit);
     }

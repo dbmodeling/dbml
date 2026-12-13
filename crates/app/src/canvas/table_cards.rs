@@ -196,6 +196,21 @@ impl Diagram {
                                     ),
                             )
                         })
+                        .when_some(c.origin.clone(), |d, partial_name| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .px(px(4. * k))
+                                    .py(px(1. * k))
+                                    .rounded(px(3. * k))
+                                    .border_1()
+                                    .border_color(g.edge_soft)
+                                    .text_size(px(9. * k))
+                                    .font_family(FONT_MONO)
+                                    .text_color(g.text_muted)
+                                    .child(format!("~{partial_name}")),
+                            )
+                        })
                         .when(has_idx, |d| {
                             d.child(badge("IDX", gpui_kit::transparent_black(), idx_color, k))
                         })
@@ -423,6 +438,21 @@ impl Diagram {
                                                 .size(s(12.))
                                                 .text_color(g.text_muted),
                                         ),
+                                )
+                            })
+                            .when(t.record_count > 0, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .px(s(4.))
+                                        .py(s(1.))
+                                        .rounded(s(3.))
+                                        .border_1()
+                                        .border_color(idx_color.opacity(0.4))
+                                        .text_size(s(9.5))
+                                        .font_family(FONT_MONO)
+                                        .text_color(idx_color)
+                                        .child(format!("{} rows", t.record_count)),
                                 )
                             })
                             .child(

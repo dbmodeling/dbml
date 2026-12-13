@@ -248,6 +248,7 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         ToggleAgentPanel => toggle_agent_panel,
         ToggleLegend => toggle_legend,
         ToggleMinimap => toggle_minimap,
+        ToggleLineage => toggle_lineage,
         FitView => fit,
         Relayout => relayout,
         ZoomIn => zoom_in,

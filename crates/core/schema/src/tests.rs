@@ -13,6 +13,7 @@ fn sample_schema() -> Schema {
             name: "auth".to_string(),
             tables: vec!["users".to_string()],
             color: None,
+            ..Default::default()
         }],
         ..Default::default()
     }
@@ -170,8 +171,7 @@ fn neighborhood_computes_1_hop_2_hop_and_self_refs() {
         from: ep(ft, fc),
         to: ep(tt, tc),
         kind: RefKind::ManyToOne,
-        on_delete: None,
-        on_update: None,
+        ..Default::default()
     };
     let schema = Schema {
         tables: ["users", "orders", "order_items", "products", "audit_logs"]

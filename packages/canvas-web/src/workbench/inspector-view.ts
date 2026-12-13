@@ -2,7 +2,7 @@
  * Inspetor de tabela/coluna/índice/relação/enum, controle de tabela de junção e autocompletar de tipos.
  */
 
-import { JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
+import { DBML_2026_UI, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
 import { qualifiedEndpointTable, qualifiedTableName, type Table } from '../types';
 import { STANDARD_TYPES, getGlass } from '../glass';
 import { t as translate } from '../i18n';
@@ -147,6 +147,8 @@ export class InspectorView extends WorkbenchPart {
     const grpCol = grp ? this.s.scene?.groups.find((x) => x.name === grp.name)?.color || g.accent : g.accent;
     const refs = this.s.schema.refs.filter((r) => qualifiedEndpointTable(r.from) === tq || qualifiedEndpointTable(r.to) === tq);
     const fkSet = new Set(this.s.scene?.tables.find((x) => x.name === tq)?.fk_columns || []);
+    const recordsPage =
+      this.s.wasm?.query_records?.(this.s.source, tq, 0, DBML_2026_UI.RECORDS_PAGE_SIZE) ?? null;
     return tableHtml({
       tq,
       table: t,
@@ -157,6 +159,7 @@ export class InspectorView extends WorkbenchPart {
       indexes: (t.indexes || []).map((ix, idx) => indexCardHtml(tq, t.columns, ix, idx)).join(''),
       rels: refs.map((r) => relationRowHtml(tq, r)).join(''),
       refCount: refs.length,
+      recordsPage,
     });
   }
 

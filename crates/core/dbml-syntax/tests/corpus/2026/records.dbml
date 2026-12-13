@@ -1,0 +1,48 @@
+// Official DBML 2025-2026 corpus: Records
+
+enum Status {
+  active
+  inactive
+  pending
+}
+
+Table users {
+  id int [pk]
+  name varchar
+  age int
+  score float
+  status Status
+  created_at timestamp
+}
+
+records users(id, name, age, score, status, created_at) {
+  1, 'Alice', 30, 9.5e1, Status.active, '2024-01-15 10:30:00'
+  2, 'O\'Brien', null, -10.5, 'inactive', `now()`
+  3, "Charlie", , 3.14e-2, Status.pending, '2024-01-15'
+}
+
+Table posts {
+  id int [pk]
+  title varchar
+  published boolean
+
+  records (id, title, published) [example] {
+    1, 'First Post', true
+    2, 'Second Post', FALSE
+  }
+}
+
+Table comments {
+  id int [pk]
+  user_id int [ref: > users.id]
+  body varchar
+
+  records {
+    1, 2, 'Line 1\nLine 2\t\\escaped'
+  }
+}
+
+Table records {
+  id int [pk]
+  records varchar
+}

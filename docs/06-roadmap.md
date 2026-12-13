@@ -51,3 +51,23 @@ Protótipos descartáveis, cada um respondendo uma pergunta:
 - **Núcleo Rust puro:** `schema`, `dbml-syntax`, `dbml-analysis`, `dbml-edit` e `layout` implementados com `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`, testes unitários, snapshots (`insta`) e `proptest`.
 - **3 alvos entregues:** App Desktop (`crates/app`), CLI Web (`crates/cli` / `dbml` com Axum/WebSocket) e Extensão VS Code (`vscode-extension/` + `crates/dbml-wasm` + `packages/canvas-web`), sincronizados por `./scripts/sync-build.sh`.
 - **Empacotamento:** Windows (`.exe` Inno Setup), macOS (`.dmg`/`.pkg`), Debian/Ubuntu (`.deb`), Fedora (`.rpm`) e `scripts/install.sh`.
+
+## Lacunas frente aos concorrentes (levantamento de 2026-12-11)
+
+Cinco changes OpenSpec em `openspec/changes/`, revisados por um revisor sênior de Rust e um de IA/agentes. A ordem abaixo segue as dependências entre eles e evita que duas frentes mexam ao mesmo tempo nos mesmos arquivos. As referências `§N` apontam para o `tasks.md` de cada change.
+
+| Fase | O que entra | Depende de | Pode rodar em paralelo com |
+|---|---|---|---|
+| **0. Pesquisa e ADRs** (sem código) | <ul><li>`dbml-paridade-2026` §1: sintaxe oficial e corpus</li><li>`servidor-mcp` §1: `rmcp`, VS Code com documento sujo, ADR de segurança</li><li>`import-orm` §1.1: PSL, `schema.rb`, inflector, comandos dos ORMs</li><li>ADR consolidada de exceções de sincronia (`cli-integracao-continua` §1.2 + `import-orm` §1.2)</li></ul> | — | tudo da fase 0 |
+| **1. Base compartilhada** | `migracao-e-drift` §2: <ul><li>projeção física;</li><li>`ref_key` normalizado;</li><li>nomes de constraint estáveis (**incompatível**: muda os nomes do export SQL);</li><li>`destructive_changes`;</li><li>matriz de exit codes do `diff`.</li></ul> | — | `cli-integracao-continua` §2 (`check`), §4 (site) e §5 (binários avulsos) |
+| **2. Migração e drift** | `migracao-e-drift` §3 a §8 | fase 1 | `cli-integracao-continua` §3 (diff em Markdown), seguido de §6 (Action) |
+| **3. CI completa** | `cli-integracao-continua` §3, §6 e §7 | fase 1 (§2.1, §2.4, §2.5 da migração) | fim da fase 2 |
+| **4. Servidor MCP** | `servidor-mcp` §2 a §8 | fase 1 (`destructive_changes`); a ferramenta de migração entra depois da fase 2 | `import-orm` §2 a §5 (núcleo e runner, sem UI) |
+| **5. Import de ORM** | `import-orm` §2 a §7 | fase 0 | parte núcleo junto da fase 4 |
+| **6. Paridade de DBML** | `dbml-paridade-2026` §2 a §8 | fase 0 (corpus), fase 1 (projeção física, para §5.2) e fase 4 concluída | — |
+
+Regras de sequência:
+- **`crates/cli/src/diff.rs` e `args/mod.rs`** são tocados por migração (§5), CI (§3) e MCP (adaptador). Uma frente por vez nesses arquivos.
+- **`dbml-edit` e o CST** são tocados pelo MCP (§2.2, §3.3), pela migração (§4.5) e pela paridade (§2, §3.3, §4.5). A paridade vem por último, porque muda o lexer e a resolução de colunas sobre a qual o MCP valida. Essas tarefas rodam com Opus medium.
+- **`./scripts/sync-build.sh`** roda ao fechar cada fase que toca o núcleo ou o canvas-web.
+- **Code review** acumulado (agente `revisor`) só ao fim de cada change, não por tarefa.

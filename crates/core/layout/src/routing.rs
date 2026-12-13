@@ -64,6 +64,32 @@ fn length(path: &[Pos]) -> f32 {
         .sum()
 }
 
+/// Computes an orthogonal lineage route between two table/column anchor rectangles (D10).
+///
+/// Chooses exit/entry sides based on horizontal center positions and routes orthogonally around
+/// `obstacles` using [`route`].
+#[must_use]
+pub fn route_lineage_edge(
+    from_rect: Rect,
+    from_y: f32,
+    to_rect: Rect,
+    to_y: f32,
+    obstacles: &[Rect],
+    gap: f32,
+) -> (Pos, f32, Pos, f32, Vec<Pos>) {
+    let from_cx = from_rect.x + from_rect.w * 0.5;
+    let to_cx = to_rect.x + to_rect.w * 0.5;
+    let (sa, sb, ax, bx) = if from_cx <= to_cx {
+        (1.0_f32, -1.0_f32, from_rect.x + from_rect.w, to_rect.x)
+    } else {
+        (-1.0_f32, 1.0_f32, from_rect.x, to_rect.x + to_rect.w)
+    };
+    let a = Pos { x: ax, y: from_y };
+    let b = Pos { x: bx, y: to_y };
+    let pts = route(a, sa, b, sb, obstacles, gap);
+    (a, sa, b, sb, pts)
+}
+
 /// Computes an orthogonal route from `a` (exiting side `sa`: `+1.0` right, `-1.0` left)
 /// to `b` (entering side `sb`), avoiding `obstacles`.
 #[must_use]

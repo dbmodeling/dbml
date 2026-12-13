@@ -602,3 +602,19 @@ export const COLLAB_SHELL_MODE = {
   ROOM_HASH_MARKER: 'room=',
 } as const;
 
+/** Constantes de UI para recursos do DBML 2025–2026 (Records, Lineage, Custom Properties). */
+export const DBML_2026_UI = {
+  RECORDS_PAGE_SIZE: 50,
+  RECORDS_DISPLAY_LIMIT: 500,
+  LINEAGE_DASH: '6 4',
+  LINEAGE_STROKE_WIDTH: 1.6,
+  LINEAGE_ARROW_SIZE: 6,
+  LINEAGE_DEFAULT_COLOR: '#00b1ba',
+  ACT_DEL_INH_COL: 'del-inh-col',
+  ACT_ADD_PROP: 'add-prop',
+  ACT_DEL_PROP: 'del-prop',
+  ACT_ADD_REC: 'add-rec',
+  ACT_DEL_REC: 'del-rec',
+  ACT_OPEN_EDITOR_RECORDS: 'open-editor-records',
+} as const;
+

@@ -688,3 +688,13 @@ pub const COLLAB_QR_BOX_PX: f32 = COLLAB_POPOVER_W_PX - 2.0 * COLLAB_POPOVER_PAD
 /// Ícone e tamanho do indicador de transporte na statusbar.
 pub const COLLAB_STATUS_ICON_PX: f32 = 12.0;
 pub const COLLAB_STATUS_GAP_PX: f32 = 5.0;
+
+/// Paginação e limite de exibição da grade de `Records` no inspector (D9).
+pub const RECORDS_PAGE_SIZE: usize = 50;
+pub const RECORDS_DISPLAY_LIMIT: usize = 500;
+/// Estilo das arestas de linhagem (`Dep`) no canvas (D10).
+pub const LINEAGE_DASH_PX: f32 = 6.0;
+pub const LINEAGE_DASH_GAP_PX: f32 = 4.0;
+pub const LINEAGE_EDGE_W_PX: f32 = 1.6;
+pub const LINEAGE_ARROW_PX: f32 = 6.0;
+pub const LINEAGE_ROUTE_GAP_PX: f32 = 18.0;

@@ -6,15 +6,17 @@ export interface Tok {
   kind: TokKind;
 }
 
-const KW = /^(table|tablegroup|tablepartial|ref|enum|note|project|indexes)$/i;
+const KW = /^(table|tablegroup|tablepartial|ref|dep|enum|note|project|indexes|records|metadata)$/i;
 const TY =
   /^(int|integer|bigint|smallint|varchar|char|text|timestamp|timestamptz|date|time|decimal|numeric|float|double|boolean|bool|uuid|json|jsonb|serial|bytea)$/i;
-const AT = /^(pk|primary key|unique|not null|null|ref|headercolor|color|increment|default|note|as)$/i;
+const AT =
+  /^(pk|primary key|unique|not null|null|ref|dep|example|headercolor|color|increment|default|note|as)$/i;
 const RX = new RegExp(
-  '(//.*$|\'[^\']*\'|"[^"]*"|`[^`]*`|\\b(?:Table|TableGroup|TablePartial|Ref|Enum|Note|Project|Indexes)\\b' +
+  '(//.*$|/\\*.*?\\*/|\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"|`(?:[^`\\\\]|\\\\.)*`' +
+    '|\\b(?:Table|TableGroup|TablePartial|Ref|Dep|Enum|Note|Project|Indexes|Records|Metadata)\\b' +
     '|\\b(?:int|integer|bigint|smallint|varchar|char|text|timestamp|timestamptz|date|time|decimal|numeric|float|double|boolean|bool|uuid|json|jsonb|serial|bytea)\\b' +
-    '|\\b(?:primary key|not null|pk|unique|null|ref|headercolor|color|increment|default|note|as)\\b' +
-    '|#[0-9a-fA-F]{3,8}\\b|\\b\\d+(?:\\.\\d+)?\\b|[{}()\\[\\]<>:,;.-])',
+    '|\\b(?:primary key|not null|pk|unique|null|ref|dep|example|headercolor|color|increment|default|note|as)\\b' +
+    '|#[0-9a-fA-F]{3,8}\\b|[+-]?\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b|->|<-|[{}()\\[\\]<>:,;.~-])',
   'i'
 );
 
@@ -24,12 +26,12 @@ export function tokenizeLine(line: string): Tok[] {
     .filter((s) => s)
     .map((text): Tok => {
       let kind: TokKind = 'plain';
-      if (text.startsWith('//')) kind = 'cm';
+      if (text.startsWith('//') || text.startsWith('/*')) kind = 'cm';
       else if (KW.test(text)) kind = 'kw';
       else if (TY.test(text)) kind = 'ty';
       else if (AT.test(text)) kind = 'attr';
-      else if (/^(#|\d)/.test(text)) kind = 'num';
-      else if (/^[{}()[\]<>:,;.-]$/.test(text)) kind = 'punc';
+      else if (/^(#|[+-]?\d)/.test(text)) kind = 'num';
+      else if (text === '->' || text === '<-' || /^[{}()[\]<>:,;.~-]$/.test(text)) kind = 'punc';
       return { text, kind };
     });
 }

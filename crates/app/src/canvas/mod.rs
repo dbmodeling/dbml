@@ -204,6 +204,8 @@ pub struct Diagram {
     following_peer_id: Option<String>,
     /// Último ponteiro sobre o canvas em coordenadas de mundo (presença na sala ao vivo).
     local_cursor: Option<(f32, f32)>,
+    /// Visibilidade das arestas de linhagem de dados (`Dep`) no canvas (D10).
+    pub show_lineage: bool,
 }
 
 impl Diagram {
@@ -229,6 +231,7 @@ impl Diagram {
             space: false,
             legend_open: false,
             minimap_open: true,
+            show_lineage: true,
             minimap_origin: std::cell::Cell::new(None),
             minimap_xform: std::cell::Cell::new(None),
             focus: cx.focus_handle(),

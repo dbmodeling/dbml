@@ -13,7 +13,8 @@ mod routing;
 
 pub use layered::{clustered, compute_diagram_positions, layered};
 pub use routing::{
-    place_without_overlap, relation_curve, relation_segments, route, segments_svg_path,
+    place_without_overlap, relation_curve, relation_segments, route, route_lineage_edge,
+    segments_svg_path,
 };
 
 /// Default table card width in world pixels.

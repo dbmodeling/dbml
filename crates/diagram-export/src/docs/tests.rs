@@ -67,12 +67,13 @@ fn sample_schema() -> Schema {
             },
             kind: RefKind::ManyToOne,
             on_delete: Some(RefAction::Cascade),
-            on_update: None,
+            ..Default::default()
         }],
         groups: vec![Group {
             name: "core".into(),
             tables: vec!["users".into(), "orders".into()],
             color: None,
+            ..Default::default()
         }],
         enums: vec![EnumDef {
             schema: None,
@@ -82,6 +83,7 @@ fn sample_schema() -> Schema {
                 note: Some("Settled".into()),
             }],
         }],
+        ..Default::default()
     }
 }
 
