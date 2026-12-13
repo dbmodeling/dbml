@@ -256,7 +256,7 @@ export const ACP_ERROR_CLEANUP: readonly RegExp[] = [/^ACP protocol error:\s*/i,
 /** Comando de instalação citado entre crases na mensagem de erro do agente. */
 export const ACP_INSTALL_COMMAND = /`((?:npm|brew|cargo|pip|uv tool) install[^`]*)`/;
 /** Altura máxima (px) da lista de agentes. */
-export const ACP_AGENT_LIST_MAX_H_PX = 420;
+export const ACP_AGENT_LIST_MAX_H_PX = 260;
 /** Textos do painel ACP (ainda não traduzidos). */
 export const ACP_TEXT = {
   DEFAULT_TITLE: 'ACP Agent',
@@ -265,16 +265,15 @@ export const ACP_TEXT = {
   NO_SESSIONS: 'No saved sessions yet. Start a thread with + to save it automatically.',
   DELETE_SESSION: 'Delete session',
   MSGS: 'msgs',
-  INSTALLED_AGENTS: 'Installed Agents',
-  ALL_AGENTS: 'All Agents',
-  SEARCH_AGENTS: 'Search agents… (Enter to pick the first)',
+  AGENT: 'Agent',
+  SEARCH_AGENTS: 'Search agents…',
   REFRESH: 'Refresh',
   REFRESHING: 'Refreshing…',
   NO_AGENTS: 'No matching agents',
   EXPLORE: (count: number) => `Explore More Agents (${count})`,
+  CLOSE_AGENTS: 'Close agent list',
   SHOW_INSTALLED: 'Show Installed Only',
   SET_UP: 'Set up',
-  USE: 'Use',
   DOWNLOAD: 'Download',
   NOT_FOUND: 'Not found',
   ADD_AGENTS: 'Add Custom Agent',

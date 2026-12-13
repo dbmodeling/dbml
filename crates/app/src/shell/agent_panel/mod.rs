@@ -30,6 +30,9 @@ impl Shell {
         if self.agent_open {
             self.ensure_acp_inputs(window, cx);
             self.refresh_acp_agents(window, cx);
+            if !self.acp_bridge.is_active() && self.acp_bridge.messages.is_empty() {
+                self.reset_acp_agent_list(window, cx);
+            }
             self.sync_acp_active_doc(cx);
         } else {
             self.acp_menu_open = false;
@@ -58,6 +61,17 @@ impl Shell {
             });
         })
         .detach();
+    }
+
+    /// Ao abrir, a lista volta a mostrar só os instalados, com a busca limpa e focada.
+    fn reset_acp_agent_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.acp_show_all_agents = false;
+        if let Some(search) = self.acp_agent_search.clone() {
+            search.update(cx, |s, cx| {
+                s.set_value("", window, cx);
+                s.focus(window, cx);
+            });
+        }
     }
 
     /// Agentes visíveis na lista, conforme a busca e o modo "ver todos".

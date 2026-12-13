@@ -106,6 +106,7 @@ impl Shell {
             );
 
         div()
+            .flex_none()
             .p(px(ACP_PAD_PX))
             .border_t_1()
             .border_color(g.edge_soft)

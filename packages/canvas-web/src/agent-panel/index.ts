@@ -94,7 +94,7 @@ export class AgentPanelController implements AgentPanelActions {
       this.menuOpen = false;
       this.sessionsOpen = false;
     }
-    this.render();
+    this.renderAgentList();
   }
 
   public close(): void {
@@ -138,6 +138,7 @@ export class AgentPanelController implements AgentPanelActions {
       agentQuery: this.agentQuery,
       showAllAgents: this.showAllAgents,
       refreshingAgents: this.refreshingAgents,
+      activeAgentLabel: this.activeProfile?.label ?? null,
       context: this.host.getSchemaContext(),
     };
   }
@@ -219,6 +220,14 @@ export class AgentPanelController implements AgentPanelActions {
     this.persistActiveSession();
     this.host.sendCommand({ type: 'connect', profile });
     this.render();
+  }
+
+  /** Ao abrir/fechar, a lista volta a mostrar só os instalados, com a busca limpa e focada. */
+  private renderAgentList(): void {
+    this.showAllAgents = false;
+    this.agentQuery = '';
+    this.render();
+    if (this.open && this.container) this.view.focusAgentSearch(this.container);
   }
 
   private requestAgents(): void {
@@ -304,7 +313,7 @@ export class AgentPanelController implements AgentPanelActions {
       this.sessionsOpen = false;
       this.requestAgents();
     }
-    this.render();
+    this.renderAgentList();
   }
 
   public toggleConfig(): void {

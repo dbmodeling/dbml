@@ -178,12 +178,18 @@ describe('AgentPanelController (caracterização)', () => {
     const ids = () => [...el.querySelectorAll<HTMLElement>('[data-acp-agent]')].map((b) => b.dataset.acpAgent);
     const refresh = () => el.querySelector<HTMLButtonElement>('[data-acp-act="refresh-agents"]')!;
     expect(refresh().disabled).toBe(true);
+    expect(document.activeElement).toBe(el.querySelector('[data-acp-agent-search]'));
     panel.handleEvent({ type: 'agentsUpdated', agents });
     expect(ids()).toEqual(['codex-acp']);
     expect(refresh().disabled).toBe(false);
 
     click(el, '[data-acp-act="toggle-all-agents"]');
     expect(ids()).toEqual(['codex-acp', 'pi-acp']);
+    panel.toggle();
+    panel.toggle();
+    panel.handleEvent({ type: 'agentsUpdated', agents });
+    expect(ids()).toEqual(['codex-acp']);
+    click(el, '[data-acp-act="toggle-all-agents"]');
     click(el, '[data-acp-act="toggle-all-agents"]');
 
     const search = () => el.querySelector<HTMLInputElement>('[data-acp-agent-search]')!;
@@ -192,7 +198,7 @@ describe('AgentPanelController (caracterização)', () => {
     search().dispatchEvent(new Event('input'));
     expect(ids()).toEqual(['pi-acp']);
     refresh().click();
-    expect(sent.filter((c) => c.type === 'listAgents')).toHaveLength(2);
+    expect(sent.filter((c) => c.type === 'listAgents')).toHaveLength(3);
     search().focus();
     panel.handleEvent({ type: 'agentsUpdated', agents });
     expect(document.activeElement).toBe(search());

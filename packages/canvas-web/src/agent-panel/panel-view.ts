@@ -44,6 +44,7 @@ export interface AgentPanelViewModel {
   agentQuery: string;
   showAllAgents: boolean;
   refreshingAgents: boolean;
+  activeAgentLabel: string | null;
   context: SchemaContext;
 }
 
@@ -110,6 +111,10 @@ export class AgentPanelView {
       search?.focus();
       search?.setSelectionRange(...searchFocus);
     }
+  }
+
+  public focusAgentSearch(el: HTMLElement): void {
+    el.querySelector<HTMLInputElement>(sel(ACP_ATTR.AGENT_SEARCH))?.focus();
   }
 
   /** Cursor da busca de agentes, se ela tiver o foco (o redesenho recria o campo). */
@@ -191,44 +196,54 @@ export class AgentPanelView {
       (m.state.state === 'disconnected' && m.state.messages.length === 0 && !m.configOpen && !m.sessionsOpen);
     if (!show) return '';
     const agents = m.state.agents;
-    const installed = agents.filter((a) => a.installed).length;
-    const searching = m.agentQuery.trim() !== '';
-    const showAll = m.showAllAgents || installed === 0;
+    const missing = agents.filter((a) => !a.installed).length;
+    const canToggle = missing > 0 && missing < agents.length && m.agentQuery.trim() === '';
     const visible = filterAgents(agents, m.agentQuery, m.showAllAgents);
     const rows = visible.length
-      ? visible.map((a) => this.agentRowHtml(a)).join('')
-      : `<div style="padding:5px 8px;font-size:12px;color:var(--text-faint);">${ACP_TEXT.NO_AGENTS}</div>`;
-    const explore =
-      installed > 0 && installed < agents.length && !searching
-        ? `<button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_ALL_AGENTS}" class="btn" style="width:100%;padding:5px 8px;font-size:12px;">${showAll ? ACP_TEXT.SHOW_INSTALLED : ACP_TEXT.EXPLORE(agents.length - installed)}</button>`
-        : '';
-    return `<div style="padding:8px;max-height:${ACP_AGENT_LIST_MAX_H_PX}px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:2px;">
-          <div style="padding:0 6px 4px;display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:500;color:var(--text-faint);">
-            <span>${showAll || searching ? ACP_TEXT.ALL_AGENTS : ACP_TEXT.INSTALLED_AGENTS}</span>
-            <button ${ACP_ATTR.ACT}="${ACP_ACT.REFRESH_AGENTS}" class="btn" ${m.refreshingAgents ? 'disabled' : ''} style="font-size:11px;padding:2px 6px;">${m.refreshingAgents ? ACP_TEXT.REFRESHING : ACP_TEXT.REFRESH}</button>
+      ? visible.map((a) => this.agentRowHtml(a, a.label === m.activeAgentLabel)).join('')
+      : `<div style="padding:8px;font-size:11px;color:var(--text-faint);">${ACP_TEXT.NO_AGENTS}</div>`;
+    const footerBtn = (act: string, icon: string, label: string) =>
+      `<button ${ACP_ATTR.ACT}="${act}" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">${icon}<span>${label}</span></button>`;
+    const explore = canToggle
+      ? footerBtn(
+          ACP_ACT.TOGGLE_ALL_AGENTS,
+          ICON('List', ACP_ICON_PX.SM),
+          m.showAllAgents ? ACP_TEXT.SHOW_INSTALLED : ACP_TEXT.EXPLORE(missing)
+        )
+      : '';
+    // Só há o que fechar quando o menu foi aberto pelo `+`.
+    const close = m.menuOpen
+      ? `<button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_MENU}" class="ib sm" title="${ACP_TEXT.CLOSE_AGENTS}">${ICON('X', ACP_ICON_PX.SM)}</button>`
+      : '';
+    return `<div style="flex:0 1 auto;min-height:0;margin:10px;padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:11px;font-weight:600;color:var(--text-muted);">${ACP_TEXT.AGENT}</span>
+            <span style="display:flex;align-items:center;gap:2px;">
+              <button ${ACP_ATTR.ACT}="${ACP_ACT.REFRESH_AGENTS}" class="btn" ${m.refreshingAgents ? 'disabled' : ''} style="font-size:11px;padding:2px 6px;background:transparent;border:none;">${m.refreshingAgents ? ACP_TEXT.REFRESHING : ACP_TEXT.REFRESH}</button>
+              ${close}
+            </span>
           </div>
-          <input ${ACP_ATTR.AGENT_SEARCH} type="text" value="${esc(m.agentQuery)}" placeholder="${ACP_TEXT.SEARCH_AGENTS}" aria-label="${ACP_TEXT.SEARCH_AGENTS}" style="width:100%;flex:0 0 auto;margin-bottom:4px;padding:5px 7px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;" />
-          ${rows}
-          ${explore}
-          <div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--edge-soft);">
-            <button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_CONFIG}" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">
-              ${ICON('Plus', ACP_ICON_PX.SM)}<span>${ACP_TEXT.ADD_AGENTS}</span>
-            </button>
+          <input ${ACP_ATTR.AGENT_SEARCH} type="text" value="${esc(m.agentQuery)}" placeholder="${ACP_TEXT.SEARCH_AGENTS}" aria-label="${ACP_TEXT.SEARCH_AGENTS}" style="width:100%;flex:0 0 auto;padding:5px 7px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;" />
+          <div style="flex:0 1 auto;min-height:0;max-height:${ACP_AGENT_LIST_MAX_H_PX}px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;">${rows}</div>
+          <div style="flex:0 0 auto;padding-top:4px;border-top:1px solid var(--edge-soft);">
+            ${explore}${footerBtn(ACP_ACT.TOGGLE_CONFIG, ICON('Plus', ACP_ICON_PX.SM), ACP_TEXT.ADD_AGENTS)}
           </div>
         </div>`;
   }
 
-  private agentRowHtml(a: AcpPanelState['agents'][number]): string {
-    const viaRunner = ACP_SELF_INSTALLING_COMMANDS.includes(a.command);
-    const canDownload = Boolean(a.downloadUrl) || viaRunner;
-    const actionLabel = a.installed ? ACP_TEXT.USE : viaRunner ? ACP_TEXT.SET_UP : canDownload ? ACP_TEXT.DOWNLOAD : ACP_TEXT.NOT_FOUND;
-    const actionColor = a.installed ? 'var(--ok)' : canDownload ? 'var(--accent)' : 'var(--text-faint)';
-    return `<button ${ACP_ATTR.AGENT}="${esc(a.id)}" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:${actionColor};flex:0 0 auto;"></span>
-                  <span>${esc(a.label)}</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:${actionColor};padding:2px 6px;border-radius:4px;background:var(--hover);">${actionLabel}</span>
+  /** Linha no estilo do seletor de modelo; os não instalados dizem o que o clique faz. */
+  private agentRowHtml(a: AcpPanelState['agents'][number], active: boolean): string {
+    const hint = a.installed
+      ? ''
+      : ACP_SELF_INSTALLING_COMMANDS.includes(a.command)
+        ? ACP_TEXT.SET_UP
+        : a.downloadUrl
+          ? ACP_TEXT.DOWNLOAD
+          : ACP_TEXT.NOT_FOUND;
+    return `<button ${ACP_ATTR.AGENT}="${esc(a.id)}" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:${active ? 'var(--hover)' : 'transparent'};color:${active ? 'var(--text)' : 'var(--text-muted)'};font-weight:${active ? '600' : '400'};">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.label)}</span>
+                ${hint ? `<span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">${hint}</span>` : ''}
+                ${active ? '<span style="width:6px;height:6px;border-radius:999px;background:var(--accent);flex:0 0 auto;"></span>' : ''}
               </button>`;
   }
 
