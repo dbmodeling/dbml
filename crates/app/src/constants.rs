@@ -182,6 +182,22 @@ pub const ID_DIFF_PANEL: &str = "canvas-diff-panel";
 pub const ID_DIFF_LIST: &str = "canvas-diff-list";
 pub const ID_DIFF_EXIT: &str = "canvas-diff-exit";
 pub const ID_DIFF_ITEM_PREFIX: &str = "canvas-diff-item";
+pub const ID_DIFF_BRING_PREFIX: &str = "canvas-diff-bring";
+pub const ID_DIFF_COMPARE_ACTION_PREFIX: &str = "canvas-diff-action";
+pub const ID_MIGRATION_BACK: &str = "canvas-migration-back";
+pub const ID_MIGRATION_COPY: &str = "canvas-migration-copy";
+pub const ID_MIGRATION_SAVE: &str = "canvas-migration-save";
+pub const ID_MIGRATION_SQL: &str = "canvas-migration-sql";
+pub const ID_MIGRATION_WARNINGS: &str = "canvas-migration-warnings";
+pub const ID_MIGRATION_DIALECT_PREFIX: &str = "canvas-migration-dialect";
+pub const ID_MIGRATION_DIRECTION_PREFIX: &str = "canvas-migration-direction";
+pub const ID_MIGRATION_RENAME_PREFIX: &str = "canvas-migration-rename";
+/// Painel do modo Comparar com o preview da migração aberto (px): cabe uma linha de SQL.
+pub const MIGRATION_PANEL_W_PX: f32 = 460.0;
+/// Altura dos botões do painel do modo Comparar (px).
+pub const MIGRATION_BTN_H_PX: f32 = 24.0;
+/// Altura máxima da lista de avisos da migração (px).
+pub const MIGRATION_WARNINGS_MAX_H_PX: f32 = 140.0;
 pub const ID_DIFF_GHOST_PREFIX: &str = "canvas-diff-ghost";
 /// Botão do modo Comparar na ilha de ferramentas do canvas.
 pub const ID_TOOL_DIFF: &str = "tool-diff";

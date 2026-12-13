@@ -1,5 +1,5 @@
 import { execFile } from 'child_process';
-import { TLS_MODE, TLS_QUERY_PARAM } from './constants.js';
+import { CONSTRAINT_NAMES_FLAG, TLS_MODE, TLS_QUERY_PARAM } from './constants.js';
 
 export type TlsMode = 'auto' | 'verify' | 'require' | 'disable';
 
@@ -15,6 +15,8 @@ export interface IntrospectRequest {
   trust_server_certificate: boolean;
   tls?: TlsMode;
   schemas: string[];
+  /** Mantém no DBML os nomes reais das constraints, para comparar com o modelo. */
+  constraint_names?: boolean;
 }
 
 export interface IntrospectResult {
@@ -77,6 +79,7 @@ export function buildArgs(req: IntrospectRequest): string[] {
     for (const s of req.schemas) args.push('--schema', s);
     if (req.password) args.push('--password-stdin');
   }
+  if (req.constraint_names) args.push(CONSTRAINT_NAMES_FLAG);
   return args;
 }
 

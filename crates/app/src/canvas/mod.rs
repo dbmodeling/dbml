@@ -15,6 +15,7 @@ use std::time::Instant;
 use diff_mode::DiffSession;
 use layout::{CARD_W, card_h};
 use layout_routing::{ENUM_W, PLACE_GAP, auto_layout, enum_h, enum_key};
+pub use migration_panel::DatabaseSource;
 
 const MIN_ZOOM: f32 = 0.2;
 const MAX_ZOOM: f32 = 2.5;
@@ -23,6 +24,7 @@ mod cards;
 mod diff_mode;
 mod input;
 mod layout_routing;
+mod migration_panel;
 mod minimap;
 mod overlays;
 mod overlays_static;
@@ -54,6 +56,8 @@ pub enum DiagramEvent {
     PositionsChanged(HashMap<String, (f32, f32)>),
     /// estilo de relação mudou; carrega o estado anterior (undo) — o shell grava o sidecar
     EdgesChanged(EdgeStyles),
+    /// levar uma diferença do banco (índice no resumo) para o DBML; `None` = todas
+    BringToModel(Option<usize>),
 }
 
 impl EventEmitter<DiagramEvent> for Diagram {}
@@ -196,6 +200,12 @@ pub struct Diagram {
     diff: Option<DiffSession>,
     /// Ticket do último pedido de base do modo Comparar (descarta resultados obsoletos).
     diff_ticket: u64,
+    /// Abrir o preview da migração assim que a base chegar.
+    migration_pending: bool,
+    /// Último dialeto escolhido no preview (com banco, vale o dele).
+    migration_dialect: dbml_analysis::SqlDialect,
+    /// O texto atual tem erros de DBML.
+    has_errors: bool,
     /// Estado de colaboração ao vivo (Live Room Bar, cursors, halos, Follow Mode, Viewer lock).
     collab_active: bool,
     collab_viewer: bool,
@@ -251,6 +261,9 @@ impl Diagram {
             tour_bounds: None,
             diff: None,
             diff_ticket: 0,
+            migration_pending: false,
+            migration_dialect: dbml_analysis::SqlDialect::Postgres,
+            has_errors: false,
             collab_active: false,
             collab_viewer: false,
             collab_host_disconnected: false,

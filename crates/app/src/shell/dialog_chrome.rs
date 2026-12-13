@@ -150,7 +150,10 @@ pub(super) fn action_icon(action: &dyn Action, group: &str) -> IconName {
         IconName::Save
     } else if action.partial_eq(&ImportSqlDdl) {
         IconName::FileInput
-    } else if action.partial_eq(&ConnectDatabase) {
+    } else if action.partial_eq(&ConnectDatabase)
+        || action.partial_eq(&CompareDatabase)
+        || action.partial_eq(&GenerateMigration)
+    {
         IconName::Database
     } else if action.partial_eq(&Quit) {
         IconName::LogOut

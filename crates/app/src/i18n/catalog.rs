@@ -263,6 +263,120 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "Click a table for details · drag the background to pan · scroll to zoom",
     ),
     ("Conectar ao banco", "Connect to database"),
+    ("Comparar com banco de dados", "Compare with database"),
+    (
+        "Mostra o que difere entre o modelo e o banco. Somente leitura no banco.",
+        "Shows what differs between the model and the database. The database is only read.",
+    ),
+    ("Comparar com o banco", "Compare with the database"),
+    ("Comparar", "Compare"),
+    (
+        "Gerar migração SQL a partir da comparação",
+        "Generate SQL migration from the comparison",
+    ),
+    ("Gerar migração", "Generate migration"),
+    ("Aplicar (up)", "Apply (up)"),
+    ("Desfazer (down)", "Revert (down)"),
+    ("Voltar às diferenças", "Back to the differences"),
+    ("Avisos da migração", "Migration warnings"),
+    (
+        "Nada muda no banco: não há o que migrar.",
+        "Nothing changes in the database: there is nothing to migrate.",
+    ),
+    ("Salvar .sql", "Save .sql"),
+    ("Script SQL", "SQL script"),
+    ("Script copiado", "Script copied"),
+    ("Foi renomeado", "It was renamed"),
+    ("Desfazer renomeação", "Undo rename"),
+    ("Renomeado: {}", "Renamed: {}"),
+    (
+        "Remove a tabela {} com todas as linhas.",
+        "Drops table {} and all its rows.",
+    ),
+    (
+        "Remove a coluna {} com os dados dela.",
+        "Drops column {} and its data.",
+    ),
+    (
+        "Estreita o tipo de {}: valores atuais podem não caber.",
+        "Narrows the type of {}: existing values may not fit.",
+    ),
+    (
+        "{} passa a ser not null sem default: falha se houver linhas sem valor.",
+        "{} becomes not null without a default: fails if rows have no value.",
+    ),
+    (
+        "Remove o valor de enum {}: as linhas que o usam ficam inválidas.",
+        "Removes enum value {}: rows using it become invalid.",
+    ),
+    ("Parece uma renomeação: {}", "Looks like a rename: {}"),
+    (
+        "O dialeto não muda o auto-incremento de {}: faça à mão.",
+        "The dialect cannot change the auto-increment of {}: do it by hand.",
+    ),
+    (
+        "Recria a tabela {}: os triggers dela se perdem.",
+        "Rebuilds table {}: its triggers are lost.",
+    ),
+    (
+        "Muda o tipo de {}: o Oracle só aceita com a coluna vazia.",
+        "Changes the type of {}: Oracle only accepts it if the column is empty.",
+    ),
+    (
+        "Banco em dia com o modelo.",
+        "The database matches the model.",
+    ),
+    (
+        "+ só no modelo · − só no banco",
+        "+ only in the model · − only in the database",
+    ),
+    ("Trazer {} para o modelo", "Bring {} to the model"),
+    ("Trazer tudo para o modelo", "Bring everything to the model"),
+    (
+        "Modelo atualizado a partir do banco",
+        "Model updated from the database",
+    ),
+    (
+        "Não foi possível trazer esta mudança sozinha. Traga antes a tabela ou a coluna de que ela depende.",
+        "This change cannot be brought alone. First bring the table or column it depends on.",
+    ),
+    ("Comparar com banco de dados…", "Compare with database…"),
+    ("Migração: copiar o script", "Migration: copy script"),
+    (
+        "Migração: salvar o script .sql",
+        "Migration: save .sql script",
+    ),
+    ("Migração SQL", "SQL migration"),
+    (
+        "Comparar: trazer o item em foco do banco para o modelo",
+        "Compare: bring the focused item from the database to the model",
+    ),
+    (
+        "Comparar: trazer tudo do banco para o modelo",
+        "Compare: bring everything from the database to the model",
+    ),
+    ("Trazer para o modelo", "Bring to the model"),
+    ("Só existe no banco: {}", "Only in the database: {}"),
+    (
+        "Comparando com {} · N / Shift+N navega · B traz o item para o modelo · Esc sai",
+        "Comparing with {} · N / Shift+N to navigate · B brings the item to the model · Esc to exit",
+    ),
+    (
+        "O documento atual tem erros de DBML. Corrija-os para gerar a migração.",
+        "The current document has DBML errors. Fix them to generate the migration.",
+    ),
+    (
+        "A versão do HEAD tem erros de DBML e não pode ser comparada",
+        "The HEAD version has DBML errors and cannot be compared",
+    ),
+    (
+        "Não há script de migração aberto. Use \"Gerar migração SQL\" antes.",
+        "No migration script is open. Use \"Generate SQL migration\" first.",
+    ),
+    (
+        "Escolha uma diferença na lista (N / Shift+N) para trazer ao modelo.",
+        "Pick a difference in the list (N / Shift+N) to bring to the model.",
+    ),
     (
         "Curvando a relação: solte para gravar",
         "Adjusting relationship curve: release to save",

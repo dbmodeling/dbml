@@ -21,6 +21,8 @@
   "command.filterSchema.title": "Filtrar",
   "command.importSql.title": "Importar SQL DDL...",
   "command.connectDatabase.title": "Conectar ao banco...",
+  "command.compareDatabase.title": "Comparar com banco...",
+  "command.generateMigration.title": "Gerar migração SQL...",
   "command.export.title": "Exportar...",
   "command.exportImage.title": "Exportar imagem...",
   "command.exportDbml.title": "Exportar DBML...",

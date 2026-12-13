@@ -247,8 +247,15 @@ impl Shell {
             let base = bg
                 .spawn(async move {
                     crate::git_base::head_source(from.as_deref())
-                        .map(|src| dbml_analysis::analyze(&src))
                         .map_err(crate::git_base::HeadError::message)
+                        .and_then(|src| {
+                            if super::documents::has_dbml_errors(&dbml_analysis::lint(&src)) {
+                                return Err(
+                                    "A versão do HEAD tem erros de DBML e não pode ser comparada",
+                                );
+                            }
+                            Ok(dbml_analysis::analyze(&src))
+                        })
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -557,9 +564,13 @@ impl Shell {
     }
 
     pub(super) fn deselect(&mut self, _: &Deselect, _: &mut Window, cx: &mut Context<Self>) {
-        // Esc no modo Comparar sai do modo (restaura vista e seleção)
+        // Esc no modo Comparar fecha o preview da migração ou sai do modo (restaura vista e seleção)
         if self.diff_active(cx) {
-            self.with_diagram(cx, Diagram::exit_diff);
+            self.with_diagram(cx, |d| {
+                if !d.close_migration() {
+                    d.exit_diff();
+                }
+            });
             cx.notify();
             return;
         }

@@ -38,7 +38,7 @@ impl Diagram {
     }
 
     /// Retângulos de mundo de todos os cartões desenhados: tabelas e enums do esquema (em `pos`)
-    /// e, no modo Comparar, os fantasmas (removidos desde o `HEAD`).
+    /// e, no modo Comparar, os fantasmas (removidos desde a base).
     pub(super) fn content_rects(&self, pos: &HashMap<String, (f32, f32)>) -> Vec<layout::Rect> {
         let rows = |t: &schema::Table| {
             self.diff.as_ref().map_or(t.columns.len(), |s| {
@@ -241,6 +241,12 @@ impl Diagram {
 
     /// Frase curta para a barra de status: o que o usuário pode fazer agora.
     pub fn hint(&self) -> String {
+        if let Some(db) = self.diff_database() {
+            return crate::i18n::t(
+                "Comparando com {} · N / Shift+N navega · B traz o item para o modelo · Esc sai",
+            )
+            .replace("{}", &db.label);
+        }
         if self.diff.is_some() {
             return crate::i18n::t(
                 "Comparar com HEAD (somente leitura) · clique em um item do resumo · N / Shift+N navega · Esc sai",

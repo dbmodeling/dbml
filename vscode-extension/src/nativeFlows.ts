@@ -6,10 +6,13 @@ import { getTrustedCliPath } from './cliPath.js';
 import { parseConnectionString, redactSecrets, sqliteRequest } from './connectionString.js';
 import {
   APPEND_SEPARATOR,
+  CHANGE_ICON,
+  COMPARE_CHOICE,
   CONNECT_CHOICE,
   CONNECTION_SECRET_KEY_PREFIX,
   CONNECTION_STRING_EXAMPLE,
   COMMAND_ID,
+  CONSTRAINT_NAMES_FLAG,
   DB_DIALECTS,
   DBML_FILE_FILTER,
   DIAGRAM_EDITOR_VIEW_TYPE,
@@ -27,6 +30,7 @@ import {
   NATIVE_FLOW_MESSAGE,
   NATIVE_FLOW_TEXT,
   OUTPUT_CHANNEL_NAME,
+  POSSIBLE_RENAME_CODE,
   REMEMBER_CHOICE,
   RESULT_TARGET,
   SAVEABLE_DIALECTS,
@@ -39,10 +43,11 @@ import {
   TEMP_FILE_INFIX,
   WEBVIEW_DIST_DIR,
 } from './constants.js';
-import { createDbmlCore, type DbmlCore } from './dbmlCore.js';
+import { createDbmlCore, type DbmlCore, type MigrationRequest } from './dbmlCore.js';
 import type { DiagramEditorStore } from './diagramStore.js';
+import { driftItems, mergeChanges, type DriftItem } from './driftItems.js';
 import type { ExportDataReply } from './exportRequests.js';
-import type { IntrospectRequest } from './introspect.js';
+import type { IntrospectRequest, IntrospectResult } from './introspect.js';
 import { displayPath } from './workspaceFiles.js';
 
 /** O que os fluxos pedem ao editor de diagrama (satisfeito por `DbmlCustomEditorProvider`). */
@@ -75,6 +80,23 @@ interface ConnectionChoice {
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 const stripExtension = (name: string): string => name.replace(/\.[^./]+$/, '');
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const sqlSection = (title: string, sql: string): string => `-- ===== ${title} =====\n\n${sql.trimEnd()}\n`;
+const commentOut = (sql: string): string => sql.trimEnd().replace(/^/gm, '-- ');
+
+/** Trecho de linhas inteiras que muda de `before` para `after`. */
+function changedLines(before: string, after: string): { start: number; end: number; text: string } {
+  const limit = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < limit && before[start] === after[start]) start++;
+  start = before.lastIndexOf('\n', start - 1) + 1;
+  let tail = 0;
+  while (tail < limit - start && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  // O fim comum começa depois de uma quebra de linha.
+  const lineBreak = before.indexOf('\n', before.length - tail);
+  tail = lineBreak < 0 ? 0 : before.length - lineBreak - 1;
+  return { start, end: before.length - tail, text: after.slice(start, after.length - tail) };
+}
 
 /** Grava em arquivo temporário e renomeia por cima: nunca deixa o destino pela metade. */
 async function writeAtomic(target: vscode.Uri, bytes: Uint8Array): Promise<void> {
@@ -152,15 +174,24 @@ class NativeFlows {
 
   /** `preset`: banco escolhido na view Connections; usa a conexão guardada dele sem perguntar de novo. */
   async connectDatabase(preset?: IntrospectRequest['dialect']): Promise<void> {
+    const read = await this.readDatabase(preset, false);
+    if (read) await this.deliver(read.result.dbml);
+  }
+
+  /** Escolhe a conexão e lê o catálogo; `undefined` se o usuário desistiu ou a leitura falhou (já avisada). */
+  private async readDatabase(
+    preset: IntrospectRequest['dialect'] | undefined,
+    constraintNames: boolean
+  ): Promise<{ request: IntrospectRequest; result: IntrospectResult } | undefined> {
     const cli = this.deps.cli;
     if (!cli || cli.unavailableReason) {
       void vscode.window.showErrorMessage(NATIVE_FLOW_TEXT.UNAVAILABLE_PREFIX + (cli?.unavailableReason ?? ''));
-      return;
+      return undefined;
     }
     if (!vscode.workspace.isTrusted) {
       const answer = await vscode.window.showWarningMessage(NATIVE_FLOW_TEXT.UNTRUSTED, NATIVE_FLOW_TEXT.MANAGE_TRUST);
       if (answer === NATIVE_FLOW_TEXT.MANAGE_TRUST) await vscode.commands.executeCommand(NATIVE_FLOW_BUILTIN.MANAGE_TRUST);
-      return;
+      return undefined;
     }
     const dialect =
       preset ??
@@ -168,28 +199,143 @@ class NativeFlows {
         DB_DIALECTS.map((id) => ({ id, label: SQL_DIALECT_LABEL[id] })),
         NATIVE_FLOW_TEXT.CONNECT_DIALECT_PLACEHOLDER
       ));
-    if (!dialect) return;
+    if (!dialect) return undefined;
     const choice = await this.chooseConnection(dialect, preset !== undefined);
-    if (!choice) return;
+    if (!choice) return undefined;
 
     const secrets = [choice.connectionString ?? '', choice.request.password];
-    let result;
+    const request = constraintNames ? { ...choice.request, constraint_names: true } : choice.request;
+    let result: IntrospectResult;
     try {
       const cliPath = await this.cliPath();
       result = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: NATIVE_FLOW_TEXT.CONNECT_PROGRESS, cancellable: false },
-        () => cli.introspect(cliPath, choice.request)
+        () => cli.introspect(cliPath, request)
       );
     } catch (error) {
-      await this.reportFailure(error, secrets);
-      return;
+      const oldCli = constraintNames && errorText(error).includes(CONSTRAINT_NAMES_FLAG);
+      await this.reportFailure(oldCli ? new Error(NATIVE_FLOW_TEXT.COMPARE_OLD_CLI) : error, secrets);
+      return undefined;
     }
     if (choice.fresh && choice.connectionString) await this.offerToRemember(dialect, choice.connectionString);
     if (result.warnings.length > 0) {
       for (const warning of result.warnings) this.logLine(redactSecrets(warning, secrets));
       void vscode.window.showWarningMessage(NATIVE_FLOW_TEXT.connectWarnings(result.warnings.length));
     }
-    await this.deliver(result.dbml);
+    return { request, result };
+  }
+
+  // --- Comparar com o banco e migrar ------------------------------------------------------------
+
+  async compareDatabase(preset?: IntrospectRequest['dialect']): Promise<void> {
+    const uri = this.activeUri(NATIVE_FLOW_TEXT.COMPARE_NO_ACTIVE);
+    if (!uri) return;
+    const read = await this.readDatabase(preset, true);
+    if (!read) return;
+    const { request, result } = read;
+    const core = await this.loadCore();
+    const model = (await vscode.workspace.openTextDocument(uri)).getText();
+    const items = driftItems(core.drift(model, result.dbml, request.dialect, request.schemas));
+    if (items.length === 0) {
+      void vscode.window.showInformationMessage(NATIVE_FLOW_TEXT.COMPARE_IN_SYNC);
+      return;
+    }
+    const next = await this.pick(
+      [
+        { id: COMPARE_CHOICE.BRING, label: NATIVE_FLOW_TEXT.COMPARE_BRING, detail: NATIVE_FLOW_TEXT.COMPARE_BRING_DETAIL },
+        { id: COMPARE_CHOICE.MIGRATE, label: NATIVE_FLOW_TEXT.COMPARE_MIGRATE, detail: NATIVE_FLOW_TEXT.COMPARE_MIGRATE_DETAIL },
+      ],
+      NATIVE_FLOW_TEXT.comparePlaceholder(items.length)
+    );
+    if (next === COMPARE_CHOICE.BRING) await this.bringToModel(uri, items);
+    if (next === COMPARE_CHOICE.MIGRATE) {
+      await this.showMigration({
+        base: result.dbml,
+        head: model,
+        dialect: request.dialect,
+        renames: [],
+        database: true,
+        schemas: request.schemas,
+      });
+    }
+  }
+
+  /** Leva as diferenças marcadas para o DBML, numa edição só (um undo). */
+  private async bringToModel(uri: vscode.Uri, items: readonly DriftItem[]): Promise<void> {
+    const picked = await vscode.window.showQuickPick(
+      items.map((item) => ({
+        label: `${CHANGE_ICON[item.kind]} ${item.label}`,
+        description: `${NATIVE_FLOW_TEXT.CHANGE_LABEL[item.kind]} · ${item.detail}`,
+        item,
+      })),
+      { placeHolder: NATIVE_FLOW_TEXT.COMPARE_ITEMS_PLACEHOLDER, canPickMany: true, matchOnDescription: true }
+    );
+    if (!picked || picked.length === 0) return;
+    // Relido agora: o texto pode ter mudado enquanto a lista estava aberta.
+    const document = await vscode.workspace.openTextDocument(uri);
+    const before = document.getText();
+    const after = (await this.loadCore()).bringToModel(before, mergeChanges(picked.map((p) => p.item)));
+    if (after === before) {
+      void vscode.window.showWarningMessage(NATIVE_FLOW_TEXT.COMPARE_NOTHING_APPLIED);
+      return;
+    }
+    const { start, end, text } = changedLines(before, after);
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(uri, new vscode.Range(document.positionAt(start), document.positionAt(end)), text);
+    if (!(await vscode.workspace.applyEdit(edit))) void vscode.window.showErrorMessage(NATIVE_FLOW_TEXT.INSERT_REJECTED);
+  }
+
+  /** Migração de outro arquivo DBML (a versão anterior) para o diagrama ativo. */
+  async generateMigration(): Promise<void> {
+    const uri = this.activeUri(NATIVE_FLOW_TEXT.MIGRATION_NO_ACTIVE);
+    if (!uri) return;
+    const picked = await vscode.window.showOpenDialog({
+      canSelectMany: false,
+      title: NATIVE_FLOW_TEXT.MIGRATION_OPEN_TITLE,
+      openLabel: NATIVE_FLOW_TEXT.MIGRATION_OPEN_LABEL,
+      filters: { [DBML_FILE_FILTER.NAME]: [...DBML_FILE_FILTER.EXTENSIONS] },
+    });
+    const baseUri = picked?.[0];
+    if (!baseUri) return;
+    const dialect = await this.pickSqlDialect(NATIVE_FLOW_TEXT.MIGRATION_DIALECT_PLACEHOLDER);
+    if (!dialect) return;
+    const base = new TextDecoder().decode(await vscode.workspace.fs.readFile(baseUri));
+    const head = (await vscode.workspace.openTextDocument(uri)).getText();
+    await this.showMigration({ base, head, dialect, renames: [], database: false, schemas: [] });
+  }
+
+  /** Pergunta o que foi renomeado, gera o script e o abre num documento SQL sem título. */
+  private async showMigration(request: MigrationRequest): Promise<void> {
+    const core = await this.loadCore();
+    let result = core.migration(request);
+    const hints = result.warnings.filter((w) => w.code === POSSIBLE_RENAME_CODE).map((w) => w.target);
+    if (hints.length > 0) {
+      const renamed = await vscode.window.showQuickPick(
+        hints.map((hint) => ({ label: hint.replace('=', ' → '), hint })),
+        { placeHolder: NATIVE_FLOW_TEXT.MIGRATION_RENAME_PLACEHOLDER, canPickMany: true }
+      );
+      if (!renamed) return;
+      if (renamed.length > 0) result = core.migration({ ...request, renames: renamed.map((r) => r.hint) });
+    }
+    if (!result.up && !result.down) {
+      void vscode.window.showInformationMessage(NATIVE_FLOW_TEXT.MIGRATION_EMPTY);
+      return;
+    }
+    const content = [
+      sqlSection(NATIVE_FLOW_TEXT.MIGRATION_UP_TITLE, result.up),
+      // Comentado: executar o documento inteiro não pode desfazer o que acabou de aplicar.
+      sqlSection(NATIVE_FLOW_TEXT.MIGRATION_DOWN_TITLE, commentOut(result.down)),
+    ].join('\n');
+    const document = await vscode.workspace.openTextDocument({ language: NATIVE_FLOW_BUILTIN.SQL_LANGUAGE_ID, content });
+    await vscode.window.showTextDocument(document);
+    const destructive = result.warnings.filter((w) => w.destructive).length;
+    if (destructive > 0) void vscode.window.showWarningMessage(NATIVE_FLOW_TEXT.migrationDestructive(destructive));
+  }
+
+  private activeUri(missing: string): vscode.Uri | undefined {
+    if (this.store.active) return vscode.Uri.parse(this.store.active.documentId);
+    void vscode.window.showInformationMessage(missing);
+    return undefined;
   }
 
   /** Guardada (se o usuário quiser reaproveitar), nova digitada ou, no SQLite, um arquivo. */
@@ -463,6 +609,10 @@ export function registerNativeFlows(
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.CONNECT_DATABASE, (arg?: unknown) =>
       flows.run(() => flows.connectDatabase(savedDialectFrom(arg)))
     ),
+    vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.COMPARE_DATABASE, (arg?: unknown) =>
+      flows.run(() => flows.compareDatabase(savedDialectFrom(arg)))
+    ),
+    vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.GENERATE_MIGRATION, () => flows.run(() => flows.generateMigration())),
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.EXPORT, () => flows.run(() => flows.exportSchema())),
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.EXPORT_IMAGE, () => flows.run(() => flows.exportSchema(EXPORT_IMAGE_FORMATS))),
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.EXPORT_DBML, () => flows.run(() => flows.exportSchema(EXPORT_DBML_FORMATS))),
