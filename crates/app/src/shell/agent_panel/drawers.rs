@@ -5,13 +5,17 @@ use acp_client::ConnectionState;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{Icon, Sizable};
+use gpui_kit::component::{Disableable as _, Icon, Sizable};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::acp_bridge::ChatRole;
 use crate::constants::{
-    ACP_HEADER_H_PX, ACP_PAD_PX, ID_ACP_ADD_CUSTOM, ID_ACP_AGENT_ITEM_PREFIX, ID_ACP_CLOSE,
+    ACP_AGENT_LIST_MAX_H_PX, ACP_HEADER_H_PX, ACP_PAD_PX, ACP_TEXT_ADD_CUSTOM, ACP_TEXT_ALL_AGENTS,
+    ACP_TEXT_DOWNLOAD, ACP_TEXT_EXPLORE, ACP_TEXT_INSTALLED, ACP_TEXT_NO_AGENTS,
+    ACP_TEXT_NOT_FOUND, ACP_TEXT_REFRESH, ACP_TEXT_REFRESHING, ACP_TEXT_SET_UP,
+    ACP_TEXT_SHOW_INSTALLED, ACP_TEXT_USE, ID_ACP_ADD_CUSTOM, ID_ACP_AGENT_EXPLORE,
+    ID_ACP_AGENT_ITEM_PREFIX, ID_ACP_AGENT_LIST, ID_ACP_AGENT_REFRESH, ID_ACP_CLOSE,
     ID_ACP_DISCONNECT, ID_ACP_NEW_THREAD, ID_ACP_SAVE_CONFIG, ID_ACP_SESSION_DEL_PREFIX,
     ID_ACP_SESSION_ITEM_PREFIX, ID_ACP_SESSIONS_BTN,
 };
@@ -134,8 +138,7 @@ impl Shell {
                                 this.acp_menu_open = !this.acp_menu_open;
                                 if this.acp_menu_open {
                                     this.acp_sessions_open = false;
-                                    this.acp_bridge.refresh_discovered_agents();
-                                    Self::spawn_acp_registry_fetch(window, cx);
+                                    this.refresh_acp_agents(window, cx);
                                 }
                                 cx.notify();
                             })),
@@ -303,9 +306,29 @@ impl Shell {
                 && !self.acp_sessions_open);
 
         if show_agent_picker {
+            let visible = self.visible_acp_agents(cx);
+            let installed = self
+                .acp_bridge
+                .discovered_agents
+                .iter()
+                .filter(|a| a.installed)
+                .count();
+            let total = self.acp_bridge.discovered_agents.len();
+            let searching = self
+                .acp_agent_search
+                .as_ref()
+                .is_some_and(|s| !s.read(cx).value().trim().is_empty());
+            let show_all = self.acp_show_all_agents || installed == 0;
+            let title = if show_all || searching {
+                ACP_TEXT_ALL_AGENTS
+            } else {
+                ACP_TEXT_INSTALLED
+            };
+            let refreshing = self.acp_agents_refreshing;
+
             let mut list = div()
-                .id("acp-agent-picker")
-                .max_h(px(270.))
+                .id(ID_ACP_AGENT_LIST)
+                .max_h(px(ACP_AGENT_LIST_MAX_H_PX))
                 .overflow_y_scroll()
                 .p(px(8.))
                 .border_b_1()
@@ -318,23 +341,61 @@ impl Shell {
                     div()
                         .px(px(6.))
                         .pb(px(4.))
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(g.text_faint)
-                        .child("External Agents"),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(g.text_faint)
+                                .child(title),
+                        )
+                        .child(
+                            Button::new(ID_ACP_AGENT_REFRESH)
+                                .ghost()
+                                .xsmall()
+                                .label(if refreshing {
+                                    ACP_TEXT_REFRESHING
+                                } else {
+                                    ACP_TEXT_REFRESH
+                                })
+                                .disabled(refreshing)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.refresh_acp_agents(window, cx);
+                                })),
+                        ),
+                )
+                .children(
+                    self.acp_agent_search
+                        .as_ref()
+                        .map(|s| div().pb(px(4.)).child(Input::new(s).xsmall())),
                 );
 
-            for agent in self.acp_bridge.discovered_agents.clone() {
+            if visible.is_empty() {
+                list = list.child(
+                    div()
+                        .px(px(8.))
+                        .py(px(5.))
+                        .text_xs()
+                        .text_color(g.text_faint)
+                        .child(ACP_TEXT_NO_AGENTS),
+                );
+            }
+
+            for agent in visible {
                 let installed = agent.installed;
-                let can_download =
-                    agent.download_url.is_some() || matches!(agent.command.as_str(), "npx" | "uvx");
+                let via_runner = matches!(agent.command.as_str(), "npx" | "uvx");
+                let can_download = agent.download_url.is_some() || via_runner;
                 let row_id = SharedString::from(format!("{ID_ACP_AGENT_ITEM_PREFIX}{}", agent.id));
                 let action_label = if installed {
-                    "Use"
+                    ACP_TEXT_USE
+                } else if via_runner {
+                    ACP_TEXT_SET_UP
                 } else if can_download {
-                    "Download"
+                    ACP_TEXT_DOWNLOAD
                 } else {
-                    "Not found"
+                    ACP_TEXT_NOT_FOUND
                 };
                 let label = agent.label.clone();
                 list = list.child(
@@ -401,6 +462,23 @@ impl Shell {
                 );
             }
 
+            if installed > 0 && installed < total && !searching {
+                list = list.child(
+                    Button::new(ID_ACP_AGENT_EXPLORE)
+                        .ghost()
+                        .xsmall()
+                        .label(if show_all {
+                            ACP_TEXT_SHOW_INSTALLED.to_owned()
+                        } else {
+                            format!("{ACP_TEXT_EXPLORE} ({})", total - installed)
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.acp_show_all_agents = !this.acp_show_all_agents;
+                            cx.notify();
+                        })),
+                );
+            }
+
             list = list.child(
                 div()
                     .mt(px(4.))
@@ -429,7 +507,7 @@ impl Shell {
                                 cx.notify();
                             }))
                             .child(Icon::new(IconName::Plus).size(px(12.)))
-                            .child("Add More Agents"),
+                            .child(ACP_TEXT_ADD_CUSTOM),
                     ),
             );
             Some(list)

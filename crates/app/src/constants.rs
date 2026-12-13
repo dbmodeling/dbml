@@ -438,6 +438,8 @@ pub const ACP_PAD_PX: f32 = 10.0;
 pub const ACP_GAP_PX: f32 = 8.0;
 pub const ACP_CARD_RADIUS_PX: f32 = 8.0;
 pub const ACP_PICKER_LIST_MAX_H_PX: f32 = 210.0;
+/// Altura máxima da lista de agentes (o restante rola).
+pub const ACP_AGENT_LIST_MAX_H_PX: f32 = 420.0;
 pub const ACP_PICKER_MODE_KEY: &str = "__mode__";
 
 /// IDs de UI do painel ACP.
@@ -450,6 +452,10 @@ pub const ID_ACP_SEND: &str = "acp-send";
 pub const ID_ACP_CANCEL: &str = "acp-cancel";
 pub const ID_ACP_SAVE_CONFIG: &str = "acp-save-config";
 pub const ID_ACP_ADD_CUSTOM: &str = "acp-add-custom";
+pub const ID_ACP_AGENT_LIST: &str = "acp-agent-picker";
+pub const ID_ACP_AGENT_REFRESH: &str = "acp-agent-refresh";
+pub const ID_ACP_AGENT_EXPLORE: &str = "acp-agent-explore";
+pub const ID_ACP_ERR_RETRY: &str = "acp-err-retry";
 pub const ID_ACP_AGENT_ITEM_PREFIX: &str = "acp-agent-item-";
 pub const ID_ACP_MODE_BTN: &str = "acp-mode-btn";
 pub const ID_ACP_CFG_PREFIX: &str = "acp-cfg-";
@@ -462,6 +468,24 @@ pub const ID_ACP_SESSION_DEL_PREFIX: &str = "acp-session-del-";
 pub const ID_ACP_QUICK_PROMPT_PREFIX: &str = "acp-quick-prompt-";
 pub const ID_ACP_PERM_OPT_PREFIX: &str = "acp-perm-opt-";
 pub const ID_ACP_PERM_DENY_PREFIX: &str = "acp-perm-deny-";
+
+/// Textos da lista de agentes e do cartão de erro do painel ACP.
+pub const ACP_TEXT_INSTALLED: &str = "Installed Agents";
+pub const ACP_TEXT_ALL_AGENTS: &str = "All Agents";
+pub const ACP_TEXT_SEARCH_AGENTS: &str = "Search agents… (Enter to pick the first)";
+pub const ACP_TEXT_REFRESH: &str = "Refresh";
+pub const ACP_TEXT_REFRESHING: &str = "Refreshing…";
+pub const ACP_TEXT_NO_AGENTS: &str = "No matching agents";
+pub const ACP_TEXT_EXPLORE: &str = "Explore More Agents";
+pub const ACP_TEXT_SHOW_INSTALLED: &str = "Show Installed Only";
+pub const ACP_TEXT_ADD_CUSTOM: &str = "Add Custom Agent";
+pub const ACP_TEXT_USE: &str = "Use";
+pub const ACP_TEXT_SET_UP: &str = "Set up";
+pub const ACP_TEXT_DOWNLOAD: &str = "Download";
+pub const ACP_TEXT_NOT_FOUND: &str = "Not found";
+pub const ACP_TEXT_START_FAILED: &str = "Could not start agent";
+pub const ACP_TEXT_INSTALL_REQUIRED: &str = "Installation required";
+pub const ACP_TEXT_RETRY: &str = "Try again";
 
 /// Sugestões rápidas exibidas no estado vazio do painel ACP.
 pub const ACP_QUICK_PROMPTS: [&str; 3] = [

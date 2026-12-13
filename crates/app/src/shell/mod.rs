@@ -161,6 +161,12 @@ pub struct Shell {
     /// seletor pesquisável aberto no composer ACP (`"__mode__"` ou `config_option.id`)
     acp_open_picker: Option<String>,
     acp_picker_search: Option<Entity<InputState>>,
+    /// busca da lista de agentes externos
+    acp_agent_search: Option<Entity<InputState>>,
+    /// lista de agentes mostra o catálogo inteiro, não só os instalados
+    acp_show_all_agents: bool,
+    /// busca de agentes (PATH + registry) em andamento
+    acp_agents_refreshing: bool,
     acp_poll_task: Option<Task<()>>,
     /// Estado e ponte do Modo Ao Vivo (Live Collaborative Room).
     collab_popover_open: bool,

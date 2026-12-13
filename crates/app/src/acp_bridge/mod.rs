@@ -167,11 +167,6 @@ impl AcpBridge {
             .unwrap_or_default()
     }
 
-    /// Refreshes the list of installed / Zed-configured external ACP agents.
-    pub fn refresh_discovered_agents(&mut self) {
-        self.discovered_agents = discover_agents();
-    }
-
     /// Starts a new ACP session using `profile` rooted at `workspace_root`.
     pub fn connect(
         &mut self,

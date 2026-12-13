@@ -199,6 +199,8 @@ export const ACP_ATTR = {
   OPEN_PICKER: 'data-acp-open-picker',
   CLOSE_PICKER: 'data-acp-close-picker',
   PICKER_SEARCH: 'data-acp-picker-search',
+  AGENT_SEARCH: 'data-acp-agent-search',
+  COPY: 'data-acp-copy',
   PICK_VAL: 'data-acp-pick-val',
   PROMPT: 'data-acp-prompt',
 } as const;
@@ -212,6 +214,7 @@ export const ACP_DATASET = {
   OPT: 'acpOpt',
   OPEN_PICKER: 'acpOpenPicker',
   PICK_VAL: 'acpPickVal',
+  COPY: 'acpCopy',
 } as const;
 /** Valores de `data-acp-act`. */
 export const ACP_ACT = {
@@ -223,6 +226,9 @@ export const ACP_ACT = {
   CLOSE: 'close',
   SEND: 'send',
   CANCEL: 'cancel',
+  REFRESH_AGENTS: 'refresh-agents',
+  TOGGLE_ALL_AGENTS: 'toggle-all-agents',
+  RETRY: 'retry',
 } as const;
 /** Chave do seletor de modo (as demais chaves são ids de `configOptions`). */
 export const ACP_MODE_PICKER_KEY = '__mode__';
@@ -247,6 +253,10 @@ export const ACP_PROGRESS = {
 export const ACP_ICON_PX = { SM: 12, MD: 13, LG: 14 } as const;
 /** Prefixos de erro do adaptador removidos antes de exibir o cartão de falha. */
 export const ACP_ERROR_CLEANUP: readonly RegExp[] = [/^ACP protocol error:\s*/i, /^Internal error:\s*/i, /:\s*\{[\s\S]*\}\s*$/];
+/** Comando de instalação citado entre crases na mensagem de erro do agente. */
+export const ACP_INSTALL_COMMAND = /`((?:npm|brew|cargo|pip|uv tool) install[^`]*)`/;
+/** Altura máxima (px) da lista de agentes. */
+export const ACP_AGENT_LIST_MAX_H_PX = 420;
 /** Textos do painel ACP (ainda não traduzidos). */
 export const ACP_TEXT = {
   DEFAULT_TITLE: 'ACP Agent',
@@ -255,11 +265,19 @@ export const ACP_TEXT = {
   NO_SESSIONS: 'No saved sessions yet. Start a thread with + to save it automatically.',
   DELETE_SESSION: 'Delete session',
   MSGS: 'msgs',
-  EXTERNAL_AGENTS: 'External Agents',
+  INSTALLED_AGENTS: 'Installed Agents',
+  ALL_AGENTS: 'All Agents',
+  SEARCH_AGENTS: 'Search agents… (Enter to pick the first)',
+  REFRESH: 'Refresh',
+  REFRESHING: 'Refreshing…',
+  NO_AGENTS: 'No matching agents',
+  EXPLORE: (count: number) => `Explore More Agents (${count})`,
+  SHOW_INSTALLED: 'Show Installed Only',
+  SET_UP: 'Set up',
   USE: 'Use',
   DOWNLOAD: 'Download',
   NOT_FOUND: 'Not found',
-  ADD_AGENTS: 'Add More Agents',
+  ADD_AGENTS: 'Add Custom Agent',
   CUSTOM_AGENT: 'Custom ACP Agent',
   CMD_PLACEHOLDER: 'e.g. agy, claude-code-acp, gemini',
   ARGS_PLACEHOLDER: 'Arguments (optional)',
@@ -270,6 +288,9 @@ export const ACP_TEXT = {
   EDITS_HINT: 'Edits apply directly to your DBML buffer with full undo support.',
   TOOL_RUNNING: 'running',
   START_FAILED: 'Could not start agent',
+  INSTALL_REQUIRED: 'Installation required',
+  COPY_INSTALL: 'Copy install command',
+  RETRY: 'Try again',
   CHOOSE_ANOTHER: 'Choose another agent',
   PERMISSION_REQUIRED: 'Permission required:',
   DENY: 'Deny',

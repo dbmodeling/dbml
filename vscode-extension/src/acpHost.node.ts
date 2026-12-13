@@ -22,7 +22,11 @@ import {
   ACP_HOST_ERROR,
   ACP_MAX_FS_BYTES,
   ACP_PERMISSION_ID_PREFIX,
+  ACP_COMPANION_CLIS,
+  ACP_NATIVE_AGENTS,
+  ACP_PATH_SOURCE,
   ACP_REGISTRY_SOURCE,
+  ACP_WINDOWS_EXECUTABLE_EXTS,
   ACP_REGISTRY_FALLBACK_URL,
   ACP_REGISTRY_URL,
 } from './constants.js';
@@ -112,10 +116,14 @@ class NodeAcpSessionBridge implements AcpSessionBridge {
   }
 
   private async listAgents(): Promise<void> {
-    const agents = await fetchNodeRegistryAgents();
-    if (agents.length > 0) {
-      this.callbacks.emitEvent({ type: 'agentsUpdated', agents });
-    }
+    const native = await findNativeAgents();
+    const known = new Set(native.flatMap((a) => [a.id, a.label.toLowerCase()]));
+    const registry = (await fetchNodeRegistryAgents()).filter(
+      (a) => !known.has(a.id) && !known.has(a.label.toLowerCase())
+    );
+    const agents = [...native, ...registry].sort((a, b) => Number(b.installed) - Number(a.installed));
+    // Emite mesmo vazio: a Webview espera a resposta para encerrar o "Refreshing…".
+    this.callbacks.emitEvent({ type: 'agentsUpdated', agents });
   }
 
   private async installAndConnect(rawAgent: unknown): Promise<void> {
@@ -450,6 +458,32 @@ class NodeAcpSessionBridge implements AcpSessionBridge {
   }
 }
 
+/** Procura `command` nos diretórios de `pathVar`. */
+export async function isOnPath(command: string, pathVar = process.env.PATH ?? ''): Promise<boolean> {
+  const exts = process.platform === 'win32' ? ACP_WINDOWS_EXECUTABLE_EXTS : [''];
+  for (const dir of pathVar.split(path.delimiter).filter(Boolean)) {
+    for (const ext of exts) {
+      const stat = await fs.stat(path.join(dir, `${command}${ext}`)).catch(() => null);
+      if (stat?.isFile()) return true;
+    }
+  }
+  return false;
+}
+
+async function isAdapterInstalled(agentId: string): Promise<boolean> {
+  const cli = Object.hasOwn(ACP_COMPANION_CLIS, agentId) ? ACP_COMPANION_CLIS[agentId] : undefined;
+  return cli ? isOnPath(cli) : false;
+}
+
+async function findNativeAgents() {
+  const found = await Promise.all(
+    ACP_NATIVE_AGENTS.map(async (a) => ((await isOnPath(a.command)) ? a : null))
+  );
+  return found
+    .filter((a) => a !== null)
+    .map((a) => ({ ...a, args: [...a.args], installed: true, source: ACP_PATH_SOURCE }));
+}
+
 async function fetchNodeRegistryAgents(): Promise<
   Array<{ id: string; label: string; command: string; args: string[]; installed: boolean; source: string }>
 > {
@@ -483,7 +517,7 @@ async function fetchNodeRegistryAgents(): Promise<
             label: a.name,
             command: 'npx',
             args: ['-y', a.distribution.npx.package, ...(a.distribution.npx.args ?? [])],
-            installed: true,
+            installed: await isAdapterInstalled(a.id),
             source: ACP_REGISTRY_SOURCE,
           });
         } else if (a.distribution?.uvx?.package) {
@@ -492,7 +526,7 @@ async function fetchNodeRegistryAgents(): Promise<
             label: a.name,
             command: 'uvx',
             args: [a.distribution.uvx.package, ...(a.distribution.uvx.args ?? [])],
-            installed: true,
+            installed: await isAdapterInstalled(a.id),
             source: ACP_REGISTRY_SOURCE,
           });
         }

@@ -4,15 +4,17 @@
  * Todo texto vindo do agente/usuário passa por `AgentMarkdownRenderer.escapeHtml`.
  */
 
-import type { AcpChatEntry, AcpPanelState, SchemaContext } from '../acp-protocol';
+import { filterAgents, type AcpChatEntry, type AcpPanelState, type SchemaContext } from '../acp-protocol';
 import {
   ACP_ACT,
+  ACP_AGENT_LIST_MAX_H_PX,
   ACP_ATTR,
   ACP_DATASET,
   ACP_ELLIPSIS,
   ACP_ERROR_CLEANUP,
   ACP_HEADER_TITLE_MAX,
   ACP_ICON_PX,
+  ACP_INSTALL_COMMAND,
   ACP_MODE_CATEGORY,
   ACP_MODE_PICKER_KEY,
   ACP_PANEL_WIDTH_PX,
@@ -39,6 +41,9 @@ export interface AgentPanelViewModel {
   configOpen: boolean;
   openPickerKey: string | null;
   pickerQuery: string;
+  agentQuery: string;
+  showAllAgents: boolean;
+  refreshingAgents: boolean;
   context: SchemaContext;
 }
 
@@ -49,6 +54,11 @@ export interface AgentPanelActions {
   resumeSession(id: string | undefined): void;
   deleteSession(id: string): void;
   pickAgent(id: string | undefined): void;
+  pickFirstAgent(): void;
+  refreshAgents(): void;
+  setAgentQuery(query: string): void;
+  toggleAllAgents(): void;
+  retry(): void;
   toggleSessions(): void;
   toggleMenu(): void;
   toggleConfig(): void;
@@ -79,6 +89,7 @@ export class AgentPanelView {
     const connected = m.state.state === 'ready' || m.state.state === 'busy';
     const busy = m.state.state === 'busy';
 
+    const searchFocus = this.agentSearchSelection(el);
     el.innerHTML = `
       ${this.headerHtml(m, connected)}
       ${this.sessionsDrawerHtml(m)}
@@ -87,13 +98,26 @@ export class AgentPanelView {
       <div ${ACP_ATTR.TRANSCRIPT} style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
         ${this.progressHtml(m.state)}
         ${this.emptyConnectedHtml(m.state, connected)}
-        ${m.state.messages.map((entry) => this.entryHtml(entry)).join('')}
+        ${m.state.messages.map((entry) => this.entryHtml(entry, m.state.state === 'disconnected')).join('')}
         ${this.permissionsHtml(m.state)}
       </div>
       ${this.composerHtml(m, connected, busy)}
     `;
 
     this.bindEvents(el);
+    if (searchFocus) {
+      const search = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.AGENT_SEARCH));
+      search?.focus();
+      search?.setSelectionRange(...searchFocus);
+    }
+  }
+
+  /** Cursor da busca de agentes, se ela tiver o foco (o redesenho recria o campo). */
+  private agentSearchSelection(el: HTMLElement): [number, number] | null {
+    const search = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.AGENT_SEARCH));
+    if (!search || document.activeElement !== search) return null;
+    const end = search.value.length;
+    return [search.selectionStart ?? end, search.selectionEnd ?? end];
   }
 
   private applyContainerStyle(el: HTMLElement): void {
@@ -166,9 +190,26 @@ export class AgentPanelView {
       m.menuOpen ||
       (m.state.state === 'disconnected' && m.state.messages.length === 0 && !m.configOpen && !m.sessionsOpen);
     if (!show) return '';
-    return `<div style="padding:8px;max-height:270px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:2px;">
-          <div style="padding:0 6px 4px;font-size:11px;font-weight:500;color:var(--text-faint);">${ACP_TEXT.EXTERNAL_AGENTS}</div>
-          ${m.state.agents.map((a) => this.agentRowHtml(a)).join('')}
+    const agents = m.state.agents;
+    const installed = agents.filter((a) => a.installed).length;
+    const searching = m.agentQuery.trim() !== '';
+    const showAll = m.showAllAgents || installed === 0;
+    const visible = filterAgents(agents, m.agentQuery, m.showAllAgents);
+    const rows = visible.length
+      ? visible.map((a) => this.agentRowHtml(a)).join('')
+      : `<div style="padding:5px 8px;font-size:12px;color:var(--text-faint);">${ACP_TEXT.NO_AGENTS}</div>`;
+    const explore =
+      installed > 0 && installed < agents.length && !searching
+        ? `<button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_ALL_AGENTS}" class="btn" style="width:100%;padding:5px 8px;font-size:12px;">${showAll ? ACP_TEXT.SHOW_INSTALLED : ACP_TEXT.EXPLORE(agents.length - installed)}</button>`
+        : '';
+    return `<div style="padding:8px;max-height:${ACP_AGENT_LIST_MAX_H_PX}px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:2px;">
+          <div style="padding:0 6px 4px;display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:500;color:var(--text-faint);">
+            <span>${showAll || searching ? ACP_TEXT.ALL_AGENTS : ACP_TEXT.INSTALLED_AGENTS}</span>
+            <button ${ACP_ATTR.ACT}="${ACP_ACT.REFRESH_AGENTS}" class="btn" ${m.refreshingAgents ? 'disabled' : ''} style="font-size:11px;padding:2px 6px;">${m.refreshingAgents ? ACP_TEXT.REFRESHING : ACP_TEXT.REFRESH}</button>
+          </div>
+          <input ${ACP_ATTR.AGENT_SEARCH} type="text" value="${esc(m.agentQuery)}" placeholder="${ACP_TEXT.SEARCH_AGENTS}" aria-label="${ACP_TEXT.SEARCH_AGENTS}" style="width:100%;flex:0 0 auto;margin-bottom:4px;padding:5px 7px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;" />
+          ${rows}
+          ${explore}
           <div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--edge-soft);">
             <button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_CONFIG}" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">
               ${ICON('Plus', ACP_ICON_PX.SM)}<span>${ACP_TEXT.ADD_AGENTS}</span>
@@ -178,8 +219,9 @@ export class AgentPanelView {
   }
 
   private agentRowHtml(a: AcpPanelState['agents'][number]): string {
-    const canDownload = Boolean(a.downloadUrl) || ACP_SELF_INSTALLING_COMMANDS.includes(a.command);
-    const actionLabel = a.installed ? ACP_TEXT.USE : canDownload ? ACP_TEXT.DOWNLOAD : ACP_TEXT.NOT_FOUND;
+    const viaRunner = ACP_SELF_INSTALLING_COMMANDS.includes(a.command);
+    const canDownload = Boolean(a.downloadUrl) || viaRunner;
+    const actionLabel = a.installed ? ACP_TEXT.USE : viaRunner ? ACP_TEXT.SET_UP : canDownload ? ACP_TEXT.DOWNLOAD : ACP_TEXT.NOT_FOUND;
     const actionColor = a.installed ? 'var(--ok)' : canDownload ? 'var(--accent)' : 'var(--text-faint)';
     return `<button ${ACP_ATTR.AGENT}="${esc(a.id)}" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
                 <span style="display:flex;align-items:center;gap:7px;">
@@ -238,7 +280,7 @@ export class AgentPanelView {
           </div>`;
   }
 
-  private entryHtml(entry: AcpChatEntry): string {
+  private entryHtml(entry: AcpChatEntry, canRetry: boolean): string {
     switch (entry.role) {
       case 'user':
         return `<div style="padding:8px 10px;border-radius:8px;background:var(--hover);font-size:12px;color:var(--text);white-space:pre-wrap;word-break:break-word;">${esc(entry.text)}</div>`;
@@ -252,17 +294,24 @@ export class AgentPanelView {
             <span style="color:var(--text-faint);flex:0 0 auto;">${esc(entry.toolStatus || ACP_TEXT.TOOL_RUNNING)}</span>
           </div>`;
       default:
-        return this.errorEntryHtml(entry.text);
+        return this.errorEntryHtml(entry.text, canRetry);
     }
   }
 
-  private errorEntryHtml(text: string): string {
+  private errorEntryHtml(text: string, canRetry: boolean): string {
     const cleanErr = ACP_ERROR_CLEANUP.reduce((acc, re) => acc.replace(re, ''), text).trim();
+    const installCmd = ACP_INSTALL_COMMAND.exec(cleanErr)?.[1];
+    const copyBtn = installCmd
+      ? `<button ${ACP_ATTR.COPY}="${esc(installCmd)}" class="btn primary" style="font-size:11px;padding:3px 8px;">${ACP_TEXT.COPY_INSTALL}</button>`
+      : '';
+    const retryBtn = canRetry
+      ? `<button ${ACP_ATTR.ACT}="${ACP_ACT.RETRY}" class="btn" style="font-size:11px;padding:3px 8px;">${ACP_TEXT.RETRY}</button>`
+      : '';
     return `<div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
-          <div style="font-size:12px;font-weight:600;color:var(--danger);">${ACP_TEXT.START_FAILED}</div>
+          <div style="font-size:12px;font-weight:600;color:var(--danger);">${installCmd ? ACP_TEXT.INSTALL_REQUIRED : ACP_TEXT.START_FAILED}</div>
           <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">${AgentMarkdownRenderer.renderInlineText(cleanErr)}</div>
-          <div style="display:flex;gap:6px;padding-top:2px;">
-            <button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_MENU}" class="btn" style="font-size:11px;padding:3px 8px;">${ACP_TEXT.CHOOSE_ANOTHER}</button>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:2px;">
+            ${copyBtn}${retryBtn}<button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_MENU}" class="btn" style="font-size:11px;padding:3px 8px;">${ACP_TEXT.CHOOSE_ANOTHER}</button>
           </div>
         </div>`;
   }
@@ -408,6 +457,16 @@ export class AgentPanelView {
       const id = btn.dataset[ACP_DATASET.DEL_SESSION];
       if (id) this.actions.deleteSession(id);
     });
+    this.onAll(el, ACP_ATTR.COPY, (btn) => {
+      void navigator.clipboard?.writeText(btn.dataset[ACP_DATASET.COPY] ?? '').catch(() => undefined);
+    });
+    const search = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.AGENT_SEARCH));
+    search?.addEventListener('input', () => this.actions.setAgentQuery(search.value));
+    search?.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' || ev.isComposing) return;
+      ev.preventDefault();
+      this.actions.pickFirstAgent();
+    });
     this.onAll(el, ACP_ATTR.AGENT, (btn) => this.actions.pickAgent(btn.dataset[ACP_DATASET.AGENT]));
   }
 
@@ -433,6 +492,12 @@ export class AgentPanelView {
           return this.submitPrompt(el);
         case ACP_ACT.CANCEL:
           return this.actions.cancel();
+        case ACP_ACT.REFRESH_AGENTS:
+          return this.actions.refreshAgents();
+        case ACP_ACT.TOGGLE_ALL_AGENTS:
+          return this.actions.toggleAllAgents();
+        case ACP_ACT.RETRY:
+          return this.actions.retry();
       }
     });
   }

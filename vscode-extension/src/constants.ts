@@ -124,6 +124,24 @@ export const ACP_CLIENT_VERSION = '0.7.1';
 export const ACP_PERMISSION_ID_PREFIX = 'perm-';
 export const ACP_DEFAULT_STOP_REASON = 'end_turn';
 export const ACP_REGISTRY_SOURCE = 'registry';
+/** Origem dos agentes encontrados no `PATH`. */
+export const ACP_PATH_SOURCE = 'path';
+/** Extensões testadas ao procurar um executável no `PATH` (Windows). */
+export const ACP_WINDOWS_EXECUTABLE_EXTS: readonly string[] = ['.exe', '.cmd', '.bat'];
+/** CLI que indica que o adaptador `npx`/`uvx` já pode ser usado (ver `COMPANION_CLIS` em `acp-client`). */
+export const ACP_COMPANION_CLIS: Readonly<Record<string, string>> = {
+  'claude-acp': 'claude',
+  'codex-acp': 'codex',
+  gemini: 'gemini',
+  'pi-acp': 'pi',
+};
+/** Agentes que falam ACP direto, sem adaptador: listados quando o comando está no `PATH`. */
+export const ACP_NATIVE_AGENTS: readonly { id: string; label: string; command: string; args: string[] }[] = [
+  { id: 'google-antigravity', label: 'Google Antigravity', command: 'agy', args: ['acp'] },
+  { id: 'amp', label: 'Amp', command: 'amp', args: ['--acp'] },
+  { id: 'cline', label: 'Cline', command: 'cline', args: ['--acp'] },
+  { id: 'opencode', label: 'OpenCode', command: 'opencode', args: ['acp'] },
+];
 export const ACP_HOST_ERROR = {
   NO_COMMAND: 'No ACP agent command configured.',
   DISCONNECTED: 'ACP session is disconnected.',

@@ -54,3 +54,14 @@ pub const ACP_SESSIONS_FILE: &str = "acp-sessions.json";
 
 /// Maximum number of persisted ACP sessions kept in history.
 pub const MAX_SAVED_SESSIONS: usize = 50;
+
+/// Maximum time to wait for the user's shell to report its `PATH`.
+pub const SHELL_PATH_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Shell used to read `PATH` when `$SHELL` is not set.
+pub const SHELL_FALLBACK: &str = "/bin/sh";
+
+/// Markers around the `PATH` printed by the user's shell (rc files may print other text).
+pub const SHELL_PATH_START: &str = "__DBM_PATH_START__";
+/// End marker matching [`SHELL_PATH_START`].
+pub const SHELL_PATH_END: &str = "__DBM_PATH_END__";

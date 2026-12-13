@@ -116,7 +116,11 @@ pub fn spawn_acp_session(
     if !profile.is_configured() {
         return Err(AcpError::MissingCommand);
     }
-    let config = AcpAgentConfig::new(profile.command.trim()).args(profile.args.iter().cloned());
+    let mut config = AcpAgentConfig::new(profile.command.trim()).args(profile.args.iter().cloned());
+    // Adapters such as `pi-acp` look for their own CLI on `PATH`.
+    if let Some(path) = crate::path_env::user_path().and_then(|p| p.into_string().ok()) {
+        config = config.env("PATH", path);
+    }
     let agent = AcpAgent::new(config);
     spawn_acp_session_with_transport(agent, workspace_root, hooks)
 }

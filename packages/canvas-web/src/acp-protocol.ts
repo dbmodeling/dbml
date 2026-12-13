@@ -269,3 +269,13 @@ export function applyAcpEvent(panel: AcpPanelState, event: AgentEvent): void {
       break;
   }
 }
+
+/**
+ * Agentes visíveis na lista (mesma regra de `filter_agents` em `crates/acp-client`): a busca olha
+ * o catálogo inteiro; sem busca, só os instalados, a menos que `showAll` ou não haja nenhum.
+ */
+export function filterAgents(agents: DiscoveredAgent[], query: string, showAll: boolean): DiscoveredAgent[] {
+  const q = query.trim().toLowerCase();
+  if (q) return agents.filter((a) => a.label.toLowerCase().includes(q) || a.id.toLowerCase().includes(q));
+  return showAll || !agents.some((a) => a.installed) ? agents : agents.filter((a) => a.installed);
+}
