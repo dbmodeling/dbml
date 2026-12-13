@@ -167,6 +167,12 @@ pub fn unquote(s: &str) -> &str {
     if let Some(inner) = s.strip_prefix("'''").and_then(|t| t.strip_suffix("'''")) {
         return inner;
     }
+    // Só o par de fora: as aspas de dentro são do conteúdo, como em `status = 'a'`.
+    for quote in ['"', '\'', '`'] {
+        if let Some(inner) = s.strip_prefix(quote).and_then(|t| t.strip_suffix(quote)) {
+            return inner;
+        }
+    }
     s.trim_matches(|c| c == '"' || c == '\'' || c == '`')
 }
 

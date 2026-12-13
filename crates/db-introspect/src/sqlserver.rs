@@ -256,6 +256,7 @@ async fn read_tables(
             columns: Vec::new(),
             indexes: Vec::new(),
             comment: so(r, "cmt", target)?.filter(|c| !c.is_empty()),
+            primary_key_name: None,
         });
     }
     Ok(pos)
@@ -319,6 +320,7 @@ async fn read_columns(
                 }),
             comment: so(r, "cmt", target)?.filter(|c| !c.is_empty()),
             check: None,
+            unique_name: None,
         });
     }
     Ok(())
@@ -381,14 +383,25 @@ async fn read_indexes(
             .then(|| t.columns.iter().position(|c| c.name == cols[0]))
             .flatten();
         match single {
-            Some(ci) if pk => t.columns[ci].primary_key = true,
-            Some(ci) if unique && !filtered => t.columns[ci].unique = true,
-            _ => t.indexes.push(Index {
-                name: (!pk).then_some(iname),
-                columns: cols,
-                unique: unique && !pk,
-                primary_key: pk,
-            }),
+            Some(ci) if pk => {
+                t.columns[ci].primary_key = true;
+                t.primary_key_name = Some(iname);
+            }
+            Some(ci) if unique && !filtered => {
+                t.columns[ci].unique = true;
+                t.columns[ci].unique_name = Some(iname);
+            }
+            _ => {
+                if pk {
+                    t.primary_key_name = Some(iname.clone());
+                }
+                t.indexes.push(Index {
+                    name: (!pk).then_some(iname),
+                    columns: cols,
+                    unique: unique && !pk,
+                    primary_key: pk,
+                });
+            }
         }
     }
     Ok(())
@@ -435,6 +448,7 @@ async fn read_foreign_keys(
             continue;
         }
         db.refs.push(ForeignKey {
+            name: Some(key.2.clone()),
             from_schema: schema_of(psch),
             from_table: key.1.clone(),
             from_cols: vec![col],

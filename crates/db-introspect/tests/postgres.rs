@@ -160,7 +160,7 @@ async fn connection_is_read_only() {
 async fn bad_password_does_not_leak_the_password() {
     let bad = url().replacen("secret", "wrong-pass-123", 1);
     let err = introspect(&bad).await.unwrap_err();
-    assert!(matches!(err, Error::Connect(_)), "{err:?}");
+    assert!(matches!(err, Error::Authentication(_)), "{err:?}");
     assert!(!err.to_string().contains("wrong-pass-123"), "{err}");
 }
 

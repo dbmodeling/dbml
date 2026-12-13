@@ -14,6 +14,7 @@ mod search;
 #[cfg(test)]
 mod tests;
 pub use complete::{Completion, CompletionKind, complete};
+pub use export_sql::migration;
 pub use export_sql::{
     SqlDialect, SqlExportError, export_sql_ddl, export_sql_ddl_with_records, try_export_sql_ddl,
 };

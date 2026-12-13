@@ -32,6 +32,21 @@ pub struct Ref {
     pub properties: BTreeMap<String, CustomProperty>,
 }
 
+impl Ref {
+    /// Returns the `(child, parent)` endpoints: the child holds the foreign key.
+    ///
+    /// `<` is written from the parent; every other cardinality from the child. For many-to-many
+    /// there is no foreign key and the declared order is kept.
+    #[must_use]
+    pub fn child_parent(&self) -> (&Endpoint, &Endpoint) {
+        if self.kind == RefKind::OneToMany {
+            (&self.to, &self.from)
+        } else {
+            (&self.from, &self.to)
+        }
+    }
+}
+
 /// Referential integrity action for `ON DELETE` / `ON UPDATE` on a [`Ref`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

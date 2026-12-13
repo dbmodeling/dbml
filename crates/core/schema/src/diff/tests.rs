@@ -546,3 +546,171 @@ fn diff_roundtrips_through_json() {
     let back: SchemaDiff = serde_json::from_str(&json).expect("desserializa");
     assert_eq!(diff, back);
 }
+
+// ---------- direção das refs ----------
+
+#[test]
+fn ref_written_from_the_other_side_is_the_same_ref() {
+    let forward = fk_ref(("posts", "user_id"), ("users", "id"));
+    let backward = Ref {
+        from: forward.to.clone(),
+        to: forward.from.clone(),
+        kind: RefKind::OneToMany,
+        ..forward.clone()
+    };
+    let of = |r: &Ref| Schema {
+        refs: vec![r.clone()],
+        ..Schema::default()
+    };
+    assert!(diff_schemas(&of(&forward), &of(&backward)).is_empty());
+}
+
+#[test]
+fn inverting_who_holds_the_key_is_a_different_ref() {
+    let before = fk_ref(("a", "y"), ("b", "id"));
+    let after = Ref {
+        kind: RefKind::OneToMany,
+        ..before.clone()
+    };
+    let of = |r: &Ref| Schema {
+        refs: vec![r.clone()],
+        ..Schema::default()
+    };
+    assert_eq!(
+        diff_schemas(&of(&before), &of(&after)).refs,
+        vec![Change::Removed(before), Change::Added(after)]
+    );
+}
+
+// ---------- projeção física ----------
+
+#[test]
+fn physical_ignores_what_the_database_does_not_store() {
+    let base = schema_with(vec![table("users", vec![col("id", "int")])]);
+    let mut head = base.clone();
+    head.project_note = Some("projeto".into());
+    head.tables[0].note = Some("contas".into());
+    head.tables[0].color = Some("#ff0000".into());
+    head.tables[0].alias = Some("u".into());
+    head.tables[0].record_count = 3;
+    head.tables[0].columns[0].note = Some("chave".into());
+    head.tables[0].columns[0].nullability = Nullability::Nullable;
+    head.tables[0].columns[0].default_value = Some("null".into());
+    head.refs.push(Ref {
+        kind: RefKind::ManyToMany,
+        ..fk_ref(("a", "x"), ("b", "y"))
+    });
+    assert!(!diff_schemas(&base, &head).is_empty());
+    assert!(diff_schemas(&crate::physical(&base), &crate::physical(&head)).is_empty());
+}
+
+#[test]
+fn physical_unifies_key_and_unique_spellings() {
+    let mut flags = table("t", vec![col("a", "int"), col("b", "int"), col("c", "int")]);
+    flags.columns[0].pk = true;
+    flags.columns[1].pk = true;
+    flags.columns[2].unique = true;
+    let mut block = table("t", vec![col("a", "int"), col("b", "int"), col("c", "int")]);
+    block.columns[0].not_null = true;
+    block.indexes = vec![
+        IndexDef {
+            pk: true,
+            ..index(&["a", "b"], None)
+        },
+        IndexDef {
+            unique: true,
+            ..index(&["c"], None)
+        },
+    ];
+    let (a, b) = (schema_with(vec![flags]), schema_with(vec![block]));
+    assert!(diff_schemas(&crate::physical(&a), &crate::physical(&b)).is_empty());
+}
+
+#[test]
+fn physical_orients_refs_and_drops_the_default_action() {
+    let forward = fk_ref(("posts", "user_id"), ("users", "id"));
+    let schema = Schema {
+        refs: vec![Ref {
+            from: forward.to.clone(),
+            to: forward.from.clone(),
+            kind: RefKind::OneToMany,
+            on_delete: Some(RefAction::NoAction),
+            ..forward.clone()
+        }],
+        ..Schema::default()
+    };
+    let projected = crate::physical(&schema);
+    assert_eq!(
+        projected.refs,
+        vec![Ref {
+            name: Some("fk_posts_user_id_users".into()),
+            ..forward
+        }]
+    );
+}
+
+// ---------- mudanças destrutivas ----------
+
+#[test]
+fn destructive_changes_name_the_affected_object() {
+    let mut required = col("cpf", "text");
+    required.not_null = true;
+    let base = Schema {
+        enums: vec![enum_def("role", &["admin", "guest"])],
+        ..schema_with(vec![
+            table("old", vec![]),
+            table(
+                "users",
+                vec![col("legacy", "int"), col("nome", "varchar(80)")],
+            ),
+        ])
+    };
+    let head = Schema {
+        enums: vec![enum_def("role", &["admin"])],
+        ..schema_with(vec![table(
+            "users",
+            vec![col("nome", "varchar(40)"), required],
+        )])
+    };
+    let found: Vec<(DestructiveKind, String)> = destructive_changes(&diff_schemas(&base, &head))
+        .into_iter()
+        .map(|d| (d.kind, d.target))
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            (DestructiveKind::TableDropped, "old".into()),
+            (DestructiveKind::ColumnDropped, "users.legacy".into()),
+            (DestructiveKind::TypeNarrowed, "users.nome".into()),
+            (DestructiveKind::NotNullWithoutDefault, "users.cpf".into()),
+            (DestructiveKind::EnumValueRemoved, "role.guest".into()),
+        ]
+    );
+}
+
+#[test]
+fn narrowing_compares_capacity_not_spelling() {
+    use super::destructive::is_narrowing;
+    for (before, after) in [
+        ("int", "integer"),
+        ("int", "bigint"),
+        ("int", "decimal"),
+        ("int", "decimal(12,2)"),
+        ("varchar(10)", "varchar(20)"),
+        ("varchar(10)", "text"),
+        ("int", "text"),
+        ("decimal(10,2)", "decimal(12,2)"),
+    ] {
+        assert!(!is_narrowing(before, after), "{before} -> {after}");
+    }
+    for (before, after) in [
+        ("bigint", "int"),
+        ("text", "varchar(20)"),
+        ("text", "int"),
+        ("decimal(10,2)", "decimal(10,4)"),
+        ("int", "decimal(10,2)"),
+        ("timestamp", "date"),
+    ] {
+        assert!(is_narrowing(before, after), "{before} -> {after}");
+    }
+}

@@ -7,7 +7,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Column, Endpoint, EnumDef, EnumValue, IndexColumn, IndexDef, Ref, Schema, Table};
+use crate::{
+    Column, Endpoint, EnumDef, EnumValue, IndexColumn, IndexDef, Ref, RefKind, Schema, Table,
+};
+
+mod destructive;
+
+pub use destructive::{DestructiveChange, DestructiveKind, destructive_changes};
 
 /// Mudança em um item identificado por chave (coluna, índice, valor de enum, ref).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,8 +268,12 @@ fn column_differs(base: &Column, head: &Column) -> bool {
     normalized != *head
 }
 
-/// Identidade de índice: nome explícito (não vazio) ou, na falta, a lista de colunas/expressões.
+/// Identidade de índice: a PK é única na tabela; os demais usam o nome explícito (não vazio) ou, na
+/// falta, a lista de colunas/expressões.
 fn index_key(index: &IndexDef) -> String {
+    if index.pk {
+        return "pk".to_owned();
+    }
     if let Some(name) = index
         .name
         .as_deref()
@@ -286,14 +296,34 @@ fn endpoint_key(e: &Endpoint) -> EndpointKey {
     )
 }
 
+/// Identidade de ref: `(filho, pai)`, para que `users.id < posts.user_id` e
+/// `posts.user_id > users.id` sejam a mesma. N:N não tem filho, então a ordem não importa.
 fn ref_key(r: &Ref) -> (EndpointKey, EndpointKey) {
-    (endpoint_key(&r.from), endpoint_key(&r.to))
+    let (child, parent) = r.child_parent();
+    let (a, b) = (endpoint_key(child), endpoint_key(parent));
+    if r.kind == RefKind::ManyToMany && b < a {
+        (b, a)
+    } else {
+        (a, b)
+    }
+}
+
+/// `<` e `>` são a mesma cardinalidade vista de lados opostos.
+fn cardinality(kind: RefKind) -> RefKind {
+    if kind == RefKind::OneToMany {
+        RefKind::ManyToOne
+    } else {
+        kind
+    }
 }
 
 /// Endpoints já fazem parte da chave (comparados por `cols()`, imune à forma legada de
-/// `Endpoint`); só cardinalidade e ações referenciais contam como modificação.
+/// `Endpoint`); só nome, cardinalidade e ações referenciais contam como modificação.
 fn ref_differs(base: &Ref, head: &Ref) -> bool {
-    base.kind != head.kind || base.on_delete != head.on_delete || base.on_update != head.on_update
+    base.name != head.name
+        || cardinality(base.kind) != cardinality(head.kind)
+        || base.on_delete != head.on_delete
+        || base.on_update != head.on_update
 }
 
 fn diff_table(base: &Table, head: &Table) -> Option<TableModified> {

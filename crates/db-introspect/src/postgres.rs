@@ -221,6 +221,7 @@ async fn fetch_columns(
             default,
             comment: c.try_get("cmt").map_err(e)?,
             check: None,
+            unique_name: None,
         });
     }
     Ok(cols_by_oid)
@@ -261,6 +262,7 @@ async fn read_tables(
             columns,
             indexes: Vec::new(),
             comment,
+            primary_key_name: None,
         });
     }
     Ok(pos)
@@ -313,14 +315,28 @@ async fn read_constraints(
                         c.primary_key = true;
                     } else {
                         c.unique = true;
+                        c.unique_name = Some(cname.clone());
                     }
                 }
+                if kind == "p" {
+                    db.tables[ti].primary_key_name = Some(cname);
+                }
             }
-            "p" | "u" => db.tables[ti].indexes.push(Index {
-                name: (kind == "u").then_some(cname),
+            "p" => {
+                let t = &mut db.tables[ti];
+                t.primary_key_name = Some(cname);
+                t.indexes.push(Index {
+                    name: None,
+                    columns: cols,
+                    unique: false,
+                    primary_key: true,
+                });
+            }
+            "u" => db.tables[ti].indexes.push(Index {
+                name: Some(cname),
                 columns: cols,
-                unique: kind == "u",
-                primary_key: kind == "p",
+                unique: true,
+                primary_key: false,
             }),
             _ => {
                 let fcols: Vec<String> = r.try_get("fcols").map_err(e)?;
@@ -328,6 +344,7 @@ async fn read_constraints(
                 let del: String = r.try_get("del").map_err(e)?;
                 let upd: String = r.try_get("upd").map_err(e)?;
                 db.refs.push(ForeignKey {
+                    name: Some(cname),
                     from_schema: schema_of(schema),
                     from_table: table,
                     from_cols: cols,

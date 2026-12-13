@@ -7,7 +7,54 @@ use std::fmt::Write as _;
 /// Renders the catalog as DBML: enums, tables, then references.
 #[must_use]
 pub fn to_dbml(db: &Introspected) -> String {
-    let (db, notes) = disambiguate(db);
+    render(db, false)
+}
+
+/// Like [`to_dbml`], but declares the real name of every key and constraint. A migration needs
+/// them to `DROP` the right object; in an imported document they would only be noise.
+#[must_use]
+pub fn to_dbml_named(db: &Introspected) -> String {
+    render(db, true)
+}
+
+/// Moves key and unique flags that have a name to `indexes { ... }`, where DBML can express it.
+fn expose_names(db: &mut Introspected) {
+    for t in &mut db.tables {
+        let composite = t.indexes.iter_mut().find(|i| i.primary_key);
+        if let Some(name) = t.primary_key_name.clone() {
+            if let Some(pk) = composite {
+                pk.name = Some(name);
+            } else if let Some(c) = t.columns.iter_mut().find(|c| c.primary_key) {
+                c.primary_key = false;
+                t.indexes.push(Index {
+                    name: Some(name),
+                    columns: vec![c.name.clone()],
+                    unique: false,
+                    primary_key: true,
+                });
+            }
+        }
+        for c in &mut t.columns {
+            if c.unique
+                && let Some(name) = c.unique_name.clone()
+            {
+                c.unique = false;
+                t.indexes.push(Index {
+                    name: Some(name),
+                    columns: vec![c.name.clone()],
+                    unique: true,
+                    primary_key: false,
+                });
+            }
+        }
+    }
+}
+
+fn render(db: &Introspected, named: bool) -> String {
+    let (mut db, notes) = disambiguate(db);
+    if named {
+        expose_names(&mut db);
+    }
     let db = &db;
     let mut blocks: Vec<String> = Vec::new();
     if !notes.is_empty() {
@@ -31,7 +78,7 @@ pub fn to_dbml(db: &Introspected) -> String {
         blocks.push(b);
     }
     blocks.extend(db.tables.iter().map(table));
-    blocks.extend(db.refs.iter().map(reference));
+    blocks.extend(db.refs.iter().map(|r| reference(r, named)));
     if blocks.is_empty() {
         return String::new();
     }
@@ -378,8 +425,13 @@ fn endpoint(out: &mut String, schema: Option<&str>, table: &str, cols: &[String]
     }
 }
 
-fn reference(r: &ForeignKey) -> String {
-    let mut out = String::from("Ref: ");
+fn reference(r: &ForeignKey, named: bool) -> String {
+    let mut out = String::from("Ref");
+    if let Some(name) = r.name.as_deref().filter(|_| named) {
+        out.push(' ');
+        ident(&mut out, name);
+    }
+    out.push_str(": ");
     endpoint(
         &mut out,
         r.from_schema.as_deref(),
@@ -416,6 +468,7 @@ mod tests {
             default: None,
             comment: None,
             check: None,
+            unique_name: None,
         }
     }
 
@@ -426,6 +479,7 @@ mod tests {
             columns: cols.iter().map(|c| col(c)).collect(),
             indexes: Vec::new(),
             comment: None,
+            primary_key_name: None,
         }
     }
 
@@ -434,6 +488,7 @@ mod tests {
         let db = Introspected {
             tables: vec![tbl("a\"b", &["id"]), tbl("a_b", &["id"])],
             refs: vec![ForeignKey {
+                name: None,
                 from_schema: None,
                 from_table: "a\"b".into(),
                 from_cols: vec!["id".into()],
@@ -471,5 +526,40 @@ mod tests {
         let dbml = to_dbml(&db);
         assert!(dbml.contains("Table a_b {"), "{dbml}");
         assert!(!dbml.contains("// name collision"), "{dbml}");
+    }
+
+    #[test]
+    fn named_output_declares_constraint_names_and_still_parses() {
+        let mut users = tbl("users", &["id", "email"]);
+        users.columns[0].primary_key = true;
+        users.columns[1].unique = true;
+        users.columns[1].unique_name = Some("users_email_key".into());
+        users.primary_key_name = Some("users_pkey".into());
+        let db = Introspected {
+            tables: vec![users, tbl("posts", &["user_id"])],
+            refs: vec![ForeignKey {
+                name: Some("posts user fk".into()),
+                from_schema: None,
+                from_table: "posts".into(),
+                from_cols: vec!["user_id".into()],
+                to_schema: None,
+                to_table: "users".into(),
+                to_cols: vec!["id".into()],
+                on_delete: None,
+                on_update: None,
+            }],
+            ..Default::default()
+        };
+        let plain = dbml_analysis::analyze(&to_dbml(&db));
+        assert!(plain.tables[0].columns[0].pk && plain.refs[0].name.is_none());
+
+        let explicit = dbml_analysis::analyze(&to_dbml_named(&db));
+        let names: Vec<_> = explicit.tables[0]
+            .indexes
+            .iter()
+            .filter_map(|i| i.name.as_deref())
+            .collect();
+        assert_eq!(names, ["users_pkey", "users_email_key"]);
+        assert_eq!(explicit.refs[0].name.as_deref(), Some("posts user fk"));
     }
 }

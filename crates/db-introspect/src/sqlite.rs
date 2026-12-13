@@ -176,6 +176,7 @@ fn read_columns(
             default,
             comment: None,
             check: None,
+            unique_name: None,
         });
     }
     for column in &mut columns {
@@ -309,6 +310,7 @@ fn resolve_foreign_keys(
                 groups.push((
                     r.id,
                     ForeignKey {
+                        name: None,
                         from_schema: None,
                         from_table: from_table.clone(),
                         from_cols: vec![r.from],
@@ -371,6 +373,7 @@ fn read_conn(conn: &Connection, target: &str) -> Result<Introspected, Error> {
             columns,
             indexes,
             comment: None,
+            primary_key_name: None,
         });
     }
 

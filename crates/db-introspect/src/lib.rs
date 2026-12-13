@@ -11,6 +11,7 @@
 
 mod constants;
 mod dbml;
+mod drift;
 mod model;
 #[cfg(feature = "drivers")]
 mod mysql;
@@ -25,14 +26,15 @@ mod tls;
 mod url;
 
 pub use constants::PASSWORD_MASK;
-pub use dbml::to_dbml;
+pub use dbml::{to_dbml, to_dbml_named};
+pub use drift::Drift;
 pub use model::{Column, EnumType, ForeignKey, Index, Introspected, Table};
 pub use params::{ConnectionParams, ParseUrlError, ParsedUrl, UrlErrorCode};
 pub use tls::{
     TlsMode, apply_default as with_default_tls, apply_mode as with_tls_mode, is_loopback_host,
     weak_tls_warning,
 };
-pub use url::{Dialect, detect_dialect, mask_url, with_password};
+pub use url::{Dialect, detect_dialect, mask_url, target_label, with_password};
 
 /// Error raised while connecting to or reading a database. Messages never contain the password.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
