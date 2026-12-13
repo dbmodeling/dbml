@@ -57,6 +57,8 @@ export type ActionId =
   | 'QuickSearch'
   | 'ToggleFocusMode'
   | 'ToggleDiff'
+  | 'CompareDatabase'
+  | 'GenerateMigration'
   | 'CycleFocusDepth'
   | 'ShowShortcuts'
   | 'ShowTour'
@@ -209,6 +211,8 @@ export function catalog(): ActionEntry[] {
     e('ctrl-f', ['Ctrl', 'F'], 'QuickSearch', 'Exibir', 'Busca rápida (tabelas, colunas, enums)'),
     e('f', ['F'], 'ToggleFocusMode', 'Canvas', 'Modo Foco (vizinhança FK)'),
     e('d', ['D'], 'ToggleDiff', 'Exibir', 'Comparar com o git HEAD'),
+    e('', [], 'CompareDatabase', 'Exibir', 'Comparar com banco de dados'),
+    e('', [], 'GenerateMigration', 'Exibir', 'Gerar migração SQL a partir da comparação'),
     e('shift-f', ['Shift', 'F'], 'CycleFocusDepth', 'Canvas', 'Modo Foco: alternar 1-hop / 2-hop'),
     e('ctrl-/', ['Ctrl', '/'], 'ShowShortcuts', 'Ajuda', 'Atalhos de teclado'),
     e('', [], 'ShowTour', 'Ajuda', 'Tour guiado'),

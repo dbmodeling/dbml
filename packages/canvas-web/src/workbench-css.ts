@@ -576,6 +576,21 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
 .wb .diff-note { align-items: flex-start; gap: 8px; padding: 14px 16px; }
 .wb .diff-detail { margin-top: 4px; font: 11px var(--mono); color: var(--faint); word-break: break-word; }
 .wb .diff-row.fx-press { transform: none; }
+.wb .diff-legend { padding: 0 12px 8px; font-size: 11.5px; color: var(--faint); }
+.wb .diff-line { display: flex; align-items: center; padding-right: 6px; }
+.wb .diff-line .diff-row { flex: 1; min-width: 0; margin-right: 2px; }
+.wb .mig { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 12px; min-height: 0; }
+.wb .mig > .btn { align-self: flex-start; }
+.wb .mig-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.wb .diff-body > .mig-actions { padding: 0 12px 8px; }
+.wb .mig-choices { display: flex; flex-wrap: wrap; gap: 4px; }
+.wb .mig-choice { height: 26px; padding: 0 9px; border-radius: 6px; font-size: 12px; color: var(--muted); background: var(--input); }
+.wb .mig-choice.on { background: var(--accent); color: var(--white); }
+.wb .mig-warns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.wb .mig-warn { display: flex; gap: 7px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.wb .mig-warn > svg { flex: none; margin-top: 2px; }
+.wb .mig-warn .btn { margin-top: 5px; }
+.wb .mig-sql { margin: 0; padding: 10px; border-radius: 8px; background: var(--input); color: var(--text); font: 11.5px/1.5 var(--mono); overflow: auto; white-space: pre; user-select: text; }
 
 /* Live Collaborative Room (Live Bar, Popover, Cursors & Table Halos) */
 .wb .collab-live-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 22; display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: 12px; }

@@ -6,7 +6,8 @@ mod scene;
 
 pub use analysis::{
     AnalysisResult, ConnectionDialect, ConnectionTls, ConnectionUrlError, DiagnosticSeverity,
-    DiffResult, ImportResult, ImportWarningDto, ParsedConnectionUrl, WasmDiagnostic,
+    DiffResult, ImportResult, ImportWarningDto, MigrationRequest, MigrationResult,
+    MigrationWarningDto, ParsedConnectionUrl, WasmDiagnostic,
 };
 pub use command::{Command, TextPatch};
 pub use scene::{

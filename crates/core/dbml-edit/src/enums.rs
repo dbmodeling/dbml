@@ -17,7 +17,9 @@ fn enum_name_tok(node: &SyntaxNode) -> Option<SyntaxToken> {
 
 fn find_enum(root: &SyntaxNode, name: &str) -> Option<SyntaxNode> {
     root.children().find(|n| {
-        n.kind() == SyntaxKind::Enum && enum_name_tok(n).is_some_and(|t| unquote(t.text()) == name)
+        n.kind() == SyntaxKind::Enum
+            && (crate::model::table_qualified_name(n).as_deref() == Some(name)
+                || enum_name_tok(n).is_some_and(|t| unquote(t.text()) == name))
     })
 }
 

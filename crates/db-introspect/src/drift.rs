@@ -29,10 +29,7 @@ pub struct Drift {
 }
 
 impl Drift {
-    /// Compara `model` com o catálogo `db`.
-    ///
-    /// Só entram os `schemas` escolhidos ou, sem escolha, os que o modelo usa. As tabelas de
-    /// controle de ferramentas de migração ficam de fora, a menos que o modelo as declare.
+    /// Compara `model` com o catálogo `db`; ver [`Drift::between`].
     #[must_use]
     pub fn compare(
         model: &Schema,
@@ -40,7 +37,21 @@ impl Drift {
         dialect: SqlDialect,
         schemas: &[String],
     ) -> Self {
-        let mut database = dbml_analysis::analyze(&to_dbml_named(db));
+        let database = dbml_analysis::analyze(&to_dbml_named(db));
+        Self::between(model, database, dialect, schemas)
+    }
+
+    /// Compara `model` com `database`, o schema do DBML de [`to_dbml_named`].
+    ///
+    /// Só entram os `schemas` escolhidos ou, sem escolha, os que o modelo usa. As tabelas de
+    /// controle de ferramentas de migração ficam de fora, a menos que o modelo as declare.
+    #[must_use]
+    pub fn between(
+        model: &Schema,
+        mut database: Schema,
+        dialect: SqlDialect,
+        schemas: &[String],
+    ) -> Self {
         let mut model = model.clone();
         let default = default_schema(dialect);
         let of = |schema: Option<&str>| schema.unwrap_or(default).to_owned();

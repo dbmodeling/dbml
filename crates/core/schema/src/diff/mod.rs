@@ -167,6 +167,56 @@ impl SchemaDiff {
         self.tables.is_empty() && self.enums.is_empty() && self.refs.is_empty()
     }
 
+    /// O mesmo diff no sentido contrário, de head para base.
+    #[must_use]
+    pub fn inverted(self) -> Self {
+        fn flip<T>(changes: Vec<Change<T>>) -> Vec<Change<T>> {
+            changes
+                .into_iter()
+                .map(|c| match c {
+                    Change::Added(v) => Change::Removed(v),
+                    Change::Removed(v) => Change::Added(v),
+                    Change::Modified { before, after } => Change::Modified {
+                        before: after,
+                        after: before,
+                    },
+                })
+                .collect()
+        }
+        Self {
+            tables: self
+                .tables
+                .into_iter()
+                .map(|t| match t {
+                    TableChange::Added(t) => TableChange::Removed(t),
+                    TableChange::Removed(t) => TableChange::Added(t),
+                    TableChange::Modified(m) => TableChange::Modified(TableModified {
+                        props: m.props.map(|p| TablePropsChange {
+                            before: p.after,
+                            after: p.before,
+                        }),
+                        columns: flip(m.columns),
+                        indexes: flip(m.indexes),
+                        ..m
+                    }),
+                })
+                .collect(),
+            enums: self
+                .enums
+                .into_iter()
+                .map(|e| match e {
+                    EnumChange::Added(e) => EnumChange::Removed(e),
+                    EnumChange::Removed(e) => EnumChange::Added(e),
+                    EnumChange::Modified(m) => EnumChange::Modified(EnumModified {
+                        values: flip(m.values),
+                        ..m
+                    }),
+                })
+                .collect(),
+            refs: flip(self.refs),
+        }
+    }
+
     /// Conta mudanças atômicas (ver [`DiffSummary`]).
     #[must_use]
     pub fn summary(&self) -> DiffSummary {

@@ -42,6 +42,7 @@ export class ActionController extends WorkbenchPart {
       case 'ExportSqlOracle': this.doExportSql('oracle'); return 'done';
       case 'ImportSqlDdl': this.ctx.importSql.openImportSqlModal(); return 'done';
       case 'ConnectDatabase': this.ctx.connectDb.openConnectDbModal(); return 'done';
+      case 'CompareDatabase': this.ctx.connectDb.openConnectDbModal(true); return 'done';
       case 'ToggleConnectPassword': this.ctx.connectDb.connectDialogOpen()?.togglePassword(); return 'done';
       default: return null;
     }
@@ -217,7 +218,8 @@ export class ActionController extends WorkbenchPart {
       case 'ToolHand': this.s.tool = 'hand'; return 'persist';
       case 'Deselect':
         if (this.s.diff.status !== 'off' && this.s.selection.length === 0 && !this.s.selectedRef && !this.s.selectedEnum) {
-          this.ctx.diffs.exitDiff();
+          if (this.s.migration) this.ctx.diffs.closeMigration();
+          else this.ctx.diffs.exitDiff();
           return 'done';
         }
         this.s.selection = []; this.s.selectedRef = null; this.s.selectedEnum = null; this.s.focusMode = false; this.s.highlightedColumn = null;
@@ -227,6 +229,7 @@ export class ActionController extends WorkbenchPart {
         else if (this.s.selection.length > 0) this.s.focusMode = true;
         return 'persist';
       case 'ToggleDiff': this.ctx.diffs.toggleDiff(); return 'done';
+      case 'GenerateMigration': this.ctx.diffs.openMigration(); return 'done';
       case 'CycleFocusDepth':
         this.s.focusDepth = this.s.focusDepth === 1 ? 2 : 1;
         if (this.s.selection.length > 0) this.s.focusMode = true;

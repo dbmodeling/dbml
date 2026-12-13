@@ -223,7 +223,7 @@ fn align_indexes(base: &Table, head: &mut Table, matching: Matching) {
 /// Dois tipos com a mesma chave são o mesmo tipo no dialeto.
 pub(super) fn type_key(ty: &str, dialect: SqlDialect) -> String {
     if ty.to_ascii_lowercase().starts_with("enum(") {
-        return ty.to_owned();
+        return without_outer_spaces(ty);
     }
     let compact: String = ty.trim().trim_matches('"').to_ascii_lowercase();
     let (base, params) = match compact.split_once('(') {
@@ -247,6 +247,17 @@ pub(super) fn type_key(ty: &str, dialect: SqlDialect) -> String {
     let mut out = String::new();
     write_column_type(&mut out, &canonical, None, dialect);
     out.to_ascii_uppercase()
+}
+
+/// Tira os espaços que estão fora das aspas simples: `ENUM('a', 'b c')` → `ENUM('a','b c')`.
+fn without_outer_spaces(s: &str) -> String {
+    let mut quoted = false;
+    s.chars()
+        .filter(|c| {
+            quoted ^= *c == '\'';
+            quoted || !c.is_whitespace()
+        })
+        .collect()
 }
 
 fn has_display_width(base: &str) -> bool {

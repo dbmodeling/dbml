@@ -164,6 +164,7 @@ export class ChromeView extends WorkbenchPart {
     if (d?.kind === 'group') return translate('Movendo grupo {}', d.name);
     if (d?.kind === 'link') return translate('Relação de {}.{}: solte na tabela de destino', d.table, d.col);
     if (d?.kind === 'marquee') return translate("Selecionando: solte para selecionar as tabelas tocadas");
+    if (this.s.diff.status === 'ready' && this.s.diff.database) return translate('Comparando com {}', this.s.diff.database.label);
     if (this.s.diff.status !== 'off') return translate('Comparando com o git HEAD · somente leitura');
     if (this.s.selectedEnum) return translate("Enum selecionado · edite os valores no inspetor · Delete exclui o enum · Esc limpa a seleção");
     if (this.s.selectedRef) return translate("Relação selecionada · Delete remove a linha e a coluna FK · Esc limpa a seleção");

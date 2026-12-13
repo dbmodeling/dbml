@@ -424,6 +424,11 @@ pub enum Commands {
         #[arg(long, value_enum, default_value_t = CliTlsMode::Auto, requires = "url")]
         tls: CliTlsMode,
 
+        /// With --url: keep the real names of foreign keys, indexes and unique constraints, so the
+        /// output can be compared with a model
+        #[arg(long, requires = "url")]
+        constraint_names: bool,
+
         /// With --url: only test the connection and print `{"server":..,"schemas":[..]}` as JSON
         #[arg(long, requires = "url")]
         test: bool,

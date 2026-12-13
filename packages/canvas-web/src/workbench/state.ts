@@ -14,6 +14,7 @@ import {
   WasmSession,
   EdgeStyle,
   WorkspaceFileEntry,
+  SqlDialectId,
 } from '../types';
 import { MinimapTransform } from '../minimap';
 import { AgentPanelController } from '../agent-panel';
@@ -21,6 +22,7 @@ import { DbEngine } from '../connect-db';
 import { ImportDialect } from '../import-sql';
 import { GuideState } from '../guide';
 import { TourController } from '../tour';
+import type { MigrationState } from '../diff/migration';
 import { DIFF_OFF, type DiffState } from '../diff/state';
 import { loadPrefs, type Prefs } from './prefs-store';
 
@@ -111,13 +113,18 @@ export class WorkbenchState {
   quickSearchIdx = 0;
   focusMode = false;
   focusDepth: 1 | 2 = 1;
-  /** Modo Comparar (somente leitura): base = git HEAD do arquivo aberto; nunca toca o buffer nem o histórico. */
+  /** Modo Comparar: base = git HEAD do arquivo aberto ou o catálogo de um banco. */
   diff: DiffState = DIFF_OFF;
   /** Texto do documento contra o qual `diff` foi calculado. */
   diffHead = '';
   /** Descarta respostas atrasadas de um pedido de base já substituído ou cancelado. */
   diffSeq = 0;
   diffPrevPane: Exclude<Pane, typeof DIFF_PANE_ID> = 'schema';
+  /** Preview da migração aberto no painel do modo Comparar. */
+  migration: MigrationState | null = null;
+  /** Abre a migração assim que a comparação em curso terminar. */
+  migrationPending = false;
+  migrationDialect: SqlDialectId = 'postgres';
   diffGhostPositions: Record<string, Pt> = {};
   highlightedColumn: [string, string] | null = null;
   minimapXform: MinimapTransform | null = null;

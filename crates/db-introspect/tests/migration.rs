@@ -238,6 +238,9 @@ async fn round_trip(dialect: SqlDialect) {
         // A partir do drift, com os nomes reais do catálogo.
         let found = drift(&url, case.head).await;
         assert!(!found.is_empty(), "{}", step("drift não detectado"));
+        // "Trazer para o modelo": o texto passa a descrever o banco, e continua sem divergência.
+        let adopted = dbml_edit::apply_diff(case.head, &head, &found.diff);
+        assert_in_sync(&url, &adopted, &step("depois de trazer para o modelo")).await;
         let script = found.migration(&hints).unwrap();
         db.run_script(&script, true).await;
         assert_in_sync(&url, case.head, &step("depois do drift")).await;

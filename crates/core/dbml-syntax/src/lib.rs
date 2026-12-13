@@ -173,7 +173,23 @@ pub fn unquote(s: &str) -> &str {
             return inner;
         }
     }
-    s.trim_matches(|c| c == '"' || c == '\'' || c == '`')
+    // Literal ainda aberto, no meio da digitação: nenhuma aspa, salvo as escapadas, o fecha.
+    for quote in ['"', '\'', '`'] {
+        if let Some(inner) = s.strip_prefix(quote).filter(|t| !closes(t, quote)) {
+            return inner;
+        }
+    }
+    s
+}
+
+/// Whether `text` has a `quote` that is not escaped by a backslash.
+fn closes(text: &str, quote: char) -> bool {
+    let mut escaped = false;
+    text.chars().any(|c| {
+        let closing = c == quote && !escaped;
+        escaped = c == '\\' && !escaped;
+        closing
+    })
 }
 
 /// Unquotes and unescapes a DBML string literal (`'...'`, `"..."`, `` `...` ``, or `'''...'''`).

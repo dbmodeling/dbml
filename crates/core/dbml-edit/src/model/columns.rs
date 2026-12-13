@@ -70,7 +70,11 @@ pub(crate) fn delete_inherited_column(
             .collect();
         let mut replacement = String::new();
         for pcol in pnode.children().filter(|n| n.kind() == SyntaxKind::Column) {
-            if sig(&pcol).first().is_some_and(|k| unquote(k.text()) == col) {
+            // A tabela já pode ter uma versão própria da coluna do partial.
+            if sig(&pcol).first().is_some_and(|k| {
+                let name = unquote(k.text());
+                name == col || find_column(&t_node, name).is_some()
+            }) {
                 continue;
             }
             replacement.push_str(&indent);

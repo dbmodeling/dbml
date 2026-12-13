@@ -77,6 +77,8 @@ impl Error {
 pub struct Options {
     /// Only read these schemas; empty means every user schema.
     pub schemas: Vec<String>,
+    /// Write the real constraint names to the DBML ([`to_dbml_named`]), for comparisons.
+    pub constraint_names: bool,
     /// Seconds to wait for the connection and for each query.
     pub timeout_secs: u64,
 }
@@ -85,6 +87,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             schemas: Vec::new(),
+            constraint_names: false,
             timeout_secs: 10,
         }
     }
@@ -132,7 +135,11 @@ pub async fn introspect(target: &str) -> Result<Outcome, Error> {
 pub async fn introspect_with(target: &str, options: &Options) -> Result<Outcome, Error> {
     let db = read_catalog_with(target, options).await?;
     Ok(Outcome {
-        dbml: to_dbml(&db),
+        dbml: if options.constraint_names {
+            to_dbml_named(&db)
+        } else {
+            to_dbml(&db)
+        },
         warnings: db.warnings.clone(),
     })
 }

@@ -4,7 +4,8 @@ use crate::WasmError;
 use crate::line_index::LineIndex;
 use crate::types::{
     ConnectionDialect, ConnectionTls, ConnectionUrlError, DiagnosticSeverity, DiffResult,
-    ImportResult, ImportWarningDto, ParsedConnectionUrl, WasmDiagnostic,
+    ImportResult, ImportWarningDto, MigrationRequest, MigrationResult, MigrationWarningDto,
+    ParsedConnectionUrl, WasmDiagnostic,
 };
 use schema::Schema;
 use std::collections::HashSet;
@@ -59,6 +60,79 @@ pub fn diff_dbml_impl(base_source: &str, head_source: &str) -> Result<DiffResult
     let diff = schema::diff_schemas(&base, &head);
     let summary = diff.summary();
     Ok(DiffResult { diff, summary })
+}
+
+/// Núcleo nativo (testável sem Wasm) de [`migration_sql`](crate::migration_sql).
+///
+/// # Errors
+///
+/// Falha se um dos lados tiver erros, se o dialeto for desconhecido, se uma dica de renomeação for
+/// inválida ou se o modelo não couber no dialeto.
+pub fn migration_sql_impl(req: &MigrationRequest) -> Result<MigrationResult, WasmError> {
+    use dbml_analysis::migration::{RenameHint, Warning, migrate};
+    let base = analyze_strict("base", &req.base)?;
+    let head = analyze_strict("head", &req.head)?;
+    let dialect = parse_dialect(&req.dialect)?;
+    let renames = req
+        .renames
+        .iter()
+        .map(|r| r.parse())
+        .collect::<Result<Vec<RenameHint>, _>>()
+        .map_err(|e| WasmError::Migration(e.to_string()))?;
+    let script = if req.database {
+        db_introspect::Drift::between(&head, base, dialect, &req.schemas).migration(&renames)
+    } else {
+        migrate(&base, &head, dialect, &renames)
+    }
+    .map_err(|e| WasmError::Migration(e.to_string()))?;
+    let dto = |warnings: &[Warning]| {
+        warnings
+            .iter()
+            .map(|w| MigrationWarningDto {
+                code: w.code,
+                target: w.target.clone(),
+                destructive: w.code.is_destructive(),
+            })
+            .collect()
+    };
+    Ok(MigrationResult {
+        up: script.render_up(),
+        down: script.render_down(),
+        warnings: dto(&script.warnings),
+        down_warnings: dto(&script.down_warnings),
+    })
+}
+
+/// Núcleo nativo (testável sem Wasm) de [`drift_report`](crate::drift_report).
+///
+/// # Errors
+///
+/// Falha se um dos lados tiver erros (`base` é o banco, e `head`, o modelo) ou se o dialeto for
+/// desconhecido.
+pub fn drift_report_impl(
+    model: &str,
+    database: &str,
+    dialect: &str,
+    schemas: &[String],
+) -> Result<DiffResult, WasmError> {
+    let database = analyze_strict("base", database)?;
+    let model = analyze_strict("head", model)?;
+    let drift = db_introspect::Drift::between(&model, database, parse_dialect(dialect)?, schemas);
+    let diff = drift.diff.inverted();
+    let summary = diff.summary();
+    Ok(DiffResult { diff, summary })
+}
+
+/// Núcleo nativo (testável sem Wasm) de [`bring_to_model`](crate::bring_to_model).
+#[must_use]
+pub fn bring_to_model_impl(model: &str, changes: schema::SchemaDiff) -> String {
+    dbml_edit::apply_diff(model, &dbml_analysis::analyze(model), &changes.inverted())
+}
+
+fn parse_dialect(dialect: &str) -> Result<dbml_analysis::SqlDialect, WasmError> {
+    dialect
+        .parse()
+        .map_err(|_| WasmError::UnsupportedDialect(dialect.to_owned()))
 }
 
 /// Núcleo nativo (testável sem Wasm) de [`parse_connection_url`](crate::parse_connection_url).

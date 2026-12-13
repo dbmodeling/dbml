@@ -1,7 +1,7 @@
 //! Structural editing operations for column `default`/`check` constraints and `indexes { ... }` blocks.
 
 use crate::model::{apply, find_column, find_table, line_of};
-use dbml_syntax::{SyntaxKind, SyntaxNode, SyntaxToken, descendant_tokens as sig, parse, unquote};
+use dbml_syntax::{SyntaxKind, SyntaxNode, SyntaxToken, descendant_tokens as sig, parse};
 use schema::IndexDef;
 use std::ops::Range;
 
@@ -25,7 +25,13 @@ fn format_default_literal(raw: &str) -> Option<String> {
 }
 
 fn format_check_literal(raw: &str) -> Option<String> {
-    let v = unquote(raw.trim()).trim();
+    let raw = raw.trim();
+    // Só a crase delimita: as aspas são da expressão, como em `"a" = 'x'`.
+    let v = raw
+        .strip_prefix('`')
+        .and_then(|s| s.strip_suffix('`'))
+        .unwrap_or(raw)
+        .trim();
     if v.is_empty() {
         return None;
     }

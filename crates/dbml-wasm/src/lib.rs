@@ -27,10 +27,13 @@ pub use layout::{CARD_W, GROUP_PAD, HEADER_H, ROW_H, TABLE_COLORS, card_h};
 
 pub(crate) use commands::apply_command_internal;
 pub use commands::compute_minimal_patch;
+pub use interop::{
+    bring_to_model_impl, diff_dbml_impl, drift_report_impl, extract_enums_from_dbml,
+    migration_sql_impl, parse_connection_url_impl,
+};
 pub(crate) use interop::{
     convert_diagnostic, enum_names, export_sql_ddl_str, import_sql_ddl_inner,
 };
-pub use interop::{diff_dbml_impl, extract_enums_from_dbml, parse_connection_url_impl};
 pub use scene::{
     auto_layout_schema, build_rounded_svg_path, compute_scene_internal, group_color,
     layout_metrics_data, route_edges_for_source, route_edges_internal, table_colors,
@@ -73,6 +76,9 @@ pub enum WasmError {
     /// Falha ao exportar o diagrama.
     #[error("export failed: {0}")]
     Export(String),
+    /// Falha ao gerar o script de migração.
+    #[error("{0}")]
+    Migration(String),
     /// Um dos lados do diff tem erros de sintaxe/semântica.
     #[error("{side} has DBML errors: line {line}: {message}")]
     InvalidDiffSource {
@@ -365,6 +371,56 @@ pub fn search_schema(source: &str, query: &str) -> Result<JsValue, JsValue> {
 pub fn diff_dbml(base_source: &str, head_source: &str) -> Result<JsValue, JsValue> {
     let result = diff_dbml_impl(base_source, head_source)?;
     to_js_json(&result)
+}
+
+/// Gera o script SQL (up e down) que leva `base` a `head`, com os avisos à parte.
+///
+/// Recebe um `MigrationRequest` e devolve um `MigrationResult`.
+///
+/// # Errors
+///
+/// Lança uma string se um dos lados tiver erros, se o dialeto ou uma dica de renomeação forem
+/// inválidos, ou se a serialização falhar.
+#[wasm_bindgen]
+pub fn migration_sql(request: JsValue) -> Result<JsValue, JsValue> {
+    let request = serde_wasm_bindgen::from_value(request)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?;
+    to_js_json(&migration_sql_impl(&request)?)
+}
+
+/// Compara o modelo com o catálogo de um banco (`dbml import --url ... --constraint-names`).
+///
+/// Mesmo formato de [`diff_dbml`], do banco (base) para o modelo (head): `added` só existe no
+/// modelo, e `removed`, só no banco. Sem `schemas`, valem os schemas que o modelo usa.
+///
+/// # Errors
+///
+/// Retorna erro com prefixo `base` (banco) ou `head` (modelo) se o texto tiver erros.
+#[wasm_bindgen]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "o wasm-bindgen só recebe listas por valor"
+)]
+pub fn drift_report(
+    model: &str,
+    database: &str,
+    dialect: &str,
+    schemas: Vec<String>,
+) -> Result<JsValue, JsValue> {
+    to_js_json(&drift_report_impl(model, database, dialect, &schemas)?)
+}
+
+/// Leva para o texto do modelo o lado do banco de `changes`, um `SchemaDiff` (ou parte dele)
+/// devolvido por [`drift_report`]. Devolve o texto novo, com edições mínimas.
+///
+/// # Errors
+///
+/// Retorna erro se `changes` não for um `SchemaDiff`.
+#[wasm_bindgen]
+pub fn bring_to_model(model: &str, changes: JsValue) -> Result<String, JsValue> {
+    let changes = serde_wasm_bindgen::from_value(changes)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?;
+    Ok(bring_to_model_impl(model, changes))
 }
 
 /// Lê uma string de conexão (`postgres://user:senha@host:porta/banco?sslmode=...`, `sqlite:caminho`

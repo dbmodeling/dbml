@@ -88,21 +88,22 @@ pub(crate) async fn run(command: Commands) -> anyhow::Result<()> {
             schemas,
             password_stdin,
             tls,
+            constraint_names,
             test,
             output,
             force,
         } => {
             if let Some(url) = url {
-                return run_import_live(
-                    &url,
-                    &schemas,
-                    password_stdin,
-                    tls,
-                    test,
-                    output.as_deref(),
-                    force,
-                )
-                .await;
+                let url = resolve_url(&url, password_stdin, tls)?;
+                if test {
+                    return run_test_url(&url).await;
+                }
+                let options = db_introspect::Options {
+                    schemas,
+                    constraint_names,
+                    ..db_introspect::Options::default()
+                };
+                return run_import_url(&url, &options, output.as_deref(), force).await;
             }
             let (Some(file), Some(dialect)) = (file, dialect) else {
                 anyhow::bail!("`dbml import` needs FILE and --dialect, or --url");
@@ -143,23 +144,6 @@ fn resolve_url(url: &str, password_stdin: bool, tls: CliTlsMode) -> anyhow::Resu
     Ok(db_introspect::with_tls_mode(&url, tls.to_tls_mode()).into_owned())
 }
 
-/// `dbml import --url`: testa a conexão (`--test`) ou importa o catálogo.
-async fn run_import_live(
-    url: &str,
-    schemas: &[String],
-    password_stdin: bool,
-    tls: CliTlsMode,
-    test: bool,
-    output: Option<&Path>,
-    force: bool,
-) -> anyhow::Result<()> {
-    let url = resolve_url(url, password_stdin, tls)?;
-    if test {
-        return run_test_url(&url).await;
-    }
-    run_import_url(&url, schemas, output, force).await
-}
-
 /// Prints the outcome of `dbml diff` and exits the process: 0 same, 1 different, 2 error.
 fn finish_diff(outcome: anyhow::Result<diff::DiffReport>) -> anyhow::Result<()> {
     use std::io::Write as _;
@@ -196,15 +180,11 @@ async fn run_test_url(url: &str) -> anyhow::Result<()> {
 /// Reads the catalog of a live database (read-only) and writes it as DBML.
 async fn run_import_url(
     url: &str,
-    schemas: &[String],
+    options: &db_introspect::Options,
     output: Option<&Path>,
     force: bool,
 ) -> anyhow::Result<()> {
-    let options = db_introspect::Options {
-        schemas: schemas.to_vec(),
-        ..db_introspect::Options::default()
-    };
-    let outcome = db_introspect::introspect_with(url, &options)
+    let outcome = db_introspect::introspect_with(url, options)
         .await
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     for w in &outcome.warnings {
@@ -462,18 +442,28 @@ mod tests {
         conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL);")
             .unwrap();
         drop(conn);
-        run_import_url(db.to_str().unwrap(), &[], Some(&out), false)
-            .await
-            .unwrap();
+        run_import_url(
+            db.to_str().unwrap(),
+            &db_introspect::Options::default(),
+            Some(&out),
+            false,
+        )
+        .await
+        .unwrap();
         let dbml = std::fs::read_to_string(&out).unwrap();
         assert!(
             dbml.contains("Table t {") && dbml.contains("name text [not null]"),
             "{dbml}"
         );
         assert!(
-            run_import_url(db.to_str().unwrap(), &[], Some(&out), false)
-                .await
-                .is_err()
+            run_import_url(
+                db.to_str().unwrap(),
+                &db_introspect::Options::default(),
+                Some(&out),
+                false
+            )
+            .await
+            .is_err()
         );
         let _ = std::fs::remove_file(&db);
         let _ = std::fs::remove_file(&out);
