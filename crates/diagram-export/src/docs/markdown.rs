@@ -147,6 +147,14 @@ fn write_tables(out: &mut String, schema: &Schema) {
         if let Some(a) = &t.alias {
             meta.push(format!("**Alias:** `{a}`"));
         }
+        if !t.properties.is_empty() {
+            let props: Vec<String> = t
+                .properties
+                .values()
+                .map(|p| format!("`{} = {}`", p.key, p.value))
+                .collect();
+            meta.push(format!("**Properties:** {}", props.join(", ")));
+        }
         if !meta.is_empty() {
             let _ = writeln!(out, "{}\n", meta.join(" · "));
         }
@@ -158,6 +166,7 @@ fn write_tables(out: &mut String, schema: &Schema) {
         write_columns(out, t, &q, &fk_targets);
         write_indexes(out, t);
         write_relationships(out, schema, &q);
+        write_lineage_md(out, schema, &q);
     }
 }
 
@@ -269,6 +278,31 @@ fn write_relationships(out: &mut String, schema: &Schema, q: &str) {
             slug(&from_t),
             ref_cardinality_label(r.kind),
             slug(&to_t),
+        );
+    }
+    out.push('\n');
+}
+
+fn write_lineage_md(out: &mut String, schema: &Schema, q: &str) {
+    let edges: Vec<(&schema::Dep, &schema::DepEdge)> = schema
+        .deps
+        .iter()
+        .flat_map(|d| d.edges.iter().map(move |e| (d, e)))
+        .filter(|(_, e)| e.upstream.qualified_table() == q || e.downstream.qualified_table() == q)
+        .collect();
+    if edges.is_empty() {
+        return;
+    }
+    out.push_str("#### Data Lineage\n\n");
+    for (dep, e) in edges {
+        let note_suffix = non_blank(dep.note.as_deref())
+            .map(|n| format!(" — {}", n.lines().next().unwrap_or("")))
+            .unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "- `{}` → `{}`{note_suffix}",
+            e.upstream.display_name(),
+            e.downstream.display_name(),
         );
     }
     out.push('\n');

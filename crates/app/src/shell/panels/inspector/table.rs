@@ -579,12 +579,236 @@ impl Shell {
                 None,
             ))
             .child(rels_el);
+
+        // Seção PROPRIEDADES CUSTOMIZADAS (D13)
+        let mut props_list = div().flex().flex_col().gap(px(4.));
+        if t.properties.is_empty() {
+            props_list = props_list.child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(g.text_faint)
+                    .child(crate::i18n::t("Sem propriedades customizadas")),
+            );
+        } else {
+            for (pi, prop) in t.properties.values().enumerate() {
+                let p_table = t_qname.clone();
+                let p_key = prop.key.clone();
+                props_list = props_list.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(6.))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .rounded(px(5.))
+                        .bg(g.hover)
+                        .child(
+                            div()
+                                .font_family(FONT_MONO)
+                                .text_size(px(11.5))
+                                .text_color(g.text)
+                                .truncate()
+                                .child(format!("{} = {}", prop.key, prop.value)),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("del-prop-{pi}")))
+                                .cursor_pointer()
+                                .text_size(px(10.5))
+                                .text_color(g.text_faint)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    let (tbl, k) = (p_table.clone(), p_key.clone());
+                                    this.edit_text(false, window, cx, |text| {
+                                        dbml_edit::set_custom_property(
+                                            text,
+                                            dbml_edit::PropertyTarget::Table(&tbl),
+                                            &k,
+                                            None,
+                                        )
+                                    });
+                                }))
+                                .child("×"),
+                        ),
+                );
+            }
+        }
+        let add_prop_tbl = t_qname.clone();
+        let next_prop_idx = t.properties.len() + 1;
+        let add_prop_btn = div()
+            .id("insp-add-prop")
+            .cursor_pointer()
+            .px(px(6.))
+            .py(px(2.))
+            .rounded(px(4.))
+            .text_size(px(11.))
+            .text_color(g.accent)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let tbl = add_prop_tbl.clone();
+                let key = if next_prop_idx == 1 {
+                    "owner".to_string()
+                } else {
+                    format!("prop_{next_prop_idx}")
+                };
+                this.edit_text(false, window, cx, |text| {
+                    dbml_edit::set_custom_property(
+                        text,
+                        dbml_edit::PropertyTarget::Table(&tbl),
+                        &key,
+                        Some("'value'"),
+                    )
+                });
+            }))
+            .child("+")
+            .into_any_element();
+        let props_sec = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .pt(px(4.))
+            .pb(px(14.))
+            .px(px(14.))
+            .border_t_1()
+            .border_color(g.edge_soft)
+            .child(sec_header(
+                g,
+                crate::i18n::t("PROPRIEDADES"),
+                Some(t.properties.len()),
+                Some(add_prop_btn),
+            ))
+            .child(props_list);
+
+        // Seção DADOS / RECORDS (paginada sob demanda, D6 & D9)
+        let records_page = self.docs.get(self.active).and_then(|doc| {
+            dbml_analysis::query_records(
+                &doc.last_text,
+                &t_qname,
+                0,
+                crate::constants::RECORDS_PAGE_SIZE,
+            )
+        });
+        let mut records_list = div().flex().flex_col().gap(px(4.));
+        if let Some(page) = &records_page {
+            if page.total_rows > crate::constants::RECORDS_DISPLAY_LIMIT {
+                records_list = records_list.child(
+                    div()
+                        .id("insp-records-open-editor")
+                        .cursor_pointer()
+                        .text_size(px(11.))
+                        .text_color(g.accent)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.set_view(View::Split, cx);
+                        }))
+                        .child(crate::i18n::t("Muitas linhas — abrir no editor de texto")),
+                );
+            }
+            records_list = records_list.child(
+                div()
+                    .font_family(FONT_MONO)
+                    .text_size(px(10.5))
+                    .text_color(g.text_muted)
+                    .truncate()
+                    .child(page.columns.join(" | ")),
+            );
+            for (ri, row) in page.rows.iter().enumerate() {
+                let r_tbl = t_qname.clone();
+                let preview = row
+                    .iter()
+                    .map(|v| v.raw.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                records_list = records_list.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(6.))
+                        .px(px(6.))
+                        .py(px(3.))
+                        .rounded(px(4.))
+                        .bg(g.hover)
+                        .child(
+                            div()
+                                .font_family(FONT_MONO)
+                                .text_size(px(11.))
+                                .text_color(g.text)
+                                .truncate()
+                                .child(preview),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("del-rec-{ri}")))
+                                .cursor_pointer()
+                                .text_size(px(10.5))
+                                .text_color(g.text_faint)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    let tbl = r_tbl.clone();
+                                    this.edit_text(false, window, cx, |text| {
+                                        dbml_edit::delete_record_row(text, &tbl, ri)
+                                    });
+                                }))
+                                .child("×"),
+                        ),
+                );
+            }
+        } else {
+            records_list = records_list.child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(g.text_faint)
+                    .child(crate::i18n::t("Sem dados de exemplo (Records)")),
+            );
+        }
+        let add_rec_tbl = t_qname.clone();
+        let add_rec_cols: Vec<String> = t.columns.iter().map(|c| c.name.clone()).collect();
+        let add_rec_btn = div()
+            .id("insp-add-rec")
+            .cursor_pointer()
+            .px(px(6.))
+            .py(px(2.))
+            .rounded(px(4.))
+            .text_size(px(11.))
+            .text_color(g.accent)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let tbl = add_rec_tbl.clone();
+                let cols = add_rec_cols.clone();
+                let col_refs: Vec<&str> = cols.iter().map(String::as_str).collect();
+                let vals: Vec<&str> = vec!["null"; cols.len().max(1)];
+                this.edit_text(false, window, cx, |text| {
+                    dbml_edit::add_record_row(text, &tbl, &col_refs, &vals)
+                });
+            }))
+            .child("+")
+            .into_any_element();
+        let records_sec = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .pt(px(4.))
+            .pb(px(14.))
+            .px(px(14.))
+            .border_t_1()
+            .border_color(g.edge_soft)
+            .child(sec_header(
+                g,
+                crate::i18n::t("DADOS"),
+                Some(t.record_count),
+                Some(add_rec_btn),
+            ))
+            .child(records_list);
+
         let del_lbl = crate::i18n::t("Excluir tabela");
-        let body =
-            div()
-                .flex()
-                .flex_col()
-                .children([ident, general_sec, cols_sec, indexes_sec, rels_sec]);
+        let body = div().flex().flex_col().children([
+            ident,
+            general_sec,
+            cols_sec,
+            indexes_sec,
+            rels_sec,
+            props_sec,
+            records_sec,
+        ]);
         (
             body,
             Some(footer_danger(

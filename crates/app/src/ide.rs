@@ -44,9 +44,11 @@ pub struct DbmlHighlighter {
     marks: DiagMarks,
 }
 
-const KEYWORDS: [&str; 9] = [
+const KEYWORDS: [&str; 12] = [
     "table",
+    "tablepartial",
     "ref",
+    "dep",
     "enum",
     "project",
     "tablegroup",
@@ -54,6 +56,7 @@ const KEYWORDS: [&str; 9] = [
     "indexes",
     "as",
     "records",
+    "metadata",
 ];
 impl DbmlHighlighter {
     fn rebuild(&mut self, text: &str) {
@@ -110,7 +113,8 @@ impl DbmlHighlighter {
                     Some("attr")
                 }
                 SyntaxKind::Str => Some("string"),
-                SyntaxKind::Number => Some("number"),
+                SyntaxKind::Number | SyntaxKind::Color => Some("number"),
+                SyntaxKind::Tilde | SyntaxKind::Arrow => Some("punct"),
                 SyntaxKind::LBrace => {
                     brace_stack.push(r.start);
                     Some("punct")
@@ -136,11 +140,19 @@ impl DbmlHighlighter {
                     if brace_stack.is_empty()
                         && matches!(
                             parent,
-                            Some(SyntaxKind::Table | SyntaxKind::Enum | SyntaxKind::TableGroup)
+                            Some(
+                                SyntaxKind::Table
+                                    | SyntaxKind::TablePartial
+                                    | SyntaxKind::Enum
+                                    | SyntaxKind::TableGroup
+                                    | SyntaxKind::Dep
+                                    | SyntaxKind::Metadata
+                            )
                         ) =>
                 {
                     Some("name")
                 }
+                SyntaxKind::Ident if parent == Some(SyntaxKind::Injection) => Some("name"),
                 SyntaxKind::Ident if parent == Some(SyntaxKind::Column) => {
                     // 1º identificador da linha = nome da coluna, o seguinte = tipo
                     if prev_sig.is_none_or(|k| k == SyntaxKind::Newline) {
@@ -394,9 +406,12 @@ mod tests {
         assert_eq!(kind("{"), Some("punct"));
         assert_eq!(kind("["), Some("punct"));
         assert_eq!(kind("1"), Some("number"));
-        // cor hexadecimal: `#` e o valor viram número
-        assert_eq!(kind("#"), Some("number"));
-        assert_eq!(kind("e56731"), Some("number"));
+        // cor hexadecimal: `#e56731` é um único token `SyntaxKind::Color` destacado como número
+        assert_eq!(kind("#e56731"), Some("number"));
+        let color_at = src.find("#e56731").unwrap();
+        assert!(h.spans.iter().any(|(r, k)| r.start == color_at
+            && r.end == color_at + "#e56731".len()
+            && *k == "number"));
     }
 
     #[::core::prelude::v1::test]

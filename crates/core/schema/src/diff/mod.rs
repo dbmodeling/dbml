@@ -252,11 +252,13 @@ fn diff_items<T: Clone, K: Eq>(
         .collect()
 }
 
-/// `fk` é projeção derivada das refs (já reportadas em `refs`), então não conta como
-/// modificação de coluna por si só; os demais campos contam.
+/// `fk` é projeção derivada das refs (já reportadas em `refs`); `origin` (`TablePartial`) e
+/// `properties` (Custom Properties) não alteram a estrutura física do banco (D7).
 fn column_differs(base: &Column, head: &Column) -> bool {
     let mut normalized = base.clone();
     normalized.fk = head.fk;
+    normalized.origin.clone_from(&head.origin);
+    normalized.properties.clone_from(&head.properties);
     normalized != *head
 }
 

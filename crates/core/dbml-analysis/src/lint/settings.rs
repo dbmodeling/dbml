@@ -87,6 +87,7 @@ struct SeenConstraints {
     null: bool,
     not_null: bool,
     pk: bool,
+    custom_keys: std::collections::HashSet<String>,
 }
 
 /// Valida um item `kw [: valor]` dos settings de coluna.
@@ -158,21 +159,44 @@ fn check_setting_part(
                 ));
             }
         }
-        "default" | "note" | "check" | "ref" | "delete" | "update" => {
+        "default" | "note" | "check" | "ref" | "dep" | "delete" | "update" => {
             if kw == "default" {
                 flags.has_default = true;
             }
             check_valued_setting(cname, &kw, part, out);
         }
         _ => {
-            out.push(diag(
+            if part.get(1).is_some_and(|k| k.kind() == SyntaxKind::Colon) {
+                if !seen.custom_keys.insert(kw.clone()) {
+                    out.push(diag(
+                        range(first),
+                        Severity::Error,
+                        format!(
+                            "Duplicate custom property `{}` on column `{cname}`",
+                            first.text()
+                        ),
+                    ));
+                }
+                if crate::props::parse_typed_value(&part[2..]).is_none() {
+                    out.push(diag(
+                        range(first),
+                        Severity::Error,
+                        format!(
+                            "Invalid value for custom property `{}` on column `{cname}` (expected string, number, boolean, or #hex color)",
+                            first.text()
+                        ),
+                    ));
+                }
+            } else {
+                out.push(diag(
                     range(first),
                     Severity::Error,
                     format!(
-                        "Unknown setting `{}` on column `{cname}` (expected: pk, fk, not null, unique, increment, default, check, note, ref)",
+                        "Unknown setting `{}` on column `{cname}` (expected: pk, fk, not null, unique, increment, default, check, note, ref, dep, or `key: value` custom property)",
                         first.text()
                     ),
                 ));
+            }
         }
     }
 }

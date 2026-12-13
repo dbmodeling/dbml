@@ -1,0 +1,39 @@
+// Official DBML 2025-2026 corpus: TablePartial
+
+TablePartial base_template [headerColor: #ff0000, note: 'Base audit fields'] {
+  id int [pk, not null]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+TablePartial soft_delete_template {
+  delete_status boolean [not null]
+  deleted_at timestamp [default: `now()`]
+}
+
+TablePartial email_index {
+  email varchar [unique, classification: 'pii']
+  indexes {
+    email [unique]
+  }
+}
+
+TablePartial same_header_color [headerColor: #ccc] {
+  Note {
+    'This TablePartial only injects headerColor and note'
+  }
+}
+
+Table users {
+  ~base_template
+  ~email_index
+  name varchar
+  ~soft_delete_template
+  ~same_header_color
+}
+
+Table overrides {
+  ~base_template
+  id bigint [pk]
+  title varchar
+}

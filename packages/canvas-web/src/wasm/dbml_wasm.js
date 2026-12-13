@@ -265,6 +265,41 @@ export function export_sql_ddl(source, dialect) {
 }
 
 /**
+ * Exports SQL DDL for `dialect`, optionally appending `INSERT` seed statements for non-`[example]`
+ * `Records` blocks (D8).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if `dialect` is unknown.
+ * @param {string} source
+ * @param {string} dialect
+ * @param {boolean} include_records
+ * @returns {string}
+ */
+export function export_sql_with_records(source, dialect, include_records) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(dialect, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.export_sql_with_records(ptr0, len0, ptr1, len1, include_records);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
+        if (ret[3]) {
+            ptr3 = 0; len3 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
  * Executa a formatação canônica de código do documento DBML.
  * @param {string} source
  * @returns {string}
@@ -391,6 +426,30 @@ export function parse_connection_url(url) {
     const ptr0 = passStringToWasm0(url, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.parse_connection_url(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Queries a paginated slice of `Records` rows for `table` on demand (D6).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if JSON serialization fails.
+ * @param {string} source
+ * @param {string} table
+ * @param {number} offset
+ * @param {number} limit
+ * @returns {any}
+ */
+export function query_records(source, table, offset, limit) {
+    const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(table, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.query_records(ptr0, len0, ptr1, len1, offset, limit);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }

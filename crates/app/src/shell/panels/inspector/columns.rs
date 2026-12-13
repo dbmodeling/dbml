@@ -510,7 +510,90 @@ impl Shell {
                             .gap(px(8.))
                             .child(row_lbl(crate::i18n::t("Nota")))
                             .child(col_note_box),
-                    );
+                    )
+                    .when_some(c.origin.clone(), |d, origin_partial| {
+                        let qt_partial = qname.clone();
+                        let col_partial = c.name.clone();
+                        let qt_local = qname.clone();
+                        let col_local = c.name.clone();
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(6.))
+                                .pt(px(4.))
+                                .border_t_1()
+                                .border_color(g.edge_soft)
+                                .child(
+                                    div()
+                                        .font_family(FONT_MONO)
+                                        .text_size(px(10.5))
+                                        .text_color(g.text_muted)
+                                        .child(format!("~{origin_partial}")),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .child(
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "del-inh-partial-{ci}"
+                                                )))
+                                                .px(px(6.))
+                                                .py(px(2.))
+                                                .rounded(px(4.))
+                                                .border_1()
+                                                .border_color(g.edge_soft)
+                                                .cursor_pointer()
+                                                .text_size(px(10.5))
+                                                .text_color(g.danger)
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        let (t, col) = (
+                                                            qt_partial.clone(),
+                                                            col_partial.clone(),
+                                                        );
+                                                        this.edit_text(false, window, cx, |text| {
+                                                            dbml_edit::delete_inherited_column(
+                                                                text, &t, &col, true,
+                                                            )
+                                                        });
+                                                    },
+                                                ))
+                                                .child(crate::i18n::t("Remover do partial")),
+                                        )
+                                        .child(
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "del-inh-local-{ci}"
+                                                )))
+                                                .px(px(6.))
+                                                .py(px(2.))
+                                                .rounded(px(4.))
+                                                .border_1()
+                                                .border_color(g.edge_soft)
+                                                .cursor_pointer()
+                                                .text_size(px(10.5))
+                                                .text_color(g.text_muted)
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        let (t, col) =
+                                                            (qt_local.clone(), col_local.clone());
+                                                        this.edit_text(false, window, cx, |text| {
+                                                            dbml_edit::delete_inherited_column(
+                                                                text, &t, &col, false,
+                                                            )
+                                                        });
+                                                    },
+                                                ))
+                                                .child(crate::i18n::t("Ocultar só aqui")),
+                                        ),
+                                ),
+                        )
+                    });
                 card = card.child(motion::reveal_at(reveal_id, open_progress, open_body, cx));
             }
             cols = cols.child(card);

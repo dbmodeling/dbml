@@ -30,6 +30,7 @@ export type ActionId =
   | 'CollabJoinRoom'
   | 'ToggleLegend'
   | 'ToggleMinimap'
+  | 'ToggleLineage'
   | 'FitView'
   | 'Relayout'
   | 'ZoomIn'
@@ -152,6 +153,7 @@ export function catalog(): ActionEntry[] {
     e('', [], 'CollabJoinRoom', COLLAB_PALETTE.GROUP, COLLAB_PALETTE.JOIN_ROOM),
     e('ctrl-shift-l', ['Ctrl', 'Shift', 'L'], 'ToggleLegend', 'Exibir', 'Alternar legenda'),
     e('m', ['M'], 'ToggleMinimap', 'Canvas', 'Alternar minimapa'),
+    e('', [], 'ToggleLineage', 'Canvas', 'Mostrar/ocultar linhagem'),
     e('v', ['V'], 'ToolSelect', 'Canvas', 'Ferramenta Selecionar'),
     e('h', ['H'], 'ToolHand', 'Canvas', 'Ferramenta Mão (mover a vista)'),
     e('shift-1', ['Shift', '1'], 'FitView', 'Canvas', 'Ajustar à tela'),

@@ -157,6 +157,41 @@ pub struct EnumVisual {
     pub referenced_by: Vec<String>,
 }
 
+/// Orthogonally routed data lineage (`Dep`) edge in world coordinates (D10).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoutedLineageEdge {
+    /// Upstream (source) qualified table name.
+    pub upstream_table: String,
+    /// Optional upstream column name (`None` for table-level lineage).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_column: Option<String>,
+    /// Downstream (target) qualified table name.
+    pub downstream_table: String,
+    /// Optional downstream column name (`None` for table-level lineage).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downstream_column: Option<String>,
+    /// Optional custom hex color (`color: #hex`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Optional dependency note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Start X coordinate.
+    pub ax: f32,
+    /// Start Y coordinate.
+    pub ay: f32,
+    /// End X coordinate.
+    pub bx: f32,
+    /// End Y coordinate.
+    pub by: f32,
+    /// Entry side direction (`+1.0` right, `-1.0` left) for drawing the arrowhead.
+    pub sb: f32,
+    /// Orthogonal polyline waypoints in world coordinates.
+    pub points: Vec<NodeCoordinate>,
+    /// Rounded SVG path string (`M ... L ... Q ...`).
+    pub svg_path: String,
+}
+
 /// Complete scene geometry calculated to match `crates/app/src/canvas.rs`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SceneGeometry {
@@ -171,6 +206,9 @@ pub struct SceneGeometry {
     pub groups: Vec<GroupBox>,
     /// Orthogonally routed relationship edges.
     pub edges: Vec<RoutedEdge>,
+    /// Orthogonally routed data lineage (`Dep`) edges (D10).
+    #[serde(default)]
+    pub lineage_edges: Vec<RoutedLineageEdge>,
 }
 
 /// Canonical geometry metrics (world pixels) shared by every renderer.

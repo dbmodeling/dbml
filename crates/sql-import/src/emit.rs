@@ -2,7 +2,7 @@
 
 use crate::SqlDialect;
 use crate::model::{DefaultExpr, FkAction, IndexCol, Name};
-use crate::resolve::{IndexKind, RIndex, RRef, RTable, Resolved};
+use crate::resolve::{IndexKind, RIndex, RRecords, RRef, RTable, Resolved};
 use std::fmt::Write as _;
 
 /// `(sql type in lowercase, DBML type)`; applied to the part of the type before any `(` or `[`.
@@ -57,6 +57,7 @@ pub(crate) fn emit(resolved: &Resolved<'_>, dialect: SqlDialect) -> String {
             .map(|t| table(t, dialect, &enum_names)),
     );
     blocks.extend(resolved.refs.iter().map(reference));
+    blocks.extend(resolved.records.iter().map(records_block));
     if blocks.is_empty() {
         return String::new();
     }
@@ -365,5 +366,23 @@ fn reference(r: &RRef<'_>) -> String {
     if !settings.is_empty() {
         let _ = write!(out, " [{}]", settings.join(", "));
     }
+    out
+}
+
+fn records_block(r: &RRecords<'_>) -> String {
+    let mut out = String::from("Records ");
+    name(&mut out, &r.table);
+    out.push('(');
+    for (i, c) in r.columns.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        ident(&mut out, c);
+    }
+    out.push_str(") {\n");
+    for row in &r.rows {
+        let _ = writeln!(out, "  {}", row.join(", "));
+    }
+    out.push('}');
     out
 }

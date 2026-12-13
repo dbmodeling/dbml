@@ -1,5 +1,5 @@
 ---
-source: crates/sql-import/src/parser.rs
+source: crates/sql-import/src/parser/tests.rs
 expression: "ir(SQLITE, SqlDialect::Sqlite)"
 ---
 Ir {
@@ -184,6 +184,7 @@ Ir {
     ],
     alter_constraints: [],
     comments: [],
+    inserts: [],
     warnings: [
         ImportWarning {
             line: 3,

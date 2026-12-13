@@ -4,10 +4,11 @@
  */
 
 import { COLUMN_PRESET_ACTIONS } from '../actions';
+import { DBML_2026_UI } from '../constants';
 import { TABLE_COLORS, hexWithAlpha } from '../glass';
 import { t as translate } from '../i18n';
 import { IconName } from '../icons';
-import { qualifiedEndpointTable, type Column, type EnumVisual, type IndexDef, type IndexType, type Ref, type RefAction, type RefKind, type Table } from '../types';
+import { qualifiedEndpointTable, type Column, type EnumVisual, type IndexDef, type IndexType, type RecordsPage, type Ref, type RefAction, type RefKind, type Table } from '../types';
 import { esc, ICON } from './shared';
 
 const REF_KINDS: Array<[RefKind, string]> = [
@@ -167,6 +168,16 @@ function columnBody(tq: string, c: Column, isFk: boolean): string {
               </div>
               <span class="clbl">${translate("Nota")}</span>
               <input class="fld" placeholder="${translate("adicionar nota…")}" ${dt('colnote', c.note || '')}>
+              ${
+                c.origin
+                  ? `<span class="clbl">Partial</span>
+                     <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">
+                       <span class="pill">~${esc(c.origin)}</span>
+                       <button class="chip" data-act="${DBML_2026_UI.ACT_DEL_INH_COL}" data-table="${esc(tq)}" data-col="${esc(c.name)}" data-from-partial="1">${translate('Remover do partial')}</button>
+                       <button class="chip" data-act="${DBML_2026_UI.ACT_DEL_INH_COL}" data-table="${esc(tq)}" data-col="${esc(c.name)}" data-from-partial="0">${translate('Ocultar só aqui')}</button>
+                     </div>`
+                  : ''
+              }
             </div>`;
 }
 
@@ -251,11 +262,38 @@ export interface TableSections {
   indexes: string;
   rels: string;
   refCount: number;
+  recordsPage: RecordsPage | null;
 }
 
 export function tableHtml(p: TableSections): string {
   const { tq, table: t, tileCol } = p;
   const indexCount = (t.indexes || []).length;
+  const propEntries = Object.values(t.properties || {});
+  const propsHtml = propEntries.length
+    ? propEntries
+        .map(
+          (pr) =>
+            `<div class="irel"><span class="mono" style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(pr.key)} = ${esc(pr.value)}</span><button class="ib sm" data-act="${DBML_2026_UI.ACT_DEL_PROP}" data-table="${esc(tq)}" data-key="${esc(pr.key)}" title="${translate('Remover propriedade')}">×</button></div>`
+        )
+        .join('')
+    : `<span class="isub" style="font-size:12px;white-space:normal">${translate('Sem propriedades customizadas')}</span>`;
+  const recPage = p.recordsPage;
+  const recCount = t.record_count ?? recPage?.total_rows ?? 0;
+  let recordsHtml = `<span class="isub" style="font-size:12px;white-space:normal">${translate('Sem dados de exemplo (Records)')}</span>`;
+  if (recPage) {
+    const overLimit =
+      recPage.total_rows > DBML_2026_UI.RECORDS_DISPLAY_LIMIT
+        ? `<button class="chip" data-act="${DBML_2026_UI.ACT_OPEN_EDITOR_RECORDS}">${translate('Muitas linhas — abrir no editor de texto')}</button>`
+        : '';
+    const hdr = `<div class="mono" style="font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis">${esc(recPage.columns.join(' | '))}</div>`;
+    const rowsHtml = recPage.rows
+      .map(
+        (row, ri) =>
+          `<div class="irel"><span class="mono" style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(row.map((v) => v.raw).join(' | '))}</span><button class="ib sm" data-act="${DBML_2026_UI.ACT_DEL_REC}" data-table="${esc(tq)}" data-idx="${ri}" title="${translate('Excluir linha')}">×</button></div>`
+      )
+      .join('');
+    recordsHtml = `${overLimit}${hdr}${rowsHtml}`;
+  }
   return `${inspHead()}
       <div class="ident">
         <div class="tile" style="background:${hexWithAlpha(tileCol, 0.16)}"><span style="color:${tileCol};display:flex">${ICON('Table2', 15)}</span></div>
@@ -282,6 +320,14 @@ export function tableHtml(p: TableSections): string {
       <div class="isec tight">
         <div class="isec-hd"><span style="color:var(--faint);display:flex">${ICON('ChevronDown', 13)}</span><span>${translate("RELAÇÕES")}</span><span class="pill">${p.refCount}</span></div>
         ${p.rels || `<span class="isub" style="font-size:12px;white-space:normal">${translate("Sem relações · arraste de uma coluna para outra tabela")}</span>`}
+      </div>
+      <div class="isec tight">
+        <div class="isec-hd"><span style="color:var(--faint);display:flex">${ICON('ChevronDown', 13)}</span><span>${translate("PROPRIEDADES")}</span><span class="pill">${propEntries.length}</span><span class="grow"></span><button class="ib sm" data-act="${DBML_2026_UI.ACT_ADD_PROP}" data-table="${esc(tq)}" title="${translate("Adicionar propriedade")}">${ICON('Plus', 14)}</button></div>
+        ${propsHtml}
+      </div>
+      <div class="isec tight">
+        <div class="isec-hd"><span style="color:var(--faint);display:flex">${ICON('ChevronDown', 13)}</span><span>${translate("DADOS")}</span><span class="pill">${recCount}</span><span class="grow"></span><button class="ib sm" data-act="${DBML_2026_UI.ACT_ADD_REC}" data-table="${esc(tq)}" title="${translate("Adicionar linha")}">${ICON('Plus', 14)}</button></div>
+        ${recordsHtml}
       </div>
       <div class="grow" style="border-top:1px solid var(--edge-soft)"></div>
       <div class="ifoot"><button class="btn danger" data-act="DeleteSelection">${ICON('Trash', 13)}${translate("Excluir tabela")}<span class="mono" style="font-size:10.5px;color:var(--faint);margin-left:4px">Del</span></button></div>`;

@@ -110,6 +110,16 @@ export function export_docs_markdown(source: string, title: string): string;
 export function export_sql_ddl(source: string, dialect: string): string;
 
 /**
+ * Exports SQL DDL for `dialect`, optionally appending `INSERT` seed statements for non-`[example]`
+ * `Records` blocks (D8).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if `dialect` is unknown.
+ */
+export function export_sql_with_records(source: string, dialect: string, include_records: boolean): string;
+
+/**
  * Executa a formatação canônica de código do documento DBML.
  */
 export function format_dbml(source: string): string;
@@ -174,6 +184,15 @@ export function parse_and_analyze(source: string): any;
 export function parse_connection_url(url: string): any;
 
 /**
+ * Queries a paginated slice of `Records` rows for `table` on demand (D6).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if JSON serialization fails.
+ */
+export function query_records(source: string, table: string, offset: number, limit: number): any;
+
+/**
  * Arestas roteadas (`RoutedEdge[]`: `points`, `svg_path`, `auto_path`, rótulos) para o `source`
  * e as posições `{nome: {x, y}}`. Tabelas ausentes usam o auto-layout.
  *
@@ -224,6 +243,7 @@ export interface InitOutput {
     readonly export_docs_html: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly export_docs_markdown: (a: number, b: number, c: number, d: number) => [number, number];
     readonly export_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly export_sql_with_records: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly format_dbml: (a: number, b: number) => [number, number];
     readonly import_conflicts: (a: number, b: number, c: number, d: number) => [number, number];
     readonly import_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number];
@@ -231,6 +251,7 @@ export interface InitOutput {
     readonly layout_metrics: () => [number, number, number];
     readonly parse_and_analyze: (a: number, b: number) => [number, number, number];
     readonly parse_connection_url: (a: number, b: number) => [number, number, number];
+    readonly query_records: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly route_edges: (a: number, b: number, c: any) => [number, number, number];
     readonly search_schema: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly session_analysis_count: (a: number) => number;

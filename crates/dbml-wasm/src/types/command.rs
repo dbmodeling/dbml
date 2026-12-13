@@ -302,4 +302,55 @@ pub enum Command {
         /// 0-based index position inside `indexes { ... }`.
         index_idx: usize,
     },
+    /// Delete an inherited column either from its `TablePartial` (`from_partial = true`)
+    /// or locally in `table` by expanding the remaining partial columns (`from_partial = false`).
+    DeleteInheritedColumn {
+        /// Target table name.
+        table: String,
+        /// Column name to delete.
+        column: String,
+        /// Whether to remove from the `TablePartial` (`true`) or override locally (`false`).
+        from_partial: bool,
+    },
+    /// Append a row to the `Records` block of `table`.
+    AddRecordRow {
+        /// Target table name.
+        table: String,
+        /// Column list (used only when creating a new `Records` block).
+        #[serde(default)]
+        columns: Vec<String>,
+        /// Formatted DBML literal values for the new row.
+        values: Vec<String>,
+    },
+    /// Update the `row_index`-th row in `table`'s `Records` block.
+    UpdateRecordRow {
+        /// Target table name.
+        table: String,
+        /// 0-based row index.
+        row_index: usize,
+        /// Formatted DBML literal values for the updated row.
+        values: Vec<String>,
+    },
+    /// Delete the `row_index`-th row in `table`'s `Records` block.
+    DeleteRecordRow {
+        /// Target table name.
+        table: String,
+        /// 0-based row index.
+        row_index: usize,
+    },
+    /// Set (`Some(value_literal)`) or remove (`None`) a custom property on a table, column, or group.
+    SetCustomProperty {
+        /// Target kind: `"table"`, `"column"`, or `"group"`.
+        target_kind: String,
+        /// Table name (for `"table"` / `"column"`) or group name (for `"group"`).
+        target: String,
+        /// Column name (required when `target_kind == "column"`).
+        #[serde(default)]
+        column: Option<String>,
+        /// Property key.
+        key: String,
+        /// Formatted DBML value literal (`None` removes the property).
+        #[serde(default)]
+        value: Option<String>,
+    },
 }

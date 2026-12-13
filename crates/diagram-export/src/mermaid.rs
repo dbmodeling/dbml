@@ -107,9 +107,41 @@ pub fn to_mermaid_checked(schema: &Schema) -> MermaidExport {
     }
     write_relations(&mut out, schema, &mut entities);
     write_collision_notes(&mut out, &collisions);
+    write_loss_warnings(&mut out, schema);
     MermaidExport {
         text: out,
         collisions,
+    }
+}
+
+/// Emits `%%` loss warnings when the schema uses DBML 2026 features that Mermaid `erDiagram`
+/// cannot represent (Records, Custom Properties, Data Lineage `Dep`) (D11).
+fn write_loss_warnings(out: &mut String, schema: &Schema) {
+    let mut omitted: Vec<&str> = Vec::new();
+    if schema
+        .tables
+        .iter()
+        .any(|t| t.record_count > 0 || t.records.is_some())
+    {
+        omitted.push("Records (sample data)");
+    }
+    let has_props =
+        schema.tables.iter().any(|t| {
+            !t.properties.is_empty() || t.columns.iter().any(|c| !c.properties.is_empty())
+        }) || schema.groups.iter().any(|g| !g.properties.is_empty())
+            || schema.refs.iter().any(|r| !r.properties.is_empty());
+    if has_props {
+        omitted.push("Custom Properties");
+    }
+    if !schema.deps.is_empty() {
+        omitted.push("Data Lineage (Dep)");
+    }
+    if !omitted.is_empty() {
+        let _ = write!(
+            out,
+            "\n    %% Warning: Mermaid erDiagram omits {}",
+            omitted.join(", ")
+        );
     }
 }
 
@@ -302,8 +334,7 @@ mod tests {
                 from: ep("a_b"),
                 to: ep("a-b"),
                 kind: RefKind::ManyToOne,
-                on_delete: None,
-                on_update: None,
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -331,8 +362,7 @@ mod tests {
                 from: ep("users", Some("auth")),
                 to: ep("users", Some("auth")),
                 kind: RefKind::OneToOne,
-                on_delete: None,
-                on_update: None,
+                ..Default::default()
             }],
             ..Default::default()
         };

@@ -3,12 +3,75 @@
 use crate::cst::{
     endpoint, extract_note, header, parse_qualified_header, qualified_member, setting,
 };
+use crate::dep::extract_inline_deps;
+use crate::props::{
+    COLUMN_NATIVE_KEYS, GROUP_NATIVE_KEYS, REF_NATIVE_KEYS, TABLE_NATIVE_KEYS,
+    extract_inline_custom_props,
+};
+use crate::records::{count_record_rows, extract_records};
 use dbml_syntax::{SyntaxKind, SyntaxNode, SyntaxToken, descendant_tokens as tokens, unquote};
 use schema::{
-    Column, Endpoint, EnumDef, EnumValue, Group, IndexColumn, IndexDef, IndexType, Nullability,
-    Ref, RefAction, RefKind, Schema, Table,
+    Column, Dep, DepEndpoint, Endpoint, EnumDef, EnumValue, Group, IndexColumn, IndexDef,
+    IndexType, Nullability, Ref, RefAction, RefKind, Schema, Table, TablePartialDef,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+/// Parsed `TablePartial` together with any inline refs declared on its columns.
+pub(crate) struct PartialTemplate {
+    pub(crate) def: TablePartialDef,
+    /// Inline refs on partial columns, keyed by column name (the `from` table is filled in on injection).
+    pub(crate) column_refs: Vec<(String, Ref)>,
+}
+
+pub(crate) fn table_partial(node: &SyntaxNode, source: &str) -> Option<PartialTemplate> {
+    let head = header(node);
+    let (_, name_opt, _) = parse_qualified_header(&head, "tablepartial");
+    let name = name_opt?;
+    let color = setting(&head, "headercolor");
+    let mut partial_note = setting(&head, "note");
+    let mut columns = Vec::new();
+    let mut indexes = Vec::new();
+    let mut column_refs = Vec::new();
+
+    for child in node.children() {
+        match child.kind() {
+            SyntaxKind::Column => {
+                let mut col_refs = Vec::new();
+                if let Some(c) = column(&child, None, &name, source, &mut col_refs, &mut Vec::new())
+                {
+                    for r in col_refs {
+                        column_refs.push((c.name.clone(), r));
+                    }
+                    columns.push(c);
+                }
+            }
+            SyntaxKind::Indexes => extract_indexes(&child, &mut indexes),
+            SyntaxKind::Block => {
+                if tokens(&child)
+                    .first()
+                    .is_some_and(|t| t.text().eq_ignore_ascii_case("indexes"))
+                {
+                    extract_indexes(&child, &mut indexes);
+                }
+            }
+            SyntaxKind::Note if partial_note.is_none() => {
+                partial_note = extract_note(&child);
+            }
+            _ => {}
+        }
+    }
+
+    Some(PartialTemplate {
+        def: TablePartialDef {
+            name,
+            columns,
+            color,
+            note: partial_note,
+            indexes,
+        },
+        column_refs,
+    })
+}
 
 pub(crate) fn resolve_aliases(schema: &mut Schema) {
     let alias_map: HashMap<String, (Option<String>, String)> = schema
@@ -33,22 +96,72 @@ pub(crate) fn resolve_aliases(schema: &mut Schema) {
             }
         }
     }
+    for d in &mut schema.deps {
+        for edge in &mut d.edges {
+            for ep in [&mut edge.upstream, &mut edge.downstream] {
+                if ep.schema.is_none()
+                    && let Some((sch, real_name)) = alias_map.get(&ep.table)
+                {
+                    ep.schema = sch.clone();
+                    ep.table = real_name.clone();
+                }
+            }
+        }
+    }
 }
 
-pub(crate) fn table(node: &SyntaxNode, source: &str, refs: &mut Vec<Ref>) -> Option<Table> {
+enum TableBodySlot {
+    Local(Column),
+    Injection(String),
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "Single-pass table body projection + TablePartial resolution per D3"
+)]
+pub(crate) fn table(
+    node: &SyntaxNode,
+    source: &str,
+    partials_map: &HashMap<String, &PartialTemplate>,
+    refs: &mut Vec<Ref>,
+    deps: &mut Vec<Dep>,
+) -> Option<Table> {
     let head = header(node);
     let (schema_name, name_opt, alias) = parse_qualified_header(&head, "table");
     let name = name_opt?;
-    let color = setting(&head, "headercolor");
+    let mut color = setting(&head, "headercolor");
     let mut table_note = setting(&head, "note");
-    let mut columns = Vec::new();
+    let properties = extract_inline_custom_props(&head, TABLE_NATIVE_KEYS);
+
+    // Inline `[dep: <- upstream]` / `[dep: -> downstream]` on table header
+    let table_ep = DepEndpoint {
+        schema: schema_name.clone(),
+        table: name.clone(),
+        column: None,
+    };
+    deps.extend(extract_inline_deps(&head, &table_ep));
+
+    let mut slots: Vec<TableBodySlot> = Vec::new();
+    let mut partials: Vec<String> = Vec::new();
     let mut indexes = Vec::new();
+    let mut nested_records_node: Option<SyntaxNode> = None;
 
     for child in node.children() {
         match child.kind() {
             SyntaxKind::Column => {
-                if let Some(c) = column(&child, schema_name.as_deref(), &name, source, refs) {
-                    columns.push(c);
+                if let Some(c) = column(&child, schema_name.as_deref(), &name, source, refs, deps) {
+                    slots.push(TableBodySlot::Local(c));
+                }
+            }
+            SyntaxKind::Injection => {
+                if let Some(p_name) = parse_injection_name(&child) {
+                    partials.push(p_name.clone());
+                    slots.push(TableBodySlot::Injection(p_name));
+                }
+            }
+            SyntaxKind::Records => {
+                if nested_records_node.is_none() {
+                    nested_records_node = Some(child);
                 }
             }
             SyntaxKind::Indexes => extract_indexes(&child, &mut indexes),
@@ -66,6 +179,77 @@ pub(crate) fn table(node: &SyntaxNode, source: &str, refs: &mut Vec<Ref>) -> Opt
             _ => {}
         }
     }
+
+    // D3: Resolve TablePartial injections following @dbml/core processPartials rules:
+    // 1. Local columns claim their names first.
+    // 2. Partials are processed last-to-first: later partial wins over earlier partial;
+    //    losing columns are discarded.
+    // 3. Surviving partial columns are placed at the exact slot of their `~partial`.
+    // 4. Only `note` and `headerColor` are inherited (when not set locally / by later partial).
+    // 5. Indexes are appended without deduplication.
+    let mut claimed: HashSet<String> = slots
+        .iter()
+        .filter_map(|s| match s {
+            TableBodySlot::Local(c) => Some(c.name.clone()),
+            TableBodySlot::Injection(_) => None,
+        })
+        .collect();
+
+    let mut resolved_per_slot: HashMap<usize, Vec<Column>> = HashMap::new();
+    for (idx, slot) in slots.iter().enumerate().rev() {
+        let TableBodySlot::Injection(p_name) = slot else {
+            continue;
+        };
+        let Some(tmpl) = partials_map.get(p_name) else {
+            continue;
+        };
+        if table_note.is_none() && tmpl.def.note.is_some() {
+            table_note.clone_from(&tmpl.def.note);
+        }
+        if color.is_none() && tmpl.def.color.is_some() {
+            color.clone_from(&tmpl.def.color);
+        }
+        let mut kept = Vec::new();
+        for col in &tmpl.def.columns {
+            if claimed.insert(col.name.clone()) {
+                let mut inherited = col.clone();
+                inherited.origin = Some(p_name.clone());
+                kept.push(inherited);
+                for (ref_col, r) in &tmpl.column_refs {
+                    if ref_col == &col.name {
+                        let mut inst = r.clone();
+                        inst.from.schema.clone_from(&schema_name);
+                        inst.from.table.clone_from(&name);
+                        refs.push(inst);
+                    }
+                }
+            }
+        }
+        resolved_per_slot.insert(idx, kept);
+        indexes.extend(tmpl.def.indexes.iter().cloned());
+    }
+
+    let mut columns = Vec::new();
+    for (idx, slot) in slots.into_iter().enumerate() {
+        match slot {
+            TableBodySlot::Local(c) => columns.push(c),
+            TableBodySlot::Injection(_) => {
+                if let Some(cols) = resolved_per_slot.remove(&idx) {
+                    columns.extend(cols);
+                }
+            }
+        }
+    }
+
+    let (record_count, records) = if let Some(rec_node) = nested_records_node {
+        let implicit_cols: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        let cnt = count_record_rows(&rec_node);
+        let tbl_records = extract_records(&rec_node, Some(&implicit_cols));
+        (cnt, Some(tbl_records))
+    } else {
+        (0, None)
+    };
+
     Some(Table {
         name,
         columns,
@@ -74,7 +258,18 @@ pub(crate) fn table(node: &SyntaxNode, source: &str, refs: &mut Vec<Ref>) -> Opt
         alias,
         note: table_note,
         indexes,
+        partials,
+        properties,
+        record_count,
+        records,
     })
+}
+
+pub(crate) fn parse_injection_name(node: &SyntaxNode) -> Option<String> {
+    let toks = tokens(node);
+    toks.iter()
+        .find(|t| matches!(t.kind(), SyntaxKind::Ident | SyntaxKind::Str))
+        .map(|t| unquote(t.text()).to_string())
 }
 
 pub(crate) fn enum_def(node: &SyntaxNode) -> Option<EnumDef> {
@@ -188,6 +383,7 @@ fn column(
     table: &str,
     source: &str,
     refs: &mut Vec<Ref>,
+    deps: &mut Vec<Dep>,
 ) -> Option<Column> {
     let toks = tokens(node);
     let name = unquote(toks.first()?.text()).to_string();
@@ -204,6 +400,14 @@ fn column(
     let mut default_value = None;
     let mut col_note = None;
     let mut col_check = None;
+    let properties = extract_inline_custom_props(&toks, COLUMN_NATIVE_KEYS);
+
+    let col_ep = DepEndpoint {
+        schema: table_schema.map(str::to_string),
+        table: table.to_string(),
+        column: Some(name.clone()),
+    };
+    deps.extend(extract_inline_deps(&toks, &col_ep));
 
     if i < toks.len() {
         let close_rel = toks[i..]
@@ -296,6 +500,8 @@ fn column(
         nullability,
         note: col_note,
         check: col_check,
+        origin: None,
+        properties,
     })
 }
 
@@ -307,6 +513,14 @@ pub(crate) fn group(node: &SyntaxNode) -> Option<Group> {
         .nth(1)
         .map(|t| unquote(t.text()).to_string())?;
     let color = setting(&head, "color");
+    let mut group_note = setting(&head, "note");
+    if group_note.is_none() {
+        group_note = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::Note)
+            .and_then(|n| extract_note(&n));
+    }
+    let properties = extract_inline_custom_props(&head, GROUP_NATIVE_KEYS);
     let tables = node
         .children()
         .filter(|n| n.kind() == SyntaxKind::Column)
@@ -316,6 +530,8 @@ pub(crate) fn group(node: &SyntaxNode) -> Option<Group> {
         name,
         tables,
         color,
+        note: group_note,
+        properties,
     })
 }
 
@@ -328,8 +544,7 @@ fn parse_ref_tail(rest: &[&str], from: Endpoint) -> Option<Ref> {
         from,
         to,
         kind,
-        on_delete: None,
-        on_update: None,
+        ..Default::default()
     })
 }
 
@@ -359,6 +574,11 @@ pub(crate) fn top_level_ref(node: &SyntaxNode) -> Option<Ref> {
     let toks = tokens(node);
     let texts: Vec<&str> = toks.iter().map(rowan::SyntaxToken::text).collect();
     let colon = texts.iter().position(|t| *t == ":")?;
+    let name = toks[..colon]
+        .iter()
+        .filter(|t| matches!(t.kind(), SyntaxKind::Ident | SyntaxKind::Str))
+        .nth(1)
+        .map(|t| unquote(t.text()).to_string());
     let body = &texts[colon + 1..];
     let (from, mut k) = endpoint(body)?;
     // operador logo após o endpoint `from`; `<` `>` `-` `<>` podem vir como um ou dois tokens `Other`
@@ -370,11 +590,14 @@ pub(crate) fn top_level_ref(node: &SyntaxNode) -> Option<Ref> {
     let kind = RefKind::from_dbml_op(&op)?;
     let (to, to_len) = endpoint(&body[k..])?;
     let (on_delete, on_update) = parse_ref_actions(&body[k + to_len..]);
+    let properties = extract_inline_custom_props(&toks, REF_NATIVE_KEYS);
     Some(Ref {
+        name,
         from,
         to,
         kind,
         on_delete,
         on_update,
+        properties,
     })
 }

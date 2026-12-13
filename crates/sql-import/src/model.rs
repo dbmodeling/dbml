@@ -138,6 +138,17 @@ pub(crate) struct Comment<'a> {
     pub(crate) text: String,
 }
 
+/// `INSERT INTO [schema.]table [(cols)] VALUES (...), (...)` statement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InsertStmt<'a> {
+    pub(crate) table: Name<'a>,
+    /// Empty when the SQL `INSERT` omitted the column list (uses all table columns in order).
+    pub(crate) columns: Vec<Text<'a>>,
+    pub(crate) rows: Vec<Vec<String>>,
+    pub(crate) line: u32,
+    pub(crate) col: u32,
+}
+
 /// Everything extracted from one SQL script.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Ir<'a> {
@@ -146,6 +157,7 @@ pub(crate) struct Ir<'a> {
     pub(crate) indexes: Vec<Index<'a>>,
     pub(crate) alter_constraints: Vec<AlterConstraint<'a>>,
     pub(crate) comments: Vec<Comment<'a>>,
+    pub(crate) inserts: Vec<InsertStmt<'a>>,
     pub(crate) warnings: Vec<ImportWarning>,
 }
 

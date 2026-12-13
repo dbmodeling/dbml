@@ -1,8 +1,9 @@
 use crate::{
     DbmlLang, SyntaxKind,
     SyntaxKind::{
-        Block, Column, Enum, Ident, Indexes, LBrace, Newline, Note, Project, RBrace, Ref, Root,
-        Table, TableGroup,
+        Arrow, Block, Column, Dep, DepEdge, Enum, Ident, Indexes, Injection, LBrace, Metadata,
+        Newline, Note, Project, RBrace, RecordRow, Records, Ref, Root, Table, TableGroup,
+        TablePartial, Tilde,
     },
     SyntaxNode, lex,
 };
@@ -40,14 +41,22 @@ pub fn parse(text: &str) -> Parse {
     while p.pos < p.toks.len() {
         if p.at_kw("table") {
             p.table(Table);
+        } else if p.at_kw("tablepartial") {
+            p.table(TablePartial);
         } else if p.at_kw("tablegroup") {
             p.table(TableGroup);
         } else if p.at_kw("enum") {
             p.table(Enum);
         } else if p.at_kw("project") {
             p.table(Project);
+        } else if p.at_kw("records") {
+            p.records_node();
+        } else if p.at_kw("dep") {
+            p.dep_node();
+        } else if p.at_kw("metadata") {
+            p.table(Metadata);
         } else if p.at_kw("ref") {
-            p.ref_line();
+            p.ref_node();
         } else if p.at_kw("note") {
             p.note_node();
         } else {
@@ -78,8 +87,12 @@ impl Parser<'_> {
         matches!(self.toks.get(self.pos), Some((Ident, s)) if s.eq_ignore_ascii_case(kw))
     }
 
-    /// `Ref [nome]: a.b > c.d` até o fim da linha (forma em bloco `Ref { }` fica como tokens soltos).
-    fn ref_line(&mut self) {
+    /// `Ref [nome]: a.b > c.d` (forma curta) ou `Ref [nome] { a.b > c.d }` (forma em bloco).
+    fn ref_node(&mut self) {
+        if self.line_has(LBrace) {
+            self.column_or_block_with(Some(Ref));
+            return;
+        }
         self.start(Ref);
         while let Some(k) = self.kind() {
             if k == Newline {
@@ -90,7 +103,126 @@ impl Parser<'_> {
         self.b.finish_node();
     }
 
-    /// `Table`/`TableGroup nome [opções] { linhas }`.
+    fn line_has(&self, target: SyntaxKind) -> bool {
+        let mut i = self.pos;
+        while let Some((k, _)) = self.toks.get(i) {
+            if *k == target {
+                return true;
+            }
+            if matches!(k, Newline | RBrace) {
+                return false;
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// `records [schema.]table(cols) [example] { rows }` ou aninhado `records [(cols)] [example] { rows }`.
+    fn records_node(&mut self) {
+        self.start(Records);
+        while let Some(k) = self.kind() {
+            if k == LBrace {
+                break;
+            }
+            if k == Newline {
+                self.b.finish_node();
+                return;
+            }
+            self.bump();
+        }
+        if self.kind().is_none() {
+            self.b.finish_node();
+            return;
+        }
+        self.bump(); // {
+        loop {
+            match self.kind() {
+                None => break,
+                Some(RBrace) => {
+                    self.bump();
+                    break;
+                }
+                Some(k) if k.is_trivia() => self.bump(),
+                Some(_) => {
+                    self.start(RecordRow);
+                    while let Some(k) = self.kind() {
+                        if matches!(k, Newline | RBrace) {
+                            break;
+                        }
+                        self.bump();
+                    }
+                    self.b.finish_node();
+                }
+            }
+        }
+        self.b.finish_node();
+    }
+
+    /// `Dep: a -> b [settings]` (curta) ou `Dep [nome] [settings] { edges / settings }` (bloco).
+    fn dep_node(&mut self) {
+        if !self.line_has(LBrace) {
+            self.start(Dep);
+            while let Some(k) = self.kind() {
+                if k == Newline {
+                    break;
+                }
+                self.bump();
+            }
+            self.b.finish_node();
+            return;
+        }
+        self.start(Dep);
+        while let Some(k) = self.kind() {
+            if k == LBrace {
+                break;
+            }
+            self.bump();
+        }
+        if self.kind().is_none() {
+            self.b.finish_node();
+            return;
+        }
+        self.bump(); // {
+        loop {
+            match self.kind() {
+                None => break,
+                Some(RBrace) => {
+                    self.bump();
+                    break;
+                }
+                Some(k) if k.is_trivia() => self.bump(),
+                Some(_) => {
+                    let row_kind = if self.line_has(Arrow) {
+                        DepEdge
+                    } else {
+                        Column
+                    };
+                    self.start(row_kind);
+                    while let Some(k) = self.kind() {
+                        if matches!(k, Newline | RBrace) {
+                            break;
+                        }
+                        self.bump();
+                    }
+                    self.b.finish_node();
+                }
+            }
+        }
+        self.b.finish_node();
+    }
+
+    fn injection_line(&mut self) {
+        self.start(Injection);
+        while let Some(k) = self.kind() {
+            if matches!(k, Newline | RBrace) {
+                break;
+            }
+            self.bump();
+        }
+        self.b.finish_node();
+    }
+
+    /// `Table`/`TablePartial`/`TableGroup`/`Enum`/`Project`/`Metadata` nome [opções] { linhas }.
     fn table(&mut self, kind: SyntaxKind) {
         self.start(kind);
         // cabeçalho até `{` (ou fim de linha, se malformado)
@@ -117,6 +249,10 @@ impl Parser<'_> {
                     break;
                 }
                 Some(k) if k.is_trivia() => self.bump(),
+                Some(Tilde) if kind == Table => self.injection_line(),
+                Some(_) if kind == Table && self.at_kw("records") && self.line_has(LBrace) => {
+                    self.records_node();
+                }
                 Some(_) => self.column_or_block(),
             }
         }

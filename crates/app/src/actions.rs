@@ -43,6 +43,7 @@ actions!(
         CollabJoinRoom,
         ToggleLegend,
         ToggleMinimap,
+        ToggleLineage,
         FitView,
         Relayout,
         ZoomIn,
@@ -235,6 +236,7 @@ pub fn catalog() -> Vec<Entry> {
         ),
         e("ctrl-shift-l", ToggleLegend, "Exibir", "Alternar legenda"),
         e("m", ToggleMinimap, "Canvas", "Alternar minimapa"),
+        e("", ToggleLineage, "Canvas", "Mostrar/ocultar linhagem"),
         e(
             "ctrl-alt-0",
             ResetPanels,

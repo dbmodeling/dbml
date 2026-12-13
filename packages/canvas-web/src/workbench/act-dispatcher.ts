@@ -3,7 +3,7 @@
  * coluna, índice) tem seu tratador; o que nenhum reconhece vira uma ação do catálogo (`ActionId`).
  */
 
-import { DIFF_ACT, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
+import { DBML_2026_UI, DIFF_ACT, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
 import { CARD_W, Mode } from '../glass';
 import { ActionId } from '../actions';
 import { Language, setLanguage, t } from '../i18n';
@@ -296,6 +296,48 @@ export class ActDispatcher extends WorkbenchPart {
       case 'idx-toggle-flag':
       case 'idx-set-type':
         this.updateIndex(act, d);
+        return true;
+      case DBML_2026_UI.ACT_DEL_INH_COL:
+        this.ctx.doc.dispatch({
+          action: 'delete_inherited_column',
+          payload: { table: d.table!, column: d.col!, from_partial: d.fromPartial === '1' },
+        });
+        return true;
+      case DBML_2026_UI.ACT_ADD_PROP: {
+        const tb = this.s.schema.tables.find((x) => qualifiedTableName(x) === d.table!);
+        const count = Object.keys(tb?.properties || {}).length;
+        const key = count === 0 ? 'owner' : `prop_${count + 1}`;
+        this.ctx.doc.dispatch({
+          action: 'set_custom_property',
+          payload: { target_kind: 'table', target: d.table!, key, value: "'value'" },
+        });
+        return true;
+      }
+      case DBML_2026_UI.ACT_DEL_PROP:
+        this.ctx.doc.dispatch({
+          action: 'set_custom_property',
+          payload: { target_kind: 'table', target: d.table!, key: d.key!, value: null },
+        });
+        return true;
+      case DBML_2026_UI.ACT_ADD_REC: {
+        const tb = this.s.schema.tables.find((x) => qualifiedTableName(x) === d.table!);
+        const cols = (tb?.columns || []).map((c) => c.name);
+        const vals = Array(Math.max(1, cols.length)).fill('null');
+        this.ctx.doc.dispatch({
+          action: 'add_record_row',
+          payload: { table: d.table!, columns: cols, values: vals },
+        });
+        return true;
+      }
+      case DBML_2026_UI.ACT_DEL_REC:
+        this.ctx.doc.dispatch({
+          action: 'delete_record_row',
+          payload: { table: d.table!, row_index: parseInt(d.idx!, 10) },
+        });
+        return true;
+      case DBML_2026_UI.ACT_OPEN_EDITOR_RECORDS:
+        this.ctx.editor.openEditor();
+        this.ctx.render.renderChrome();
         return true;
       default: return false;
     }

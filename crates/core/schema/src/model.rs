@@ -1,8 +1,12 @@
 //! Tipos do modelo semântico: tabelas, colunas, grupos e enums.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::index::IndexDef;
+use crate::props::CustomProperty;
+use crate::records::TableRecords;
 
 /// An `Enum` definition (`Enum [schema.]name { ... }`).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -63,7 +67,7 @@ impl Nullability {
 }
 
 /// A `TableGroup name [color: #hex] { table ... }` container.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Group {
     /// Group identifier.
     pub name: String,
@@ -71,6 +75,38 @@ pub struct Group {
     pub tables: Vec<String>,
     /// Optional hex header/group color (`[color: #hex]`).
     pub color: Option<String>,
+    /// Optional group-level note (`[note: '...']` or `Note`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Custom properties attached to this group.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub properties: BTreeMap<String, CustomProperty>,
+}
+
+/// A reusable `TablePartial name [settings] { ... }` definition.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TablePartialDef {
+    /// Partial identifier.
+    pub name: String,
+    /// Columns declared inside the partial.
+    pub columns: Vec<Column>,
+    /// Optional hex header color (`[headerColor: #hex]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Optional partial-level note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Indexes declared inside the partial's `indexes { ... }` block.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub indexes: Vec<IndexDef>,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires fn(&T) -> bool"
+)]
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// A database table definition.
@@ -78,7 +114,7 @@ pub struct Group {
 pub struct Table {
     /// Table name.
     pub name: String,
-    /// Ordered list of columns in this table.
+    /// Ordered list of columns in this table (with injected `TablePartial` columns resolved).
     pub columns: Vec<Column>,
     /// Optional hex header color (`[headercolor: #hex]`).
     pub color: Option<String>,
@@ -91,9 +127,21 @@ pub struct Table {
     /// Optional table-level `Note` (`Note: '...'` or `[note: '...']`).
     #[serde(default)]
     pub note: Option<String>,
-    /// Indexes declared inside `indexes { ... }`.
+    /// Indexes declared inside `indexes { ... }` (including those inherited from partials).
     #[serde(default)]
     pub indexes: Vec<IndexDef>,
+    /// Names of `TablePartial` blocks injected into this table (`~name`), in source order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub partials: Vec<String>,
+    /// Custom properties attached to this table (inline and `Metadata Table`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub properties: BTreeMap<String, CustomProperty>,
+    /// Number of rows in the table's `Records` block (always kept even when `records` is stripped).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub record_count: usize,
+    /// Sample data rows for this table (omitted from canvas/Wasm scene payloads via `strip_records`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records: Option<TableRecords>,
 }
 
 impl Table {
@@ -135,4 +183,10 @@ pub struct Column {
     /// Optional `[check: ...]` constraint expression attached to this column.
     #[serde(default)]
     pub check: Option<String>,
+    /// Name of the `TablePartial` this column was inherited from, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// Custom properties attached to this column (inline and `Metadata Column`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub properties: BTreeMap<String, CustomProperty>,
 }

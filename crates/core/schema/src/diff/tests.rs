@@ -40,8 +40,7 @@ fn fk_ref(from: (&str, &str), to: (&str, &str)) -> Ref {
         from: endpoint(from.0, from.1),
         to: endpoint(to.0, to.1),
         kind: RefKind::ManyToOne,
-        on_delete: None,
-        on_update: None,
+        ..Default::default()
     }
 }
 

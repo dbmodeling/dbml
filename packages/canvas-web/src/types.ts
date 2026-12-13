@@ -35,6 +35,45 @@ export interface Ref {
   on_update?: RefAction | null;
 }
 
+export type CustomPropertyKind = 'string' | 'number' | 'bool' | 'color';
+
+export interface CustomProperty {
+  key: string;
+  value: string;
+  kind: CustomPropertyKind;
+}
+
+export type RecordValueKind = 'number' | 'string' | 'bool' | 'null' | 'expr' | 'enum' | 'empty';
+
+export interface RecordValue {
+  raw: string;
+  kind: RecordValueKind;
+}
+
+export interface RecordsPage {
+  columns: string[];
+  rows: RecordValue[][];
+  total_rows: number;
+  offset: number;
+  example?: boolean;
+}
+
+export interface RoutedLineageEdge {
+  upstream_table: string;
+  upstream_column?: string | null;
+  downstream_table: string;
+  downstream_column?: string | null;
+  color?: string | null;
+  note?: string | null;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  sb: number;
+  points: NodeCoordinate[];
+  svg_path: string;
+}
+
 export interface Column {
   name: string;
   ty: string;
@@ -45,6 +84,8 @@ export interface Column {
   default_value?: string | null;
   check?: string | null;
   note?: string | null;
+  origin?: string | null;
+  properties?: Record<string, CustomProperty>;
 }
 
 export interface Table {
@@ -54,6 +95,9 @@ export interface Table {
   color?: string | null;
   indexes?: IndexDef[];
   note?: string | null;
+  partials?: string[];
+  properties?: Record<string, CustomProperty>;
+  record_count?: number;
 }
 
 export function qualifiedTableName(t: Pick<Table, 'schema' | 'name'>): string {
@@ -179,6 +223,7 @@ export interface SceneGeometry {
   enums?: EnumVisual[];
   groups: GroupBox[];
   edges: RoutedEdge[];
+  lineage_edges?: RoutedLineageEdge[];
 }
 
 export interface EdgeStyle { straight?: boolean; dx?: number; dy?: number }
@@ -249,7 +294,15 @@ export type Command =
   | { action: 'set_column_check'; payload: { table: string; column: string; check?: string | null } }
   | { action: 'add_index'; payload: { table: string; index: IndexDef } }
   | { action: 'update_index'; payload: { table: string; index_idx: number; index: IndexDef } }
-  | { action: 'delete_index'; payload: { table: string; index_idx: number } };
+  | { action: 'delete_index'; payload: { table: string; index_idx: number } }
+  | { action: 'delete_inherited_column'; payload: { table: string; column: string; from_partial: boolean } }
+  | { action: 'add_record_row'; payload: { table: string; columns?: string[]; values: string[] } }
+  | { action: 'update_record_row'; payload: { table: string; row_index: number; values: string[] } }
+  | { action: 'delete_record_row'; payload: { table: string; row_index: number } }
+  | {
+      action: 'set_custom_property';
+      payload: { target_kind: 'table' | 'column' | 'group'; target: string; column?: string; key: string; value?: string | null };
+    };
 
 export interface WorkspaceFileEntry {
   name: string;
@@ -498,6 +551,8 @@ export interface WasmApi {
   swap_dbml_lines(source: string, line: number, up: boolean): TextPatch;
   format_dbml(source: string): string;
   export_sql_ddl?(source: string, dialect: string): string;
+  export_sql_with_records?(source: string, dialect: string, includeRecords: boolean): string;
+  query_records?(source: string, table: string, offset: number, limit: number): RecordsPage | null;
   export_docs_markdown?(source: string, title: string): string;
   export_docs_html?(source: string, title: string, svg: string): string;
   search_schema?(source: string, query: string): unknown;

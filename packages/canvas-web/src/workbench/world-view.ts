@@ -2,7 +2,7 @@
  * Mundo do diagrama: cartões, grupos, arestas, fantasmas do diff, marquee, minimapa e legenda.
  */
 
-import { DIFF_EDGE_WIDTH, MINIMAP_GHOST_DASH, DIFF_STATUS_COLOR_VAR } from '../constants';
+import { DBML_2026_UI, DIFF_EDGE_WIDTH, MINIMAP_GHOST_DASH, DIFF_STATUS_COLOR_VAR } from '../constants';
 import { edgeKey, qualifiedTableName, type Column, type EnumVisual, type RoutedEdge, type SceneGeometry, type TableVisual } from '../types';
 import { CARD_W, HEADER_H, ROW_H, cardH, getGlass, hexWithAlpha } from '../glass';
 import { MINIMAP_H, MINIMAP_PAD, MINIMAP_W, computeMinimapTransform, worldToMap } from '../minimap';
@@ -68,7 +68,10 @@ export class WorldView extends WorkbenchPart {
       dv,
       ghostPos: dv ? this.ctx.diffs.ghostLayout(dv) : {},
     };
-    let svg = sc.edges.map((e) => this.edgeSvg(pass, e)).join('') + this.linkDraftSvg(g);
+    const lineageSvg = this.s.prefs.lineage
+      ? (sc.lineage_edges || []).map((le) => this.lineageEdgeSvg(le)).join('')
+      : '';
+    let svg = sc.edges.map((e) => this.edgeSvg(pass, e)).join('') + lineageSvg + this.linkDraftSvg(g);
     if (dv) svg = renderGhostEdges(removedEdges(dv, this.s.schema.tables, this.s.positions, pass.ghostPos)) + svg;
     let html = `<svg class="edges" aria-hidden="true">${svg}</svg>`;
     html += this.groupsHtml(pass);
@@ -126,6 +129,18 @@ export class WorldView extends WorkbenchPart {
     return svg;
   }
 
+  /** Aresta tracejada de linhagem (`Dep`) com seta no destino (D10). */
+  private lineageEdgeSvg(le: import('../types').RoutedLineageEdge): string {
+    if (!le.svg_path) return '';
+    const col = le.color || DBML_2026_UI.LINEAGE_DEFAULT_COLOR;
+    const arr = DBML_2026_UI.LINEAGE_ARROW_SIZE;
+    const ax1 = le.bx + le.sb * arr;
+    const ay1 = le.by - arr * 0.6;
+    const ay2 = le.by + arr * 0.6;
+    const tip = `<path d="M ${ax1} ${ay1} L ${le.bx} ${le.by} L ${ax1} ${ay2}" fill="none" stroke="${esc(col)}" stroke-width="${DBML_2026_UI.LINEAGE_STROKE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    return `<g class="lineage-edge"><path d="${le.svg_path}" fill="none" stroke="${esc(col)}" stroke-width="${DBML_2026_UI.LINEAGE_STROKE_WIDTH}" stroke-dasharray="${DBML_2026_UI.LINEAGE_DASH}" stroke-linejoin="round"/>${tip}</g>`;
+  }
+
   /** Relação sendo puxada de uma coluna até o cursor. */
   private linkDraftSvg(g: Glass): string {
     if (this.s.drag?.kind !== 'link') return '';
@@ -171,10 +186,14 @@ export class WorldView extends WorkbenchPart {
     const tblNoteBadge = tblNote
       ? `<span class="note-ic" style="color:var(--muted);display:flex;flex:none;cursor:help" title="${esc(tblNote)}">${ICON('Info', 12)}</span>`
       : '';
+    const recBadge =
+      (t.record_count ?? 0) > 0
+        ? `<span class="badge idx" title="${translate('Registros (Records)')}">${t.record_count} rows</span>`
+        : '';
     const cardLabel = translate(t.columns.length === 1 ? 'Tabela {}, 1 coluna' : 'Tabela {}, {} colunas', qname, t.columns.length) + (tDiff ? `, ${diffStatusLabel(tDiff.status)}` : '') + (sel.has(qname) ? `, ${translate('selecionada')}` : '');
     return `<div class="card ${sel.has(qname) ? 'sel' : ''}${tDiff ? ` ${diffStatusClass(tDiff.status)}` : ''}" role="group" tabindex="0" aria-label="${esc(cardLabel)}" data-table="${esc(qname)}" style="${tDim}left:${p.x}px;top:${p.y}px;height:${dv ? diffCardHeight(t, dv) : cardH(t.columns.length)}px">
         <div class="head"><span style="color:${tv.tint || g.accent};display:flex">${ICON('Table2', 14)}</span>
-        <div class="nm">${esc(t.name)}</div>${schemaBadge}${tblNoteBadge}<div class="cnt">${t.columns.length}</div></div>
+        <div class="nm">${esc(t.name)}</div>${schemaBadge}${recBadge}${tblNoteBadge}<div class="cnt">${t.columns.length}</div></div>
         <div class="rows" role="list">${rows}${tDiff ? renderGhostRows(tDiff) : ''}</div>
         <div class="plus" data-addcol="${esc(qname)}" title="${translate("Adicionar coluna")}">${ICON('Plus', 14)}</div></div>`;
   }
@@ -191,6 +210,7 @@ export class WorldView extends WorkbenchPart {
         ? `<span style="color:var(--link)">${ICON('Link', 12)}</span>`
         : `<span style="color:var(--faint)">${ICON('Dot', 12)}</span>`;
     const badges = [
+      c.origin ? `<span class="badge" title="${translate('Herdada de ~{}', c.origin)}">~${esc(c.origin)}</span>` : '',
       hasIdx ? `<span class="badge idx" title="${translate('Indexada')}">IDX</span>` : '',
       c.not_null ? '<span class="badge">NN</span>' : '',
       c.unique ? '<span class="badge">UQ</span>' : '',

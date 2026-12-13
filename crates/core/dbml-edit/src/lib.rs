@@ -10,14 +10,18 @@ mod format;
 mod groups;
 mod indexes;
 mod model;
+mod props;
+mod records;
 mod table;
 
 pub use api::{
-    add_column_preset_text, add_column_text, add_enum, add_enum_value, add_index, add_ref,
-    add_table, delete_column, delete_enum, delete_enum_value, delete_index, delete_ref,
-    delete_table, format, group_tables, link_tables, rename_column, rename_enum, rename_enum_value,
-    rename_table, reorder_enum_value, set_column_check, set_column_default, set_column_flag,
-    set_column_note, set_column_type, set_table_color, ungroup_table, update_index, update_ref,
+    add_column_preset_text, add_column_text, add_enum, add_enum_value, add_index, add_record_row,
+    add_ref, add_table, delete_column, delete_enum, delete_enum_value, delete_index,
+    delete_inherited_column, delete_record_row, delete_ref, delete_table, format, group_tables,
+    link_tables, rename_column, rename_enum, rename_enum_value, rename_table, reorder_enum_value,
+    set_column_check, set_column_default, set_column_flag, set_column_note, set_column_type,
+    set_custom_property, set_table_color, ungroup_table, update_index, update_record_row,
+    update_ref,
 };
 pub use command::{ColumnPreset, Command, EditError, resolve_junction_name, suggest_junction_name};
 pub use enums::unique_enum_name;
@@ -25,6 +29,7 @@ pub use eol::LineEnding;
 pub use format::swap_lines;
 pub use groups::next_group_name;
 pub use model::{RefUpdate, unique_column_name, unique_table_name};
+pub use props::PropertyTarget;
 pub use table::{duplicate_table, move_column, set_table_note, table_range};
 
 use command::{add_column_preset, create_junction_table_patch, insert_columns};

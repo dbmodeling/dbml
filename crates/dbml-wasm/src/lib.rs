@@ -106,7 +106,8 @@ fn to_js_json<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
 /// Returns a [`JsValue`] error if JSON serialization fails.
 #[wasm_bindgen]
 pub fn parse_and_analyze(source: &str) -> Result<JsValue, JsValue> {
-    let schema = dbml_analysis::analyze(source);
+    let mut schema = dbml_analysis::analyze(source);
+    schema.strip_records();
     let raw_diagnostics = dbml_analysis::lint(source);
     let line_index = LineIndex::new(source);
 
@@ -123,6 +124,44 @@ pub fn parse_and_analyze(source: &str) -> Result<JsValue, JsValue> {
     };
 
     to_js_json(&output)
+}
+
+/// Queries a paginated slice of `Records` rows for `table` on demand (D6).
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if JSON serialization fails.
+#[wasm_bindgen]
+pub fn query_records(
+    source: &str,
+    table: &str,
+    offset: usize,
+    limit: usize,
+) -> Result<JsValue, JsValue> {
+    let page = dbml_analysis::query_records(source, table, offset, limit);
+    to_js_json(&page)
+}
+
+/// Exports SQL DDL for `dialect`, optionally appending `INSERT` seed statements for non-`[example]`
+/// `Records` blocks (D8).
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if `dialect` is unknown.
+#[wasm_bindgen]
+pub fn export_sql_with_records(
+    source: &str,
+    dialect: &str,
+    include_records: bool,
+) -> Result<String, JsValue> {
+    let d: dbml_analysis::SqlDialect = dialect
+        .parse()
+        .map_err(|_| WasmError::UnsupportedDialect(dialect.to_string()))?;
+    Ok(dbml_analysis::export_sql_ddl_with_records(
+        source,
+        d,
+        include_records,
+    ))
 }
 
 /// Sugere um nome único de tabela associativa para um relacionamento N:N entre duas tabelas.

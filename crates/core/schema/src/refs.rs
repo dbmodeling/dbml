@@ -1,14 +1,20 @@
 //! Relacionamentos (`Ref`) entre colunas: endpoints, cardinalidade e ações referenciais.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::model::format_qualified;
+use crate::props::CustomProperty;
 
 /// Directed relationship edge between two columns.
 ///
 /// `kind` follows the DBML arrow operator (`>` many-to-one, `<` one-to-many, etc.).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Ref {
+    /// Optional relationship name (`Ref user_posts: ...`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// Source endpoint of the relationship.
     pub from: Endpoint,
     /// Target endpoint of the relationship.
@@ -21,6 +27,9 @@ pub struct Ref {
     /// Optional `ON UPDATE` referential action.
     #[serde(default)]
     pub on_update: Option<RefAction>,
+    /// Custom properties attached to this relationship (inline and `Metadata Ref`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub properties: BTreeMap<String, CustomProperty>,
 }
 
 /// Referential integrity action for `ON DELETE` / `ON UPDATE` on a [`Ref`].
@@ -127,9 +136,10 @@ impl Endpoint {
 }
 
 /// Cardinality of a DBML [`Ref`] relationship.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum RefKind {
     /// Many-to-one (`>`).
+    #[default]
     ManyToOne,
     /// One-to-many (`<`).
     OneToMany,
