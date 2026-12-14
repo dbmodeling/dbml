@@ -1,23 +1,9 @@
 //! Foreign-key dependency graph and topological ordering for DDL emission.
 
-use schema::{Endpoint, Ref, RefKind, Schema, Table};
+use schema::{Ref, RefKind, Schema, Table};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 type TableKey<'a> = (Option<&'a str>, &'a str);
-
-/// Returns `(child, parent)` endpoints for a non-M2M relation.
-pub(super) fn fk_child_parent(r: &Ref) -> (&Endpoint, &Endpoint) {
-    if r.kind == RefKind::OneToMany {
-        (&r.to, &r.from)
-    } else {
-        (&r.from, &r.to)
-    }
-}
-
-/// Returns the referencing (child) endpoint of a relation.
-pub(super) fn fk_child_endpoint(r: &Ref) -> &Endpoint {
-    fk_child_parent(r).0
-}
 
 /// Orders tables so parent tables precede child tables, returning any cycle/self refs to defer.
 pub(super) fn topological_order(schema: &Schema) -> (Vec<&Table>, Vec<&Ref>) {
@@ -40,7 +26,7 @@ pub(super) fn topological_order(schema: &Schema) -> (Vec<&Table>, Vec<&Ref>) {
         if r.kind == RefKind::ManyToMany {
             continue;
         }
-        let (child_ep, parent_ep) = fk_child_parent(r);
+        let (child_ep, parent_ep) = r.child_parent();
         let child = (child_ep.schema.as_deref(), child_ep.table.as_str());
         let parent = (parent_ep.schema.as_deref(), parent_ep.table.as_str());
         if child != parent
@@ -99,7 +85,7 @@ pub(super) fn topological_order(schema: &Schema) -> (Vec<&Table>, Vec<&Ref>) {
             if r.kind == RefKind::ManyToMany {
                 return false;
             }
-            let (child_ep, parent_ep) = fk_child_parent(r);
+            let (child_ep, parent_ep) = r.child_parent();
             let child = (child_ep.schema.as_deref(), child_ep.table.as_str());
             let parent = (parent_ep.schema.as_deref(), parent_ep.table.as_str());
             if child == parent {

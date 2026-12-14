@@ -2,13 +2,19 @@
 //! novo tocando só o necessário; comentários e formatação do resto ficam intactos.
 
 mod columns;
+mod dependents;
 mod refs;
 mod tables;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use columns::{
-    add_column, add_column_preset, delete_column, rename_column, set_column_flag, set_column_type,
+    add_column, add_column_preset, delete_column, delete_inherited_column, rename_column,
+    set_column_flag, set_column_type,
+};
+pub(crate) use dependents::{
+    block_range, effective_columns, header_tokens, records_header_columns, remove_list_item,
+    setting_is, settings,
 };
 pub use refs::RefUpdate;
 use refs::parse_top_ref_endpoints;
@@ -98,6 +104,69 @@ pub(crate) fn find_column(t: &SyntaxNode, col: &str) -> Option<SyntaxNode> {
         .find(|c| sig(c).first().is_some_and(|k| unquote(k.text()) == col))
 }
 
+/// Finds a top-level `TablePartial` node by name.
+pub(crate) fn find_table_partial(root: &SyntaxNode, name: &str) -> Option<SyntaxNode> {
+    root.children()
+        .filter(|n| n.kind() == SyntaxKind::TablePartial)
+        .find(|p| table_header_name(p).is_some_and(|(_, tok)| unquote(tok.text()) == name))
+}
+
+/// Returns the partial name referenced by a `SyntaxKind::Injection` (`~name`) node.
+pub(crate) fn injection_name(node: &SyntaxNode) -> Option<String> {
+    sig(node)
+        .iter()
+        .find(|k| matches!(k.kind(), SyntaxKind::Ident | SyntaxKind::Str))
+        .map(|k| unquote(k.text()).to_string())
+}
+
+/// Resolves the effective CST column node for `col` in table `t` (D4).
+///
+/// Checks local columns first; if absent, searches injected `TablePartial`s from last to first.
+/// Returns `(column_node, Some(partial_name))` when inherited, or `(column_node, None)` when local.
+pub(crate) fn find_effective_column(
+    root: &SyntaxNode,
+    t: &SyntaxNode,
+    col: &str,
+) -> Option<(SyntaxNode, Option<String>)> {
+    if let Some(local) = find_column(t, col) {
+        return Some((local, None));
+    }
+    let injections: Vec<String> = t
+        .children()
+        .filter(|n| n.kind() == SyntaxKind::Injection)
+        .filter_map(|n| injection_name(&n))
+        .collect();
+    for pname in injections.into_iter().rev() {
+        if let Some(pnode) = find_table_partial(root, &pname)
+            && let Some(cnode) = find_column(&pnode, col)
+        {
+            return Some((cnode, Some(pname)));
+        }
+    }
+    None
+}
+
+/// Returns all tables that inject `~partial_name` and do not locally override `col`.
+pub(crate) fn tables_inheriting_column(
+    root: &SyntaxNode,
+    partial_name: &str,
+    col: &str,
+) -> Vec<(SyntaxNode, String)> {
+    tables(root)
+        .filter_map(|t| {
+            let injects = t
+                .children()
+                .filter(|n| n.kind() == SyntaxKind::Injection)
+                .any(|n| injection_name(&n).as_deref() == Some(partial_name));
+            if !injects || find_column(&t, col).is_some() {
+                return None;
+            }
+            let qname = table_qualified_name(&t)?;
+            Some((t, qname))
+        })
+        .collect()
+}
+
 /// Aplica substituições (intervalo → texto), da última para a primeira.
 pub(crate) fn apply(text: &str, mut edits: Vec<(Range<usize>, String)>) -> String {
     edits.sort_by_key(|(r, _)| std::cmp::Reverse(r.start));
@@ -118,7 +187,7 @@ pub(crate) fn line_of(text: &str, r: Range<usize>) -> Range<usize> {
     start..end
 }
 
-fn append_block(text: &str, block: &str) -> String {
+pub(crate) fn append_block(text: &str, block: &str) -> String {
     let mut out = text.trim_end_matches('\n').to_string();
     if !out.is_empty() {
         out.push_str("\n\n");

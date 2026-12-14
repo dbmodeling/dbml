@@ -176,6 +176,7 @@ fn read_columns(
             default,
             comment: None,
             check: None,
+            unique_name: None,
         });
     }
     for column in &mut columns {
@@ -223,15 +224,22 @@ fn read_indexes(
     warnings: &mut Vec<String>,
 ) -> Result<(), Error> {
     let e = |x: rusqlite::Error| qerr(target, &x);
-    let idx_rows: Vec<(String, i64, String)> = conn
-        .prepare("SELECT name, \"unique\", origin FROM pragma_index_list(?1) ORDER BY seq")
+    let idx_rows: Vec<(String, i64, String, bool)> = conn
+        .prepare("SELECT name, \"unique\", origin, partial FROM pragma_index_list(?1) ORDER BY seq")
         .map_err(e)?
-        .query_map([name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .query_map([name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .map_err(e)?
         .collect::<Result<_, _>>()
         .map_err(e)?;
-    for (iname, unique, origin) in idx_rows {
+    for (iname, unique, origin, partial) in idx_rows {
         if origin == "pk" {
+            continue;
+        }
+        // Without its `WHERE`, a partial unique index would look like a constraint on every row.
+        if partial {
+            warnings.push(format!(
+                "{name}: index `{iname}` is partial and was skipped"
+            ));
             continue;
         }
         let cols: Vec<Option<String>> = conn
@@ -309,6 +317,7 @@ fn resolve_foreign_keys(
                 groups.push((
                     r.id,
                     ForeignKey {
+                        name: None,
                         from_schema: None,
                         from_table: from_table.clone(),
                         from_cols: vec![r.from],
@@ -371,6 +380,7 @@ fn read_conn(conn: &Connection, target: &str) -> Result<Introspected, Error> {
             columns,
             indexes,
             comment: None,
+            primary_key_name: None,
         });
     }
 
@@ -393,6 +403,18 @@ mod tests {
         let text = crate::to_dbml(&db);
         assert!(text.contains("check: `amount>0`"), "{text}");
         assert!(db.warnings.iter().any(|w| w.contains("constraint")));
+    }
+
+    #[test]
+    fn partial_indexes_are_skipped_with_a_warning() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE t (code TEXT, del INTEGER); CREATE UNIQUE INDEX ix ON t(code) WHERE del = 0;",
+        )
+        .unwrap();
+        let db = read_conn(&conn, "memory").unwrap();
+        assert!(db.tables[0].indexes.is_empty() && !db.tables[0].columns[0].unique);
+        assert!(db.warnings.iter().any(|w| w.contains("`ix` is partial")));
     }
 
     #[test]

@@ -68,6 +68,7 @@ pub(super) fn export_dropdown(
     icon: IconName,
     tip: &'static str,
     group: &'static str,
+    sql_records: bool,
 ) -> Div {
     type ExportRow = (
         Box<dyn Action>,
@@ -231,6 +232,13 @@ pub(super) fn export_dropdown(
                                             .child(ext),
                                     )
                             });
+                        }
+                        if code {
+                            menu = menu.separator().menu_with_check(
+                                crate::i18n::t("Incluir dados de exemplo (Records)"),
+                                sql_records,
+                                Box::new(ToggleSqlRecords),
+                            );
                         }
                         menu
                     },

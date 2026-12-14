@@ -38,14 +38,14 @@ impl Diagram {
     }
 
     /// Retângulos de mundo de todos os cartões desenhados: tabelas e enums do esquema (em `pos`)
-    /// e, no modo Comparar, os fantasmas (removidos desde o `HEAD`).
+    /// e, no modo Comparar, os fantasmas (removidos desde a base).
     pub(super) fn content_rects(&self, pos: &HashMap<String, (f32, f32)>) -> Vec<layout::Rect> {
         let rows = |t: &schema::Table| {
             self.diff.as_ref().map_or(t.columns.len(), |s| {
                 crate::diff_view::diff_row_count(t, &s.view)
             })
         };
-        let tables = self.schema.tables.iter().filter_map(|t| {
+        let tables = self.drawn_schema().tables.iter().filter_map(|t| {
             let &(x, y) = pos.get(&t.qualified_name())?;
             Some(layout::Rect {
                 x,
@@ -156,10 +156,19 @@ impl Diagram {
         }
     }
 
-    /// Mantém posição e seleção quando a tabela é renomeada.
-    pub fn rename(&mut self, old: &str, new: &str) {
-        if let Some(p) = self.pos.remove(old) {
+    /// Mantém posição, seleção e nível de detalhe quando a tabela é renomeada. `at` é a posição
+    /// de antes da edição: ao trocar o esquema, o nome antigo já perdeu a dele.
+    pub fn rename(&mut self, old: &str, new: &str, at: Option<(f32, f32)>) {
+        let Some(new) = self.schema.table(new).map(schema::Table::qualified_name) else {
+            return;
+        };
+        let new = new.as_str();
+        if let Some(p) = self.pos.remove(old).or(at) {
             self.pos.insert(new.to_string(), p);
+        }
+        if let Some(level) = self.detail.remove(old) {
+            self.detail.insert(new.to_string(), level);
+            self.refresh_detail_view();
         }
         for s in self.selected.iter_mut().chain(self.multi.iter_mut()) {
             if s == old {
@@ -241,6 +250,12 @@ impl Diagram {
 
     /// Frase curta para a barra de status: o que o usuário pode fazer agora.
     pub fn hint(&self) -> String {
+        if let Some(db) = self.diff_database() {
+            return crate::i18n::t(
+                "Comparando com {} · N / Shift+N navega · B traz o item para o modelo · Esc sai",
+            )
+            .replace("{}", &db.label);
+        }
         if self.diff.is_some() {
             return crate::i18n::t(
                 "Comparar com HEAD (somente leitura) · clique em um item do resumo · N / Shift+N navega · Esc sai",
@@ -270,7 +285,7 @@ impl Diagram {
                     .into()
             }
             (None, Tool::Select) if self.selected.is_some() => {
-                crate::i18n::t("Arraste para mover a tabela · Esc limpa a seleção").into()
+                crate::i18n::t("Arraste ou use as setas para mover a tabela · Esc limpa a seleção").into()
             }
             (None, Tool::Select) => {
                 crate::i18n::t("Clique em uma tabela para ver detalhes · arraste o fundo para mover a vista · role para dar zoom").into()

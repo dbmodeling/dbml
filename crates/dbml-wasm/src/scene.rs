@@ -2,10 +2,11 @@
 
 use crate::constants;
 use crate::types::{
-    EnumVisual, GroupBox, LayoutMetrics, NodeCoordinate, RoutedEdge, SceneGeometry, TableVisual,
+    EnumVisual, GroupBox, LayoutMetrics, NodeCoordinate, RoutedEdge, RoutedLineageEdge,
+    SceneGeometry, TableVisual,
 };
 use layout::{CARD_W, GROUP_PAD, HEADER_H, ROW_H, TABLE_COLORS, card_h};
-use schema::Schema;
+use schema::{ColumnSlot, Schema};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -171,6 +172,15 @@ pub fn build_rounded_svg_path(pts: &[layout::Pos]) -> String {
     d
 }
 
+/// Altura da âncora de `column` no cartão de `t` em `p`: a linha da coluna, ou o cabeçalho se o
+/// nível de detalhe a esconde. `None` se a coluna não existe.
+fn column_anchor_y(t: &schema::Table, p: NodeCoordinate, column: &str) -> Option<f32> {
+    Some(match t.column_slot(column)? {
+        ColumnSlot::Row(i) => p.y + HEADER_H + constants::ROW_TOP_OFFSET + ROW_H * (i as f32 + 0.5),
+        ColumnSlot::Hidden => p.y + HEADER_H * 0.5,
+    })
+}
+
 /// Roteia ortogonalmente todas as arestas (`Ref`) do `schema` para as `pos` dadas, desviando dos
 /// cartões das demais tabelas. Tabela sem posição em `pos` cai na origem (nunca indexa o mapa:
 /// com `panic = "abort"` um acesso inválido derrubaria o módulo Wasm).
@@ -213,18 +223,16 @@ pub fn route_edges_internal(
         let Some(tt) = schema.table(&to_q) else {
             continue;
         };
-        let Some(fc) = ft.columns.iter().position(|c| c.name == r.from.column) else {
-            continue;
-        };
-        let Some(tc) = tt.columns.iter().position(|c| c.name == r.to.column) else {
-            continue;
-        };
         let source_key = ft.qualified_name();
         let target_key = tt.qualified_name();
         let p_a = pos.get(&source_key).copied().unwrap_or(origin);
         let p_b = pos.get(&target_key).copied().unwrap_or(origin);
-        let ay = p_a.y + HEADER_H + constants::ROW_TOP_OFFSET + ROW_H * (fc as f32 + 0.5);
-        let by = p_b.y + HEADER_H + constants::ROW_TOP_OFFSET + ROW_H * (tc as f32 + 0.5);
+        let (Some(ay), Some(by)) = (
+            column_anchor_y(ft, p_a, &r.from.column),
+            column_anchor_y(tt, p_b, &r.to.column),
+        ) else {
+            continue;
+        };
 
         // Lado de saída/entrada: +1 borda direita, -1 esquerda
         let (sa, sb) = if p_a.x + CARD_W < p_b.x {
@@ -437,7 +445,12 @@ fn place_enums(
         let referenced_by = schema
             .tables
             .iter()
-            .filter(|t| t.columns.iter().any(|c| c.ty == e.name || c.ty == eq))
+            .filter(|t| {
+                t.columns
+                    .iter()
+                    .chain(&t.hidden_columns)
+                    .any(|c| c.ty == e.name || c.ty == eq)
+            })
             .map(schema::Table::qualified_name)
             .collect();
         let values: Vec<String> = e.values.iter().map(|v| v.name.clone()).collect();
@@ -496,6 +509,7 @@ fn table_visuals(schema: &Schema, pos: &HashMap<String, NodeCoordinate>) -> Vec<
             tint,
             group,
             fk_columns,
+            hidden_columns: t.hidden_columns.iter().map(|c| c.name.clone()).collect(),
         });
     }
     tables
@@ -567,6 +581,7 @@ pub fn compute_scene_internal(
     let groups = group_boxes(schema, &pos);
 
     let edges = route_edges_internal(schema, &pos);
+    let lineage_edges = route_lineage_edges_internal(schema, &pos);
 
     SceneGeometry {
         positions: pos,
@@ -574,5 +589,99 @@ pub fn compute_scene_internal(
         enums,
         groups,
         edges,
+        lineage_edges,
     }
+}
+
+/// Computes orthogonal routed edges for all `Dep` data lineage declarations in `schema` (D10).
+#[must_use]
+pub fn route_lineage_edges_internal(
+    schema: &Schema,
+    pos: &HashMap<String, NodeCoordinate>,
+) -> Vec<RoutedLineageEdge> {
+    if schema.deps.is_empty() {
+        return Vec::new();
+    }
+    let obstacles: Vec<layout::Rect> = schema
+        .tables
+        .iter()
+        .filter_map(|t| {
+            let p = pos.get(&t.qualified_name())?;
+            Some(layout::Rect {
+                x: p.x,
+                y: p.y,
+                w: CARD_W,
+                h: card_h(t.columns.len()),
+            })
+        })
+        .collect();
+
+    let anchor_y = |t: &schema::Table, p: NodeCoordinate, col: Option<&str>| -> f32 {
+        col.and_then(|c| column_anchor_y(t, p, c))
+            .unwrap_or(p.y + HEADER_H * 0.5)
+    };
+
+    let mut out = Vec::new();
+    for dep in &schema.deps {
+        for edge in &dep.edges {
+            let Some(up_tbl) =
+                schema.table_by(edge.upstream.schema.as_deref(), &edge.upstream.table)
+            else {
+                continue;
+            };
+            let Some(dn_tbl) =
+                schema.table_by(edge.downstream.schema.as_deref(), &edge.downstream.table)
+            else {
+                continue;
+            };
+            let up_q = up_tbl.qualified_name();
+            let dn_q = dn_tbl.qualified_name();
+            let (Some(&up_p), Some(&dn_p)) = (pos.get(&up_q), pos.get(&dn_q)) else {
+                continue;
+            };
+            let up_rect = layout::Rect {
+                x: up_p.x,
+                y: up_p.y,
+                w: CARD_W,
+                h: card_h(up_tbl.columns.len()),
+            };
+            let dn_rect = layout::Rect {
+                x: dn_p.x,
+                y: dn_p.y,
+                w: CARD_W,
+                h: card_h(dn_tbl.columns.len()),
+            };
+            let ay = anchor_y(up_tbl, up_p, edge.upstream.column.as_deref());
+            let by = anchor_y(dn_tbl, dn_p, edge.downstream.column.as_deref());
+            let (a, _sa, b, sb, pts) = layout::route_lineage_edge(
+                up_rect,
+                ay,
+                dn_rect,
+                by,
+                &obstacles,
+                constants::ROUTE_GAP,
+            );
+            let points: Vec<NodeCoordinate> = pts
+                .iter()
+                .map(|pt| NodeCoordinate { x: pt.x, y: pt.y })
+                .collect();
+            let svg_path = build_rounded_svg_path(&pts);
+            out.push(RoutedLineageEdge {
+                upstream_table: up_q,
+                upstream_column: edge.upstream.column.clone(),
+                downstream_table: dn_q,
+                downstream_column: edge.downstream.column.clone(),
+                color: dep.color.clone(),
+                note: dep.note.clone(),
+                ax: a.x,
+                ay: a.y,
+                bx: b.x,
+                by: b.y,
+                sb,
+                points,
+                svg_path,
+            });
+        }
+    }
+    out
 }

@@ -1,5 +1,6 @@
 //! Edições de relacionamentos (`Ref`): criar, ligar tabelas, remover e atualizar.
 
+use super::dependents::{drop_orphan_metadata, remove_column_dependents};
 use super::*;
 
 fn parse_endpoint(toks: &[SyntaxToken]) -> Option<(String, String, usize)> {
@@ -109,6 +110,13 @@ pub(crate) fn link_tables(text: &str, source_table: &str, target_table: &str) ->
 /// Remove a linha `Ref:` entre `from` e `to` (ou inline) e apaga também a coluna FK `from.1` da tabela `from.0`.
 #[must_use]
 pub(crate) fn delete_ref(text: &str, from: (&str, &str), to: (&str, &str)) -> String {
+    let original = text;
+    let cleaned = if deletes_fk_column(text, from) {
+        remove_column_dependents(text, from.0, from.1)
+    } else {
+        text.to_string()
+    };
+    let text = cleaned.as_str();
     let root = parse(text).syntax();
     let mut edits = Vec::new();
 
@@ -129,30 +137,35 @@ pub(crate) fn delete_ref(text: &str, from: (&str, &str), to: (&str, &str)) -> St
     }
 
     // Apaga também a coluna FK (`from.1` em `from.0`), conforme regra de negócio
-    if let Some(t) = find_table(&root, from.0)
-        && let Some(c) = find_column(&t, from.1)
+    if deletes_fk_column(text, from)
+        && let Some(c) = find_table(&root, from.0).and_then(|t| find_column(&t, from.1))
     {
-        // Só preserva a coluna se ela for a única coluna `id [pk]` original da tabela sem relação com `id_<tabela>`
-        let toks = sig(&c);
-        let is_sole_id_pk = from.1 == "id"
-            && t.children()
-                .filter(|n| n.kind() == SyntaxKind::Column)
-                .count()
-                == 1
-            && toks.iter().any(|k| k.text().eq_ignore_ascii_case("pk"));
-        if !is_sole_id_pk {
-            edits.push((
-                line_of(
-                    text,
-                    usize::from(c.text_range().start())..usize::from(c.text_range().end()),
-                ),
-                String::new(),
-            ));
-        }
+        edits.push((
+            line_of(
+                text,
+                usize::from(c.text_range().start())..usize::from(c.text_range().end()),
+            ),
+            String::new(),
+        ));
     }
 
-    let out = apply(text, edits);
+    let out = drop_orphan_metadata(original, &apply(text, edits));
     out.trim_end().to_string() + "\n"
+}
+
+/// `false` se a coluna não é local ou é a única `id [pk]` da tabela, que é preservada.
+fn deletes_fk_column(text: &str, (table, column): (&str, &str)) -> bool {
+    let root = parse(text).syntax();
+    let Some(t) = find_table(&root, table) else {
+        return false;
+    };
+    let Some(c) = find_column(&t, column) else {
+        return false;
+    };
+    let is_sole_id_pk = column == "id"
+        && column_names(&t).len() == 1
+        && sig(&c).iter().any(|k| k.text().eq_ignore_ascii_case("pk"));
+    !is_sole_id_pk
 }
 
 /// Desired cardinality and referential actions for [`update_ref`].

@@ -27,6 +27,8 @@ pub enum DiffFormat {
     Text,
     /// The serialized `SchemaDiff` as JSON.
     Json,
+    /// SQL migration script from OLD to NEW (see --dialect, --rename and --down).
+    Sql,
 }
 
 /// Target SQL dialect for `dbml export --format sql`.
@@ -306,6 +308,10 @@ pub enum Commands {
         #[arg(long, value_enum, default_value_t = CliDialect::Postgres)]
         dialect: CliDialect,
 
+        /// Append `INSERT` statements for the `Records` blocks (except those marked `[example]`)
+        #[arg(long)]
+        with_records: bool,
+
         /// Optional output file path (writes to stdout if omitted)
         #[arg(short, long, value_name = "OUTPUT")]
         output: Option<PathBuf>,
@@ -336,22 +342,58 @@ pub enum Commands {
         #[arg(long, requires = "output")]
         force: bool,
     },
-    /// Compare two .dbml files structurally (tables, columns, indexes, enums, refs).
+    /// Compare two .dbml files, or a .dbml file with a live database (`--against`).
     ///
-    /// Exit code: 0 when there are no differences, 1 when there are (like `diff`),
-    /// 2 on errors (unreadable file or DBML syntax error, which names the file).
+    /// Exit code: 0 when nothing changes in a database, 1 when something does (like `diff`),
+    /// 2 on errors (unreadable file, DBML syntax error, failed connection, unsupported database).
+    /// Notes, colors and aliases are printed but do not change the exit code.
     Diff {
         /// Baseline .dbml file
         #[arg(value_name = "OLD")]
         old: PathBuf,
 
         /// .dbml file to compare against the baseline
-        #[arg(value_name = "NEW")]
-        new: PathBuf,
+        #[arg(
+            value_name = "NEW",
+            required_unless_present = "against",
+            conflicts_with = "against"
+        )]
+        new: Option<PathBuf>,
 
-        /// Output format (`text` or `json`)
+        /// Output format (`text`, `json` or `sql`)
         #[arg(long, value_enum, default_value_t = DiffFormat::Text)]
         format: DiffFormat,
+
+        /// With --format sql: target SQL dialect (with --against, the database decides)
+        #[arg(long, value_enum, conflicts_with = "against")]
+        dialect: Option<CliDialect>,
+
+        /// With --format sql: declare a rename, `table=table` or `table.column=table.column`
+        /// (repeatable). Without it, a renamed object is dropped and created again.
+        #[arg(long = "rename", value_name = "OLD=NEW")]
+        renames: Vec<dbml_analysis::migration::RenameHint>,
+
+        /// With --format sql: print the script that undoes the migration
+        #[arg(long)]
+        down: bool,
+
+        /// Compare OLD with a live database (read-only). Takes the same URLs as `import --url`;
+        /// keep the password out of it with `--password-stdin` or `DBML_PASSWORD`. With
+        /// --format sql, prints the migration that brings the database to the state of OLD.
+        #[arg(long, value_name = "URL")]
+        against: Option<String>,
+
+        /// With --against: only compare this schema (repeatable). Default: the ones OLD uses.
+        #[arg(long = "schema", value_name = "SCHEMA", requires = "against")]
+        schemas: Vec<String>,
+
+        /// With --against: read the password from the first line of stdin
+        #[arg(long, requires = "against")]
+        password_stdin: bool,
+
+        /// With --against: TLS mode (`auto`, `verify`, `require`, `disable`)
+        #[arg(long, value_enum, default_value_t = CliTlsMode::Auto, requires = "against")]
+        tls: CliTlsMode,
     },
     /// Import a SQL DDL file, or the live catalog of a database (`--url`), into DBML
     Import {
@@ -385,6 +427,11 @@ pub enum Commands {
         /// With --url: TLS mode (`auto`, `verify`, `require`, `disable`)
         #[arg(long, value_enum, default_value_t = CliTlsMode::Auto, requires = "url")]
         tls: CliTlsMode,
+
+        /// With --url: keep the real names of foreign keys, indexes and unique constraints, so the
+        /// output can be compared with a model
+        #[arg(long, requires = "url")]
+        constraint_names: bool,
 
         /// With --url: only test the connection and print `{"server":..,"schemas":[..]}` as JSON
         #[arg(long, requires = "url")]

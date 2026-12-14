@@ -26,19 +26,28 @@ import {
   deleteEnum,
   deleteRef,
   deleteTables,
+  duplicateTables,
   groupTables,
+  pasteTables,
   renameEnum,
   renameTable,
   ungroupTables,
   type EditCommand,
 } from './commands.js';
 import {
+  ARRANGE,
+  ARRANGE_MIN_TABLES,
   ATTR,
   ATTR_CLASS,
   ATTR_ROLE,
+  CLIPBOARD_MIME,
   CLS,
   COLLAB_DRAW,
   COLLAB_LABEL,
+  CONTEXT_MENU,
+  DETAIL_LEVEL,
+  DETAIL_NEXT,
+  DISTRIBUTE_MIN_TABLES,
   DRAW,
   EVENT,
   HTML_TAG,
@@ -49,13 +58,19 @@ import {
   ERROR_RENDER_PREFIX,
   INTERACTION,
   LOADING_TEXT,
+  MOUSE_BUTTON_SECONDARY,
   NODE_KIND,
+  NOTICE,
+  NUDGE,
   PLACEHOLDER_TAG,
+  POSITION_UNDO_LIMIT,
   ROLE_ALERT,
   ROLE_STATUS,
   VIEW,
   WINDOW_MESSAGE_EVENT,
   WINDOW_RESIZE_EVENT,
+  type ArrangeHow,
+  type StoredDetailLevel,
   type Direction,
   type NodeKind,
 } from './constants.js';
@@ -65,7 +80,16 @@ import { DiagramView } from './diagram-view.js';
 import { FocusMode } from './focus-mode.js';
 import { hitNode, InteractionController, type ColumnRef, type NodeMove } from './interaction-controller.js';
 import { KeyboardController } from './keyboard.js';
-import { readSidecarViewport, withPositions, withViewport } from './layout-sidecar.js';
+import {
+  readShowLineage,
+  readSidecarDetail,
+  readSidecarViewport,
+  renameDetailKey,
+  withDetail,
+  withPositions,
+  withShowLineage,
+  withViewport,
+} from './layout-sidecar.js';
 import { nextNode, type NavNode } from './navigation.js';
 import { buildDiagnostics, buildOutline, edgeSelectionName, findEdgeByName } from './outline.js';
 import { PatchQueue } from './patch-queue.js';
@@ -76,6 +100,7 @@ import type { LinkTarget } from './scene-renderer.js';
 import type { DbmParser, Rect, Size, TextPatch, WorldPoint } from './scene-types.js';
 import { SelectionController, type SelectedNode } from './selection.js';
 import { Toolbar } from './toolbar.js';
+import { isTypingTarget } from './viewport-controller.js';
 import { rectsIntersect, unionRects } from './viewport.js';
 
 /** API devolvida por `acquireVsCodeApi()` (só o que o componente usa). */
@@ -90,6 +115,18 @@ export const DIAGRAM_PHASE = {
   INITIALIZED: 'initialized',
 } as const;
 export type DiagramPhase = (typeof DIAGRAM_PHASE)[keyof typeof DIAGRAM_PHASE];
+
+/** Evento de área de transferência (o que o componente usa de `ClipboardEvent`). */
+interface ClipboardLike {
+  target: EventTarget | null;
+  clipboardData: Pick<DataTransfer, 'getData' | 'setData'> | null;
+  preventDefault(): void;
+}
+
+/** Eventos DOM de área de transferência que o VS Code entrega ao webview com Ctrl+C / Ctrl+X / Ctrl+V. */
+const CLIPBOARD_EVENTS = [EVENT.COPY, EVENT.CUT, EVENT.PASTE] as const;
+
+const isDistribute = (how: ArrangeHow): boolean => how === ARRANGE.DISTRIBUTE_X || how === ARRANGE.DISTRIBUTE_Y;
 
 /** `window` do webview: eventos e, quando o bundle Wasm já carregou, o `DbModelingParser`. */
 export interface DiagramWindow extends Pick<Window, 'addEventListener'> {
@@ -157,6 +194,20 @@ export class DiagramApp {
   private readonly pendingMoved = new Set<string>();
   private readonly registry: ActionRegistry;
   private readonly queue: PatchQueue;
+  /** Tabelas a selecionar depois que o texto colado/duplicado for desenhado. */
+  private pendingSelection: SelectedNode[] | undefined;
+  /** Pilha local de desfazer/refazer posições (Alt+seta e Alinhar/Distribuir); limpa ao mudar o texto DBML. */
+  private positionUndo: Array<Record<string, WorldPoint>> = [];
+  private positionRedo: Array<Record<string, WorldPoint>> = [];
+  /**
+   * Pedidos de área de transferência ao host. Os ids são negativos (-1, -2...) para nunca colidir com os
+   * ids dos patches (positivos), que compartilham o mesmo `result`.
+   */
+  private clipboardSeq = 0;
+  private readonly writeAcks = new Map<number, (ok: boolean) => void>();
+  private readonly readReplies = new Map<number, (text: string) => void>();
+  private noticeEl: HTMLElement | undefined;
+  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly root: HTMLElement,
@@ -219,7 +270,11 @@ export class DiagramApp {
         if (node) this.startRename(node);
       },
       navigate: (direction) => this.navigate(direction),
+      nudge: (direction, fine) => this.nudge(direction, fine),
+      undoPosition: () => this.undoPosition(),
+      redoPosition: () => this.redoPosition(),
     });
+    for (const type of CLIPBOARD_EVENTS) this.win.addEventListener(type, (e) => this.onClipboardEvent(type, e as unknown as ClipboardLike));
     this.showPlaceholder(LOADING_TEXT, ROLE_STATUS);
     this.host.postMessage({ command: DIAGRAM_COMMAND.READY });
   }
@@ -234,16 +289,19 @@ export class DiagramApp {
       case DIAGRAM_EVENT.INIT:
         this.snapshot = withoutType(message);
         this.layoutData = message.layout;
+        this.clearPositionHistory();
         this.currentPhase = DIAGRAM_PHASE.INITIALIZED;
         this.draw();
         break;
       case DIAGRAM_EVENT.UPDATE:
         this.snapshot = withoutType(message);
         this.layoutData = message.layout;
+        this.clearPositionHistory();
         this.draw();
         break;
       case DIAGRAM_EVENT.EXTERNAL_CHANGE:
         this.snapshot = { ...this.snapshot, ...withoutType(message) };
+        this.clearPositionHistory();
         this.draw();
         break;
       case DIAGRAM_EVENT.SET_ZOOM:
@@ -260,7 +318,10 @@ export class DiagramApp {
         this.reveal(message.kind, message.name);
         break;
       case DIAGRAM_EVENT.RESULT:
-        this.queue.handleResult(message);
+        if (!this.queue.handleResult(message)) this.settleClipboardWrite(message.id, message.error === undefined);
+        break;
+      case DIAGRAM_EVENT.CLIPBOARD_TEXT:
+        this.settleClipboardRead(message.id, message.text);
         break;
       case DIAGRAM_EVENT.COLLAB_STATE:
         this.applyCollabState(withoutType(message));
@@ -375,7 +436,11 @@ export class DiagramApp {
     try {
       this.cancelRename();
       this.pipeline ??= new ScenePipeline(parser);
-      const model = this.pipeline.compute(source, this.layoutData);
+      const prevTables = this.scene?.tables.map((t) => t.id);
+      let model = this.pipeline.compute(source, this.layoutData);
+      if (prevTables && this.carryRenamedDetail(prevTables, model.tables.map((t) => t.id))) {
+        model = this.pipeline.compute(source, this.layoutData);
+      }
       const view = this.ensureView();
       view.setScene(model, readSidecarViewport(this.layoutData));
       if (!this.mounted) {
@@ -384,8 +449,10 @@ export class DiagramApp {
         this.applyFollow();
       }
       this.selection?.refresh();
+      this.consumePendingSelection();
       this.focus.apply(model, view.renderer);
       this.toolbar?.setZoom(view.viewport.zoom);
+      this.toolbar?.setPressed(ACTION_ID.TOGGLE_LINEAGE, readShowLineage(this.layoutData));
       this.publish();
       this.consumePendingReveal();
       this.renderPresence();
@@ -444,6 +511,7 @@ export class DiagramApp {
       const ev = e as PointerEvent;
       this.trackPointer(ev.clientX, ev.clientY);
     });
+    view.element.addEventListener(EVENT.CONTEXT_MENU, (e) => this.onContextMenu(e as MouseEvent));
     view.element.addEventListener(EVENT.POINTER_LEAVE, () => {
       if (!this.collab) return;
       this.cursorWorld = null;
@@ -590,6 +658,14 @@ export class DiagramApp {
     if (bounds) this.view.centerOn(bounds);
   }
 
+  /** Seleciona as tabelas que um colar/duplicar acabou de criar (some o que o texto não trouxe). */
+  private consumePendingSelection(): void {
+    const nodes = this.pendingSelection;
+    if (!nodes || !this.view || !this.selection) return;
+    this.pendingSelection = undefined;
+    this.selection.set(nodes.filter((n) => this.view?.renderer.elementFor(n.kind, n.id) !== undefined));
+  }
+
   // --- teclado ---------------------------------------------------------------------------------
 
   private navigate(direction: Direction): void {
@@ -636,6 +712,7 @@ export class DiagramApp {
       positions[positionKey(move)] = { x: move.x, y: move.y };
     }
     view.renderer.replaceEdges(this.pipeline.routeEdges(positions));
+    if (readShowLineage(this.layoutData)) view.renderer.replaceLineage(this.pipeline.routeLineage(positions));
     this.selection?.refresh();
     if (this.scene) this.focus.apply(this.scene, view.renderer);
   }
@@ -722,7 +799,10 @@ export class DiagramApp {
       this.closeRename();
       if (!commit || name === '' || name === node.id) return;
       const command = node.kind === NODE_KIND.TABLE ? renameTable(node.id, name) : renameEnum(node.id, name);
-      this.edit(command, () => name, node.kind);
+      // O nível de detalhe é do nome da tabela: renomear leva a preferência junto.
+      this.edit(command, () => name, node.kind, (patch) => {
+        if (patch.renamed_table) this.carryDetail(patch.renamed_table[0], patch.renamed_table[1]);
+      });
     };
     input.addEventListener(EVENT.KEY_DOWN, (e) => {
       const key = (e as KeyboardEvent).key;
@@ -764,10 +844,28 @@ export class DiagramApp {
       [ACTION_ID.DELETE_SELECTION]: () => this.deleteSelection(),
       [ACTION_ID.RELAYOUT]: () => this.relayout(),
       [ACTION_ID.FOCUS_MODE]: () => this.cycleFocus(),
+      [ACTION_ID.TOGGLE_LINEAGE]: () => this.toggleLineage(),
       [ACTION_ID.ZOOM_OUT]: () => this.view?.zoomBy(1 / VIEW.ZOOM_STEP),
       [ACTION_ID.ZOOM_IN]: () => this.view?.zoomBy(VIEW.ZOOM_STEP),
       [ACTION_ID.ZOOM_FIT]: () => this.view?.fit(),
       [ACTION_ID.ZOOM_TO_SELECTION]: () => this.zoomToSelection(),
+      [ACTION_ID.COPY]: () => this.copySelection(false),
+      [ACTION_ID.CUT]: () => this.copySelection(true),
+      [ACTION_ID.PASTE]: () => this.requestPaste(),
+      [ACTION_ID.DUPLICATE]: () => this.duplicateSelection(),
+      [ACTION_ID.SELECT_ALL]: () => this.selectAllTables(),
+      [ACTION_ID.RENAME_SELECTION]: () => this.renameSelection(),
+      [ACTION_ID.UNGROUP_SELECTION]: () => this.ungroupSelection(),
+      [ACTION_ID.ALIGN_LEFT]: () => this.arrange(ARRANGE.LEFT),
+      [ACTION_ID.ALIGN_CENTER_X]: () => this.arrange(ARRANGE.CENTER_X),
+      [ACTION_ID.ALIGN_RIGHT]: () => this.arrange(ARRANGE.RIGHT),
+      [ACTION_ID.ALIGN_TOP]: () => this.arrange(ARRANGE.TOP),
+      [ACTION_ID.ALIGN_CENTER_Y]: () => this.arrange(ARRANGE.CENTER_Y),
+      [ACTION_ID.ALIGN_BOTTOM]: () => this.arrange(ARRANGE.BOTTOM),
+      [ACTION_ID.DISTRIBUTE_X]: () => this.arrange(ARRANGE.DISTRIBUTE_X),
+      [ACTION_ID.DISTRIBUTE_Y]: () => this.arrange(ARRANGE.DISTRIBUTE_Y),
+      [ACTION_ID.TOGGLE_CARD_DETAIL]: () => this.toggleDetail(false),
+      [ACTION_ID.TOGGLE_ALL_CARD_DETAIL]: () => this.toggleDetail(true),
     };
   }
 
@@ -781,7 +879,8 @@ export class DiagramApp {
   private edit(
     command: EditCommand,
     created?: (patch: TextPatch) => string | undefined,
-    kind?: NodeKind
+    kind?: NodeKind,
+    applied?: (patch: TextPatch) => void
   ): void {
     if (this.readOnly) return;
     this.queue.submit({
@@ -789,6 +888,7 @@ export class DiagramApp {
       after: (patch) => {
         const id = created?.(patch);
         if (id !== undefined && kind !== undefined) this.pendingReveal = { kind, id };
+        applied?.(patch);
       },
     });
   }
@@ -827,6 +927,13 @@ export class DiagramApp {
     this.scheduleLayoutSave();
   }
 
+  /** Só o sidecar muda (nenhum patch no DBML). */
+  private toggleLineage(): void {
+    this.layoutData = withShowLineage(this.layoutData, !readShowLineage(this.layoutData));
+    this.draw();
+    this.scheduleLayoutSave();
+  }
+
   private cycleFocus(): void {
     this.focus.cycle(this.selectedIds(NODE_KIND.TABLE));
     if (this.scene && this.view) this.focus.apply(this.scene, this.view.renderer);
@@ -840,6 +947,308 @@ export class DiagramApp {
     const bounds = unionRects(rects);
     if (bounds) this.view.fitRect(bounds);
     else this.view.fit();
+  }
+
+  // --- área de transferência, seleção e menu de contexto --------------------------------------------
+
+  /** DBML das tabelas selecionadas (`copy_tables` do núcleo); `undefined` sem tabelas selecionadas. */
+  private copyText(): string | undefined {
+    const source = this.snapshot?.source;
+    const names = this.selectedIds(NODE_KIND.TABLE);
+    if (source === undefined || names.length === 0) return undefined;
+    return this.requireParser().copy_tables(source, names);
+  }
+
+  /** Há texto selecionado na página fora do canvas: copiar é do navegador, não do diagrama. */
+  private foreignSelection(): boolean {
+    const selection = this.root.ownerDocument.getSelection?.();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false;
+    const inside = selection.anchorNode ? this.view?.element.contains?.(selection.anchorNode) : false;
+    return !inside;
+  }
+
+  /** `copy`/`cut`/`paste` do DOM (atalhos do VS Code): nunca toma o evento de um campo de texto nem de texto selecionado. */
+  private onClipboardEvent(type: (typeof CLIPBOARD_EVENTS)[number], e: ClipboardLike): void {
+    if (isTypingTarget(e.target)) return;
+    if (type === EVENT.PASTE) {
+      if (this.readOnly) return;
+      e.preventDefault();
+      this.pasteText(e.clipboardData?.getData(CLIPBOARD_MIME) ?? '');
+      return;
+    }
+    const cut = type === EVENT.CUT;
+    if ((cut && this.readOnly) || this.foreignSelection() || !e.clipboardData) return;
+    const text = this.copyText();
+    if (text === undefined) return;
+    e.clipboardData.setData(CLIPBOARD_MIME, text);
+    e.preventDefault();
+    // Recortar só exclui depois de a cópia ter saído.
+    if (cut) this.edit(deleteTables(this.selectedIds(NODE_KIND.TABLE)));
+  }
+
+  /** Copiar/Recortar vindos da paleta ou do menu: o host escreve na área de transferência do sistema. */
+  private copySelection(cut: boolean): void {
+    if (cut && this.readOnly) return;
+    const text = this.copyText();
+    if (text === undefined) return;
+    const names = this.selectedIds(NODE_KIND.TABLE);
+    const id = --this.clipboardSeq;
+    this.writeAcks.set(id, (ok) => {
+      if (!ok) this.notify(NOTICE.CLIPBOARD_UNAVAILABLE);
+      else if (cut) this.edit(deleteTables(names));
+    });
+    this.host.postMessage({ command: DIAGRAM_COMMAND.CLIPBOARD_WRITE, id, text });
+  }
+
+  private settleClipboardWrite(id: number, ok: boolean): void {
+    const done = this.writeAcks.get(id);
+    this.writeAcks.delete(id);
+    done?.(ok);
+  }
+
+  /** Colar vindo da paleta ou do menu: pede o texto ao host e cola o que chegar. */
+  private requestPaste(): void {
+    if (this.readOnly) return;
+    const id = --this.clipboardSeq;
+    this.readReplies.set(id, (text) => this.pasteText(text));
+    this.host.postMessage({ command: DIAGRAM_COMMAND.CLIPBOARD_READ, id });
+  }
+
+  private settleClipboardRead(id: number, text: string): void {
+    const reply = this.readReplies.get(id);
+    this.readReplies.delete(id);
+    reply?.(text);
+  }
+
+  /** `paste_tables` do núcleo; sem tabela no texto avisa e não muda nada. */
+  private pasteText(text: string): void {
+    if (this.readOnly) return;
+    if (text.trim() === '') {
+      this.notify(NOTICE.PASTE_NO_TABLES);
+      return;
+    }
+    this.submitCreatingTables(pasteTables(text), () => this.notify(NOTICE.PASTE_NO_TABLES));
+  }
+
+  private duplicateSelection(): void {
+    const names = this.selectedIds(NODE_KIND.TABLE);
+    if (names.length > 0) this.submitCreatingTables(duplicateTables(names));
+  }
+
+  /** Comando que cria tabelas (colar/duplicar): ao confirmar, posiciona as novas e as seleciona. */
+  private submitCreatingTables(command: EditCommand, onRejected?: () => void): void {
+    if (this.readOnly) return;
+    this.queue.submit({
+      command,
+      onError: onRejected ? () => onRejected() : undefined,
+      after: (patch) => this.placeCreatedTables(patch.created_tables ?? []),
+    });
+  }
+
+  /**
+   * Cópia cuja origem existe no documento: posição da origem + `copy_offset` (x e y), que forma a cascata a
+   * cada colar. As demais ficam sem posição salva e a colocação automática de tabela nova as acomoda.
+   */
+  private placeCreatedTables(created: ReadonlyArray<readonly [string, string]>): void {
+    const scene = this.scene;
+    if (!scene || created.length === 0) return;
+    const origins = created.flatMap(([origin, name]) => {
+      const table = scene.tables.find((t) => t.id === origin);
+      return table ? [{ name, from: { x: table.x, y: table.y } }] : [];
+    });
+    if (origins.length > 0) {
+      const taken = [...scene.tables, ...scene.enums].map((c) => ({ x: c.x, y: c.y }));
+      const offset = this.requireParser().copy_offset(
+        origins.map((o) => o.from),
+        taken
+      );
+      const placed: Record<string, WorldPoint> = {};
+      for (const { name, from } of origins) {
+        placed[name] = { x: from.x + offset, y: from.y + offset };
+        this.pendingMoved.add(name);
+      }
+      this.layoutData = withPositions(this.layoutData, placed);
+      this.scheduleLayoutSave();
+    }
+    this.pendingSelection = created.map(([, name]) => ({ kind: NODE_KIND.TABLE, id: name }));
+  }
+
+  private selectAllTables(): void {
+    const scene = this.scene;
+    if (!scene || !this.selection) return;
+    this.selection.set(scene.tables.map((t) => ({ kind: NODE_KIND.TABLE, id: t.id })));
+  }
+
+  private renameSelection(): void {
+    const node = this.selection?.primary;
+    if (node) this.startRename(node);
+  }
+
+  private ungroupSelection(): void {
+    const tables = this.selectedIds(NODE_KIND.TABLE);
+    if (tables.length > 0) this.edit(ungroupTables(tables));
+  }
+
+  /** Aviso curto e não modal no pé do canvas (`role=status`); some sozinho. */
+  private notify(text: string): void {
+    this.noticeEl?.remove();
+    clearTimeout(this.noticeTimer);
+    const el = this.root.ownerDocument.createElement(HTML_TAG.DIV);
+    el.setAttribute(ATTR_CLASS, CLS.NOTICE);
+    el.setAttribute(ATTR_ROLE, ROLE_STATUS);
+    el.textContent = text;
+    this.root.appendChild(el);
+    this.noticeEl = el;
+    this.noticeTimer = setTimeout(() => {
+      el.remove();
+      if (this.noticeEl === el) this.noticeEl = undefined;
+    }, NOTICE.DURATION_MS);
+  }
+
+  /**
+   * Botão direito: o VS Code monta o menu nativo a partir de `data-vscode-context` do elemento clicado.
+   * Tabela fora da seleção a seleciona; dentro dela, a seleção múltipla fica. O atributo vai sempre no
+   * `<svg>` (ancestral de qualquer alvo), então nunca sobra um contexto velho num elemento mais profundo.
+   */
+  private onContextMenu(e: MouseEvent): void {
+    const view = this.view;
+    const selection = this.selection;
+    if (!view || !selection) return;
+    const hit = hitNode(e.target);
+    if (hit && !selection.has(hit)) selection.set([hit]);
+    const tables = this.selectedIds(NODE_KIND.TABLE);
+    const byKeyboard = e.button !== MOUSE_BUTTON_SECONDARY;
+    const section = hit
+      ? hit.kind === NODE_KIND.TABLE
+        ? CONTEXT_MENU.SECTION.TABLE
+        : CONTEXT_MENU.SECTION.OTHER
+      : byKeyboard && tables.length > 0
+        ? CONTEXT_MENU.SECTION.TABLE
+        : CONTEXT_MENU.SECTION.CANVAS;
+    const groups = this.pipeline?.analysis?.schema.groups ?? [];
+    const context = {
+      [CONTEXT_MENU.SECTION_KEY]: section,
+      [CONTEXT_MENU.PREVENT_DEFAULT_KEY]: true,
+      [CONTEXT_MENU.TABLE_COUNT_KEY]: tables.length,
+      [CONTEXT_MENU.GROUPED_KEY]: groups.some((g) => g.tables.some((t) => tables.includes(t))),
+      [CONTEXT_MENU.READ_ONLY_KEY]: this.readOnly,
+    };
+    view.element.setAttribute(CONTEXT_MENU.ATTR, JSON.stringify(context));
+  }
+
+  // --- mover, alinhar e nível de detalhe ----------------------------------------------------------
+
+  /** Grava as posições como o fim de um arrasto: sidecar (nunca o DBML), cartões parados incluídos. */
+  private commitPositions(moved: Readonly<Record<string, WorldPoint>>): void {
+    const scene = this.scene;
+    if (!scene || this.readOnly) return;
+    const current = cardPositions(scene);
+    const changed = Object.entries(moved).filter(([key, p]) => current[key]?.x !== p.x || current[key]?.y !== p.y);
+    if (changed.length === 0) return;
+    this.positionUndo.push(current);
+    if (this.positionUndo.length > POSITION_UNDO_LIMIT) this.positionUndo.shift();
+    this.positionRedo = [];
+    for (const [key] of changed) this.pendingMoved.add(key);
+    this.layoutData = withPositions(this.layoutData, { ...current, ...Object.fromEntries(changed) });
+    this.draw();
+    this.scheduleLayoutSave();
+  }
+
+  private clearPositionHistory(): void {
+    this.positionUndo = [];
+    this.positionRedo = [];
+  }
+
+  private undoPosition(): boolean {
+    const scene = this.scene;
+    if (!scene || this.readOnly || this.positionUndo.length === 0) return false;
+    const previous = this.positionUndo.pop()!;
+    this.positionRedo.push(cardPositions(scene));
+    this.applyPositionSnapshot(previous);
+    return true;
+  }
+
+  private redoPosition(): boolean {
+    const scene = this.scene;
+    if (!scene || this.readOnly || this.positionRedo.length === 0) return false;
+    const next = this.positionRedo.pop()!;
+    this.positionUndo.push(cardPositions(scene));
+    this.applyPositionSnapshot(next);
+    return true;
+  }
+
+  private applyPositionSnapshot(positions: Record<string, WorldPoint>): void {
+    for (const key of Object.keys(positions)) this.pendingMoved.add(key);
+    this.layoutData = withPositions(this.layoutData, positions);
+    this.draw();
+    this.scheduleLayoutSave();
+  }
+
+  /** Se exatamente uma tabela trocou de nome (ex.: pelo Properties ou texto), leva a chave de `detail` junto. */
+  private carryRenamedDetail(prev: readonly string[], next: readonly string[]): boolean {
+    const detail = readSidecarDetail(this.layoutData);
+    if (Object.keys(detail).length === 0) return false;
+    const nextSet = new Set(next);
+    const prevSet = new Set(prev);
+    const removed = prev.filter((id) => !nextSet.has(id));
+    const added = next.filter((id) => !prevSet.has(id));
+    if (removed.length !== 1 || added.length !== 1 || !(removed[0] in detail)) return false;
+    this.carryDetail(removed[0], added[0]);
+    return true;
+  }
+
+  /** Alt+seta (8) e Alt+Shift+seta (1): anda com as tabelas selecionadas. Relação ou grupo selecionados não se movem. */
+  private nudge(direction: Direction, fine: boolean): void {
+    const scene = this.scene;
+    if (!scene || this.readOnly) return;
+    const step = fine ? NUDGE.FINE : NUDGE.STEP;
+    const moved: Record<string, WorldPoint> = {};
+    for (const id of this.selectedIds(NODE_KIND.TABLE)) {
+      const table = scene.tables.find((t) => t.id === id);
+      if (table) moved[id] = { x: table.x + direction.x * step, y: table.y + direction.y * step };
+    }
+    this.commitPositions(moved);
+  }
+
+  /** Alinhar (2+ tabelas) e distribuir (3+) pelo `arrange_cards` do núcleo. */
+  private arrange(how: ArrangeHow): void {
+    const scene = this.scene;
+    if (!scene || this.readOnly) return;
+    const tables = this.selectedIds(NODE_KIND.TABLE).flatMap((id) => scene.tables.filter((t) => t.id === id));
+    if (tables.length < (isDistribute(how) ? DISTRIBUTE_MIN_TABLES : ARRANGE_MIN_TABLES)) return;
+    const placed = this.requireParser().arrange_cards(
+      tables.map(({ x, y, w, h }) => ({ x, y, w, h })),
+      how
+    );
+    const moved: Record<string, WorldPoint> = {};
+    tables.forEach((t, i) => (moved[t.id] = placed[i]));
+    this.commitPositions(moved);
+  }
+
+  /**
+   * Próximo nível de detalhe (todas as colunas, só chaves, só cabeçalho). Tabelas afetadas: a seleção ou todas;
+   * todas recebem o próximo nível do da primeira. Preferência local: só o sidecar muda (nada no DBML nem na sala).
+   */
+  private toggleDetail(all: boolean): void {
+    const scene = this.scene;
+    if (!scene) return;
+    const targets = all ? scene.tables.map((t) => t.id) : this.selectedIds(NODE_KIND.TABLE);
+    if (targets.length === 0) return;
+    const current: Record<string, StoredDetailLevel> = readSidecarDetail(this.layoutData);
+    const next = DETAIL_NEXT[current[targets[0]] ?? DETAIL_LEVEL.FULL];
+    const updated = { ...current };
+    for (const id of targets) {
+      if (next === DETAIL_LEVEL.FULL) delete updated[id];
+      else updated[id] = next;
+    }
+    this.layoutData = withDetail(this.layoutData, updated);
+    this.draw();
+    this.scheduleLayoutSave();
+  }
+
+  private carryDetail(oldName: string, newName: string): void {
+    this.layoutData = renameDetailKey(this.layoutData, oldName, newName);
+    this.scheduleLayoutSave();
   }
 
   private showPlaceholder(text: string, role: string): void {

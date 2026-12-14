@@ -101,6 +101,11 @@ JSON formatado de forma estável (chaves ordenadas, 2 espaços) para diffs limpo
 
 ## Estado atual implementado
 
-- **Parser e helpers (`crates/core/dbml-syntax`):** Lexer `logos` + CST `rowan` sem perdas e sem `unsafe`, expondo também `unquote`, `child_tokens` e `descendant_tokens` compartilhados.
+- **Parser e helpers (`crates/core/dbml-syntax`):** Lexer `logos` + CST `rowan` sem perdas e sem `unsafe`, expondo também `unquote`, `child_tokens` e `descendant_tokens` compartilhados. Suporte a escapes completos em strings (`\'`, `\\`, `\"`, `` \` ``, `\n`, `\t`), comentários `//` e `/* ... */`, números com sinal e expoente, cores `#hex`, `~` e setas `->`/`<-`.
 - **Análise e edição (`crates/core/dbml-analysis`, `crates/core/dbml-edit`):** `analyze`, `lint`, `complete` (com proteção de limites UTF-8 e `proptest`), `Patch` e `EditError` (`Display` + `std::error::Error`).
-- **Recursos DBML e sidecar:** Suporte a `Table`, colunas (`pk`, `not null`, `unique`, `ref`), `Ref` (`<`, `>`, `-`, `<>`), `TableGroup` (`color`), `headercolor`, extração de `Enum` e sidecar determinístico `*.dbml.layout.json`.
+- **Recursos DBML e sidecar:** Suporte a `Table`, colunas (`pk`, `not null`, `unique`, `ref`, `dep`), `Ref` (`<`, `>`, `-`, `<>`), `TableGroup` (`color`), `headercolor`, extração de `Enum` e sidecar determinístico `*.dbml.layout.json`.
+- **Paridade DBML 2025–2026 (`@dbml/core` / `@dbml/parse` 13.1.1):**
+  - `TablePartial` (`3.13.0`, abr/2025): definição e injeção `~partial`, resolução na projeção CST → `Schema` na posição da injeção com precedência local > último partial, edição direta no partial e atualização de refs.
+  - `Records` (`6.3.0`, fev/2026; `[example]` em `10.2.0`, set/2026): blocos no topo e aninhados em `Table` (lista de colunas explícita ou implícita), um bloco por tabela, edição paginada no inspector, export `INSERT` (pulando `[example]`) e import `INSERT`.
+  - **Custom Properties** (`9.1.0`, jul/2026; valores tipados `11.0.0`): chaves livres inline `[k: v]` e blocos `Metadata <Kind> <alvo> { k: v }` para `Table`, `Column`, `TableGroup`, `Note`, `Ref` e `Dep`. Divergência intencional frente ao `DbmlExporter` oficial: mantemos a forma original via patches mínimos sem reescrever propriedades inline em blocos `Metadata`.
+  - **Data Lineage (`Dep`)** (`10.0.0`, ago/2026): forma curta (`Dep: a -> b` / `<-`), inline (`[dep: <- x]` em tabela/coluna) e bloco (`Dep [nome] [settings] { ... }`), normalizadas upstream → downstream, renderizadas no canvas separadamente de FKs e omitidas do SQL DDL.

@@ -1,5 +1,8 @@
 //! Edições de tabela inteira: criar, remover e renomear.
 
+use super::dependents::{
+    drop_orphan_metadata, remove_column_dependents, remove_table_dependents, rename_table_edits,
+};
 use super::*;
 
 /// Appends a new `Table name { id int [pk] }` block to `text`.
@@ -11,35 +14,46 @@ pub(crate) fn add_table(text: &str, name: &str) -> String {
 /// Remove a tabela, as `Ref:` de topo que a citam, as colunas FK `id_<name>` nas tabelas filhas e a sua linha em grupos.
 #[must_use]
 pub(crate) fn delete_table(text: &str, name: &str) -> String {
-    let root = parse(text).syntax();
-    let mut edits = Vec::new();
-    let mut fk_cols_to_remove: Vec<(String, String)> = Vec::new();
+    let bare_name = bare_table_name(name);
+    let fk_prefix = format!("id_{bare_name}");
+    let fk_cols_to_remove: Vec<(String, String)> = parse(text)
+        .syntax()
+        .children()
+        .filter(|n| n.kind() == SyntaxKind::Ref)
+        .filter_map(|r| parse_top_ref_endpoints(&r))
+        .filter(|(ft, fc, tt, _)| tt == name && ft != name && fc.starts_with(&fk_prefix))
+        .map(|(ft, fc, _, _)| (ft, fc))
+        .collect();
 
+    // Primeiro sai quem cita a tabela e as colunas FK; as declarações saem em seguida.
+    let cleaned = fk_cols_to_remove
+        .iter()
+        .fold(remove_table_dependents(text, name), |acc, (t, c)| {
+            remove_column_dependents(&acc, t, c)
+        });
+    let root = parse(&cleaned).syntax();
+    let mut edits = Vec::new();
     if let Some(t) = find_table(&root, name) {
         let mut r = line_of(
-            text,
+            &cleaned,
             usize::from(t.text_range().start())..usize::from(t.text_range().end()),
         );
-        if text[..r.start].ends_with("\n\n") {
+        if cleaned[..r.start].ends_with("\n\n") {
             r.start -= 1;
         }
         edits.push((r, String::new()));
     }
-    let bare_name = bare_table_name(name);
     for r in root.children().filter(|n| n.kind() == SyntaxKind::Ref) {
-        if let Some((ft, fc, tt, _)) = parse_top_ref_endpoints(&r) {
-            if tt == name && ft != name && fc.starts_with(&format!("id_{bare_name}")) {
-                fk_cols_to_remove.push((ft.clone(), fc.clone()));
-            }
-            if ft == name || tt == name {
-                edits.push((
-                    line_of(
-                        text,
-                        usize::from(r.text_range().start())..usize::from(r.text_range().end()),
-                    ),
-                    String::new(),
-                ));
-            }
+        if let Some((ft, _, tt, _)) = parse_top_ref_endpoints(&r)
+            && (ft == name || tt == name)
+        {
+            edits.push((
+                line_of(
+                    &cleaned,
+                    usize::from(r.text_range().start())..usize::from(r.text_range().end()),
+                ),
+                String::new(),
+            ));
         }
     }
     for (ft, fc) in fk_cols_to_remove {
@@ -48,7 +62,7 @@ pub(crate) fn delete_table(text: &str, name: &str) -> String {
         {
             edits.push((
                 line_of(
-                    text,
+                    &cleaned,
                     usize::from(c_node.text_range().start())
                         ..usize::from(c_node.text_range().end()),
                 ),
@@ -56,7 +70,7 @@ pub(crate) fn delete_table(text: &str, name: &str) -> String {
             ));
         }
     }
-    let out = apply(text, edits);
+    let out = drop_orphan_metadata(text, &apply(&cleaned, edits));
     crate::ungroup_table(&out, name)
 }
 
@@ -65,8 +79,9 @@ pub(crate) fn delete_table(text: &str, name: &str) -> String {
 pub(crate) fn rename_table(text: &str, old: &str, new: &str) -> String {
     let root = parse(text).syntax();
     let mut edits = Vec::new();
-    if let Some(r) = find_table(&root, old).and_then(|t| table_name_range(&t)) {
-        edits.push((r, new.to_string()));
+    if let Some(t) = find_table(&root, old) {
+        edits.extend(table_name_range(&t).map(|r| (r, new.to_string())));
+        edits.extend(rename_table_edits(&root, &t, new));
     }
     let toks: Vec<_> = root
         .descendants_with_tokens()

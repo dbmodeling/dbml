@@ -26,13 +26,13 @@ fn exporta_curva_e_extremidades_da_relacao() {
             name: "sample".into(),
             tables: vec!["a".into(), "b".into()],
             color: Some("#4ab074".into()),
+            ..Default::default()
         }],
         refs: vec![schema::Ref {
             from: endpoint("a"),
             to: endpoint("b"),
             kind: schema::RefKind::ManyToOne,
-            on_delete: None,
-            on_update: None,
+            ..Default::default()
         }],
         ..Default::default()
     };

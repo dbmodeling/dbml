@@ -8,8 +8,9 @@
 use crate::eol::eol_fn;
 use crate::format as formatting;
 use crate::model::RefUpdate;
-use crate::{ColumnPreset, enums, groups, indexes, model};
-use schema::IndexDef;
+use crate::{ColumnPreset, enums, groups, indexes, model, props, records};
+use props::PropertyTarget;
+use schema::{IndexDef, Schema, SchemaDiff};
 
 eol_fn! {
     /// Formats a DBML document with consistent indentation while preserving comments.
@@ -90,6 +91,15 @@ eol_fn! {
 }
 
 eol_fn! {
+    /// Applies the changes of `diff` (from the text to another schema) as minimal edits.
+    ///
+    /// `model` is the analyzed schema of `text`, and `diff` compares physical projections
+    /// (`schema::physical`). Pass a subset of a diff to bring only some changes. A change that
+    /// cannot be written, such as a ref to a missing table, is left out.
+    apply_diff(model: &Schema, diff: &SchemaDiff) -> String => crate::adopt::apply_diff
+}
+
+eol_fn! {
     /// Appends a new table named `name`.
     add_table(name: &str) -> String => model::add_table
 }
@@ -113,6 +123,12 @@ eol_fn! {
 eol_fn! {
     /// Removes `table.col` together with its refs.
     delete_column(table: &str, col: &str) -> Option<String> => model::delete_column
+}
+eol_fn! {
+    /// Removes an inherited column either from its `TablePartial` (`from_partial = true`) or locally
+    /// in `table` by expanding the remaining partial columns (`from_partial = false`).
+    delete_inherited_column(table: &str, col: &str, from_partial: bool) -> Option<String>
+        => model::delete_inherited_column
 }
 eol_fn! {
     /// Renames `table.old` and every reference to it.
@@ -143,4 +159,42 @@ eol_fn! {
     /// Rewrites the ref between `from` and `to` according to `update`.
     update_ref(from: (&str, &str), to: (&str, &str), update: RefUpdate) -> String
         => model::update_ref
+}
+eol_fn! {
+    /// Appends a new row to the `Records` block of `table`, creating a top-level block if needed.
+    add_record_row(table: &str, columns: &[&str], values: &[&str]) -> Option<String>
+        => records::add_record_row
+}
+eol_fn! {
+    /// Replaces the `row_index`-th row inside `table`'s `Records` block.
+    update_record_row(table: &str, row_index: usize, values: &[&str]) -> Option<String>
+        => records::update_record_row
+}
+eol_fn! {
+    /// Replaces one cell of `table`'s `Records` block with what the user typed (quoted if needed).
+    update_record_cell(table: &str, row_index: usize, column_index: usize, input: &str)
+        -> Option<String> => records::update_record_cell
+}
+eol_fn! {
+    /// Deletes the `row_index`-th row inside `table`'s `Records` block.
+    delete_record_row(table: &str, row_index: usize) -> Option<String>
+        => records::delete_record_row
+}
+eol_fn! {
+    /// Sets (`Some(value_literal)`) or removes (`None`) a custom property on `target`.
+    set_custom_property(
+        target: PropertyTarget<'_>,
+        key: &str,
+        value_literal: Option<&str>,
+    ) -> Option<String> => props::set_custom_property
+}
+eol_fn! {
+    /// Renames a custom property everywhere it is defined on `target`; `None` if `new` is empty,
+    /// native or already in use.
+    rename_custom_property(target: PropertyTarget<'_>, old: &str, new: &str) -> Option<String>
+        => props::rename_custom_property
+}
+eol_fn! {
+    /// Adds a custom property with a placeholder value under a key not in use yet on `target`.
+    add_custom_property(target: PropertyTarget<'_>) -> Option<String> => props::add_custom_property
 }

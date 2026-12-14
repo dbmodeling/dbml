@@ -5,7 +5,9 @@ import { EXPORT_ENCODING, EXPORT_IMAGE_FORMAT } from '../shared/protocol.js';
 import type { CliHost } from './cliHost.js';
 import {
   COMMAND_ID,
+  COMPARE_CHOICE,
   CONNECTION_SECRET_KEY_PREFIX,
+  CONSTRAINT_NAMES_FLAG,
   DIAGRAM_EDITOR_VIEW_TYPE,
   EXPORT_FORMAT,
   IMPORT_SOURCE,
@@ -15,14 +17,15 @@ import {
   REDACTED,
   REMEMBER_CHOICE,
   RESULT_TARGET,
+  SQL_CONTENT,
   SQL_DIALECT,
 } from './constants.js';
 import { createDbmlCore, type DbmlCore } from './dbmlCore.js';
 import { DiagramEditorStore } from './diagramStore.js';
-import type { IntrospectRequest, IntrospectResult } from './introspect.js';
+import { buildArgs, type IntrospectRequest, type IntrospectResult } from './introspect.js';
 import { registerNativeFlows, type NativeFlowsProvider } from './nativeFlows.js';
 import { fakeContext } from './test/harness.js';
-import { mockState, resetMock, ProgressLocation, Uri } from './test/vscode-mock.js';
+import { mockState, resetMock, Position, ProgressLocation, Uri } from './test/vscode-mock.js';
 
 const WASM_PATH = fileURLToPath(new URL('../../packages/canvas-web/src/wasm/dbml_wasm_bg.wasm', import.meta.url));
 const HAS_WASM = existsSync(WASM_PATH);
@@ -45,6 +48,13 @@ function answerPicks(...ids: Array<string | undefined>): void {
     return wanted === undefined ? undefined : items.find((i) => i.id === wanted || i.info?.id === wanted);
   };
 }
+
+/** Comparação com o banco sem diferenças, para os testes dos outros fluxos. */
+const NO_DRIFT: Pick<DbmlCore, 'migration' | 'drift' | 'bringToModel'> = {
+  migration: () => ({ up: '', down: '', warnings: [], down_warnings: [] }),
+  drift: () => ({ tables: [], enums: [], refs: [] }),
+  bringToModel: (model) => model,
+};
 
 interface Setup {
   store: DiagramEditorStore;
@@ -76,9 +86,11 @@ function setup(opts: { cli?: Partial<CliHost> | null; core?: DbmlCore | 'real' }
       ? opts.core
       : {
           importSql: (sql, dialect) => ({ dbml: `// ${dialect}\n${sql}`, warnings: [] }),
-          exportSql: (source, dialect) => `-- ${dialect}\n${source}`,
+          exportSql: (source, dialect, withRecords) => `-- ${dialect}${withRecords ? ' + records' : ''}\n${source}`,
+          hasRecords: (source) => source.includes('records '),
           exportMermaid: () => 'erDiagram\n',
           importConflicts: () => [],
+          ...NO_DRIFT,
         };
   registerNativeFlows(
     context,
@@ -101,6 +113,10 @@ function openActive(s: Setup, text = SCHEMA_TEXT): string {
   mockState.textDocuments.set(SCHEMA_URI.toString(), {
     uri: SCHEMA_URI,
     getText: () => text,
+    positionAt: (offset: number) => {
+      const lines = text.slice(0, offset).split('\n');
+      return new Position(lines.length - 1, lines.at(-1)!.length);
+    },
     lineCount: text.split('\n').length,
     lineAt: (n: number) => ({ range: { end: { line: n, character: text.split('\n')[n]?.length ?? 0 } } }),
   });
@@ -198,8 +214,10 @@ describe('dbmodeling.importSql', () => {
       core: {
         importSql: () => ({ dbml: IMPORTED_DBML, warnings: [{ line: 2, column: 5, message: 'unsupported' }] }),
         exportSql: () => '',
+        hasRecords: () => false,
         exportMermaid: () => '',
         importConflicts: () => [],
+        ...NO_DRIFT,
       },
     });
     mockState.clipboardText = 'x';
@@ -443,6 +461,20 @@ describe('dbmodeling.export', () => {
     expect((mockState.saveDialogCalls[0] as { defaultUri: Uri }).defaultUri.path).toBe('/ws/shop.oracle.sql');
   });
 
+  it('SQL com Records: pergunta pelos dados de exemplo; cancelar não grava nada', async () => {
+    const s = setup();
+    const source = 'Table a {\n  id int\n  records (id) {\n    1\n  }\n}\n';
+    openActive(s, source);
+    mockState.saveDialogResult = target;
+    answerPicks(EXPORT_FORMAT.SQL, SQL_DIALECT.POSTGRES, undefined);
+    await run(NATIVE_FLOW_COMMAND.EXPORT);
+    expect(mockState.saveDialogCalls).toEqual([]);
+
+    answerPicks(EXPORT_FORMAT.SQL, SQL_DIALECT.POSTGRES, SQL_CONTENT.WITH_RECORDS);
+    await run(NATIVE_FLOW_COMMAND.EXPORT);
+    expect(decode(written(target))).toBe(`-- postgres + records\n${source}`);
+  });
+
   it('Mermaid: grava o erDiagram do núcleo', async () => {
     const s = setup();
     openActive(s);
@@ -532,5 +564,102 @@ describe('dbmodeling.export', () => {
     await run(NATIVE_FLOW_COMMAND.EXPORT);
     expect(mockState.messages.errors[0]).toContain('EROFS');
     expect(mockState.files.size).toBe(0);
+  });
+});
+
+/** Núcleo real: as partes escolhidas na extensão têm de ser aceitas pelo Wasm. */
+describe.skipIf(!HAS_WASM)('comparar com o banco e gerar migração', () => {
+  const MODEL = '// meu esquema\nTable users {\n  id int [pk]\n  full_name varchar\n}\n';
+  const DATABASE = 'Table users {\n  id int [pk]\n  name varchar\n  age int\n}\n\nTable legacy {\n  id int [pk]\n}\n';
+
+  /** Escolhe por `id`; nas listas de marcar, os itens cujo rótulo contém um dos textos. */
+  function answer(...steps: Array<string | string[]>): void {
+    mockState.quickPickChoose = (items) => {
+      const step = steps.shift();
+      return Array.isArray(step)
+        ? items.filter((i) => step.some((text) => i.label.includes(text)))
+        : items.find((i) => i.id === step);
+    };
+  }
+
+  function compare(database: string, ...steps: Array<string | string[]>): { s: Setup; done: unknown } {
+    const introspect = vi.fn(async () => ({ dbml: database, warnings: [], tables: 1 }));
+    const s = setup({ core: 'real', cli: { introspect } });
+    openActive(s, MODEL);
+    mockState.inputBoxAnswers.push(POSTGRES_URL);
+    answer(SQL_DIALECT.POSTGRES, REMEMBER_CHOICE.NO, ...steps);
+    return { s: { ...s, introspect }, done: run(NATIVE_FLOW_COMMAND.COMPARE_DATABASE) };
+  }
+
+  it('lê o catálogo com os nomes das constraints e lista as diferenças', async () => {
+    const { s, done } = compare(DATABASE, COMPARE_CHOICE.BRING, []);
+    await done;
+    const request = s.introspect.mock.calls[0][1] as IntrospectRequest;
+    expect(request.constraint_names).toBe(true);
+    expect(buildArgs(request)).toContain(CONSTRAINT_NAMES_FLAG);
+    const labels = mockState.quickPickCalls.at(-1)!.items.map((i) => i.label as string);
+    for (const name of ['users.name', 'users.full_name', 'users.age', 'legacy']) {
+      expect(labels.some((l) => l.endsWith(name)), name).toBe(true);
+    }
+  });
+
+  it('traz só o que foi marcado, numa edição que preserva o resto', async () => {
+    const edits: Array<{ replacements: Array<{ range: { start: { line: number } }; text: string }> }> = [];
+    mockState.afterApplyEdit = (edit) => void edits.push(edit as never);
+    await compare(DATABASE, COMPARE_CHOICE.BRING, ['users.age', 'legacy']).done;
+    expect(edits).toHaveLength(1);
+    expect(edits[0].replacements).toHaveLength(1);
+    const { range, text } = edits[0].replacements[0];
+    expect(range.start.line).toBeGreaterThan(1);
+    expect(text).toContain('age int');
+    expect(text).toContain('Table legacy');
+    expect(text).not.toContain('meu esquema');
+    expect(text).not.toMatch(/^\s*name varchar/m);
+  });
+
+  it('banco em dia: avisa e não pergunta mais nada', async () => {
+    await compare(MODEL).done;
+    expect(mockState.messages.infos).toContain(NATIVE_FLOW_TEXT.COMPARE_IN_SYNC);
+  });
+
+  it('a migração declara a renomeação marcada e deixa o down comentado', async () => {
+    await compare('Table users {\n  id int [pk]\n  name varchar\n}\n', COMPARE_CHOICE.MIGRATE, ['users.name']).done;
+    const { language, content } = mockState.openedDocuments[0];
+    expect(language).toBe(NATIVE_FLOW_BUILTIN.SQL_LANGUAGE_ID);
+    const [up, down] = content!.split(NATIVE_FLOW_TEXT.MIGRATION_DOWN_TITLE);
+    expect(up).toMatch(/^ALTER TABLE .*RENAME COLUMN/m);
+    expect(down.slice(down.indexOf('\n')).split('\n').filter(Boolean).every((l) => l.startsWith('--'))).toBe(true);
+    expect(down).toContain('RENAME COLUMN');
+  });
+
+  it('CLI antiga, sem a opção: a mensagem pede a atualização e não vaza a senha', async () => {
+    const introspect = vi.fn(async () => {
+      throw new Error(`error: unexpected argument '${CONSTRAINT_NAMES_FLAG}' found ${PASSWORD}`);
+    });
+    const s = setup({ core: 'real', cli: { introspect } });
+    openActive(s, MODEL);
+    mockState.inputBoxAnswers.push(POSTGRES_URL);
+    answer(SQL_DIALECT.POSTGRES);
+    await run(NATIVE_FLOW_COMMAND.COMPARE_DATABASE);
+    expect(mockState.messages.errors.join()).toContain(NATIVE_FLOW_TEXT.COMPARE_OLD_CLI);
+    expect(mockState.messages.errors.join()).not.toContain(PASSWORD);
+  });
+
+  it('gera a migração de outro arquivo para o diagrama ativo', async () => {
+    const s = setup({ core: 'real' });
+    openActive(s, MODEL);
+    const base = Uri.file('/ws/antes.dbml');
+    mockState.files.set(base.toString(), new TextEncoder().encode('Table users {\n  id int [pk]\n}\n'));
+    mockState.openDialogResult = [base];
+    answer(SQL_DIALECT.MYSQL);
+    await run(NATIVE_FLOW_COMMAND.GENERATE_MIGRATION);
+    expect(mockState.openedDocuments[0].content).toMatch(/ADD COLUMN `full_name`/);
+  });
+
+  it('sem diagrama ativo, explica em vez de perguntar', async () => {
+    setup({ core: 'real' });
+    await run(NATIVE_FLOW_COMMAND.GENERATE_MIGRATION);
+    expect(mockState.messages.infos).toContain(NATIVE_FLOW_TEXT.MIGRATION_NO_ACTIVE);
+    expect(mockState.openDialogCalls).toHaveLength(0);
   });
 });

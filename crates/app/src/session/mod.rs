@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 mod sidecar;
 
 pub use sidecar::{
-    atomic_write_bytes, atomic_write_sync, load_edges, load_positions, load_style, save_edges,
-    save_positions, save_style,
+    atomic_write_bytes, atomic_write_sync, load_detail, load_edges, load_positions,
+    load_show_lineage, load_style, save_detail, save_edges, save_positions, save_show_lineage,
+    save_style,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -94,6 +95,11 @@ pub struct SessionState {
 
 /// Pasta de configuração do app (`~/.config/db-modeling`, `%APPDATA%\db-modeling`...).
 pub fn config_dir() -> Option<PathBuf> {
+    // os testes montam o shell inteiro: nunca leem nem gravam a configuração do usuário
+    if cfg!(test) {
+        let name = format!("db-modeling-test-{}", std::process::id());
+        return Some(std::env::temp_dir().join(name));
+    }
     let base = std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
         .map(PathBuf::from)

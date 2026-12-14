@@ -2,11 +2,20 @@
  * Ligação de eventos DOM, delegação de `data-act` e atalhos de teclado.
  */
 
-import { JUNCTION_INPUT_ID } from '../constants';
-import { catalog } from '../actions';
+import { CANVAS_EDIT, JUNCTION_INPUT_ID } from '../constants';
+import { CLIPBOARD_ACTIONS, TEXT_FIELD_YIELD_ACTIONS, catalog } from '../actions';
 import { MINIMAP_H, MINIMAP_W } from '../minimap';
 import { WorkbenchPart } from './part';
 import { ActDispatcher } from './act-dispatcher';
+import { isTextEntry } from './shared';
+
+/** Direção de cada seta no mundo (y cresce para baixo). */
+const ARROW_DIRECTION: Record<string, { x: number; y: number }> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
 
 export class InputController extends WorkbenchPart {
   private readonly acts = new ActDispatcher(this.ctx);
@@ -71,7 +80,10 @@ export class InputController extends WorkbenchPart {
     surf.addEventListener('mousedown', (e) => this.ctx.canvas.onDown(e));
     surf.addEventListener('contextmenu', (e) => {
       const hit = (e.target as Element).closest('[data-edge]') as HTMLElement | null;
-      if (!hit) return;
+      if (!hit) {
+        this.ctx.contextMenu.onContextMenu(e);
+        return;
+      }
       e.preventDefault();
       this.ctx.canvas.selectEdge(hit);
       this.ctx.render.scheduleRender();
@@ -126,6 +138,10 @@ export class InputController extends WorkbenchPart {
   private bindWindowKeys(): void {
     const { signal } = this.s.abort;
     window.addEventListener('keydown', (e) => this.onKey(e), { signal });
+    // copiar/recortar/colar: eventos DOM (valem sem permissão e fora de contexto seguro)
+    for (const type of [CANVAS_EDIT.EVENT_COPY, CANVAS_EDIT.EVENT_CUT, CANVAS_EDIT.EVENT_PASTE]) {
+      document.addEventListener(type, (e) => this.ctx.edit.onClipboardEvent(e as ClipboardEvent), { signal });
+    }
     window.addEventListener('beforeunload', (e) => {
       if (this.ctx.doc.isDirty()) {
         e.preventDefault();
@@ -193,9 +209,20 @@ export class InputController extends WorkbenchPart {
     return [...mods, k].join('-');
   }
 
+  /** Setas com o foco no canvas movem as tabelas selecionadas (8 unidades; com Shift, 1). */
+  private moveSelectionByArrow(e: KeyboardEvent, ae: HTMLElement | null, typing: boolean): boolean {
+    const dir = ARROW_DIRECTION[e.key];
+    if (!dir || typing || e.ctrlKey || e.metaKey || e.altKey || this.ctx.edit.modalOpen() || !this.s.selection.length) return false;
+    if (ae && ae !== document.body && !this.s.els['surface'].contains(ae)) return false;
+    const step = e.shiftKey ? CANVAS_EDIT.MOVE_STEP_FINE : CANVAS_EDIT.MOVE_STEP;
+    e.preventDefault();
+    this.ctx.edit.moveSelection(dir.x * step, dir.y * step);
+    return true;
+  }
+
   private onKey(e: KeyboardEvent): void {
     const ae = document.activeElement as HTMLElement | null;
-    const typing = !!ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
+    const typing = isTextEntry(ae);
     if (e.code === 'Space' && !typing && !this.s.paletteOpen && !this.s.quickSearchOpen && ae?.tagName !== 'BUTTON') {
       if (!this.s.space) { this.s.space = true; this.ctx.render.scheduleRender(); }
       e.preventDefault();
@@ -203,7 +230,7 @@ export class InputController extends WorkbenchPart {
     }
     if ((this.s.paletteOpen || this.s.quickSearchOpen) && e.key !== 'Escape') return;
     if (this.s.selectedRef && !typing && !this.s.shortcutsOpen && !e.ctrlKey && !e.metaKey && !e.altKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-      const step = e.shiftKey ? 1 : 8;
+      const step = e.shiftKey ? CANVAS_EDIT.MOVE_STEP_FINE : CANVAS_EDIT.MOVE_STEP;
       this.ctx.history.pushHistory();
       this.ctx.canvas.moveEdge(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
       this.ctx.doc.queueSaveLayout();
@@ -218,6 +245,14 @@ export class InputController extends WorkbenchPart {
       e.preventDefault();
       return;
     }
+    if (this.moveSelectionByArrow(e, ae, typing)) return;
+    const modalOpen = this.ctx.edit.modalOpen();
+    // tecla Menu / Shift+F10: menu de contexto da tabela (ou do fundo) pelo teclado
+    if (!typing && !modalOpen && (e.key === CANVAS_EDIT.KEY_CONTEXT_MENU || (e.shiftKey && e.key === CANVAS_EDIT.KEY_F10))) {
+      e.preventDefault();
+      this.ctx.contextMenu.openAtSelection();
+      return;
+    }
     const key = this.keyOf(e);
     if (key === 'ctrl-p') {
       e.preventDefault();
@@ -226,7 +261,6 @@ export class InputController extends WorkbenchPart {
       return;
     }
     const entry = catalog().find((a) => a.key === key || (a.id === 'DeleteSelection' && key === 'delete'));
-    const modalOpen = this.s.paletteOpen || this.s.quickSearchOpen || this.s.shortcutsOpen || this.s.whatsNewOpen;
     if (!entry || !entry.key) {
       if (e.key === 'Escape' && modalOpen) this.ctx.overlays.closeModal();
       return;
@@ -234,6 +268,12 @@ export class InputController extends WorkbenchPart {
     if (entry.context === 'Canvas' && (typing || modalOpen)) {
       if (entry.id === 'Deselect' && modalOpen) this.ctx.overlays.closeModal();
       return;
+    }
+    // copiar/recortar/colar/duplicar/selecionar tudo nunca roubam as teclas de um campo de texto ou do editor
+    if (TEXT_FIELD_YIELD_ACTIONS.includes(entry.id)) {
+      if (typing || modalOpen) return;
+      // Ctrl+C/X/V seguem para o evento DOM `copy`/`cut`/`paste`: sem `preventDefault` aqui
+      if (CLIPBOARD_ACTIONS.includes(entry.id)) return;
     }
     // Alt+Up/Down só valem dentro do editor DBML
     if ((entry.id === 'MoveLineUp' || entry.id === 'MoveLineDown') && ae !== this.s.els['code']) return;

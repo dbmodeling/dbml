@@ -3,7 +3,7 @@
  */
 
 import { edgeKey } from '../types';
-import { ActionId } from '../actions';
+import { ARRANGE_ACTIONS, ActionId } from '../actions';
 import { diagnosticMessage, setLanguage, t, t as translate } from '../i18n';
 import { exportToMermaid, exportToSvg, exportSvgStringToRasterBlob } from '../export';
 import { WorkbenchPart } from './part';
@@ -42,6 +42,7 @@ export class ActionController extends WorkbenchPart {
       case 'ExportSqlOracle': this.doExportSql('oracle'); return 'done';
       case 'ImportSqlDdl': this.ctx.importSql.openImportSqlModal(); return 'done';
       case 'ConnectDatabase': this.ctx.connectDb.openConnectDbModal(); return 'done';
+      case 'CompareDatabase': this.ctx.connectDb.openConnectDbModal(true); return 'done';
       case 'ToggleConnectPassword': this.ctx.connectDb.connectDialogOpen()?.togglePassword(); return 'done';
       default: return null;
     }
@@ -74,6 +75,19 @@ export class ActionController extends WorkbenchPart {
       case 'NewEnum': this.ctx.doc.dispatch({ action: 'add_enum', payload: {} }); return 'done';
       case 'DeleteSelection': this.deleteSelection(); return 'persist';
       case 'RenameSelected': this.renameSelected(); return 'done';
+      case 'CopyTables': void this.ctx.edit.copyToClipboard(); return 'done';
+      case 'CutTables': void this.ctx.edit.cutToClipboard(); return 'done';
+      case 'PasteTables': void this.ctx.edit.pasteFromClipboard(); return 'done';
+      case 'DuplicateTables': this.ctx.edit.duplicate(); return 'done';
+      case 'SelectAllTables': this.ctx.edit.selectAll(); return 'done';
+      case 'CycleCardDetail': this.ctx.edit.cycleDetail(false); return 'done';
+      case 'CycleAllCardDetail': this.ctx.edit.cycleDetail(true); return 'done';
+      case 'RevealInDbml': this.ctx.edit.revealInDbml(); return 'done';
+      case 'OpenContextMenu': this.ctx.contextMenu.openAtSelection(); return 'done';
+      case 'AlignLeft': case 'AlignCenterX': case 'AlignRight': case 'AlignTop': case 'AlignCenterY': case 'AlignBottom':
+      case 'DistributeX': case 'DistributeY':
+        this.ctx.edit.arrange(ARRANGE_ACTIONS[id]!);
+        return 'done';
       case 'FormatDocument': this.formatDocument(); return 'persist';
       case 'MoveLineUp': this.ctx.editor.moveLine(true); return 'done';
       case 'MoveLineDown': this.ctx.editor.moveLine(false); return 'done';
@@ -172,6 +186,16 @@ export class ActionController extends WorkbenchPart {
       case 'CollabJoinRoom': this.ctx.collab.openJoinRoom(); return 'done';
       case 'ToggleLegend': this.s.prefs.legend = !this.s.prefs.legend; return 'persist';
       case 'ToggleMinimap': this.s.prefs.minimap = !this.s.prefs.minimap; return 'persist';
+      case 'ToggleLineage': {
+        const { show_lineage: visible = true, ...layout } = this.s.extraLayout;
+        this.s.extraLayout = visible ? { ...layout, show_lineage: false } : layout;
+        this.ctx.doc.queueSaveLayout();
+        return 'persist';
+      }
+      case 'ToggleSqlRecords':
+        this.s.prefs.sqlRecords = !this.s.prefs.sqlRecords;
+        this.ctx.chrome.toast(t(this.s.prefs.sqlRecords ? 'Export SQL: dados de exemplo incluídos' : 'Export SQL: só a estrutura'));
+        return 'persist';
       case 'ZoomInUi': this.ctx.prefsStore.stepUi(1); return 'persist';
       case 'ZoomOutUi': this.ctx.prefsStore.stepUi(-1); return 'persist';
       case 'ResetUiZoom': this.s.prefs.uiScale = 1; return 'persist';
@@ -216,7 +240,8 @@ export class ActionController extends WorkbenchPart {
       case 'ToolHand': this.s.tool = 'hand'; return 'persist';
       case 'Deselect':
         if (this.s.diff.status !== 'off' && this.s.selection.length === 0 && !this.s.selectedRef && !this.s.selectedEnum) {
-          this.ctx.diffs.exitDiff();
+          if (this.s.migration) this.ctx.diffs.closeMigration();
+          else this.ctx.diffs.exitDiff();
           return 'done';
         }
         this.s.selection = []; this.s.selectedRef = null; this.s.selectedEnum = null; this.s.focusMode = false; this.s.highlightedColumn = null;
@@ -226,6 +251,7 @@ export class ActionController extends WorkbenchPart {
         else if (this.s.selection.length > 0) this.s.focusMode = true;
         return 'persist';
       case 'ToggleDiff': this.ctx.diffs.toggleDiff(); return 'done';
+      case 'GenerateMigration': this.ctx.diffs.openMigration(); return 'done';
       case 'CycleFocusDepth':
         this.s.focusDepth = this.s.focusDepth === 1 ? 2 : 1;
         if (this.s.selection.length > 0) this.s.focusMode = true;
@@ -300,7 +326,10 @@ export class ActionController extends WorkbenchPart {
   ): Promise<void> {
     if (!this.s.transport.exportFile || !this.s.wasm?.export_sql_ddl) return;
     try {
-      const sql = this.s.wasm.export_sql_ddl(this.s.source, dialect) as string;
+      const { wasm, source, prefs } = this.s;
+      const sql = prefs.sqlRecords && wasm.export_sql_with_records
+        ? wasm.export_sql_with_records(source, dialect, true)
+        : wasm.export_sql_ddl!(source, dialect);
       await this.s.transport.exportFile(`schema.${dialect}.sql`, sql, false);
     } catch (e) {
       console.error('SQL export failed:', e);

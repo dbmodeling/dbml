@@ -13,8 +13,8 @@ use acp_client::{AgentProfile, ConnectionState, DiscoveredAgent, SavedAcpSession
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 
-use crate::acp_bridge::{AcpBridge, build_schema_context, profile_from_settings};
-use crate::constants::{ACP_PANEL_W_PX, ACP_POLL_MS, ID_ACP_PANEL};
+use crate::acp_bridge::{AcpBridge, ChatRole, build_schema_context, profile_from_settings};
+use crate::constants::{ACP_PANEL_W_PX, ACP_POLL_MS, ACP_TEXT_SEARCH_AGENTS, ID_ACP_PANEL};
 use crate::glass::Glass;
 
 use super::Shell;
@@ -29,8 +29,10 @@ impl Shell {
         self.agent_open = !self.agent_open;
         if self.agent_open {
             self.ensure_acp_inputs(window, cx);
-            self.acp_bridge.refresh_discovered_agents();
-            Self::spawn_acp_registry_fetch(window, cx);
+            self.refresh_acp_agents(window, cx);
+            if !self.acp_bridge.is_active() && self.acp_bridge.messages.is_empty() {
+                self.reset_acp_agent_list(window, cx);
+            }
             self.sync_acp_active_doc(cx);
         } else {
             self.acp_menu_open = false;
@@ -40,18 +42,111 @@ impl Shell {
         cx.notify();
     }
 
-    fn spawn_acp_registry_fetch(window: &mut Window, cx: &mut Context<Self>) {
+    /// Procura de novo os agentes: relê o `PATH` do shell e o catálogo, fora da thread da UI.
+    fn refresh_acp_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.acp_agents_refreshing {
+            return;
+        }
+        self.acp_agents_refreshing = true;
+        cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let agents = cx
                 .background_executor()
                 .spawn(async { acp_client::discover_agents_with_registry() })
                 .await;
             let _ = this.update(cx, |shell, cx| {
+                shell.acp_agents_refreshing = false;
                 shell.acp_bridge.discovered_agents = agents;
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Ao abrir, a lista volta a mostrar só os instalados, com a busca limpa e focada.
+    fn reset_acp_agent_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.acp_show_all_agents = false;
+        if let Some(search) = self.acp_agent_search.clone() {
+            search.update(cx, |s, cx| {
+                s.set_value("", window, cx);
+                s.focus(window, cx);
+            });
+        }
+    }
+
+    /// Agentes visíveis na lista, conforme a busca e o modo "ver todos".
+    fn visible_acp_agents(&self, cx: &App) -> Vec<DiscoveredAgent> {
+        let query = self
+            .acp_agent_search
+            .as_ref()
+            .map(|s| s.read(cx).value().to_string())
+            .unwrap_or_default();
+        acp_client::filter_agents(
+            &self.acp_bridge.discovered_agents,
+            &query,
+            self.acp_show_all_agents,
+        )
+    }
+
+    /// Tenta de novo o último agente depois de reler o `PATH` (o usuário pode ter acabado de
+    /// instalar o programa que faltava). Preserva a conversa, se houver.
+    fn acp_retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.acp_bridge.disconnect();
+        self.acp_bridge.state = ConnectionState::Connecting;
+        let agent_id = self.acp_bridge.active_agent_id.clone();
+        self.acp_bridge
+            .messages
+            .retain(|m| m.role != ChatRole::Error);
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .spawn(async { acp_client::refresh_user_path() })
+                .await;
+            let _ = this.update_in(cx, |shell, window, cx| {
+                // O usuário escolheu outro agente enquanto o PATH era lido.
+                if shell.acp_bridge.is_active() || shell.acp_bridge.active_agent_id != agent_id {
+                    return;
+                }
+                shell.acp_reconnect(window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn acp_reconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = self.acp_bridge.active_agent_id.as_ref().and_then(|id| {
+            self.acp_bridge
+                .discovered_agents
+                .iter()
+                .find(|a| &a.id == id)
+                .cloned()
+        });
+        if self.acp_bridge.messages.is_empty()
+            && let Some(agent) = picked
+        {
+            self.acp_select_discovered_agent(agent, window, cx);
+            return;
+        }
+        let Some(profile) = self.acp_bridge.active_profile.clone() else {
+            self.acp_bridge.state = ConnectionState::Disconnected;
+            self.acp_menu_open = true;
+            cx.notify();
+            return;
+        };
+        self.sync_acp_active_doc(cx);
+        let root = self.acp_workspace_root();
+        let thread = self.acp_bridge.active_thread_id.clone();
+        let messages = self.acp_bridge.messages.clone();
+        match self
+            .acp_bridge
+            .connect_with_history(&profile, &root, thread, messages)
+        {
+            Ok(()) => self.spawn_acp_poll(window, cx),
+            Err(err) => self.acp_bridge.apply_event(acp_client::AgentEvent::Error {
+                message: err.to_string(),
+            }),
+        }
+        cx.notify();
     }
 
     pub(super) fn ensure_acp_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -100,6 +195,25 @@ impl Shell {
             );
             self.subs.push(sub);
             self.acp_picker_search = Some(search);
+        }
+        if self.acp_agent_search.is_none() {
+            let search =
+                cx.new(|cx| InputState::new(window, cx).placeholder(ACP_TEXT_SEARCH_AGENTS));
+            let sub = cx.subscribe_in(
+                &search,
+                window,
+                |this: &mut Shell, _, ev: &InputEvent, window, cx| match ev {
+                    InputEvent::Change => cx.notify(),
+                    InputEvent::PressEnter { .. } => {
+                        if let Some(agent) = this.visible_acp_agents(cx).into_iter().next() {
+                            this.acp_select_discovered_agent(agent, window, cx);
+                        }
+                    }
+                    _ => {}
+                },
+            );
+            self.subs.push(sub);
+            self.acp_agent_search = Some(search);
         }
     }
 
@@ -193,8 +307,7 @@ impl Shell {
             let result = install_task.await;
             let _ = this.update_in(cx, |shell, window, cx| match result {
                 Ok(profile) => {
-                    shell.acp_bridge.refresh_discovered_agents();
-                    Self::spawn_acp_registry_fetch(window, cx);
+                    shell.refresh_acp_agents(window, cx);
                     shell.acp_connect_profile(&profile, window, cx);
                 }
                 Err(err) => {
@@ -221,6 +334,7 @@ impl Shell {
         self.acp_sessions_open = false;
         self.acp_config_open = false;
         self.acp_open_picker = None;
+        self.acp_bridge.active_agent_id = None;
         self.sync_acp_active_doc(cx);
         let root = self.acp_workspace_root();
         let restored = AcpBridge::restore_messages(&saved.messages);
@@ -286,6 +400,7 @@ impl Shell {
                 .trim()
                 .clone_into(&mut self.acp_args);
         }
+        self.acp_bridge.active_agent_id = None;
         let profile = profile_from_settings(&self.acp_label, &self.acp_command, &self.acp_args);
         self.acp_connect_profile(&profile, window, cx);
     }

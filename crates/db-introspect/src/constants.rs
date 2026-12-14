@@ -62,3 +62,18 @@ pub const URL_ERR_MALFORMED: &str = "malformed";
 pub const URL_ERR_MISSING_HOST: &str = "missing_host";
 /// The port is not a number in `1..=65535`.
 pub const URL_ERR_INVALID_PORT: &str = "invalid_port";
+
+/// Tables that migration tools create to track their own state. They are not part of the model.
+pub const MIGRATION_CONTROL_TABLES: [&str; 11] = [
+    "_prisma_migrations",
+    "schema_migrations",
+    "ar_internal_metadata",
+    "__EFMigrationsHistory",
+    "flyway_schema_history",
+    "databasechangelog",
+    "databasechangeloglock",
+    "alembic_version",
+    "django_migrations",
+    "knex_migrations",
+    "knex_migrations_lock",
+];

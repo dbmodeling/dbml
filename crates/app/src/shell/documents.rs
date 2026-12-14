@@ -18,6 +18,7 @@ impl Shell {
             text: doc.last_text.clone(),
             pos: doc.history.share_pos(d.positions()),
             edges: d.edges().clone(),
+            detail: d.detail().clone(),
             selected,
             selected_enum,
             multi,
@@ -124,9 +125,11 @@ impl Shell {
                 self.save_prefs();
                 cx.notify();
             }
-            DiagramEvent::PositionsChanged(old_pos) => {
+            DiagramEvent::PositionsChanged {
+                before: old_pos,
+                same_step,
+            } => {
                 if let Some(doc) = self.docs.iter_mut().find(|d| &d.diagram == diag_entity) {
-                    let (selected, selected_enum, multi) = doc.diagram.read(cx).selection_state();
                     // só a aba ligada à sala publica posições
                     if self.collab_doc_id == Some(doc.id) && self.collab_bridge.can_publish() {
                         for (name, (x, y)) in doc.diagram.read(cx).positions_snapshot() {
@@ -139,16 +142,14 @@ impl Shell {
                             }
                         }
                     }
-                    doc.history.push(crate::history::DocSnapshot {
-                        text: doc.last_text.clone(),
-                        pos: doc.history.share_pos(old_pos),
-                        edges: doc.diagram.read(cx).edges().clone(),
-                        selected,
-                        selected_enum,
-                        multi,
-                    });
+                    if !same_step {
+                        let mut before = Self::snapshot_of(doc, cx);
+                        before.pos = doc.history.share_pos(old_pos);
+                        doc.history.push(before);
+                    }
                 }
             }
+            DiagramEvent::BringToModel(item) => self.bring_to_model(*item, window, cx),
             DiagramEvent::EdgesChanged(old_edges) => {
                 if let Some(doc) = self.docs.iter_mut().find(|d| &d.diagram == diag_entity) {
                     let mut before = Self::snapshot_of(doc, cx);
@@ -163,6 +164,35 @@ impl Shell {
                     Self::save_edges(doc, blocked, cx);
                 }
             }
+        }
+    }
+
+    /// Grava no sidecar se a linhagem está visível (mesmas regras de [`Self::save_edges`]).
+    pub(super) fn save_lineage(doc: &Doc, blocked: bool, cx: &App) {
+        if let Some(path) = edges_sidecar_target(doc.path.as_deref(), blocked)
+            && let Err(e) =
+                crate::session::save_show_lineage(path, doc.diagram.read(cx).show_lineage)
+        {
+            eprintln!(
+                "{}",
+                crate::i18n::t("não foi possível gravar o layout de {}: {}")
+                    .replacen("{}", &path.display().to_string(), 1)
+                    .replacen("{}", &e.to_string(), 1)
+            );
+        }
+    }
+
+    /// Grava no sidecar o nível de detalhe dos cartões (mesmas regras de [`Self::save_edges`]).
+    pub(super) fn save_detail(doc: &Doc, blocked: bool, cx: &App) {
+        if let Some(path) = edges_sidecar_target(doc.path.as_deref(), blocked)
+            && let Err(e) = crate::session::save_detail(path, doc.diagram.read(cx).detail())
+        {
+            eprintln!(
+                "{}",
+                crate::i18n::t("não foi possível gravar o layout de {}: {}")
+                    .replacen("{}", &path.display().to_string(), 1)
+                    .replacen("{}", &e.to_string(), 1)
+            );
         }
     }
 
@@ -183,11 +213,20 @@ impl Shell {
             .as_deref()
             .map(crate::session::load_positions)
             .unwrap_or_default();
+        let show_lineage = path
+            .as_deref()
+            .is_none_or(crate::session::load_show_lineage);
+        let detail = path
+            .as_deref()
+            .map(crate::session::load_detail)
+            .unwrap_or_default();
         let tour_bounds = self.tour_bounds.clone();
         let diagram = cx.new(|cx| {
             let mut d = Diagram::new(dbml_analysis::analyze(&text), cx);
             d.set_edges(edges);
+            d.set_detail(detail);
             d.seed_positions(saved_positions);
+            d.show_lineage = show_lineage;
             d.tour_bounds = Some(tour_bounds);
             d
         });
@@ -203,6 +242,8 @@ impl Shell {
         let marks = marks.unwrap_or_default();
         let diags = editor.update(cx, crate::ide::refresh_diagnostics);
         *marks.borrow_mut() = crate::ide::diag_marks(&diags);
+        let has_errors = has_dbml_errors(&diags);
+        diagram.update(cx, |d, _| d.set_has_errors(has_errors));
         let table_hl = editor.update(cx, |e, cx| {
             e.create_range_decorations_collection(Vec::new(), cx)
         });
@@ -286,12 +327,19 @@ impl Shell {
                 }
                 *doc.marks.borrow_mut() = crate::ide::diag_marks(&diags);
                 doc.diags = diags;
-                if apply_schema {
-                    doc.diagram.update(cx, |d, cx| {
+                let has_errors = has_dbml_errors(&doc.diags);
+                doc.diagram.update(cx, |d, cx| {
+                    // O preview da migração nunca pode ver um esquema incompleto como válido:
+                    // descartaria as renomeações já declaradas.
+                    if has_errors {
+                        d.set_has_errors(true);
+                    }
+                    if apply_schema {
                         d.set_schema(schema);
                         cx.notify();
-                    });
-                }
+                    }
+                    d.set_has_errors(has_errors);
+                });
                 editor.update(cx, |_, cx| cx.notify());
                 cx.notify();
             })
@@ -552,6 +600,13 @@ impl Shell {
         })
         .detach();
     }
+}
+
+/// `true` quando o texto tem erros de DBML: o esquema lido dele está incompleto.
+pub(super) fn has_dbml_errors(diags: &[dbml_analysis::Diagnostic]) -> bool {
+    diags
+        .iter()
+        .any(|d| d.severity == dbml_analysis::Severity::Error)
 }
 
 #[cfg(test)]

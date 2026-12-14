@@ -78,7 +78,7 @@ impl Diagram {
         self.minimap_xform.set(Some(xf));
         let map_w = crate::canvas_geom::MINIMAP_W;
         let map_h = crate::canvas_geom::MINIMAP_H;
-        let schema = &self.schema;
+        let schema = self.drawn_schema();
         let dark = g.mode == Mode::Dark;
         let mut mm_groups: Vec<(f32, f32, f32, f32, Hsla)> = Vec::new();
         for gr in &schema.groups {

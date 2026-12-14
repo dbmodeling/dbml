@@ -182,6 +182,22 @@ pub const ID_DIFF_PANEL: &str = "canvas-diff-panel";
 pub const ID_DIFF_LIST: &str = "canvas-diff-list";
 pub const ID_DIFF_EXIT: &str = "canvas-diff-exit";
 pub const ID_DIFF_ITEM_PREFIX: &str = "canvas-diff-item";
+pub const ID_DIFF_BRING_PREFIX: &str = "canvas-diff-bring";
+pub const ID_DIFF_COMPARE_ACTION_PREFIX: &str = "canvas-diff-action";
+pub const ID_MIGRATION_BACK: &str = "canvas-migration-back";
+pub const ID_MIGRATION_COPY: &str = "canvas-migration-copy";
+pub const ID_MIGRATION_SAVE: &str = "canvas-migration-save";
+pub const ID_MIGRATION_SQL: &str = "canvas-migration-sql";
+pub const ID_MIGRATION_WARNINGS: &str = "canvas-migration-warnings";
+pub const ID_MIGRATION_DIALECT_PREFIX: &str = "canvas-migration-dialect";
+pub const ID_MIGRATION_DIRECTION_PREFIX: &str = "canvas-migration-direction";
+pub const ID_MIGRATION_RENAME_PREFIX: &str = "canvas-migration-rename";
+/// Painel do modo Comparar com o preview da migração aberto (px): cabe uma linha de SQL.
+pub const MIGRATION_PANEL_W_PX: f32 = 460.0;
+/// Altura dos botões do painel do modo Comparar (px).
+pub const MIGRATION_BTN_H_PX: f32 = 24.0;
+/// Altura máxima da lista de avisos da migração (px).
+pub const MIGRATION_WARNINGS_MAX_H_PX: f32 = 140.0;
 pub const ID_DIFF_GHOST_PREFIX: &str = "canvas-diff-ghost";
 /// Botão do modo Comparar na ilha de ferramentas do canvas.
 pub const ID_TOOL_DIFF: &str = "tool-diff";
@@ -438,6 +454,8 @@ pub const ACP_PAD_PX: f32 = 10.0;
 pub const ACP_GAP_PX: f32 = 8.0;
 pub const ACP_CARD_RADIUS_PX: f32 = 8.0;
 pub const ACP_PICKER_LIST_MAX_H_PX: f32 = 210.0;
+/// Altura máxima da lista de agentes (o restante rola).
+pub const ACP_AGENT_LIST_MAX_H_PX: f32 = 260.0;
 pub const ACP_PICKER_MODE_KEY: &str = "__mode__";
 
 /// IDs de UI do painel ACP.
@@ -450,6 +468,11 @@ pub const ID_ACP_SEND: &str = "acp-send";
 pub const ID_ACP_CANCEL: &str = "acp-cancel";
 pub const ID_ACP_SAVE_CONFIG: &str = "acp-save-config";
 pub const ID_ACP_ADD_CUSTOM: &str = "acp-add-custom";
+pub const ID_ACP_AGENT_LIST: &str = "acp-agent-picker";
+pub const ID_ACP_AGENT_PICKER_CLOSE: &str = "acp-agent-picker-close";
+pub const ID_ACP_AGENT_REFRESH: &str = "acp-agent-refresh";
+pub const ID_ACP_AGENT_EXPLORE: &str = "acp-agent-explore";
+pub const ID_ACP_ERR_RETRY: &str = "acp-err-retry";
 pub const ID_ACP_AGENT_ITEM_PREFIX: &str = "acp-agent-item-";
 pub const ID_ACP_MODE_BTN: &str = "acp-mode-btn";
 pub const ID_ACP_CFG_PREFIX: &str = "acp-cfg-";
@@ -462,6 +485,22 @@ pub const ID_ACP_SESSION_DEL_PREFIX: &str = "acp-session-del-";
 pub const ID_ACP_QUICK_PROMPT_PREFIX: &str = "acp-quick-prompt-";
 pub const ID_ACP_PERM_OPT_PREFIX: &str = "acp-perm-opt-";
 pub const ID_ACP_PERM_DENY_PREFIX: &str = "acp-perm-deny-";
+
+/// Textos da lista de agentes e do cartão de erro do painel ACP.
+pub const ACP_TEXT_AGENT: &str = "Agent";
+pub const ACP_TEXT_SEARCH_AGENTS: &str = "Search agents…";
+pub const ACP_TEXT_REFRESH: &str = "Refresh";
+pub const ACP_TEXT_REFRESHING: &str = "Refreshing…";
+pub const ACP_TEXT_NO_AGENTS: &str = "No matching agents";
+pub const ACP_TEXT_EXPLORE: &str = "Explore More Agents";
+pub const ACP_TEXT_SHOW_INSTALLED: &str = "Show Installed Only";
+pub const ACP_TEXT_ADD_CUSTOM: &str = "Add Custom Agent";
+pub const ACP_TEXT_SET_UP: &str = "Set up";
+pub const ACP_TEXT_DOWNLOAD: &str = "Download";
+pub const ACP_TEXT_NOT_FOUND: &str = "Not found";
+pub const ACP_TEXT_START_FAILED: &str = "Could not start agent";
+pub const ACP_TEXT_INSTALL_REQUIRED: &str = "Installation required";
+pub const ACP_TEXT_RETRY: &str = "Try again";
 
 /// Sugestões rápidas exibidas no estado vazio do painel ACP.
 pub const ACP_QUICK_PROMPTS: [&str; 3] = [
@@ -688,3 +727,33 @@ pub const COLLAB_QR_BOX_PX: f32 = COLLAB_POPOVER_W_PX - 2.0 * COLLAB_POPOVER_PAD
 /// Ícone e tamanho do indicador de transporte na statusbar.
 pub const COLLAB_STATUS_ICON_PX: f32 = 12.0;
 pub const COLLAB_STATUS_GAP_PX: f32 = 5.0;
+
+/// Paginação da grade de `Records` no inspector (D9).
+pub const RECORDS_PAGE_SIZE: usize = 50;
+/// Largura do nome da coluna ao lado de cada célula editável de `Records`.
+pub const RECORD_CELL_LABEL_W_PX: f32 = 84.0;
+/// Passo das setas no canvas, em unidades de mundo, e o passo fino com Shift.
+pub const NUDGE_STEP: f32 = 8.0;
+pub const NUDGE_FINE_STEP: f32 = 1.0;
+/// Linha das setas no diálogo de atalhos: grupo do catálogo, rótulo e tecla exibida.
+pub const NUDGE_SHORTCUT_GROUP: &str = "Canvas";
+pub const NUDGE_SHORTCUT_LABEL: &str = "Mover tabelas com as setas (Shift: passo fino)";
+pub const NUDGE_SHORTCUT_KEY: &str = "right";
+/// Tabelas necessárias para alinhar (distribuir usa `layout::DISTRIBUTE_MIN`).
+pub const ALIGN_MIN: usize = 2;
+/// Tecla de menu de contexto dos teclados de PC.
+pub const KEY_MENU: &str = "menu";
+/// Distância do canto do cartão até o menu de contexto aberto pelo teclado.
+pub const KEYBOARD_MENU_OFFSET_PX: f32 = 24.0;
+/// Chave do sidecar com o nível de detalhe por tabela (mesma do Web e do VS Code).
+pub const SIDECAR_DETAIL: &str = "detail";
+/// Chave do sidecar com a visibilidade da linhagem (mesma do Web e do VS Code).
+pub const SIDECAR_SHOW_LINEAGE: &str = "show_lineage";
+/// Preferência "Incluir dados de exemplo" do export SQL.
+pub const SETTING_EXPORT_SQL_RECORDS: &str = "export_sql_records";
+/// Estilo das arestas de linhagem (`Dep`) no canvas (D10).
+pub const LINEAGE_DASH_PX: f32 = 6.0;
+pub const LINEAGE_DASH_GAP_PX: f32 = 4.0;
+pub const LINEAGE_EDGE_W_PX: f32 = 1.6;
+pub const LINEAGE_ARROW_PX: f32 = 6.0;
+pub const LINEAGE_ROUTE_GAP_PX: f32 = 18.0;

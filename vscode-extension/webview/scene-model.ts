@@ -1,10 +1,11 @@
 import { refLabel } from '../shared/outline.js';
-import { ENUM_KEY_PREFIX, LABEL, NODE_KIND, QUALIFIER_SEPARATOR, type NodeKind } from './constants.js';
+import { DRAW, ENUM_KEY_PREFIX, LABEL, NODE_KIND, QUALIFIER_SEPARATOR, type NodeKind } from './constants.js';
 import type {
   GroupBox,
   LayoutMetrics,
   Rect,
   RoutedEdge,
+  RoutedLineageEdge,
   SceneAnalysis,
   SceneGeometry,
   SchemaTable,
@@ -29,8 +30,12 @@ interface NodeBase extends Rect {
 export interface TableModel extends NodeBase {
   name: string;
   color: string;
+  /** Total de colunas da tabela (o contador do cabeçalho), inclusive as que o detalhe esconde. */
   count: number;
+  /** Só as colunas visíveis no nível de detalhe atual. */
   rows: RowModel[];
+  /** Quantas colunas o nível de detalhe esconde (0 = cartão completo). */
+  hidden: number;
 }
 
 export interface EnumModel extends NodeBase {
@@ -59,12 +64,22 @@ export interface EdgeModel {
   endLabelPos: WorldPoint;
 }
 
+/** Aresta de linhagem: só desenho, sem seleção. */
+export interface LineageModel {
+  path: string;
+  arrow: string;
+  /** Cor declarada no `Dep`; ausente = cor do tema. */
+  color: string | undefined;
+  label: string;
+}
+
 /** Cena pronta para desenhar: dados puros, sem DOM. */
 export interface SceneModel {
   groups: GroupModel[];
   tables: TableModel[];
   enums: EnumModel[];
   edges: EdgeModel[];
+  lineage: LineageModel[];
   /** Limites de tudo que é desenhado (para "ajustar à tela"); `undefined` com cena vazia. */
   bounds: Rect | undefined;
   metrics: LayoutMetrics;
@@ -83,7 +98,10 @@ export interface BuildSceneInput {
 export const columnsLabel = (count: number): string =>
   `${count} ${count === 1 ? LABEL.COLUMN_ONE : LABEL.COLUMN_MANY}`;
 export const valuesLabel = (count: number): string => `${count} ${count === 1 ? LABEL.VALUE_ONE : LABEL.VALUE_MANY}`;
-export const tableLabel = (name: string, columns: number): string => `${LABEL.TABLE} ${name}, ${columnsLabel(columns)}`;
+/** `+12 colunas`: quantas colunas o cartão recolhido esconde. */
+export const hiddenColumnsLabel = (hidden: number): string => `${LABEL.HIDDEN_PREFIX}${columnsLabel(hidden)}`;
+export const tableLabel = (name: string, columns: number, hidden = 0): string =>
+  `${LABEL.TABLE} ${name}, ${columnsLabel(columns)}${hidden > 0 ? `, ${hiddenColumnsLabel(hidden)}` : ''}`;
 export const enumLabel = (name: string, values: number): string => `${LABEL.ENUM} ${name}, ${valuesLabel(values)}`;
 const groupLabel = (name: string): string => `${LABEL.GROUP} ${name}`;
 const edgeKey = (e: RoutedEdge): string =>
@@ -126,6 +144,25 @@ export function buildEdgeModels(routed: readonly RoutedEdge[]): EdgeModel[] {
     }));
 }
 
+const lineageEnd = (table: string, column?: string | null): string =>
+  column ? `${table}${QUALIFIER_SEPARATOR}${column}` : table;
+
+/** Rotas de linhagem do núcleo -> modelos, com a seta encostada no destino. */
+export function buildLineageModels(routed: readonly RoutedLineageEdge[]): LineageModel[] {
+  return routed
+    .filter((e) => e.svg_path)
+    .map((e) => {
+      const x = e.bx + e.sb * DRAW.LINEAGE_ARROW;
+      const dy = DRAW.LINEAGE_ARROW * DRAW.LINEAGE_ARROW_RATIO;
+      return {
+        path: e.svg_path,
+        arrow: `M ${x} ${e.by - dy} L ${e.bx} ${e.by} L ${x} ${e.by + dy}`,
+        color: e.color ?? undefined,
+        label: `${LABEL.LINEAGE} ${lineageEnd(e.upstream_table, e.upstream_column)} ${LABEL.TO} ${lineageEnd(e.downstream_table, e.downstream_column)}`,
+      };
+    });
+}
+
 /** Junta o esquema (colunas) e a cena geométrica (posições, rotas) num modelo só de dados. */
 export function buildSceneModel({ analysis, scene, metrics, palette }: BuildSceneInput): SceneModel {
   const schemaByName = new Map(analysis.schema.tables.map((t) => [qualifiedName(t), t]));
@@ -134,7 +171,10 @@ export function buildSceneModel({ analysis, scene, metrics, palette }: BuildScen
   const tables: TableModel[] = scene.tables.map((visual, index) => {
     const columns = schemaByName.get(visual.name)?.columns ?? [];
     const fkColumns = new Set(visual.fk_columns);
-    const rows = columns.map((c) => ({ name: c.name, type: c.ty, pk: c.pk, fk: Boolean(c.fk) || fkColumns.has(c.name) }));
+    const hiddenNames = new Set(visual.hidden_columns ?? []);
+    const rows = columns
+      .filter((c) => !hiddenNames.has(c.name))
+      .map((c) => ({ name: c.name, type: c.ty, pk: c.pk, fk: Boolean(c.fk) || fkColumns.has(c.name) }));
     const color =
       visual.tint ?? (visual.group ? groupColor.get(visual.group) : undefined) ?? palette[index % Math.max(1, palette.length)] ?? '';
     return {
@@ -145,9 +185,10 @@ export function buildSceneModel({ analysis, scene, metrics, palette }: BuildScen
       w: visual.w,
       h: visual.h,
       color,
-      count: rows.length,
+      count: columns.length,
       rows,
-      label: tableLabel(visual.name, rows.length),
+      hidden: columns.length - rows.length,
+      label: tableLabel(visual.name, columns.length, columns.length - rows.length),
     };
   });
 
@@ -178,6 +219,7 @@ export function buildSceneModel({ analysis, scene, metrics, palette }: BuildScen
     tables,
     enums,
     edges,
+    lineage: buildLineageModels(scene.lineage_edges ?? []),
     bounds: unionRects([...groups, ...tables, ...enums]),
     metrics,
     rowTop: metrics.header_h + metrics.row_top_offset,

@@ -2,10 +2,11 @@
 
 use crate::constants::{
     CARD_ROWS_TOP_PAD, DIFF_DASH_GAP_PX, DIFF_DASH_PX, DIFF_EDGE_W_PX, DIFF_GHOST_OPACITY,
-    DIFF_UNCHANGED_OPACITY,
+    DIFF_UNCHANGED_OPACITY, LINEAGE_ARROW_PX, LINEAGE_DASH_GAP_PX, LINEAGE_DASH_PX,
+    LINEAGE_EDGE_W_PX, LINEAGE_ROUTE_GAP_PX,
 };
 use crate::diff_view::{DiffStatus, DiffView};
-use crate::glass::{FONT_MONO, Glass};
+use crate::glass::{FONT_MONO, Glass, TABLE_COLORS, hex};
 use crate::motion;
 use gpui_kit::*;
 use std::rc::Rc;
@@ -13,6 +14,7 @@ use std::time::Instant;
 
 use layout::{CARD_W, HEADER_H, ROW_H};
 
+use super::basic_edit::slot_offset_y;
 use super::diff_mode::diff_color;
 use super::{Diagram, Drag};
 
@@ -55,10 +57,18 @@ impl Frame {
     }
 }
 
+/// Aresta de linhagem (`Dep`) pronta para desenhar (polilinha em coordenadas locais + cor + lado de entrada).
+pub(super) struct LineageEdgeDraw {
+    pts: Vec<Point<Pixels>>,
+    sb: f32,
+    color: Hsla,
+}
+
 /// O que a pintura da camada vetorial consome.
 pub(super) struct VectorScene {
     drag_cursor: Option<CursorStyle>,
     edges: Vec<Edge>,
+    lineage_edges: Vec<LineageEdgeDraw>,
     removed_edges: Vec<(Point<Pixels>, Point<Pixels>)>,
     handle: Option<Point<Pixels>>,
     pending: Option<(Point<Pixels>, Point<Pixels>, bool)>,
@@ -136,12 +146,13 @@ impl Diagram {
         // relação sendo arrastada: linha provisória da coluna de origem até o cursor;
         // tracejada em aviso enquanto o alvo é inválido, acento contínuo sobre um alvo válido
         let pending = if let Some(Drag::Link { from, now }) = &self.drag
-            && let (Some(t), Some(&(x, y))) = (schema.table(&from.0), self.pos.get(&from.0))
-            && let Some(row) = t.columns.iter().position(|c| c.name == from.1)
+            && let (Some(t), Some(&(x, y))) =
+                (self.drawn_schema().table(&from.0), self.pos.get(&from.0))
+            && let Some(slot) = t.column_slot(&from.1)
         {
             let a = point(
                 px((x + CARD_W) * z + pan_x),
-                px((y + HEADER_H + 4. + ROW_H * (row as f32 + 0.5)) * z + pan_y),
+                px((y + slot_offset_y(slot)) * z + pan_y),
             );
             let b = point(px(now.0 * z + pan_x), px(now.1 * z + pan_y));
             Some((a, b, self.link_target(from, *now).is_some()))
@@ -149,11 +160,13 @@ impl Diagram {
             None
         };
         let removed_edges = self.removed_edges(&f);
+        let lineage_edges = self.screen_lineage_edges(g, &f);
         let mut root = self.input_root(cx);
         root = root.child(Self::vector_layer(
             VectorScene {
                 drag_cursor,
                 edges,
+                lineage_edges,
                 removed_edges,
                 handle,
                 pending,
@@ -291,6 +304,73 @@ impl Diagram {
             .collect()
     }
 
+    /// Arestas de linhagem (`Dep`) em coordenadas de tela, roteadas ortogonalmente (D10).
+    pub(super) fn screen_lineage_edges(&self, g: &Glass, f: &Frame) -> Vec<LineageEdgeDraw> {
+        if !self.show_lineage || self.schema.deps.is_empty() {
+            return Vec::new();
+        }
+        let (z, pan_x, pan_y) = (f.z, f.pan_x, f.pan_y);
+        let default_color = hex(TABLE_COLORS[1].1).unwrap_or(g.link);
+        let schema = self.drawn_schema();
+        let obstacles: Vec<layout::Rect> = self.table_rects().into_iter().map(|(_, r)| r).collect();
+        let anchor_y = |t: &schema::Table, y: f32, col: Option<&str>| -> f32 {
+            let slot = col.and_then(|c| t.column_slot(c));
+            y + slot_offset_y(slot.unwrap_or(schema::ColumnSlot::Hidden))
+        };
+        let mut out = Vec::new();
+        for dep in &self.schema.deps {
+            let color = dep.color.as_deref().and_then(hex).unwrap_or(default_color);
+            for edge in &dep.edges {
+                let Some(up_t) =
+                    schema.table_by(edge.upstream.schema.as_deref(), &edge.upstream.table)
+                else {
+                    continue;
+                };
+                let Some(dn_t) =
+                    schema.table_by(edge.downstream.schema.as_deref(), &edge.downstream.table)
+                else {
+                    continue;
+                };
+                let (Some(&(ux, uy)), Some(&(dx, dy))) = (
+                    self.pos.get(&up_t.qualified_name()),
+                    self.pos.get(&dn_t.qualified_name()),
+                ) else {
+                    continue;
+                };
+                let up_r = layout::Rect {
+                    x: ux,
+                    y: uy,
+                    w: CARD_W,
+                    h: layout::card_h(up_t.columns.len()),
+                };
+                let dn_r = layout::Rect {
+                    x: dx,
+                    y: dy,
+                    w: CARD_W,
+                    h: layout::card_h(dn_t.columns.len()),
+                };
+                let (_, _, _, sb, pts) = layout::route_lineage_edge(
+                    up_r,
+                    anchor_y(up_t, uy, edge.upstream.column.as_deref()),
+                    dn_r,
+                    anchor_y(dn_t, dy, edge.downstream.column.as_deref()),
+                    &obstacles,
+                    LINEAGE_ROUTE_GAP_PX,
+                );
+                let screen_pts = pts
+                    .into_iter()
+                    .map(|p| point(px(p.x * z + pan_x), px(p.y * z + pan_y)))
+                    .collect();
+                out.push(LineageEdgeDraw {
+                    pts: screen_pts,
+                    sb,
+                    color,
+                });
+            }
+        }
+        out
+    }
+
     /// Modo Comparar: relações removidas, retas entre as linhas das colunas (tela).
     pub(super) fn removed_edges(&self, f: &Frame) -> Vec<(Point<Pixels>, Point<Pixels>)> {
         let (z, pan_x, pan_y) = (f.z, f.pan_x, f.pan_y);
@@ -348,6 +428,7 @@ impl Diagram {
         let VectorScene {
             drag_cursor,
             edges,
+            lineage_edges,
             removed_edges,
             handle,
             pending,
@@ -433,6 +514,33 @@ impl Diagram {
                         .border_widths(px((1.5 * z).max(1.)))
                         .border_color(color),
                     );
+                }
+                for le in lineage_edges {
+                    if le.pts.len() >= 2 {
+                        let mut pb = PathBuilder::stroke(px(LINEAGE_EDGE_W_PX * z.max(0.5)));
+                        pb = pb.dash_array(&[
+                            px(LINEAGE_DASH_PX * z.max(0.5)),
+                            px(LINEAGE_DASH_GAP_PX * z.max(0.5)),
+                        ]);
+                        pb.move_to(bounds.origin + le.pts[0]);
+                        for pt in &le.pts[1..] {
+                            pb.line_to(bounds.origin + *pt);
+                        }
+                        if let Ok(path) = pb.build() {
+                            window.paint_path(path, le.color);
+                        }
+                        if let Some(&tip_local) = le.pts.last() {
+                            let tip = bounds.origin + tip_local;
+                            let arr = LINEAGE_ARROW_PX * z.max(0.6);
+                            let mut ab = PathBuilder::stroke(px(LINEAGE_EDGE_W_PX * z.max(0.5)));
+                            ab.move_to(tip + point(px(le.sb * arr), px(-arr * 0.6)));
+                            ab.line_to(tip);
+                            ab.line_to(tip + point(px(le.sb * arr), px(arr * 0.6)));
+                            if let Ok(apath) = ab.build() {
+                                window.paint_path(apath, le.color);
+                            }
+                        }
+                    }
                 }
                 for (a, b) in removed_edges {
                     let mut pb = PathBuilder::stroke(px(DIFF_EDGE_W_PX));

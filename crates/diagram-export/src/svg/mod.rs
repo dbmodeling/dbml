@@ -184,8 +184,10 @@ impl<S: std::hash::BuildHasher> Scene<'_, S> {
             return;
         };
         let row = |table: &Table, col: &str| {
-            let i = table.columns.iter().position(|c| c.name == col)?;
-            Some(HEADER_H + 4.0 + (i as f32 + 0.5) * ROW_H)
+            Some(match table.column_slot(col)? {
+                schema::ColumnSlot::Row(i) => HEADER_H + 4.0 + (i as f32 + 0.5) * ROW_H,
+                schema::ColumnSlot::Hidden => HEADER_H / 2.0,
+            })
         };
         let (Some(from_y), Some(to_y)) = (row(a, &r.from.column), row(b, &r.to.column)) else {
             return;
@@ -349,7 +351,7 @@ impl<S: std::hash::BuildHasher> Scene<'_, S> {
             esc(&t.name),
             CARD_W - 16.0,
             theme.text_faint,
-            t.columns.len()
+            t.columns.len() + t.hidden_columns.len()
         );
         if let Some(schema) = &t.schema {
             let w = 10.0 + schema.chars().count() as f32 * 5.8;

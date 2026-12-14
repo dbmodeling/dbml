@@ -199,6 +199,8 @@ export const ACP_ATTR = {
   OPEN_PICKER: 'data-acp-open-picker',
   CLOSE_PICKER: 'data-acp-close-picker',
   PICKER_SEARCH: 'data-acp-picker-search',
+  AGENT_SEARCH: 'data-acp-agent-search',
+  COPY: 'data-acp-copy',
   PICK_VAL: 'data-acp-pick-val',
   PROMPT: 'data-acp-prompt',
 } as const;
@@ -212,6 +214,7 @@ export const ACP_DATASET = {
   OPT: 'acpOpt',
   OPEN_PICKER: 'acpOpenPicker',
   PICK_VAL: 'acpPickVal',
+  COPY: 'acpCopy',
 } as const;
 /** Valores de `data-acp-act`. */
 export const ACP_ACT = {
@@ -223,6 +226,9 @@ export const ACP_ACT = {
   CLOSE: 'close',
   SEND: 'send',
   CANCEL: 'cancel',
+  REFRESH_AGENTS: 'refresh-agents',
+  TOGGLE_ALL_AGENTS: 'toggle-all-agents',
+  RETRY: 'retry',
 } as const;
 /** Chave do seletor de modo (as demais chaves são ids de `configOptions`). */
 export const ACP_MODE_PICKER_KEY = '__mode__';
@@ -247,6 +253,10 @@ export const ACP_PROGRESS = {
 export const ACP_ICON_PX = { SM: 12, MD: 13, LG: 14 } as const;
 /** Prefixos de erro do adaptador removidos antes de exibir o cartão de falha. */
 export const ACP_ERROR_CLEANUP: readonly RegExp[] = [/^ACP protocol error:\s*/i, /^Internal error:\s*/i, /:\s*\{[\s\S]*\}\s*$/];
+/** Comando de instalação citado entre crases na mensagem de erro do agente. */
+export const ACP_INSTALL_COMMAND = /`((?:npm|brew|cargo|pip|uv tool) install[^`]*)`/;
+/** Altura máxima (px) da lista de agentes. */
+export const ACP_AGENT_LIST_MAX_H_PX = 260;
 /** Textos do painel ACP (ainda não traduzidos). */
 export const ACP_TEXT = {
   DEFAULT_TITLE: 'ACP Agent',
@@ -255,11 +265,18 @@ export const ACP_TEXT = {
   NO_SESSIONS: 'No saved sessions yet. Start a thread with + to save it automatically.',
   DELETE_SESSION: 'Delete session',
   MSGS: 'msgs',
-  EXTERNAL_AGENTS: 'External Agents',
-  USE: 'Use',
+  AGENT: 'Agent',
+  SEARCH_AGENTS: 'Search agents…',
+  REFRESH: 'Refresh',
+  REFRESHING: 'Refreshing…',
+  NO_AGENTS: 'No matching agents',
+  EXPLORE: (count: number) => `Explore More Agents (${count})`,
+  CLOSE_AGENTS: 'Close agent list',
+  SHOW_INSTALLED: 'Show Installed Only',
+  SET_UP: 'Set up',
   DOWNLOAD: 'Download',
   NOT_FOUND: 'Not found',
-  ADD_AGENTS: 'Add More Agents',
+  ADD_AGENTS: 'Add Custom Agent',
   CUSTOM_AGENT: 'Custom ACP Agent',
   CMD_PLACEHOLDER: 'e.g. agy, claude-code-acp, gemini',
   ARGS_PLACEHOLDER: 'Arguments (optional)',
@@ -270,6 +287,9 @@ export const ACP_TEXT = {
   EDITS_HINT: 'Edits apply directly to your DBML buffer with full undo support.',
   TOOL_RUNNING: 'running',
   START_FAILED: 'Could not start agent',
+  INSTALL_REQUIRED: 'Installation required',
+  COPY_INSTALL: 'Copy install command',
+  RETRY: 'Try again',
   CHOOSE_ANOTHER: 'Choose another agent',
   PERMISSION_REQUIRED: 'Permission required:',
   DENY: 'Deny',
@@ -300,6 +320,8 @@ export const DIFF_ERROR = {
   BASE_INVALID: 'base_invalid',
   HEAD_INVALID: 'head_invalid',
   UNSUPPORTED: 'unsupported',
+  DATABASE_INVALID: 'database_invalid',
+  DATABASE_FAILED: 'database_failed',
 } as const;
 
 /** Modo Comparar: textos que não são traduzidos (símbolos, ids de DOM e atributos). */
@@ -308,7 +330,40 @@ export const DIFF_ACT = {
   FOCUS: 'diff-focus',
   RETRY: 'diff-retry',
   EXIT: 'ToggleDiff',
+  /** Traz um item do banco para o modelo. */
+  BRING: 'diff-bring',
+  BRING_ALL: 'diff-bring-all',
+  MIGRATE: 'GenerateMigration',
+  MIGRATION_CLOSE: 'diff-migration-close',
+  DIALECT: 'diff-migration-dialect',
+  DIRECTION: 'diff-migration-direction',
+  RENAME: 'diff-migration-rename',
+  COPY_SQL: 'diff-migration-copy',
+  SAVE_SQL: 'diff-migration-save',
 } as const;
+/** Dialetos da migração, com os ids de `SqlDialect` (crates/core/dbml-analysis). */
+export const MIGRATION_DIALECTS = [
+  { id: 'postgres', label: 'PostgreSQL' },
+  { id: 'mysql', label: 'MySQL' },
+  { id: 'sqlite', label: 'SQLite' },
+  { id: 'sqlserver', label: 'SQL Server' },
+  { id: 'oracle', label: 'Oracle' },
+] as const;
+export const MIGRATION_DIRECTION = { UP: 'up', DOWN: 'down' } as const;
+/** Códigos de aviso, iguais a `WarningCode` (crates/core/dbml-analysis). */
+export const MIGRATION_WARNING = {
+  TABLE_DROPPED: 'table_dropped',
+  COLUMN_DROPPED: 'column_dropped',
+  TYPE_NARROWED: 'type_narrowed',
+  NOT_NULL_WITHOUT_DEFAULT: 'not_null_without_default',
+  ENUM_VALUE_REMOVED: 'enum_value_removed',
+  POSSIBLE_RENAME: 'possible_rename',
+  UNSUPPORTED: 'unsupported',
+  TABLE_REBUILT: 'table_rebuilt',
+  NEEDS_EMPTY_COLUMN: 'needs_empty_column',
+  CHECK_BLOCKS_RENAME: 'check_blocks_rename',
+} as const;
+export const MIGRATION_FILE = { PREFIX: 'migration', EXTENSION: 'sql' } as const;
 /** Cor (variável CSS do tema) por status: verde = adicionado, âmbar = modificado, vermelho = removido. */
 export const DIFF_STATUS_COLOR_VAR = {
   added: 'var(--ok)',
@@ -602,3 +657,56 @@ export const COLLAB_SHELL_MODE = {
   ROOM_HASH_MARKER: 'room=',
 } as const;
 
+/** Constantes de UI para recursos do DBML 2025–2026 (Records, Lineage, Custom Properties). */
+export const DBML_2026_UI = {
+  RECORDS_PAGE_SIZE: 50,
+  LINEAGE_DASH: '6 4',
+  LINEAGE_STROKE_WIDTH: 1.6,
+  LINEAGE_ARROW_SIZE: 6,
+  LINEAGE_DEFAULT_COLOR: '#00b1ba',
+  ACT_DEL_INH_COL: 'del-inh-col',
+  ACT_ADD_PROP: 'add-prop',
+  ACT_DEL_PROP: 'del-prop',
+  ACT_ADD_REC: 'add-rec',
+  ACT_DEL_REC: 'del-rec',
+  ACT_OPEN_EDITOR_RECORDS: 'open-editor-records',
+  EDIT_PROP_KEY: 'propkey',
+  EDIT_PROP_VALUE: 'propvalue',
+  EDIT_RECORD_CELL: 'reccell',
+} as const;
+
+
+/** Edição básica no canvas: mover com setas, alinhar, colar e nível de detalhe do cartão. */
+export const CANVAS_EDIT = {
+  /** Passo das setas (unidades do mundo) e, com Shift, o passo fino. */
+  MOVE_STEP: 8,
+  MOVE_STEP_FINE: 1,
+  /** Mínimo de tabelas para alinhar e para distribuir (espelha `layout::DISTRIBUTE_MIN`). */
+  ARRANGE_MIN: 2,
+  DISTRIBUTE_MIN: 3,
+  /** Deslocamento entre tabelas coladas sem origem no documento (unidades do mundo). */
+  PASTE_CASCADE_STEP: 24,
+  /** Distância (unidades do mundo) acima do centro da vista em que a tabela nova sem origem é colocada. */
+  PASTE_ANCHOR_Y: 60,
+  /** Tipo MIME do texto na área de transferência. */
+  CLIPBOARD_TEXT: 'text/plain',
+  /** Eventos DOM da área de transferência. */
+  EVENT_COPY: 'copy',
+  EVENT_CUT: 'cut',
+  EVENT_PASTE: 'paste',
+  /** Teclas do menu de contexto pelo teclado. */
+  KEY_CONTEXT_MENU: 'ContextMenu',
+  KEY_F10: 'F10',
+  /** "Ver no DBML": linhas de contexto acima da tabela e altura de uma linha do editor (px). */
+  REVEAL_CONTEXT_LINES: 3,
+  EDITOR_LINE_H: 22,
+  /** Atraso (ms) em que o `contextmenu` do navegador, disparado pela mesma tecla, é ignorado. */
+  KEY_MENU_DEDUP_MS: 400,
+  /** Folga (px) do menu de contexto em relação à borda da janela. */
+  MENU_EDGE_GAP: 8,
+  /** Deslocamento (px) do menu aberto pelo teclado a partir do canto do cartão. */
+  MENU_KEY_OFFSET: 12,
+} as const;
+
+/** `data-act` do inspector para mover coluna. */
+export const COLUMN_MOVE_ACT = 'col-move';

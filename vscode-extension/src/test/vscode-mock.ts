@@ -166,7 +166,7 @@ export interface MockState {
   openedDocuments: Array<{ uri: Uri; language?: string; content: string }>;
   shownDocuments: Uri[];
   /** Documentos abertos que `openTextDocument(uri)` devolve, por URI. */
-  textDocuments: Map<string, { uri: Uri; getText(): string; lineCount: number; lineAt(n: number): { range: { end: Position } } }>;
+  textDocuments: Map<string, { uri: Uri; getText(): string; lineCount: number; lineAt(n: number): { range: { end: Position } }; positionAt?(offset: number): Position }>;
   progressCalls: Array<{ title?: string; location: unknown }>;
   /** Assinantes de mudanças de abas (`onDidChangeTabs` / `onDidChangeTabGroups`). */
   tabListeners: Array<() => void>;

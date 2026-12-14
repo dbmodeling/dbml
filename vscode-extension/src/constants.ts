@@ -107,6 +107,7 @@ export const ACKNOWLEDGED_COMMANDS: readonly string[] = [
   DIAGRAM_COMMAND.APPLY_PATCH,
   DIAGRAM_COMMAND.SAVE_LAYOUT,
   DIAGRAM_COMMAND.EXPORT_FILE,
+  DIAGRAM_COMMAND.CLIPBOARD_WRITE,
 ];
 
 export const TEXT_CHANGE_DEBOUNCE_MS = 80;
@@ -124,6 +125,24 @@ export const ACP_CLIENT_VERSION = '0.7.1';
 export const ACP_PERMISSION_ID_PREFIX = 'perm-';
 export const ACP_DEFAULT_STOP_REASON = 'end_turn';
 export const ACP_REGISTRY_SOURCE = 'registry';
+/** Origem dos agentes encontrados no `PATH`. */
+export const ACP_PATH_SOURCE = 'path';
+/** Extensões testadas ao procurar um executável no `PATH` (Windows). */
+export const ACP_WINDOWS_EXECUTABLE_EXTS: readonly string[] = ['.exe', '.cmd', '.bat'];
+/** CLI que indica que o adaptador `npx`/`uvx` já pode ser usado (ver `COMPANION_CLIS` em `acp-client`). */
+export const ACP_COMPANION_CLIS: Readonly<Record<string, string>> = {
+  'claude-acp': 'claude',
+  'codex-acp': 'codex',
+  gemini: 'gemini',
+  'pi-acp': 'pi',
+};
+/** Agentes que falam ACP direto, sem adaptador: listados quando o comando está no `PATH`. */
+export const ACP_NATIVE_AGENTS: readonly { id: string; label: string; command: string; args: string[] }[] = [
+  { id: 'google-antigravity', label: 'Google Antigravity', command: 'agy', args: ['acp'] },
+  { id: 'amp', label: 'Amp', command: 'amp', args: ['--acp'] },
+  { id: 'cline', label: 'Cline', command: 'cline', args: ['--acp'] },
+  { id: 'opencode', label: 'OpenCode', command: 'opencode', args: ['acp'] },
+];
 export const ACP_HOST_ERROR = {
   NO_COMMAND: 'No ACP agent command configured.',
   DISCONNECTED: 'ACP session is disconnected.',
@@ -212,10 +231,28 @@ export const DIAGRAM_ACTION_COMMAND = {
   DELETE_SELECTION: 'dbmodeling.deleteSelection',
   RELAYOUT: 'dbmodeling.relayout',
   FOCUS_MODE: 'dbmodeling.focusMode',
+  TOGGLE_LINEAGE: 'dbmodeling.toggleLineage',
   ZOOM_OUT: 'dbmodeling.zoomOut',
   ZOOM_IN: 'dbmodeling.zoomIn',
   ZOOM_FIT: 'dbmodeling.zoomFit',
   ZOOM_TO_SELECTION: 'dbmodeling.zoomToSelection',
+  COPY: 'dbmodeling.copyTables',
+  CUT: 'dbmodeling.cutTables',
+  PASTE: 'dbmodeling.pasteTables',
+  DUPLICATE: 'dbmodeling.duplicateTables',
+  SELECT_ALL: 'dbmodeling.selectAllTables',
+  RENAME_SELECTION: 'dbmodeling.renameSelection',
+  UNGROUP_SELECTION: 'dbmodeling.ungroupSelection',
+  ALIGN_LEFT: 'dbmodeling.alignLeft',
+  ALIGN_CENTER_X: 'dbmodeling.alignCenterX',
+  ALIGN_RIGHT: 'dbmodeling.alignRight',
+  ALIGN_TOP: 'dbmodeling.alignTop',
+  ALIGN_CENTER_Y: 'dbmodeling.alignCenterY',
+  ALIGN_BOTTOM: 'dbmodeling.alignBottom',
+  DISTRIBUTE_X: 'dbmodeling.distributeX',
+  DISTRIBUTE_Y: 'dbmodeling.distributeY',
+  TOGGLE_CARD_DETAIL: 'dbmodeling.toggleCardDetail',
+  TOGGLE_ALL_CARD_DETAIL: 'dbmodeling.toggleAllCardDetail',
 } as const;
 
 /** Textos do QuickPick "Ir para tabela…" (pt-BR). */
@@ -323,6 +360,8 @@ export const TLS_QUERY_PARAM = {
 export const NATIVE_FLOW_COMMAND = {
   IMPORT_SQL: 'dbmodeling.importSql',
   CONNECT_DATABASE: 'dbmodeling.connectDatabase',
+  COMPARE_DATABASE: 'dbmodeling.compareDatabase',
+  GENERATE_MIGRATION: 'dbmodeling.generateMigration',
   EXPORT: 'dbmodeling.export',
   EXPORT_IMAGE: 'dbmodeling.exportImage',
   EXPORT_DBML: 'dbmodeling.exportDbml',
@@ -366,20 +405,11 @@ export const MANIFEST_COMMAND_IDS: readonly string[] = [
   COMMAND_ID.OPEN_PROPERTIES,
   TREE_COMMAND.FILTER_SCHEMA,
   TREE_COMMAND.FORGET_CONNECTION,
-  DIAGRAM_ACTION_COMMAND.SELECT_TOOL,
-  DIAGRAM_ACTION_COMMAND.HAND_TOOL,
-  DIAGRAM_ACTION_COMMAND.NEW_TABLE,
-  DIAGRAM_ACTION_COMMAND.NEW_ENUM,
-  DIAGRAM_ACTION_COMMAND.GROUP_SELECTION,
-  DIAGRAM_ACTION_COMMAND.DELETE_SELECTION,
-  DIAGRAM_ACTION_COMMAND.RELAYOUT,
-  DIAGRAM_ACTION_COMMAND.FOCUS_MODE,
-  DIAGRAM_ACTION_COMMAND.ZOOM_OUT,
-  DIAGRAM_ACTION_COMMAND.ZOOM_IN,
-  DIAGRAM_ACTION_COMMAND.ZOOM_FIT,
-  DIAGRAM_ACTION_COMMAND.ZOOM_TO_SELECTION,
+  ...Object.values(DIAGRAM_ACTION_COMMAND),
   NATIVE_FLOW_COMMAND.IMPORT_SQL,
   NATIVE_FLOW_COMMAND.CONNECT_DATABASE,
+  NATIVE_FLOW_COMMAND.COMPARE_DATABASE,
+  NATIVE_FLOW_COMMAND.GENERATE_MIGRATION,
   NATIVE_FLOW_COMMAND.EXPORT,
   NATIVE_FLOW_COMMAND.EXPORT_IMAGE,
   NATIVE_FLOW_COMMAND.EXPORT_DBML,
@@ -419,6 +449,7 @@ export const TEMP_FILE_INFIX = '.tmp-';
 export const NATIVE_FLOW_BUILTIN = {
   MANAGE_TRUST: 'workbench.trust.manage',
   /** Linguagem do documento novo criado pelos fluxos. */
+  SQL_LANGUAGE_ID: 'sql',
   DBML_LANGUAGE_ID: 'dbml',
 } as const;
 
@@ -572,11 +603,52 @@ export const NATIVE_FLOW_TEXT = {
   SHOW_LOG: 'Mostrar log',
   EXPORT_FORMAT_PLACEHOLDER: 'Exportar o esquema como…',
   EXPORT_DIALECT_PLACEHOLDER: 'Dialeto do SQL exportado',
+  EXPORT_RECORDS_PLACEHOLDER: 'Este esquema tem dados de exemplo (Records). Incluir no SQL?',
   EXPORT_SAVE_LABEL: 'Exportar',
   EXPORT_NO_ACTIVE: 'Abra um diagrama DBML para exportar.',
   exportDone: (name: string) => `Arquivo exportado: ${name}`,
+  MIGRATION_NO_ACTIVE: 'Abra um diagrama DBML para gerar a migração.',
+  MIGRATION_OPEN_LABEL: 'Migrar a partir deste',
+  MIGRATION_OPEN_TITLE: 'Versão anterior do esquema (a migração leva dela para o diagrama ativo)',
+  MIGRATION_DIALECT_PLACEHOLDER: 'Dialeto da migração',
+  MIGRATION_RENAME_PLACEHOLDER: 'Marque o que foi renomeado; o resto será removido e criado de novo',
+  MIGRATION_EMPTY: 'Nada muda no banco: não há o que migrar.',
+  MIGRATION_UP_TITLE: 'Aplicar (up)',
+  MIGRATION_DOWN_TITLE: 'Desfazer (down): copie para outro arquivo antes de executar',
+  migrationDestructive: (count: number) => `A migração tem ${count} mudança(s) que perdem dados. Revise os avisos no script.`,
+  COMPARE_NO_ACTIVE: 'Abra um diagrama DBML para comparar com o banco.',
+  COMPARE_IN_SYNC: 'Banco em dia com o modelo.',
+  comparePlaceholder: (count: number) => `${count} diferença(s) entre o modelo e o banco`,
+  COMPARE_BRING: 'Ver diferenças e trazer para o modelo',
+  COMPARE_BRING_DETAIL: 'O diagrama ativo passa a ter o que está no banco',
+  COMPARE_MIGRATE: 'Gerar migração SQL',
+  COMPARE_MIGRATE_DETAIL: 'O banco passa a ter o que está no modelo',
+  COMPARE_ITEMS_PLACEHOLDER: 'Marque o que trazer do banco para o modelo',
+  CHANGE_LABEL: { added: 'só no modelo', removed: 'só no banco', modified: 'diferente' },
+  COMPARE_NOTHING_APPLIED: 'Não foi possível trazer só esta escolha. Inclua a tabela ou a coluna de que ela depende.',
+  COMPARE_OLD_CLI: 'A CLI dbml instalada não sabe ler os nomes das constraints. Atualize o app DB Modeling (a CLI vem com ele).',
   IMAGE_NOT_DELIVERED: 'O diagrama não recebeu o pedido de exportação.',
 } as const;
+
+/** O que o SQL exportado leva quando o esquema tem `Records`. */
+export const SQL_CONTENT = { STRUCTURE: 'structure', WITH_RECORDS: 'withRecords' } as const;
+export type SqlContent = (typeof SQL_CONTENT)[keyof typeof SQL_CONTENT];
+export const SQL_CONTENT_LABEL: Readonly<Record<SqlContent, string>> = {
+  [SQL_CONTENT.STRUCTURE]: 'Só a estrutura',
+  [SQL_CONTENT.WITH_RECORDS]: 'Incluir dados de exemplo (INSERT)',
+};
+
+/** O que fazer com as diferenças entre o banco e o modelo. */
+export const COMPARE_CHOICE = { BRING: 'bring', MIGRATE: 'migrate' } as const;
+
+/** Ícone de cada tipo de diferença nas QuickPicks. */
+export const CHANGE_ICON = { added: '$(diff-added)', removed: '$(diff-removed)', modified: '$(diff-modified)' } as const;
+
+/** Aviso do núcleo cujo `target` é a dica `antigo=novo`. */
+export const POSSIBLE_RENAME_CODE = 'possible_rename';
+
+/** Opção de `dbml import` que mantém os nomes reais das constraints. */
+export const CONSTRAINT_NAMES_FLAG = '--constraint-names';
 
 export const NATIVE_FLOW_MESSAGE = {
   EXPORT_TIMEOUT: 'O diagrama não devolveu a imagem a tempo.',

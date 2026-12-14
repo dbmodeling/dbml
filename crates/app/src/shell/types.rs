@@ -58,6 +58,30 @@ pub(super) enum EditTarget {
     EnumVal(String, String),
     NewEnumVal(String),
     NewJunction(String, String),
+    /// Chave da propriedade customizada.
+    PropKey(PropOwner, String),
+    /// Chave e valor atual da propriedade customizada.
+    PropValue(PropOwner, String, String),
+    /// Tabela, linha, coluna e literal atual da célula de `Records`.
+    RecordCell(String, usize, usize, String),
+}
+
+/// Dono de uma propriedade customizada.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(super) enum PropOwner {
+    Table(String),
+    Column(String, String),
+    Group(String),
+}
+
+impl PropOwner {
+    pub(super) fn target(&self) -> dbml_edit::PropertyTarget<'_> {
+        match self {
+            Self::Table(table) => dbml_edit::PropertyTarget::Table(table),
+            Self::Column(table, column) => dbml_edit::PropertyTarget::Column { table, column },
+            Self::Group(group) => dbml_edit::PropertyTarget::Group(group),
+        }
+    }
 }
 
 /// Visão do espaço de trabalho: só canvas, canvas + editor, ou só editor.
@@ -230,6 +254,12 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         ToggleDiffMode => toggle_diff_mode,
         NextDiffChange => next_diff_change,
         PrevDiffChange => prev_diff_change,
+        CompareDatabase => compare_database,
+        GenerateMigration => generate_migration,
+        CopyMigration => copy_migration,
+        SaveMigration => save_migration,
+        BringDiffChange => bring_diff_change,
+        BringAllDiffChanges => bring_all_diff_changes,
         ShowShortcuts => show_shortcuts,
         ShowTour => show_tour,
         ShowWhatsNew => show_whats_new,
@@ -248,6 +278,8 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         ToggleAgentPanel => toggle_agent_panel,
         ToggleLegend => toggle_legend,
         ToggleMinimap => toggle_minimap,
+        ToggleLineage => toggle_lineage,
+        ToggleSqlRecords => toggle_sql_records,
         FitView => fit,
         Relayout => relayout,
         ZoomIn => zoom_in,
@@ -261,7 +293,15 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         GroupSelection => group_selection,
         NewTable => new_table,
         NewEnum => new_enum,
-        DuplicateTable => duplicate_table,
+        DuplicateTable => duplicate_tables,
+        CopyTables => copy_tables,
+        CutTables => cut_tables,
+        PasteTables => paste_tables,
+        SelectAllTables => select_all_tables,
+        ArrangeTables => arrange_tables,
+        CycleDetail => cycle_detail,
+        CycleAllDetail => cycle_all_detail,
+        OpenContextMenu => open_context_menu,
         RevealInDbml => reveal_in_dbml,
         EditTableNote => edit_table_note,
         DeleteSelection => delete_selection,
@@ -336,6 +376,7 @@ impl Shell {
             dragging_window: false,
             ui_scale: prefs.ui_scale,
             inspector_auto_hide: prefs.inspector_auto_hide,
+            export_sql_records: prefs.export_sql_records,
             restoring_session: false,
             suppress_history: false,
             import_dialect: sql_import::SqlDialect::Postgres,
@@ -379,6 +420,9 @@ impl Shell {
             acp_args_input: None,
             acp_open_picker: None,
             acp_picker_search: None,
+            acp_agent_search: None,
+            acp_show_all_agents: false,
+            acp_agents_refreshing: false,
             acp_poll_task: None,
             collab_popover_open: false,
             collab_host_mode: crate::collab_bridge::CollabHostMode::LocalLan,

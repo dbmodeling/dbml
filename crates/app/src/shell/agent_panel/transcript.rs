@@ -1,14 +1,15 @@
 //! Transcrição do painel ACP: progresso de instalação, estado inicial,
 //! mensagens e cartões de aprovação de permissão.
 
-use acp_client::PermissionDecision;
+use acp_client::{ConnectionState, PermissionDecision};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Sizable, WindowExt};
 use gpui_kit::*;
 
 use crate::acp_bridge::{ChatEntry, ChatRole, PendingPermission, extract_install_command};
 use crate::constants::{
-    ACP_CARD_RADIUS_PX, ACP_QUICK_PROMPTS, ID_ACP_PERM_DENY_PREFIX, ID_ACP_PERM_OPT_PREFIX,
+    ACP_CARD_RADIUS_PX, ACP_QUICK_PROMPTS, ACP_TEXT_INSTALL_REQUIRED, ACP_TEXT_RETRY,
+    ACP_TEXT_START_FAILED, ID_ACP_ERR_RETRY, ID_ACP_PERM_DENY_PREFIX, ID_ACP_PERM_OPT_PREFIX,
     ID_ACP_QUICK_PROMPT_PREFIX,
 };
 use crate::glass::Glass;
@@ -46,7 +47,7 @@ impl Shell {
 
         // Zed-style flat transcript rendering (no noisy bordered cards for every message).
         for entry in &self.acp_bridge.messages {
-            transcript = transcript.child(Self::render_acp_entry(entry, g, cx));
+            transcript = transcript.child(self.render_acp_entry(entry, g, cx));
         }
 
         for perm in self
@@ -172,7 +173,7 @@ impl Shell {
     }
 
     /// Uma entrada da transcrição, conforme o papel da mensagem.
-    fn render_acp_entry(entry: &ChatEntry, g: &Glass, cx: &mut Context<Self>) -> Div {
+    fn render_acp_entry(&self, entry: &ChatEntry, g: &Glass, cx: &mut Context<Self>) -> Div {
         match &entry.role {
             ChatRole::User => div()
                 .px(px(10.))
@@ -226,60 +227,78 @@ impl Shell {
                             .child(status_text.to_owned()),
                     )
             }
-            ChatRole::Error => {
-                let install_cmd = extract_install_command(&entry.text);
-                let mut actions = div().flex().flex_wrap().gap(px(6.)).pt(px(4.));
-                if let Some(cmd) = install_cmd {
-                    let cmd_copy = cmd.clone();
-                    actions = actions.child(
-                        Button::new("acp-err-copy-cmd")
-                            .primary()
-                            .xsmall()
-                            .label("Copy install command")
-                            .on_click(cx.listener(move |_, _, window, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(cmd_copy.clone()));
-                                window.push_notification("Install command copied to clipboard", cx);
-                            })),
-                    );
-                }
-                actions = actions.child(
-                    Button::new("acp-err-switch-agent")
-                        .ghost()
-                        .xsmall()
-                        .label("Choose another agent")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.acp_menu_open = true;
-                            this.acp_sessions_open = false;
-                            this.acp_bridge.refresh_discovered_agents();
-                            Self::spawn_acp_registry_fetch(window, cx);
-                            cx.notify();
-                        })),
-                );
-                div()
-                    .p(px(10.))
-                    .rounded(px(ACP_CARD_RADIUS_PX))
-                    .bg(g.sidebar)
-                    .border_1()
-                    .border_color(g.danger)
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(g.danger)
-                            .child("Could not start agent"),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(g.text)
-                            .child(acp_markdown::render_markdown(&entry.text, g)),
-                    )
-                    .child(actions)
-            }
+            ChatRole::Error => self.render_acp_error_card(&entry.text, g, cx),
         }
+    }
+
+    /// Cartão de erro com as saídas possíveis: copiar a instalação, tentar de novo, trocar de agente.
+    fn render_acp_error_card(&self, text: &str, g: &Glass, cx: &mut Context<Self>) -> Div {
+        let install_cmd = extract_install_command(text);
+        let title = if install_cmd.is_some() {
+            ACP_TEXT_INSTALL_REQUIRED
+        } else {
+            ACP_TEXT_START_FAILED
+        };
+        let mut actions = div().flex().flex_wrap().gap(px(6.)).pt(px(4.));
+        if let Some(cmd) = install_cmd {
+            let cmd_copy = cmd.clone();
+            actions = actions.child(
+                Button::new("acp-err-copy-cmd")
+                    .primary()
+                    .xsmall()
+                    .label("Copy install command")
+                    .on_click(cx.listener(move |_, _, window, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(cmd_copy.clone()));
+                        window.push_notification("Install command copied to clipboard", cx);
+                    })),
+            );
+        }
+        if self.acp_bridge.state == ConnectionState::Disconnected {
+            actions = actions.child(
+                Button::new(ID_ACP_ERR_RETRY)
+                    .ghost()
+                    .xsmall()
+                    .label(ACP_TEXT_RETRY)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.acp_retry(window, cx);
+                    })),
+            );
+        }
+        actions = actions.child(
+            Button::new("acp-err-switch-agent")
+                .ghost()
+                .xsmall()
+                .label("Choose another agent")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.acp_menu_open = true;
+                    this.acp_sessions_open = false;
+                    this.refresh_acp_agents(window, cx);
+                    cx.notify();
+                })),
+        );
+        div()
+            .p(px(10.))
+            .rounded(px(ACP_CARD_RADIUS_PX))
+            .bg(g.sidebar)
+            .border_1()
+            .border_color(g.danger)
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(g.danger)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(g.text)
+                    .child(acp_markdown::render_markdown(text, g)),
+            )
+            .child(actions)
     }
 
     /// Cartão de aprovação de uma permissão pendente.

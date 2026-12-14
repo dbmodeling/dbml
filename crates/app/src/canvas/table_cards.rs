@@ -35,7 +35,7 @@ impl Diagram {
         let locked = self.layout_locked();
         let (dv, focus_sub) = (&f.dv, &f.focus_sub);
         let diff_dim = |status: Option<DiffStatus>| f.diff_dim(status);
-        let schema = &self.schema;
+        let schema = self.drawn_schema();
         let mut out = Vec::new();
         // colunas que são origem de alguma relação (FK)
         let fks: std::collections::HashSet<(String, &str)> = schema
@@ -65,6 +65,12 @@ impl Diagram {
             {
                 continue;
             }
+            let hidden = t.hidden_columns.len();
+            let hidden_label = match hidden {
+                0 => None,
+                1 => Some(crate::i18n::t("+1 coluna").to_owned()),
+                n => Some(crate::i18n::t("+{} colunas").replace("{}", &n.to_string())),
+            };
             let name = qname.clone();
             let on = motion::value(
                 SharedString::from(format!("table-selection:{qname}")),
@@ -196,6 +202,21 @@ impl Diagram {
                                     ),
                             )
                         })
+                        .when_some(c.origin.clone(), |d, partial_name| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .px(px(4. * k))
+                                    .py(px(1. * k))
+                                    .rounded(px(3. * k))
+                                    .border_1()
+                                    .border_color(g.edge_soft)
+                                    .text_size(px(9. * k))
+                                    .font_family(FONT_MONO)
+                                    .text_color(g.text_muted)
+                                    .child(format!("~{partial_name}")),
+                            )
+                        })
                         .when(has_idx, |d| {
                             d.child(badge("IDX", gpui_kit::transparent_black(), idx_color, k))
                         })
@@ -278,7 +299,13 @@ impl Diagram {
                 div()
                     .id(SharedString::from(format!("table-{qname}")))
                     .role(Role::Group)
-                    .aria_label(crate::i18n::t("Tabela {}").replace("{}", &qname))
+                    .aria_label({
+                        let label = crate::i18n::t("Tabela {}").replace("{}", &qname);
+                        match &hidden_label {
+                            Some(hidden) => format!("{label}, {hidden}"),
+                            None => label,
+                        }
+                    })
                     .absolute()
                     .left(px(sx + CARD_W * z * (1. - scale) / 2.))
                     .top(px(sy + card_h(n_rows) * z * (1. - scale) / 2. - 3. * lift))
@@ -425,8 +452,24 @@ impl Diagram {
                                         ),
                                 )
                             })
+                            .when(t.record_count > 0, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .px(s(4.))
+                                        .py(s(1.))
+                                        .rounded(s(3.))
+                                        .border_1()
+                                        .border_color(idx_color.opacity(0.4))
+                                        .text_size(s(9.5))
+                                        .font_family(FONT_MONO)
+                                        .text_color(idx_color)
+                                        .child(format!("{} rows", t.record_count)),
+                                )
+                            })
                             .child(
                                 div()
+                                    .id(SharedString::from(format!("col-count-{qname}")))
                                     .min_w(s(18.))
                                     .h(s(18.))
                                     .px(s(4.))
@@ -437,7 +480,13 @@ impl Diagram {
                                     .font_family(FONT_MONO)
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(g.text_faint)
-                                    .child(t.columns.len().to_string()),
+                                    .when_some(hidden_label, |d, label| {
+                                        d.tooltip(move |window, cx| {
+                                            Tooltip::new(label.clone()).build(window, cx)
+                                        })
+                                    })
+                                    // total de colunas, também com o cartão recolhido
+                                    .child((t.columns.len() + hidden).to_string()),
                             )
                             .when_some(table_status, |d, st| d.child(mark(st, z))),
                     )

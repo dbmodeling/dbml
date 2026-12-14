@@ -258,17 +258,22 @@ impl Diagram {
         out
     }
 
-    /// Modo Comparar: cartões fantasma (translúcidos) do que só existe no HEAD.
+    /// Modo Comparar: cartões fantasma (translúcidos) do que só existe na base (HEAD ou banco).
     pub(super) fn ghost_cards(&self, g: &Glass, f: &Frame) -> Vec<Stateful<Div>> {
         let (z, pan_x, pan_y) = (f.z, f.pan_x, f.pan_y);
         let s = move |v: f32| px(v * z);
         let mut out = Vec::new();
         if let Some(d) = &self.diff {
+            let ghost_label = crate::i18n::t(if d.database.is_some() {
+                "Só existe no banco: {}"
+            } else {
+                "Removido desde o HEAD: {}"
+            });
             let ghost_card = |id: String, (x, y): (f32, f32), icon: IconName, name: &str| {
                 div()
                     .id(SharedString::from(id))
                     .role(Role::Group)
-                    .aria_label(crate::i18n::t("Removido desde o HEAD: {}").replace("{}", name))
+                    .aria_label(ghost_label.replace("{}", name))
                     .absolute()
                     .left(px(x * z + pan_x))
                     .top(px(y * z + pan_y))
@@ -360,7 +365,7 @@ impl Diagram {
         let (z, pan_x, pan_y) = (f.z, f.pan_x, f.pan_y);
         let focus_sub = &f.focus_sub;
         let s = move |v: f32| px(v * z);
-        let schema = &self.schema;
+        let schema = self.drawn_schema();
         let mut out = Vec::new();
         let dark = g.mode == Mode::Dark;
         for gr in &schema.groups {

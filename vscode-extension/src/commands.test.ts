@@ -16,6 +16,7 @@ import {
 } from './constants.js';
 import { DiagramEditorStore } from './diagramStore.js';
 import { mockState, resetMock } from './test/vscode-mock.js';
+import { CONTEXT_MENU } from '../webview/constants.js';
 
 const readJson = (file: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), 'utf-8'));
 const manifest = readJson('package.json');
@@ -99,6 +100,108 @@ describe('consistência manifesto ↔ constantes (ticket 08)', () => {
       expect(FORBIDDEN_DEFAULT_KEYS.has(kb.key.toLowerCase()), kb.key).toBe(false);
       if (kb.mac) expect(FORBIDDEN_DEFAULT_KEYS.has(kb.mac.toLowerCase()), kb.mac).toBe(false);
     }
+  });
+});
+
+describe('menu do botão direito do diagrama (webview/context)', () => {
+  type MenuItem = { command?: string; submenu?: string; when?: string; group?: string };
+  const menus: Record<string, MenuItem[]> = manifest.contributes.menus;
+  const items = menus['webview/context'];
+  const commandIds = new Set<string>(manifest.contributes.commands.map((c: { command: string }) => c.command));
+  const sections = Object.values(CONTEXT_MENU.SECTION) as string[];
+  const contextKeys: string[] = [CONTEXT_MENU.TABLE_COUNT_KEY, CONTEXT_MENU.GROUPED_KEY, CONTEXT_MENU.READ_ONLY_KEY];
+
+  const sectionOf = (item: MenuItem): string | undefined => item.when?.match(new RegExp(`${CONTEXT_MENU.SECTION_KEY} == (\\w+)`))?.[1];
+  const commandsIn = (section: string) => items.filter((i) => sectionOf(i) === section).map((i) => i.command ?? i.submenu);
+
+  it('todo item usa um comando do manifesto, só aparece no diagrama e em uma seção que o webview anota', () => {
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      if (item.command) expect(commandIds.has(item.command), item.command).toBe(true);
+      expect(item.when, item.command ?? item.submenu).toContain(WHEN_CLAUSE.ACTIVE_DIAGRAM_EDITOR);
+      expect(sections, item.command ?? item.submenu).toContain(sectionOf(item));
+      expect(item.group, item.command ?? item.submenu).toMatch(/^\d+_\w+@\d+$/);
+    }
+  });
+
+  it('as chaves de contexto dos when são as que o webview escreve em data-vscode-context', () => {
+    const used = new Set<string>();
+    const all = [...items, ...(menus['dbmodeling.arrangeMenu'] ?? [])];
+    for (const item of all) for (const word of item.when?.match(/dbmodeling[A-Z]\w+/g) ?? []) if (!sections.includes(word)) used.add(word);
+    for (const key of used) expect(contextKeys, key).toContain(key);
+  });
+
+  it('o menu da tabela traz renomear, copiar, recortar, duplicar, ver no DBML, detalhe, alinhar, agrupar, desagrupar e excluir', () => {
+    expect(commandsIn(CONTEXT_MENU.SECTION.TABLE)).toEqual(
+      expect.arrayContaining([
+        DIAGRAM_ACTION_COMMAND.RENAME_SELECTION,
+        DIAGRAM_ACTION_COMMAND.COPY,
+        DIAGRAM_ACTION_COMMAND.CUT,
+        DIAGRAM_ACTION_COMMAND.DUPLICATE,
+        COMMAND_ID.OPEN_TEXT_BESIDE,
+        DIAGRAM_ACTION_COMMAND.TOGGLE_CARD_DETAIL,
+        'dbmodeling.arrangeMenu',
+        DIAGRAM_ACTION_COMMAND.GROUP_SELECTION,
+        DIAGRAM_ACTION_COMMAND.UNGROUP_SELECTION,
+        DIAGRAM_ACTION_COMMAND.DELETE_SELECTION,
+      ])
+    );
+  });
+
+  it('o menu do fundo traz nova tabela, novo enum, colar, selecionar tudo, auto-layout e ajustar à tela', () => {
+    expect(commandsIn(CONTEXT_MENU.SECTION.CANVAS)).toEqual(
+      expect.arrayContaining([
+        DIAGRAM_ACTION_COMMAND.NEW_TABLE,
+        DIAGRAM_ACTION_COMMAND.NEW_ENUM,
+        DIAGRAM_ACTION_COMMAND.PASTE,
+        DIAGRAM_ACTION_COMMAND.SELECT_ALL,
+        DIAGRAM_ACTION_COMMAND.RELAYOUT,
+        DIAGRAM_ACTION_COMMAND.ZOOM_FIT,
+      ])
+    );
+  });
+
+  it('o que altera o modelo some no viewer (somente leitura); copiar e selecionar tudo ficam', () => {
+    const readOnlyKey = CONTEXT_MENU.READ_ONLY_KEY;
+    const guarded = (cmd: string) => items.filter((i) => i.command === cmd).every((i) => i.when!.includes(`!${readOnlyKey}`));
+    for (const cmd of [
+      DIAGRAM_ACTION_COMMAND.CUT,
+      DIAGRAM_ACTION_COMMAND.DUPLICATE,
+      DIAGRAM_ACTION_COMMAND.PASTE,
+      DIAGRAM_ACTION_COMMAND.DELETE_SELECTION,
+      DIAGRAM_ACTION_COMMAND.RENAME_SELECTION,
+      DIAGRAM_ACTION_COMMAND.NEW_TABLE,
+      DIAGRAM_ACTION_COMMAND.RELAYOUT,
+    ]) {
+      expect(guarded(cmd), cmd).toBe(true);
+    }
+    for (const cmd of [DIAGRAM_ACTION_COMMAND.COPY, DIAGRAM_ACTION_COMMAND.SELECT_ALL]) {
+      expect(items.filter((i) => i.command === cmd).some((i) => i.when!.includes(readOnlyKey)), cmd).toBe(false);
+    }
+  });
+
+  it('alinhar exige 2+ tabelas e distribuir 3+ (o submenu só abre com 2+)', () => {
+    const submenu = items.find((i) => i.submenu === 'dbmodeling.arrangeMenu')!;
+    expect(submenu.when).toContain(`${CONTEXT_MENU.TABLE_COUNT_KEY} >= 2`);
+    const arrange = menus['dbmodeling.arrangeMenu'];
+    const find = (cmd: string) => arrange.find((i) => i.command === cmd)!;
+    expect(find(DIAGRAM_ACTION_COMMAND.DISTRIBUTE_X).when).toContain(`${CONTEXT_MENU.TABLE_COUNT_KEY} >= 3`);
+    expect(find(DIAGRAM_ACTION_COMMAND.DISTRIBUTE_Y).when).toContain(`${CONTEXT_MENU.TABLE_COUNT_KEY} >= 3`);
+    expect(find(DIAGRAM_ACTION_COMMAND.ALIGN_LEFT).when).not.toContain('>= 3');
+  });
+
+  it('o submenu tem rótulo nos dois idiomas e todo comando de ação está na paleta', () => {
+    const submenu = manifest.contributes.submenus.find((s: { id: string }) => s.id === 'dbmodeling.arrangeMenu');
+    const key = submenu.label.replace(/^%|%$/g, '');
+    expect(nlsEn[key]).toBeTruthy();
+    expect(nlsPt[key]).toBeTruthy();
+    const palette = new Set(menus.commandPalette.map((i) => i.command));
+    for (const cmd of Object.values(ACTION_COMMAND_MAP)) expect(palette.has(cmd), cmd).toBe(true);
+  });
+
+  it('nenhum keybinding novo rouba atalho do editor de texto (Ctrl+C/X/V/A/D não são contribuídos)', () => {
+    const keys: string[] = manifest.contributes.keybindings.map((k: { key: string }) => k.key.toLowerCase());
+    for (const key of ['ctrl+c', 'ctrl+x', 'ctrl+v', 'ctrl+a', 'ctrl+d']) expect(keys).not.toContain(key);
   });
 });
 

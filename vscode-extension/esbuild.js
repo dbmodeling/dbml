@@ -66,7 +66,11 @@ async function main() {
       route_edges: route_edges,
       Session: Session,
       swap_dbml_lines: swap_dbml_lines,
+      copy_tables: copy_tables,
+      arrange_cards: arrange_cards,
+      copy_offset: copy_offset,
       export_sql_ddl: export_sql_ddl,
+      query_records: query_records,
       import_sql_ddl: import_sql_ddl,
       wasmInstance: __dbmInstance
     };

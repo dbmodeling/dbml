@@ -1,5 +1,5 @@
 ---
-source: crates/sql-import/src/parser.rs
+source: crates/sql-import/src/parser/tests.rs
 expression: "ir(MYSQL, SqlDialect::Mysql)"
 ---
 Ir {
@@ -211,5 +211,6 @@ Ir {
     ],
     alter_constraints: [],
     comments: [],
+    inserts: [],
     warnings: [],
 }

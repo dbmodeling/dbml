@@ -88,6 +88,38 @@ export class Session {
         }
         return takeFromExternrefTable0(ret[0]);
     }
+    /**
+     * Arestas de linhagem (`RoutedLineageEdge[]`) para `positions`, nas mesmas condições de
+     * `route_edges`.
+     *
+     * # Errors
+     *
+     * Same as `route_edges`.
+     * @param {any} positions_js
+     * @returns {any}
+     */
+    route_lineage_edges(positions_js) {
+        const ret = wasm.session_route_lineage_edges(this.__wbg_ptr, positions_js);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+    /**
+     * Nível de detalhe dos cartões: `{tabela: "full" | "keys" | "header"}`; tabela ausente
+     * mostra tudo. Vale para `compute_scene` e as rotas seguintes, sem reanalisar.
+     *
+     * # Errors
+     *
+     * Returns a [`JsValue`] error if `levels_js` is not such an object.
+     * @param {any} levels_js
+     */
+    set_detail(levels_js) {
+        const ret = wasm.session_set_detail(this.__wbg_ptr, levels_js);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
 }
 if (Symbol.dispose) Session.prototype[Symbol.dispose] = Session.prototype.free;
 
@@ -109,6 +141,61 @@ export function apply_command(source, command_js) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Alinha ou distribui cartões: recebe `{x, y, w, h}[]` e devolve `{x, y}[]` na mesma ordem.
+ *
+ * `how`: `left`, `center_x`, `right`, `top`, `center_y`, `bottom`, `distribute_x` ou
+ * `distribute_y`.
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if `how` is unknown or `cards_js` is not a list of rectangles.
+ * @param {any} cards_js
+ * @param {string} how
+ * @returns {any}
+ */
+export function arrange_cards(cards_js, how) {
+    const ptr0 = passStringToWasm0(how, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.arrange_cards(cards_js, ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Leva para o texto do modelo o lado do banco de `changes`, um `SchemaDiff` (ou parte dele)
+ * devolvido por [`drift_report`]. Devolve o texto novo, com edições mínimas.
+ *
+ * # Errors
+ *
+ * Retorna erro se `changes` não for um `SchemaDiff` ou se o modelo tiver erros de DBML.
+ * @param {string} model
+ * @param {any} changes
+ * @returns {string}
+ */
+export function bring_to_model(model, changes) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(model, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.bring_to_model(ptr0, len0, changes);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
 }
 
 /**
@@ -152,6 +239,46 @@ export function compute_scene(source, positions_js) {
 }
 
 /**
+ * Deslocamento (x e y) das cópias dos cartões em `sources` (`{x, y}[]`) que não cai exatamente
+ * sobre nenhum cartão de `taken` (`{x, y}[]`): colar de novo forma uma cascata.
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if an argument is not a list of points.
+ * @param {any} sources_js
+ * @param {any} taken_js
+ * @returns {number}
+ */
+export function copy_offset(sources_js, taken_js) {
+    const ret = wasm.copy_offset(sources_js, taken_js);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return ret[0];
+}
+
+/**
+ * Texto DBML das tabelas `names` para a área de transferência, com as relações entre elas e os
+ * enums e `TablePartial`s que usam; `undefined` se nenhuma existe. Cole com `paste_tables`.
+ * @param {string} source
+ * @param {string[]} names
+ * @returns {string | undefined}
+ */
+export function copy_tables(source, names) {
+    const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayJsValueToWasm0(names, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.copy_tables(ptr0, len0, ptr1, len1);
+    let v3;
+    if (ret[0] !== 0) {
+        v3 = getStringFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v3;
+}
+
+/**
  * Compara dois textos DBML estruturalmente (base vs. head).
  *
  * Retorna `{ diff, summary }`: `diff` é o `SchemaDiff` (`tables`, `enums`, `refs`; cada
@@ -172,6 +299,37 @@ export function diff_dbml(base_source, head_source) {
     const ptr1 = passStringToWasm0(head_source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len1 = WASM_VECTOR_LEN;
     const ret = wasm.diff_dbml(ptr0, len0, ptr1, len1);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Compara o modelo com o catálogo de um banco (`dbml import --url ... --constraint-names`).
+ *
+ * Mesmo formato de [`diff_dbml`], do banco (base) para o modelo (head): `added` só existe no
+ * modelo, e `removed`, só no banco. Sem `schemas`, valem os schemas que o modelo usa.
+ *
+ * # Errors
+ *
+ * Retorna erro com prefixo `base` (banco) ou `head` (modelo) se o texto tiver erros.
+ * @param {string} model
+ * @param {string} database
+ * @param {string} dialect
+ * @param {string[]} schemas
+ * @returns {any}
+ */
+export function drift_report(model, database, dialect, schemas) {
+    const ptr0 = passStringToWasm0(model, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(database, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(dialect, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayJsValueToWasm0(schemas, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ret = wasm.drift_report(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -250,6 +408,41 @@ export function export_sql_ddl(source, dialect) {
         const ptr1 = passStringToWasm0(dialect, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len1 = WASM_VECTOR_LEN;
         const ret = wasm.export_sql_ddl(ptr0, len0, ptr1, len1);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
+        if (ret[3]) {
+            ptr3 = 0; len3 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * Exports SQL DDL for `dialect`, optionally appending `INSERT` seed statements for non-`[example]`
+ * `Records` blocks (D8).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if `dialect` is unknown or `source` has errors.
+ * @param {string} source
+ * @param {string} dialect
+ * @param {boolean} include_records
+ * @returns {string}
+ */
+export function export_sql_with_records(source, dialect, include_records) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(dialect, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.export_sql_with_records(ptr0, len0, ptr1, len1, include_records);
         var ptr3 = ret[0];
         var len3 = ret[1];
         if (ret[3]) {
@@ -352,6 +545,26 @@ export function layout_metrics() {
 }
 
 /**
+ * Gera o script SQL (up e down) que leva `base` a `head`, com os avisos à parte.
+ *
+ * Recebe um `MigrationRequest` e devolve um `MigrationResult`.
+ *
+ * # Errors
+ *
+ * Lança uma string se um dos lados tiver erros, se o dialeto ou uma dica de renomeação forem
+ * inválidos, ou se a serialização falhar.
+ * @param {any} request
+ * @returns {any}
+ */
+export function migration_sql(request) {
+    const ret = wasm.migration_sql(request);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Analisa o código-fonte DBML e devolve a projeção semântica (`Schema`), diagnósticos e `Enum`s.
  *
  * # Errors
@@ -391,6 +604,30 @@ export function parse_connection_url(url) {
     const ptr0 = passStringToWasm0(url, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.parse_connection_url(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Queries a paginated slice of `Records` rows for `table` on demand (D6).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if JSON serialization fails.
+ * @param {string} source
+ * @param {string} table
+ * @param {number} offset
+ * @param {number} limit
+ * @returns {any}
+ */
+export function query_records(source, table, offset, limit) {
+    const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(table, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.query_records(ptr0, len0, ptr1, len1, offset, limit);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -868,6 +1105,16 @@ function handleError(f, args) {
 
 function isLikeNone(x) {
     return x === undefined || x === null;
+}
+
+function passArrayJsValueToWasm0(array, malloc) {
+    const ptr = malloc(array.length * 4, 4) >>> 0;
+    for (let i = 0; i < array.length; i++) {
+        const add = addToExternrefTable0(array[i]);
+        getDataViewMemory0().setUint32(ptr + 4 * i, add, true);
+    }
+    WASM_VECTOR_LEN = array.length;
+    return ptr;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {

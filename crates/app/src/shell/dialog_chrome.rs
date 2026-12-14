@@ -150,7 +150,10 @@ pub(super) fn action_icon(action: &dyn Action, group: &str) -> IconName {
         IconName::Save
     } else if action.partial_eq(&ImportSqlDdl) {
         IconName::FileInput
-    } else if action.partial_eq(&ConnectDatabase) {
+    } else if action.partial_eq(&ConnectDatabase)
+        || action.partial_eq(&CompareDatabase)
+        || action.partial_eq(&GenerateMigration)
+    {
         IconName::Database
     } else if action.partial_eq(&Quit) {
         IconName::LogOut
@@ -217,7 +220,15 @@ pub(super) fn action_icon(action: &dyn Action, group: &str) -> IconName {
         IconName::Trash
     } else if action.partial_eq(&RenameSelected) || action.partial_eq(&EditTableNote) {
         IconName::Pencil
-    } else if action.partial_eq(&DuplicateTable) {
+    } else if action.partial_eq(&CutTables) {
+        IconName::Scissors
+    } else if action.partial_eq(&PasteTables) {
+        IconName::ClipboardPaste
+    } else if action.partial_eq(&SelectAllTables) {
+        IconName::SquareDashed
+    } else if action.partial_eq(&CycleDetail) || action.partial_eq(&CycleAllDetail) {
+        IconName::ChevronsUpDown
+    } else if action.partial_eq(&DuplicateTable) || action.partial_eq(&CopyTables) {
         IconName::Copy
     } else if action.partial_eq(&RevealInDbml) {
         IconName::FileCode

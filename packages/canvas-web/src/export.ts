@@ -7,7 +7,8 @@ import { t } from './i18n';
 
 import { Schema, RefKind, SceneGeometry, EdgeStyle, RoutedEdge, edgeKey, qualifiedEndpointTable, qualifiedTableName } from './types';
 import { Point } from './viewport';
-import { CARD_W, HEADER_H, ROW_H, cardH, getGlass, hexWithAlpha, Mode } from './glass';
+import { CARD_W, HEADER_H, ROW_H, getGlass, hexWithAlpha, Mode } from './glass';
+import { cardHeightOf, visibleColumns } from './card-detail';
 import { iconSvg, IconName } from './icons';
 import { curvedEdge, edgeDrawing } from './edge-path';
 import { FONT_FACE_CSS } from './fonts';
@@ -179,7 +180,7 @@ export function exportToSvg(
       text(curve.x2 + Math.sign(curve.d2) * 11, edge.by - 6, edge.end_label, 'ref-label', label));
   }
 
-  for (const group of canvasGroups(scene?.groups ?? [], schema, positions)) {
+  for (const group of canvasGroups(scene?.groups ?? [], schema, positions, scene?.tables)) {
     const { x, y, w, h, name, count, color } = group;
     include(x, y, w, h);
     const fg = escapeXml(color);
@@ -199,7 +200,8 @@ export function exportToSvg(
     const table = tables.get(key), p = positions[key];
     if (!table || !p) continue;
     const visual = visuals.get(key);
-    const h = cardH(table.columns.length);
+    // nível de detalhe do cartão: só as linhas visíveis, mas o contador mostra o total
+    const h = cardHeightOf(table, visual);
     include(p.x, p.y, CARD_W, h);
     parts.push(`<g transform="translate(${p.x} ${p.y})">`, card(CARD_W, h, sel.has(key)),
       header(CARD_W, HEADER_H, 'Table2', visual?.tint || (!scene && table.color) || g.accent));
@@ -214,7 +216,7 @@ export function exportToSvg(
     parts.push(text(36, 23, fitText(table.name, titleRight - 36, 13, F, 600), 'header-title middle'),
       text(countX, 23, table.columns.length, 'count middle', 'text-anchor="end"'));
     const indexed = new Set(table.indexes?.flatMap(ix => ix.columns.filter(ic => ic.kind === 'column').map(ic => ic.value)));
-    table.columns.forEach((col, i) => {
+    visibleColumns(table.columns, visual).forEach((col, i) => {
       const y = 1 + HEADER_H + 4 + (i + .5) * ROW_H;
       const fk = col.fk || (visual ? visual.fk_columns.includes(col.name) : fkColumns.has(`${key}.${col.name}`));
       const icon = col.pk ? 'KeyRound' : fk ? 'Link' : 'Dot';

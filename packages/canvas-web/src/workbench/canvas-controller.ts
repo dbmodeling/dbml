@@ -3,7 +3,9 @@
  */
 
 import { edgeKey, qualifiedTableName } from '../types';
-import { CARD_W, MIN_ZOOM, MAX_ZOOM, cardH } from '../glass';
+import { CARD_W, MIN_ZOOM, MAX_ZOOM } from '../glass';
+import { CANVAS_EDIT } from '../constants';
+import { cardHeightOf } from '../card-detail';
 import { MINIMAP_H, MINIMAP_W, panForMapPoint } from '../minimap';
 import { t as translate } from '../i18n';
 import { curvedEdge } from '../edge-path';
@@ -15,6 +17,11 @@ import type { Pt } from './state';
 import { WorkbenchPart } from './part';
 
 export class CanvasController extends WorkbenchPart {
+  /** Geometria da tabela na cena (altura visível e colunas escondidas pelo nível de detalhe). */
+  visualOf(name: string) {
+    return this.s.scene?.tables.find((tv) => tv.name === name);
+  }
+
   viewCenter(): Pt {
     const r = this.s.els['surface'].getBoundingClientRect();
     return { x: (r.width / 2 - this.s.pan.x) / this.s.zoom, y: (r.height / 2 - this.s.pan.y) / this.s.zoom };
@@ -77,6 +84,7 @@ export class CanvasController extends WorkbenchPart {
     const p = this.s.positions[name];
     const t = this.s.schema.tables.find((x) => qualifiedTableName(x) === name);
     if (!p || !t) return;
+    const height = cardHeightOf(t, this.visualOf(name));
     this.ctx.collab.stopFollowing();
     this.s.selection = [name];
     this.s.selectedRef = null;
@@ -96,7 +104,7 @@ export class CanvasController extends WorkbenchPart {
       this.s.zoom = targetZoom;
       this.s.pan = {
         x: r.width / 2 - (p.x + CARD_W / 2) * targetZoom,
-        y: r.height / 2 - (p.y + cardH(t.columns.length) / 2) * targetZoom,
+        y: r.height / 2 - (p.y + height / 2) * targetZoom,
       };
     });
   }
@@ -344,8 +352,9 @@ export class CanvasController extends WorkbenchPart {
       if (session && this.s.scene) {
         // sem reparse: só as arestas; as molduras de grupo seguem as posições em TS
         const edges = session.route_edges(this.s.positions);
-        const groups = canvasGroups(this.s.scene.groups, this.s.schema, this.s.positions);
-        this.s.scene = { ...this.s.scene, edges, groups };
+        const groups = canvasGroups(this.s.scene.groups, this.s.schema, this.s.positions, this.s.scene.tables);
+        const lineage_edges = session.route_lineage_edges?.(this.s.positions) ?? this.s.scene.lineage_edges;
+        this.s.scene = { ...this.s.scene, edges, lineage_edges, groups };
       } else {
         this.s.scene = this.s.wasm.compute_scene(this.s.source, this.s.positions);
       }
@@ -378,7 +387,7 @@ export class CanvasController extends WorkbenchPart {
         for (const t of this.s.schema.tables) {
           const qname = qualifiedTableName(t);
           const p = this.s.positions[qname];
-          if (p && p.x < x1 && p.x + CARD_W > x0 && p.y < y1 && p.y + cardH(t.columns.length) > y0 && !sel.includes(qname)) sel.push(qname);
+          if (p && p.x < x1 && p.x + CARD_W > x0 && p.y < y1 && p.y + cardHeightOf(t, this.visualOf(qname)) > y0 && !sel.includes(qname)) sel.push(qname);
         }
         this.s.selection = sel;
       }
@@ -394,14 +403,7 @@ export class CanvasController extends WorkbenchPart {
       }
     } else {
       if (this.s.dragStartPositions && !this.ctx.history.positionsEqual(this.s.dragStartPositions, this.s.positions)) {
-        this.ctx.history.pushHistory({
-          source: this.s.source,
-          positions: this.s.dragStartPositions,
-          selection: [...this.s.selection],
-          selectedEnum: this.s.selectedEnum,
-          selectedRef: this.s.selectedRef ? { ...this.s.selectedRef } : null,
-          edges: structuredClone(this.s.edges),
-        });
+        this.ctx.history.pushHistory({ ...this.ctx.history.captureSnapshot(), positions: this.s.dragStartPositions });
       }
       this.s.dragStartPositions = null;
       this.ctx.doc.queueSaveLayout();
@@ -450,7 +452,7 @@ export class CanvasController extends WorkbenchPart {
     };
     const dir = arrows[e.key];
     if (!dir || (table === undefined && enumName === undefined)) return false;
-    const step = e.shiftKey ? 1 : 8;
+    const step = e.shiftKey ? CANVAS_EDIT.MOVE_STEP_FINE : CANVAS_EDIT.MOVE_STEP;
     const keys = table !== undefined
       ? (this.s.selection.includes(table) ? this.s.selection : [table])
       : [`enum:${enumName}`];
@@ -459,17 +461,30 @@ export class CanvasController extends WorkbenchPart {
       this.s.selectedEnum = null;
       this.s.selectedRef = null;
     }
+    this.moveCards(keys, dir.x * step, dir.y * step);
+    return true;
+  }
+
+  /**
+   * Move cartões pelo teclado: um passo de desfazer, posição salva e reenviada à sala. Quem só vê
+   * (Viewer da sala) não move: avisa e nada muda.
+   */
+  moveCards(keys: string[], dx: number, dy: number): void {
+    if (this.ctx.collab.blockViewerEdit()) return;
+    const moving = keys.filter((k) => this.s.positions[k]);
+    if (!moving.length) return;
     this.ctx.history.pushHistory();
-    for (const k of keys) {
+    for (const k of moving) {
       const p = this.s.positions[k];
-      if (p) { p.x += dir.x * step; p.y += dir.y * step; }
+      p.x += dx;
+      p.y += dy;
+      if (!k.startsWith('enum:')) this.ctx.collab.notifyLocalTablePos(k, p.x, p.y);
     }
     this.recomputeEdges();
     this.ctx.doc.queueSaveLayout();
     this.ctx.render.scheduleRender();
-    const p = this.s.positions[keys[0]];
-    if (p) this.ctx.render.announce(translate('{} movida para x {}, y {}', keys.length > 1 ? translate('{} itens', keys.length) : keys[0].replace(/^enum:/, ''), Math.round(p.x), Math.round(p.y)));
-    return true;
+    const p = this.s.positions[moving[0]];
+    this.ctx.render.announce(translate('{} movida para x {}, y {}', moving.length > 1 ? translate('{} itens', moving.length) : moving[0].replace(/^enum:/, ''), Math.round(p.x), Math.round(p.y)));
   }
 
   // rastreia posição do mouse para soltar relações sobre colunas

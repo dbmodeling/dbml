@@ -1,5 +1,5 @@
 ---
-source: crates/sql-import/src/parser.rs
+source: crates/sql-import/src/parser/tests.rs
 expression: "ir(PG, SqlDialect::Postgres)"
 ---
 Ir {
@@ -450,6 +450,7 @@ Ir {
             text: "Login e-mail",
         },
     ],
+    inserts: [],
     warnings: [
         ImportWarning {
             line: 19,

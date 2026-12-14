@@ -9,17 +9,25 @@ enum Tok {
     #[token("\n")]
     Newline,
     #[regex(r"//[^\n]*", allow_greedy = true)]
+    #[regex(r"/\*([^*]|\*+[^*/])*(\*+/)?")]
     Comment,
     #[regex(r"[A-Za-z_][A-Za-z0-9_]*")]
     Ident,
-    #[regex(r#""[^"\n]*"?"#)]
-    #[regex(r"'[^'\n]*'?")]
-    #[regex(r"`[^`]*`?")]
-    // DBML multi-line string: may contain `'`, `''` and newlines, closes at the first `'''`.
-    #[regex(r"'''([^']|'[^']|''[^'])*'''")]
+    #[regex(r#""([^"\\\n]|\\[^\n])*"?"#)]
+    #[regex(r"'([^'\\\n]|\\[^\n])*'?")]
+    #[regex(r"`([^`\\]|\\.)*`?")]
+    // DBML multi-line string: may contain `'`, `''`, escapes and newlines, closes at the first `'''`.
+    #[regex(r"'''([^'\\]|\\.|'[^']|''[^'])*'''")]
     Str,
-    #[regex(r"[0-9]+(\.[0-9]+)?")]
+    #[regex(r"[+-]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?")]
     Number,
+    #[regex(r"#[0-9A-Fa-f]{3}([0-9A-Fa-f]{3}([0-9A-Fa-f]{2})?)?")]
+    Color,
+    #[token("~")]
+    Tilde,
+    #[token("->")]
+    #[token("<-")]
+    Arrow,
     #[token("{")]
     LBrace,
     #[token("}")]
@@ -50,6 +58,9 @@ pub fn lex(text: &str) -> Vec<(SyntaxKind, &str)> {
             Ok(Tok::Ident) => SyntaxKind::Ident,
             Ok(Tok::Str) => SyntaxKind::Str,
             Ok(Tok::Number) => SyntaxKind::Number,
+            Ok(Tok::Color) => SyntaxKind::Color,
+            Ok(Tok::Tilde) => SyntaxKind::Tilde,
+            Ok(Tok::Arrow) => SyntaxKind::Arrow,
             Ok(Tok::LBrace) => SyntaxKind::LBrace,
             Ok(Tok::RBrace) => SyntaxKind::RBrace,
             Ok(Tok::LBracket) => SyntaxKind::LBracket,

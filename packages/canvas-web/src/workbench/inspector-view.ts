@@ -2,8 +2,8 @@
  * Inspetor de tabela/coluna/índice/relação/enum, controle de tabela de junção e autocompletar de tipos.
  */
 
-import { JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
-import { qualifiedEndpointTable, qualifiedTableName, type Table } from '../types';
+import { COLUMN_MOVE_ACT, DBML_2026_UI, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
+import { qualifiedEndpointTable, qualifiedTableName, type PropertyOwner, type Table } from '../types';
 import { STANDARD_TYPES, getGlass } from '../glass';
 import { t as translate } from '../i18n';
 import { esc, ICON, IDENT } from './shared';
@@ -19,6 +19,15 @@ import {
   relationRowHtml,
   tableHtml,
 } from './inspector-html';
+
+/** Dono da propriedade gravado nos `data-*` do controle. */
+export function propertyOwner(d: DOMStringMap): PropertyOwner {
+  return {
+    target_kind: d.kind as PropertyOwner['target_kind'],
+    target: d.target!,
+    column: d.col || undefined,
+  };
+}
 
 export class InspectorView extends WorkbenchPart {
   private renderJunctionControl(left: string, right: string, primary: boolean): string {
@@ -90,6 +99,7 @@ export class InspectorView extends WorkbenchPart {
     }
     el.innerHTML = this.tableInspector(t);
     this.focusPendingColumn(el);
+    this.focusMovedColumn(el, qualifiedTableName(t));
   }
 
   private multiSelectInspector(sel: string[]): string {
@@ -147,17 +157,38 @@ export class InspectorView extends WorkbenchPart {
     const grpCol = grp ? this.s.scene?.groups.find((x) => x.name === grp.name)?.color || g.accent : g.accent;
     const refs = this.s.schema.refs.filter((r) => qualifiedEndpointTable(r.from) === tq || qualifiedEndpointTable(r.to) === tq);
     const fkSet = new Set(this.s.scene?.tables.find((x) => x.name === tq)?.fk_columns || []);
+    const recordsPage =
+      this.s.wasm?.query_records?.(this.s.source, tq, 0, DBML_2026_UI.RECORDS_PAGE_SIZE) ?? null;
     return tableHtml({
       tq,
       table: t,
       tileCol: this.ctx.world.tint(tq) || g.accent,
       groupName: grp ? grp.name : null,
+      groupProperties: grp?.properties,
       groupHtml: groupButtonHtml(tq, grp ? { name: grp.name, color: grpCol } : null),
-      cols: t.columns.map((c) => columnCardHtml(tq, c, !!c.fk || fkSet.has(c.name), this.s.openCol === c.name)).join(''),
+      cols: t.columns
+        .map((c, i) => {
+          const canUp = !c.origin && i > 0 && !t.columns[i - 1].origin;
+          const canDown = !c.origin && i + 1 < t.columns.length && !t.columns[i + 1].origin;
+          return columnCardHtml(tq, c, !!c.fk || fkSet.has(c.name), this.s.openCol === c.name, canUp, canDown);
+        })
+        .join(''),
       indexes: (t.indexes || []).map((ix, idx) => indexCardHtml(tq, t.columns, ix, idx)).join(''),
       rels: refs.map((r) => relationRowHtml(tq, r)).join(''),
       refCount: refs.length,
+      recordsPage,
     });
+  }
+
+  /** Depois de mover uma coluna, o foco volta ao botão da mesma coluna (ou ao outro, se este chegou na ponta). */
+  private focusMovedColumn(el: HTMLElement, table: string): void {
+    const moved = this.s.focusColMove;
+    if (!moved) return;
+    this.s.focusColMove = null;
+    const buttons = Array.from(el.querySelectorAll<HTMLButtonElement>(`[data-act="${COLUMN_MOVE_ACT}"]`))
+      .filter((b) => b.dataset.table === table && b.dataset.col === moved.column);
+    const same = buttons.find((b) => (b.dataset.up === '1') === moved.up && !b.disabled);
+    (same ?? buttons.find((b) => !b.disabled))?.focus();
   }
 
   /** Coluna recém-criada: foca e seleciona o nome no cartão aberto. */
@@ -215,6 +246,33 @@ export class InspectorView extends WorkbenchPart {
           table: t.dataset.table!,
           index_idx: idxNum,
           index: { ...ix, name: val || null },
+        },
+      });
+      return;
+    }
+    if (kind === DBML_2026_UI.EDIT_PROP_KEY || kind === DBML_2026_UI.EDIT_PROP_VALUE) {
+      const owner = propertyOwner(t.dataset);
+      const patch = this.ctx.doc.dispatch(
+        kind === DBML_2026_UI.EDIT_PROP_KEY
+          ? { action: 'rename_custom_property', payload: { ...owner, old_key: t.dataset.key!, new_key: val } }
+          : { action: 'set_custom_property', payload: { ...owner, key: t.dataset.key!, value: val } }
+      );
+      if (!patch) {
+        t.value = orig;
+        if (kind === DBML_2026_UI.EDIT_PROP_KEY) {
+          this.ctx.chrome.toast(translate('Chave inválida: vazia, reservada ou já usada.'));
+        }
+      }
+      return;
+    }
+    if (kind === DBML_2026_UI.EDIT_RECORD_CELL) {
+      this.ctx.doc.dispatch({
+        action: 'update_record_cell',
+        payload: {
+          table: t.dataset.table!,
+          row_index: parseInt(t.dataset.idx!, 10),
+          column_index: parseInt(t.dataset.cell!, 10),
+          input: val,
         },
       });
       return;

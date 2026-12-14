@@ -30,6 +30,8 @@ export type ActionId =
   | 'CollabJoinRoom'
   | 'ToggleLegend'
   | 'ToggleMinimap'
+  | 'ToggleLineage'
+  | 'ToggleSqlRecords'
   | 'FitView'
   | 'Relayout'
   | 'ZoomIn'
@@ -45,6 +47,17 @@ export type ActionId =
   | 'NewEnum'
   | 'DeleteSelection'
   | 'RenameSelected'
+  | 'CopyTables'
+  | 'CutTables'
+  | 'PasteTables'
+  | 'DuplicateTables'
+  | 'SelectAllTables'
+  | 'CycleCardDetail'
+  | 'CycleAllCardDetail'
+  | 'RevealInDbml'
+  | 'OpenContextMenu'
+  | 'AlignLeft' | 'AlignCenterX' | 'AlignRight' | 'AlignTop' | 'AlignCenterY' | 'AlignBottom'
+  | 'DistributeX' | 'DistributeY'
   | 'FormatDocument'
   | 'MoveLineUp'
   | 'MoveLineDown'
@@ -56,6 +69,8 @@ export type ActionId =
   | 'QuickSearch'
   | 'ToggleFocusMode'
   | 'ToggleDiff'
+  | 'CompareDatabase'
+  | 'GenerateMigration'
   | 'CycleFocusDepth'
   | 'ShowShortcuts'
   | 'ShowTour'
@@ -87,9 +102,33 @@ export const COLUMN_PRESET_ACTIONS: { action: ActionId; preset: ColumnPresetId; 
   { action: 'AddPresetSoftDelete', preset: 'soft_delete', label: 'Soft Delete' },
 ];
 
-import type { ColumnPresetId } from './types';
+import type { ArrangeHow, ColumnPresetId } from './types';
 import { COLLAB_PALETTE } from './constants';
 import { t } from './i18n';
+
+/** Ações de alinhar/distribuir: `how` do `arrange_cards` do núcleo. */
+export const ARRANGE_ACTIONS: Partial<Record<ActionId, ArrangeHow>> = {
+  AlignLeft: 'left',
+  AlignCenterX: 'center_x',
+  AlignRight: 'right',
+  AlignTop: 'top',
+  AlignCenterY: 'center_y',
+  AlignBottom: 'bottom',
+  DistributeX: 'distribute_x',
+  DistributeY: 'distribute_y',
+};
+
+/** Atalhos da área de transferência: tratados pelos eventos DOM `copy`/`cut`/`paste`, não por `keydown`. */
+export const CLIPBOARD_ACTIONS: readonly ActionId[] = ['CopyTables', 'CutTables', 'PasteTables'];
+
+/** Atalhos que nunca valem dentro de campo de texto ou do editor DBML. */
+export const TEXT_FIELD_YIELD_ACTIONS: readonly ActionId[] = [...CLIPBOARD_ACTIONS, 'DuplicateTables', 'SelectAllTables'];
+
+/** Dicas de atalho sem ação própria (listadas só na ajuda de atalhos). */
+export const SHORTCUT_HINTS: ReadonlyArray<{ group: string; label: string; displayKeys: string[] }> = [
+  { group: 'Canvas', label: 'Mover tabelas selecionadas (8)', displayKeys: ['←', '↑', '→', '↓'] },
+  { group: 'Canvas', label: 'Mover tabelas selecionadas (1)', displayKeys: ['Shift', '←', '↑', '→', '↓'] },
+];
 
 export type KeyContext = 'Shell' | 'Canvas';
 
@@ -152,6 +191,8 @@ export function catalog(): ActionEntry[] {
     e('', [], 'CollabJoinRoom', COLLAB_PALETTE.GROUP, COLLAB_PALETTE.JOIN_ROOM),
     e('ctrl-shift-l', ['Ctrl', 'Shift', 'L'], 'ToggleLegend', 'Exibir', 'Alternar legenda'),
     e('m', ['M'], 'ToggleMinimap', 'Canvas', 'Alternar minimapa'),
+    e('', [], 'ToggleLineage', 'Canvas', 'Mostrar/ocultar linhagem'),
+    e('', [], 'ToggleSqlRecords', 'Arquivo', 'Exportar SQL: incluir dados de exemplo'),
     e('v', ['V'], 'ToolSelect', 'Canvas', 'Ferramenta Selecionar'),
     e('h', ['H'], 'ToolHand', 'Canvas', 'Ferramenta Mão (mover a vista)'),
     e('shift-1', ['Shift', '1'], 'FitView', 'Canvas', 'Ajustar à tela'),
@@ -165,6 +206,23 @@ export function catalog(): ActionEntry[] {
     e('e', ['E'], 'NewEnum', 'Canvas', 'Novo enum'),
     e('delete', ['Del'], 'DeleteSelection', 'Canvas', 'Excluir tabelas selecionadas'),
     e('f2', ['F2'], 'RenameSelected', 'Canvas', 'Renomear tabela'),
+    e('ctrl-c', ['Ctrl', 'C'], 'CopyTables', 'Editar', 'Copiar tabelas'),
+    e('ctrl-x', ['Ctrl', 'X'], 'CutTables', 'Editar', 'Recortar tabelas'),
+    e('ctrl-v', ['Ctrl', 'V'], 'PasteTables', 'Editar', 'Colar tabelas'),
+    e('ctrl-d', ['Ctrl', 'D'], 'DuplicateTables', 'Editar', 'Duplicar tabelas'),
+    e('ctrl-a', ['Ctrl', 'A'], 'SelectAllTables', 'Editar', 'Selecionar todas as tabelas'),
+    e('c', ['C'], 'CycleCardDetail', 'Canvas', 'Alternar detalhe do cartão'),
+    e('', [], 'CycleAllCardDetail', 'Canvas', 'Alternar detalhe de todas as tabelas'),
+    e('', [], 'RevealInDbml', 'Canvas', 'Ver tabela no DBML'),
+    e('', ['Shift', 'F10'], 'OpenContextMenu', 'Canvas', 'Abrir menu de contexto'),
+    e('', [], 'AlignLeft', 'Alinhar', 'Alinhar à esquerda'),
+    e('', [], 'AlignCenterX', 'Alinhar', 'Centralizar na horizontal'),
+    e('', [], 'AlignRight', 'Alinhar', 'Alinhar à direita'),
+    e('', [], 'AlignTop', 'Alinhar', 'Alinhar ao topo'),
+    e('', [], 'AlignCenterY', 'Alinhar', 'Centralizar na vertical'),
+    e('', [], 'AlignBottom', 'Alinhar', 'Alinhar à base'),
+    e('', [], 'DistributeX', 'Alinhar', 'Distribuir na horizontal'),
+    e('', [], 'DistributeY', 'Alinhar', 'Distribuir na vertical'),
     e('ctrl-g', ['Ctrl', 'G'], 'GroupSelection', 'Canvas', 'Agrupar tabelas selecionadas'),
     e('ctrl-shift-g', ['Ctrl', 'Shift', 'G'], 'UngroupSelection', 'Canvas', 'Desagrupar tabela'),
     e(
@@ -207,6 +265,8 @@ export function catalog(): ActionEntry[] {
     e('ctrl-f', ['Ctrl', 'F'], 'QuickSearch', 'Exibir', 'Busca rápida (tabelas, colunas, enums)'),
     e('f', ['F'], 'ToggleFocusMode', 'Canvas', 'Modo Foco (vizinhança FK)'),
     e('d', ['D'], 'ToggleDiff', 'Exibir', 'Comparar com o git HEAD'),
+    e('', [], 'CompareDatabase', 'Exibir', 'Comparar com banco de dados'),
+    e('', [], 'GenerateMigration', 'Exibir', 'Gerar migração SQL a partir da comparação'),
     e('shift-f', ['Shift', 'F'], 'CycleFocusDepth', 'Canvas', 'Modo Foco: alternar 1-hop / 2-hop'),
     e('ctrl-/', ['Ctrl', '/'], 'ShowShortcuts', 'Ajuda', 'Atalhos de teclado'),
     e('', [], 'ShowTour', 'Ajuda', 'Tour guiado'),

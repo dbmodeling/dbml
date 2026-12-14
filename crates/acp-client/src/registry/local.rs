@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::DiscoveredAgent;
 use super::install::load_installed_agent_ids;
+use crate::path_env::effective_path;
 
 struct BuiltinAgentSpec {
     id: &'static str,
@@ -72,6 +73,52 @@ const BUILTIN_AGENTS: &[BuiltinAgentSpec] = &[
         npx_package: None,
     },
 ];
+
+/// CLI that shows an `npx`/`uvx` adapter from the registry is already usable on this machine.
+struct CompanionCli {
+    agent_id: &'static str,
+    command: &'static str,
+    /// The adapter cannot start without this CLI.
+    required: bool,
+}
+
+const COMPANION_CLIS: &[CompanionCli] = &[
+    CompanionCli {
+        agent_id: "claude-acp",
+        command: "claude",
+        required: false,
+    },
+    CompanionCli {
+        agent_id: "codex-acp",
+        command: "codex",
+        required: false,
+    },
+    CompanionCli {
+        agent_id: "gemini",
+        command: "gemini",
+        required: false,
+    },
+    CompanionCli {
+        agent_id: "pi-acp",
+        command: "pi",
+        required: true,
+    },
+];
+
+/// Whether a package-runner agent counts as installed: it already connected once (`marked`)
+/// or its companion CLI is present. A required CLI must be present either way.
+pub(super) fn is_adapter_installed(
+    agent_id: &str,
+    marked: bool,
+    has_command: impl Fn(&str) -> bool,
+) -> bool {
+    COMPANION_CLIS
+        .iter()
+        .find(|c| c.agent_id == agent_id)
+        .map_or(marked, |c| {
+            has_command(c.command) || (marked && !c.required)
+        })
+}
 
 /// Discovers external ACP agents from Zed's `settings.json` (`agent_servers`) and `PATH`,
 /// followed by uninstalled built-in catalog entries so the user sees installed agents first.
@@ -149,7 +196,7 @@ pub fn is_executable_available(command: &str) -> bool {
     if path.components().count() > 1 {
         return path.is_file();
     }
-    let Some(path_var) = std::env::var_os("PATH") else {
+    let Some(path_var) = effective_path() else {
         return false;
     };
     for dir in std::env::split_paths(&path_var) {
@@ -256,6 +303,17 @@ mod tests {
         assert_eq!(agents[0].command, "my-agent");
         assert_eq!(agents[0].args, vec!["--acp", "--fast"]);
         assert_eq!(agents[0].source, "zed");
+    }
+
+    #[test]
+    fn adapter_installed_follows_companion_cli() {
+        let only_pi = |cmd: &str| cmd == "pi";
+        let none = |_: &str| false;
+        assert!(is_adapter_installed("pi-acp", false, only_pi));
+        assert!(!is_adapter_installed("pi-acp", true, none));
+        assert!(is_adapter_installed("codex-acp", true, none));
+        assert!(!is_adapter_installed("codex-acp", false, none));
+        assert!(is_adapter_installed("other", true, none));
     }
 
     #[test]

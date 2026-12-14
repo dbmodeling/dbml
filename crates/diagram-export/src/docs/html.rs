@@ -227,9 +227,25 @@ fn write_table_card(
             "<span class=\"pill\">group: {}</span>",
             esc_html(&g.name)
         );
+        for prop in g.properties.values() {
+            let _ = write!(
+                body,
+                "<span class=\"pill\">group {} = {}</span>",
+                esc_html(&prop.key),
+                esc_html(&prop.value)
+            );
+        }
     }
     if let Some(a) = &t.alias {
         let _ = write!(body, "<span class=\"pill\">as {}</span>", esc_html(a));
+    }
+    for prop in t.properties.values() {
+        let _ = write!(
+            body,
+            "<span class=\"pill\">{} = {}</span>",
+            esc_html(&prop.key),
+            esc_html(&prop.value)
+        );
     }
     let _ = write!(
         body,
@@ -248,6 +264,7 @@ fn write_table_card(
     write_columns_table(body, t, &q, fk_targets);
     write_indexes(body, t);
     write_relationships(body, schema, &q);
+    write_lineage_html(body, schema, &q);
 
     body.push_str("</article>");
 }
@@ -283,6 +300,14 @@ fn write_columns_table(
                     esc_html(tc)
                 );
             }
+        }
+        for prop in c.properties.values() {
+            let _ = write!(
+                badges_html,
+                " <code>{} = {}</code>",
+                esc_html(&prop.key),
+                esc_html(&prop.value)
+            );
         }
         let def = non_blank(c.default_value.as_deref())
             .map(|d| format!("<code>{}</code>", esc_html(d)))
@@ -366,6 +391,31 @@ fn write_relationships(body: &mut String, schema: &Schema, q: &str) {
             slug(&to_t),
             esc_html(&to_t),
             esc_html(&tc),
+        );
+    }
+    body.push_str("</ul></div>");
+}
+
+fn write_lineage_html(body: &mut String, schema: &Schema, q: &str) {
+    let edges: Vec<(&schema::Dep, &schema::DepEdge)> = schema
+        .deps
+        .iter()
+        .flat_map(|d| d.edges.iter().map(move |e| (d, e)))
+        .filter(|(_, e)| e.upstream.qualified_table() == q || e.downstream.qualified_table() == q)
+        .collect();
+    if edges.is_empty() {
+        return;
+    }
+    body.push_str("<div class=\"sub-block\"><h3>Data Lineage</h3><ul class=\"rel-list\">");
+    for (dep, e) in edges {
+        let note_suffix = non_blank(dep.note.as_deref())
+            .map(|n| format!(" — {}", esc_html(n.lines().next().unwrap_or(""))))
+            .unwrap_or_default();
+        let _ = write!(
+            body,
+            "<li><code>{}</code> → <code>{}</code>{note_suffix}</li>",
+            esc_html(&e.upstream.display_name()),
+            esc_html(&e.downstream.display_name()),
         );
     }
     body.push_str("</ul></div>");

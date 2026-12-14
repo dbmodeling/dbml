@@ -3,6 +3,8 @@
  * Espelha fielmente os modelos semânticos das crates `schema` e `dbml-wasm`.
  */
 
+import type { MIGRATION_DIALECTS, MIGRATION_WARNING } from './constants';
+
 export type RefKind = 'ManyToOne' | 'OneToMany' | 'OneToOne' | 'ManyToMany';
 
 export type RefAction = 'no_action' | 'restrict' | 'cascade' | 'set_null' | 'set_default';
@@ -35,6 +37,47 @@ export interface Ref {
   on_update?: RefAction | null;
 }
 
+export type CustomPropertyKind = 'string' | 'number' | 'bool' | 'color';
+
+export interface CustomProperty {
+  key: string;
+  value: string;
+  kind: CustomPropertyKind;
+}
+
+export type RecordValueKind = 'number' | 'string' | 'bool' | 'null' | 'expr' | 'enum' | 'empty';
+
+export interface RecordValue {
+  raw: string;
+  kind: RecordValueKind;
+}
+
+export interface RecordsPage {
+  columns: string[];
+  rows: RecordValue[][];
+  /** Fonte DBML exata de cada célula de `rows` (edição no inspector). */
+  literals?: string[][];
+  total_rows: number;
+  offset: number;
+  example?: boolean;
+}
+
+export interface RoutedLineageEdge {
+  upstream_table: string;
+  upstream_column?: string | null;
+  downstream_table: string;
+  downstream_column?: string | null;
+  color?: string | null;
+  note?: string | null;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  sb: number;
+  points: NodeCoordinate[];
+  svg_path: string;
+}
+
 export interface Column {
   name: string;
   ty: string;
@@ -45,6 +88,8 @@ export interface Column {
   default_value?: string | null;
   check?: string | null;
   note?: string | null;
+  origin?: string | null;
+  properties?: Record<string, CustomProperty>;
 }
 
 export interface Table {
@@ -54,6 +99,9 @@ export interface Table {
   color?: string | null;
   indexes?: IndexDef[];
   note?: string | null;
+  partials?: string[];
+  properties?: Record<string, CustomProperty>;
+  record_count?: number;
 }
 
 export function qualifiedTableName(t: Pick<Table, 'schema' | 'name'>): string {
@@ -68,6 +116,7 @@ export interface Group {
   name: string;
   tables: string[];
   color?: string | null;
+  properties?: Table['properties'];
 }
 
 export interface Schema {
@@ -105,6 +154,8 @@ export interface TextPatch {
   base_version?: number;
   updated_source?: string;
   created_table?: string;
+  /** Tabelas criadas por `paste_tables`/`duplicate_tables`: `[origem, novo]`. */
+  created_tables?: [string, string][];
   created_column?: [string, string];
   renamed_table?: [string, string];
   created_enum?: string;
@@ -161,6 +212,8 @@ export interface TableVisual {
   tint?: string | null;
   group?: string | null;
   fk_columns: string[];
+  /** Colunas escondidas pelo nível de detalhe do cartão; ausente = todas visíveis. */
+  hidden_columns?: string[];
 }
 
 export interface EnumVisual {
@@ -179,6 +232,7 @@ export interface SceneGeometry {
   enums?: EnumVisual[];
   groups: GroupBox[];
   edges: RoutedEdge[];
+  lineage_edges?: RoutedLineageEdge[];
 }
 
 export interface EdgeStyle { straight?: boolean; dx?: number; dy?: number }
@@ -195,6 +249,10 @@ export interface SidecarLayout {
   /** Cor e collapse por grupo (`groups[nome] = { color?, collapsed? }`). */
   groups?: Record<string, { color?: string; collapsed?: boolean }>;
   edges?: Record<string, EdgeStyle>;
+  /** Linhas de `Dep` visíveis no diagrama; ausente = visíveis. */
+  show_lineage?: boolean;
+  /** Nível de detalhe do cartão por tabela qualificada; `full` não é gravado, objeto vazio remove a chave. */
+  detail?: Record<string, CardDetailSaved>;
   viewport?: {
     zoom: number;
     pan_x: number;
@@ -206,6 +264,15 @@ export interface SidecarLayout {
 export type ColumnPresetId = 'uuid_pk' | 'bigint_pk' | 'timestamps' | 'soft_delete';
 
 /** Comandos semânticos emitidos pela UI (idênticos ao enum `Command` em `crates/dbml-wasm/src/types.rs`) */
+/** Nível de detalhe do cartão de tabela (espelha `schema::DetailLevel`). */
+export type CardDetail = 'full' | 'keys' | 'header';
+/** Níveis que vão para o sidecar: `full` é o padrão e nunca é gravado. */
+export type CardDetailSaved = Exclude<CardDetail, 'full'>;
+
+/** Como `arrange_cards` alinha/distribui (espelha `layout::Arrange`). */
+export type ArrangeHow =
+  | 'left' | 'center_x' | 'right' | 'top' | 'center_y' | 'bottom' | 'distribute_x' | 'distribute_y';
+
 export type Command =
   | { action: 'add_table'; payload: { name?: string } }
   | { action: 'delete_table'; payload: { name: string } }
@@ -245,11 +312,29 @@ export type Command =
   | { action: 'delete_enum_value'; payload: { enum_name: string; value: string } }
   | { action: 'rename_enum_value'; payload: { enum_name: string; old_value: string; new_value: string } }
   | { action: 'reorder_enum_value'; payload: { enum_name: string; value: string; up: boolean } }
+  | { action: 'paste_tables'; payload: { dbml: string } }
+  | { action: 'duplicate_tables'; payload: { names: string[] } }
+  | { action: 'move_column'; payload: { table: string; column: string; delta: number } }
   | { action: 'set_column_default'; payload: { table: string; column: string; default_value?: string | null } }
   | { action: 'set_column_check'; payload: { table: string; column: string; check?: string | null } }
   | { action: 'add_index'; payload: { table: string; index: IndexDef } }
   | { action: 'update_index'; payload: { table: string; index_idx: number; index: IndexDef } }
-  | { action: 'delete_index'; payload: { table: string; index_idx: number } };
+  | { action: 'delete_index'; payload: { table: string; index_idx: number } }
+  | { action: 'delete_inherited_column'; payload: { table: string; column: string; from_partial: boolean } }
+  | { action: 'add_record_row'; payload: { table: string; columns?: string[]; values: string[] } }
+  | { action: 'update_record_row'; payload: { table: string; row_index: number; values: string[] } }
+  | { action: 'delete_record_row'; payload: { table: string; row_index: number } }
+  | { action: 'update_record_cell'; payload: { table: string; row_index: number; column_index: number; input: string } }
+  | { action: 'add_custom_property'; payload: PropertyOwner }
+  | { action: 'rename_custom_property'; payload: PropertyOwner & { old_key: string; new_key: string } }
+  | { action: 'set_custom_property'; payload: PropertyOwner & { key: string; value?: string | null } };
+
+/** Dono de uma propriedade customizada (D13). */
+export interface PropertyOwner {
+  target_kind: 'table' | 'column' | 'group';
+  target: string;
+  column?: string;
+}
 
 export interface WorkspaceFileEntry {
   name: string;
@@ -283,6 +368,8 @@ export interface IntrospectRequest {
   trust_server_certificate: boolean;
   tls?: TlsMode;
   schemas: string[];
+  /** Mantém no DBML os nomes reais das constraints, para comparar com o modelo. */
+  constraint_names?: boolean;
 }
 
 /** Códigos estáveis de falha de `parse_connection_url` (Wasm); a UI traduz por chave. */
@@ -408,6 +495,10 @@ export interface WasmSession {
   compute_scene(source: string, positions: Record<string, NodeCoordinate>): SceneGeometry;
   /** Só as arestas roteadas para `positions` (sem reparse): barato por quadro de arrasto. */
   route_edges(positions: Record<string, NodeCoordinate>): RoutedEdge[];
+  /** Como `route_edges`, para a linhagem (`Dep`). */
+  route_lineage_edges?(positions: Record<string, NodeCoordinate>): RoutedLineageEdge[];
+  /** Nível de detalhe por tabela (`{tabela: 'keys'|'header'}`): vale para a cena e as rotas seguintes, sem reanalisar. */
+  set_detail?(levels: Record<string, CardDetailSaved>): void;
   /** Quantas análises completas a sessão fez. */
   readonly analysis_count: number;
   free(): void;
@@ -470,6 +561,16 @@ export interface SchemaDiff {
   tables: DiffTableChange[];
   enums: DiffEnumChange[];
   refs: DiffChange<Ref>[];
+  /** Dados de exemplo alterados: informativo, fora do resumo estrutural. */
+  records?: DiffRecordsChange[];
+}
+
+/** `schema::RecordsChange`. */
+export interface DiffRecordsChange {
+  schema?: string | null;
+  name: string;
+  before_rows: number;
+  after_rows: number;
 }
 
 /** Contagens agregadas de mudanças atômicas (`schema::DiffSummary`). */
@@ -477,6 +578,35 @@ export interface DiffSummary {
   added: number;
   removed: number;
   modified: number;
+}
+
+export type SqlDialectId = (typeof MIGRATION_DIALECTS)[number]['id'];
+export type MigrationWarningCode = (typeof MIGRATION_WARNING)[keyof typeof MIGRATION_WARNING];
+
+/** Pedido de `migration_sql`. */
+export interface MigrationRequest {
+  base: string;
+  head: string;
+  dialect: SqlDialectId;
+  renames: string[];
+  /** `base` veio de um banco, com os nomes reais das constraints. */
+  database: boolean;
+  schemas: string[];
+}
+
+export interface MigrationWarning {
+  code: MigrationWarningCode;
+  /** Objeto atingido ou, numa possível renomeação, a dica `antigo=novo`. */
+  target: string;
+  destructive: boolean;
+}
+
+/** Retorno de `migration_sql`; os scripts ficam vazios quando nada muda no banco. */
+export interface MigrationResult {
+  up: string;
+  down: string;
+  warnings: MigrationWarning[];
+  down_warnings: MigrationWarning[];
 }
 
 /** Retorno de `diff_dbml`. */
@@ -496,8 +626,16 @@ export interface WasmApi {
   compute_layout(source: string, options: object): { positions: Record<string, NodeCoordinate> };
   apply_command(source: string, command: Command): TextPatch;
   swap_dbml_lines(source: string, line: number, up: boolean): TextPatch;
+  /** DBML das tabelas `names` (com refs, enums e partials que usam) para a área de transferência. */
+  copy_tables(source: string, names: string[]): string | undefined;
+  /** Nova posição de cada cartão de `cards` (mesma ordem) para a ação de alinhar/distribuir. */
+  arrange_cards(cards: { x: number; y: number; w: number; h: number }[], how: ArrangeHow): NodeCoordinate[];
+  /** Deslocamento (x e y) da cópia de `sources` que não cai sobre nenhum cartão de `taken`. */
+  copy_offset(sources: NodeCoordinate[], taken: NodeCoordinate[]): number;
   format_dbml(source: string): string;
   export_sql_ddl?(source: string, dialect: string): string;
+  export_sql_with_records?(source: string, dialect: string, includeRecords: boolean): string;
+  query_records?(source: string, table: string, offset: number, limit: number): RecordsPage | null;
   export_docs_markdown?(source: string, title: string): string;
   export_docs_html?(source: string, title: string, svg: string): string;
   search_schema?(source: string, query: string): unknown;
@@ -507,6 +645,12 @@ export interface WasmApi {
   parse_connection_url?(url: string): ParsedConnectionUrl;
   /** Diff estrutural base vs. head; lança string `base|head has DBML errors: ...` se um lado for inválido. */
   diff_dbml?(base_source: string, head_source: string): DiffResult;
+  /** Script SQL up/down de `base` para `head`; lança string se a entrada for inválida. */
+  migration_sql?(request: MigrationRequest): MigrationResult;
+  /** Diff do catálogo de um banco (base) para o modelo (head), tolerante a sinônimos do dialeto. */
+  drift_report?(model: string, database: string, dialect: string, schemas: string[]): DiffResult;
+  /** Leva o lado do banco de `changes` (parte de um `drift_report`) para o texto do modelo. */
+  bring_to_model?(model: string, changes: SchemaDiff): string;
   /** Sugere nome único de tabela associativa para um relacionamento N:N. */
   suggest_junction_name?(source: string, leftTable: string, rightTable: string): string;
 }

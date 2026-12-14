@@ -9,13 +9,14 @@ use std::rc::Rc;
 
 use layout::{CARD_W, HEADER_H, ROW_H, card_h};
 
+use super::basic_edit::slot_offset_y;
 use super::{Curve, Diagram, DiagramEvent, RefGeom, RefPair};
 
 impl Diagram {
     /// Fim de arrasto; o retângulo de seleção seleciona as tabelas que ele toca.
     /// Coluna sob o ponto (mundo), para soltar uma relação.
     pub(super) fn column_at(&self, p: (f32, f32)) -> Option<(String, String)> {
-        self.schema.tables.iter().find_map(|t| {
+        self.drawn_schema().tables.iter().find_map(|t| {
             let qname = t.qualified_name();
             let &(x, y) = self.pos.get(&qname)?;
             let inside =
@@ -30,7 +31,7 @@ impl Diagram {
 
     /// Tabela sob o ponto (mundo), para soltar uma relação em qualquer parte do cartão.
     pub(super) fn table_at(&self, p: (f32, f32)) -> Option<(String, String)> {
-        self.schema.tables.iter().find_map(|t| {
+        self.drawn_schema().tables.iter().find_map(|t| {
             let qname = t.qualified_name();
             let &(x, y) = self.pos.get(&qname)?;
             let inside =
@@ -41,8 +42,9 @@ impl Diagram {
             let pk_col = t
                 .columns
                 .iter()
+                .chain(&t.hidden_columns)
                 .find(|c| c.pk)
-                .or_else(|| t.columns.first())
+                .or_else(|| t.columns.first().or(t.hidden_columns.first()))
                 .map_or_else(|| "id".to_string(), |c| c.name.clone());
             Some((qname, pk_col))
         })
@@ -52,15 +54,16 @@ impl Diagram {
     /// estilo, curva automática, trechos desenhados), em mundo. Sem estilo, os trechos desviam dos
     /// outros cartões. `None` se faltar tabela ou coluna.
     pub(super) fn compute_ref_geom(&self, r: &schema::Ref) -> Option<RefGeom> {
-        let ft = self.schema.table(&r.from.qualified_table())?;
-        let tt = self.schema.table(&r.to.qualified_table())?;
-        let fc = ft.columns.iter().position(|c| c.name == r.from.column)?;
-        let tc = tt.columns.iter().position(|c| c.name == r.to.column)?;
+        let schema = self.drawn_schema();
+        let ft = schema.table(&r.from.qualified_table())?;
+        let tt = schema.table(&r.to.qualified_table())?;
+        let from_slot = ft.column_slot(&r.from.column)?;
+        let to_slot = tt.column_slot(&r.to.column)?;
         let (source_key, target_key) = (ft.qualified_name(), tt.qualified_name());
         let (ax, ay) = *self.pos.get(&source_key)?;
         let (bx, by) = *self.pos.get(&target_key)?;
-        let ay = ay + HEADER_H + 4. + ROW_H * (fc as f32 + 0.5);
-        let by = by + HEADER_H + 4. + ROW_H * (tc as f32 + 0.5);
+        let ay = ay + slot_offset_y(from_slot);
+        let by = by + slot_offset_y(to_slot);
         let auto = diagram_export::relation_curve(ax, ay, bx, by);
         let key = diagram_export::edge_key(&source_key, &r.from, &target_key, &r.to);
         let style = self.edges.get(&key);
@@ -69,22 +72,10 @@ impl Diagram {
             vec![curve]
         } else {
             let obstacles: Vec<layout::Rect> = self
-                .schema
-                .tables
-                .iter()
-                .filter_map(|t| {
-                    let q = t.qualified_name();
-                    if q == source_key || q == target_key {
-                        return None;
-                    }
-                    let (x, y) = *self.pos.get(&q)?;
-                    Some(layout::Rect {
-                        x,
-                        y,
-                        w: CARD_W,
-                        h: card_h(t.columns.len()),
-                    })
-                })
+                .table_rects()
+                .into_iter()
+                .filter(|(q, _)| *q != source_key && *q != target_key)
+                .map(|(_, rect)| rect)
                 .collect();
             diagram_export::relation_segments(ax, ay, bx, by, &obstacles)
         };
@@ -97,7 +88,7 @@ impl Diagram {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.schema_rev.hash(&mut h);
-        for t in &self.schema.tables {
+        for t in &self.drawn_schema().tables {
             t.columns.len().hash(&mut h);
             if let Some(&(x, y)) = self.pos.get(&t.qualified_name()) {
                 x.to_bits().hash(&mut h);

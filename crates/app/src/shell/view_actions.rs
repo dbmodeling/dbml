@@ -247,8 +247,15 @@ impl Shell {
             let base = bg
                 .spawn(async move {
                     crate::git_base::head_source(from.as_deref())
-                        .map(|src| dbml_analysis::analyze(&src))
                         .map_err(crate::git_base::HeadError::message)
+                        .and_then(|src| {
+                            if super::documents::has_dbml_errors(&dbml_analysis::lint(&src)) {
+                                return Err(
+                                    "A versão do HEAD tem erros de DBML e não pode ser comparada",
+                                );
+                            }
+                            Ok(dbml_analysis::analyze(&src))
+                        })
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -370,6 +377,7 @@ impl Shell {
             col_type_w: self.col_type_w,
             ui_scale: self.ui_scale,
             inspector_auto_hide: self.inspector_auto_hide,
+            export_sql_records: self.export_sql_records,
             sidebar_open: self.sidebar_open,
             inspector_open: self.inspector_open,
             onboarding_done: self.onboarding_done,
@@ -512,6 +520,35 @@ impl Shell {
         self.with_diagram(cx, |d| d.minimap_open = !d.minimap_open);
     }
 
+    pub(super) fn toggle_lineage(
+        &mut self,
+        _: &ToggleLineage,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.with_diagram(cx, |d| d.show_lineage = !d.show_lineage);
+        if let Some(doc) = self.doc() {
+            Self::save_lineage(doc, self.collab_blocks_disk(doc.id), cx);
+        }
+    }
+
+    pub(super) fn toggle_sql_records(
+        &mut self,
+        _: &ToggleSqlRecords,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.export_sql_records = !self.export_sql_records;
+        self.save_prefs();
+        let msg = if self.export_sql_records {
+            crate::i18n::t("Export SQL: dados de exemplo incluídos")
+        } else {
+            crate::i18n::t("Export SQL: só a estrutura")
+        };
+        window.push_notification(msg, cx);
+        cx.notify();
+    }
+
     pub(super) fn fit(&mut self, _: &FitView, _: &mut Window, cx: &mut Context<Self>) {
         self.with_diagram(cx, crate::canvas::Diagram::fit);
     }
@@ -548,9 +585,13 @@ impl Shell {
     }
 
     pub(super) fn deselect(&mut self, _: &Deselect, _: &mut Window, cx: &mut Context<Self>) {
-        // Esc no modo Comparar sai do modo (restaura vista e seleção)
+        // Esc no modo Comparar fecha o preview da migração ou sai do modo (restaura vista e seleção)
         if self.diff_active(cx) {
-            self.with_diagram(cx, Diagram::exit_diff);
+            self.with_diagram(cx, |d| {
+                if !d.close_migration() {
+                    d.exit_diff();
+                }
+            });
             cx.notify();
             return;
         }

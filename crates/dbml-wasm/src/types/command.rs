@@ -20,6 +20,9 @@ pub struct TextPatch {
     /// Newly created table name, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_table: Option<String>,
+    /// `(name in the copied text, name in the document)` of each pasted or duplicated table.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub created_tables: Vec<(String, String)>,
     /// Newly created `(table, column)` pair, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_column: Option<(String, String)>,
@@ -55,6 +58,25 @@ pub enum Command {
     DeleteTables {
         /// Table names to delete.
         names: Vec<String>,
+    },
+    /// Duplicate tables; relations among them are kept between the copies.
+    DuplicateTables {
+        /// Table names to duplicate.
+        names: Vec<String>,
+    },
+    /// Paste the tables found in a DBML text, renaming those whose name is taken.
+    PasteTables {
+        /// Clipboard text.
+        dbml: String,
+    },
+    /// Move a column among the columns of its table.
+    MoveColumn {
+        /// Target table name.
+        table: String,
+        /// Column name to move.
+        column: String,
+        /// Positions to move (negative = up).
+        delta: i32,
     },
     /// Rename an existing table and cascade references.
     RenameTable {
@@ -301,5 +323,91 @@ pub enum Command {
         table: String,
         /// 0-based index position inside `indexes { ... }`.
         index_idx: usize,
+    },
+    /// Delete an inherited column either from its `TablePartial` (`from_partial = true`)
+    /// or locally in `table` by expanding the remaining partial columns (`from_partial = false`).
+    DeleteInheritedColumn {
+        /// Target table name.
+        table: String,
+        /// Column name to delete.
+        column: String,
+        /// Whether to remove from the `TablePartial` (`true`) or override locally (`false`).
+        from_partial: bool,
+    },
+    /// Append a row to the `Records` block of `table`.
+    AddRecordRow {
+        /// Target table name.
+        table: String,
+        /// Column list (used only when creating a new `Records` block).
+        #[serde(default)]
+        columns: Vec<String>,
+        /// Formatted DBML literal values for the new row.
+        values: Vec<String>,
+    },
+    /// Update the `row_index`-th row in `table`'s `Records` block.
+    UpdateRecordRow {
+        /// Target table name.
+        table: String,
+        /// 0-based row index.
+        row_index: usize,
+        /// Formatted DBML literal values for the updated row.
+        values: Vec<String>,
+    },
+    /// Replace one cell in `table`'s `Records` block with what the user typed.
+    UpdateRecordCell {
+        /// Target table name.
+        table: String,
+        /// 0-based row index.
+        row_index: usize,
+        /// 0-based position in the block's column list.
+        column_index: usize,
+        /// Text typed by the user; quoted when it is not a DBML literal.
+        input: String,
+    },
+    /// Add a custom property with a placeholder value under a key not in use yet.
+    AddCustomProperty {
+        /// Target kind: `"table"`, `"column"`, or `"group"`.
+        target_kind: String,
+        /// Table name (for `"table"` / `"column"`) or group name (for `"group"`).
+        target: String,
+        /// Column name (required when `target_kind == "column"`).
+        #[serde(default)]
+        column: Option<String>,
+    },
+    /// Rename a custom property everywhere it is defined on the target.
+    RenameCustomProperty {
+        /// Target kind: `"table"`, `"column"`, or `"group"`.
+        target_kind: String,
+        /// Table name (for `"table"` / `"column"`) or group name (for `"group"`).
+        target: String,
+        /// Column name (required when `target_kind == "column"`).
+        #[serde(default)]
+        column: Option<String>,
+        /// Current property key.
+        old_key: String,
+        /// New property key.
+        new_key: String,
+    },
+    /// Delete the `row_index`-th row in `table`'s `Records` block.
+    DeleteRecordRow {
+        /// Target table name.
+        table: String,
+        /// 0-based row index.
+        row_index: usize,
+    },
+    /// Set (`Some(value_literal)`) or remove (`None`) a custom property on a table, column, or group.
+    SetCustomProperty {
+        /// Target kind: `"table"`, `"column"`, or `"group"`.
+        target_kind: String,
+        /// Table name (for `"table"` / `"column"`) or group name (for `"group"`).
+        target: String,
+        /// Column name (required when `target_kind == "column"`).
+        #[serde(default)]
+        column: Option<String>,
+        /// Property key.
+        key: String,
+        /// Value typed by the user, quoted when it is not a DBML literal (`None` removes the property).
+        #[serde(default)]
+        value: Option<String>,
     },
 }

@@ -17,6 +17,7 @@ import {
   SchemaContext,
   applyAcpEvent,
   createAcpPanelState,
+  filterAgents,
   parseAgentProfile,
   pushAcpEntry,
 } from '../acp-protocol';
@@ -53,6 +54,9 @@ export class AgentPanelController implements AgentPanelActions {
   public configOpen = false;
   private openPickerKey: string | null = null;
   private pickerQuery = '';
+  private agentQuery = '';
+  private showAllAgents = false;
+  private refreshingAgents = false;
   public readonly state: AcpPanelState = createAcpPanelState();
   private readonly store = new AgentSessionStore();
   private activeThreadId: string | null = null;
@@ -85,12 +89,12 @@ export class AgentPanelController implements AgentPanelActions {
   public toggle(): void {
     this.open = !this.open;
     if (this.open) {
-      this.host.sendCommand({ type: 'listAgents' });
+      this.requestAgents();
     } else {
       this.menuOpen = false;
       this.sessionsOpen = false;
     }
-    this.render();
+    this.renderAgentList();
   }
 
   public close(): void {
@@ -103,6 +107,7 @@ export class AgentPanelController implements AgentPanelActions {
 
   public handleEvent(event: AgentEvent): void {
     applyAcpEvent(this.state, event);
+    if (event.type === 'agentsUpdated' || event.type === 'error') this.refreshingAgents = false;
     if (event.type === 'turnCompleted') {
       this.persistActiveSession();
     }
@@ -130,6 +135,10 @@ export class AgentPanelController implements AgentPanelActions {
       configOpen: this.configOpen,
       openPickerKey: this.openPickerKey,
       pickerQuery: this.pickerQuery,
+      agentQuery: this.agentQuery,
+      showAllAgents: this.showAllAgents,
+      refreshingAgents: this.refreshingAgents,
+      activeAgentLabel: this.activeProfile?.label ?? null,
       context: this.host.getSchemaContext(),
     };
   }
@@ -213,6 +222,49 @@ export class AgentPanelController implements AgentPanelActions {
     this.render();
   }
 
+  /** Ao abrir/fechar, a lista volta a mostrar só os instalados, com a busca limpa e focada. */
+  private renderAgentList(): void {
+    this.showAllAgents = false;
+    this.agentQuery = '';
+    this.render();
+    if (this.open && this.container) this.view.focusAgentSearch(this.container);
+  }
+
+  private requestAgents(): void {
+    this.refreshingAgents = true;
+    this.host.sendCommand({ type: 'listAgents' });
+  }
+
+  public refreshAgents(): void {
+    this.requestAgents();
+    this.render();
+  }
+
+  public setAgentQuery(query: string): void {
+    this.agentQuery = query;
+    this.render();
+  }
+
+  public toggleAllAgents(): void {
+    this.showAllAgents = !this.showAllAgents;
+    this.render();
+  }
+
+  public pickFirstAgent(): void {
+    this.pickAgent(filterAgents(this.state.agents, this.agentQuery, this.showAllAgents)[0]?.id);
+  }
+
+  /** Reconecta o último agente sem perder a conversa (o usuário pode ter instalado o que faltava). */
+  public retry(): void {
+    if (!this.activeProfile) {
+      this.toggleMenu();
+      return;
+    }
+    this.state.messages = this.state.messages.filter((m) => m.role !== 'error');
+    this.host.sendCommand({ type: 'connect', profile: this.activeProfile });
+    this.render();
+  }
+
   public pickAgent(id: string | undefined): void {
     const found =
       this.state.agents.find((a) => a.id === id) ?? BUILTIN_EXTERNAL_AGENTS.find((a) => a.id === id);
@@ -259,9 +311,9 @@ export class AgentPanelController implements AgentPanelActions {
     this.menuOpen = !this.menuOpen;
     if (this.menuOpen) {
       this.sessionsOpen = false;
-      this.host.sendCommand({ type: 'listAgents' });
+      this.requestAgents();
     }
-    this.render();
+    this.renderAgentList();
   }
 
   public toggleConfig(): void {

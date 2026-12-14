@@ -29,6 +29,8 @@ pub struct IntrospectRequest {
     pub tls: Option<String>,
     /// Only these schemas; empty means all user schemas.
     pub schemas: Vec<String>,
+    /// Keep the real constraint names in the DBML, to compare it with a model.
+    pub constraint_names: bool,
 }
 
 #[derive(Serialize)]
@@ -87,6 +89,7 @@ fn target(req: IntrospectRequest) -> Result<(String, Options), (StatusCode, Stri
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     let options = Options {
         schemas: req.schemas,
+        constraint_names: req.constraint_names,
         ..Options::default()
     };
     Ok((url, options))

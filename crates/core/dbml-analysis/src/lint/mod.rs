@@ -1,5 +1,6 @@
 //! Diagnostics (lint) with byte ranges for editor underlining.
 
+mod dbml2026;
 mod refs;
 mod settings;
 #[cfg(test)]
@@ -48,8 +49,17 @@ fn range(t: &SyntaxToken) -> Range<usize> {
     usize::from(t.text_range().start())..usize::from(t.text_range().end())
 }
 
-/// Top-level keywords not yet modeled in the AST, but valid in DBML.
-const KNOWN_TOP: [&str; 5] = ["enum", "project", "tablegroup", "note", "records"];
+/// Top-level keywords valid in DBML.
+const KNOWN_TOP: [&str; 8] = [
+    "enum",
+    "project",
+    "tablegroup",
+    "tablepartial",
+    "note",
+    "records",
+    "dep",
+    "metadata",
+];
 
 /// Índice das tabelas coletado na 1ª passada e consultado pelas passadas seguintes.
 #[derive(Default)]
@@ -72,9 +82,29 @@ pub fn lint(text: &str) -> Vec<Diagnostic> {
     let mut idx = TableIndex::default();
     let enums = collect_enums(text);
 
+    let schema = crate::analyze(text);
+
     // 1ª passada: tabelas, colunas, duplicatas, estrutura
     for t in root.children().filter(|n| n.kind() == SyntaxKind::Table) {
-        lint_table(&t, &enums, &mut idx, &mut out);
+        lint_table(&t, &enums, &schema, &mut idx, &mut out);
+    }
+
+    // Registra colunas herdadas de TablePartial em `idx` para validação de Refs e Records
+    for t in &schema.tables {
+        let qn = t.qualified_name();
+        let entry = idx.tables.entry(qn.clone()).or_default();
+        for c in &t.columns {
+            entry.insert(c.name.clone());
+            idx.col_types
+                .entry((qn.clone(), c.name.clone()))
+                .or_insert_with(|| c.ty.to_ascii_lowercase());
+            if c.pk || c.unique {
+                idx.col_flags
+                    .entry((qn.clone(), c.name.clone()))
+                    .or_default()
+                    .is_unique_capable = true;
+            }
+        }
     }
 
     // 2ª passada: referências (topo e inline)
@@ -88,6 +118,12 @@ pub fn lint(text: &str) -> Vec<Diagnostic> {
         lint_table_group(&g, &idx, &mut out);
     }
 
+    // Validação DBML 2025–2026: TablePartial, Records, Custom Properties/Metadata, Dep
+    dbml2026::lint_partials(&root, &mut out);
+    dbml2026::lint_records(&root, &schema, &idx, &mut out);
+    dbml2026::lint_custom_properties_and_metadata(&root, &schema, &mut out);
+    dbml2026::lint_deps(&root, &schema, &mut out);
+
     // 3ª passada: texto solto no topo que não é construção conhecida
     lint_stray_text(&root, &mut out);
     out.sort_by_key(|d| d.range.start);
@@ -98,6 +134,7 @@ pub fn lint(text: &str) -> Vec<Diagnostic> {
 fn lint_table(
     t: &SyntaxNode,
     enums: &HashSet<String>,
+    schema: &schema::Schema,
     idx: &mut TableIndex,
     out: &mut Vec<Diagnostic>,
 ) {
@@ -163,6 +200,12 @@ fn lint_table(
         .filter(|n| matches!(n.kind(), SyntaxKind::Block | SyntaxKind::Indexes))
     {
         collect_index_uniques(&name, &b, &mut idx.col_flags, &mut has_pk);
+    }
+    if !has_pk
+        && let Some(st) = schema.table(&name)
+        && st.columns.iter().any(|c| c.pk)
+    {
+        has_pk = true;
     }
     if !has_pk && !cols.is_empty() {
         out.push(diag(

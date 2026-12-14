@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::scene::ensure_positions;
-use crate::types::SceneGeometry;
+use crate::types::{MigrationRequest, SceneGeometry};
 use schema::Schema;
 use std::fmt::Write as _;
 
@@ -85,6 +85,48 @@ fn diff_dbml_impl_reports_added_column_and_summary() {
     let json = serde_json::to_value(&result).expect("json");
     assert_eq!(json["diff"]["tables"][0]["kind"], "modified");
     assert_eq!(json["summary"]["added"], 1);
+}
+
+#[test]
+fn migration_sql_impl_returns_both_scripts_and_marks_destructive_warnings() {
+    let mut req = MigrationRequest {
+        base: "Table users {\n  id int [pk]\n  nick text\n}\n".into(),
+        head: "Table users {\n  id int [pk]\n  name text\n}\n".into(),
+        dialect: "postgres".into(),
+        ..MigrationRequest::default()
+    };
+    let out = migration_sql_impl(&req).expect("ok");
+    assert!(out.up.contains("DROP COLUMN"), "{}", out.up);
+    assert!(out.warnings.iter().any(|w| w.destructive));
+    let json = serde_json::to_value(&out).expect("json");
+    let rename = json["warnings"]
+        .as_array()
+        .and_then(|w| w.iter().find(|w| w["code"] == "possible_rename"))
+        .expect("sugestão");
+    req.renames = vec![rename["target"].as_str().expect("dica").to_owned()];
+    let out = migration_sql_impl(&req).expect("ok");
+    assert!(out.up.contains("RENAME COLUMN"), "{}", out.up);
+    assert_eq!(out.warnings, []);
+    req.dialect = "db2".into();
+    assert!(migration_sql_impl(&req).is_err());
+}
+
+#[test]
+fn drift_report_impl_reads_from_database_to_model_and_brings_changes_back() {
+    let model = "// meu modelo\nTable users {\n  id int [pk]\n}\n";
+    let database = "Table users {\n  id integer [not null]\n  last_login timestamp\n  indexes {\n    id [pk, name: 'users_pkey']\n  }\n}\nTable schema_migrations {\n  v int\n}\n";
+    let report = drift_report_impl(model, database, "postgres", &[]).expect("ok");
+    assert_eq!(report.summary.removed, 1);
+    assert_eq!(report.summary.total(), 1);
+    let json = serde_json::to_string(&report.diff).expect("json");
+    let updated = bring_to_model_impl(model, serde_json::from_str(&json).expect("volta"))
+        .expect("modelo válido");
+    assert_eq!(
+        updated,
+        "// meu modelo\nTable users {\n  id int [pk]\n  last_login timestamp\n}\n"
+    );
+    let after = drift_report_impl(&updated, database, "postgres", &[]).expect("ok");
+    assert_eq!(after.summary.total(), 0);
 }
 
 #[test]
@@ -599,4 +641,44 @@ fn apply_command_sets_table_and_column_notes() {
     let html = export_docs_html(&s2, "Users", "");
     assert!(html.contains("Customer accounts"));
     assert!(html.contains("<svg"));
+}
+
+#[test]
+fn clipboard_commands_report_the_created_tables() {
+    let src = "Table a {\n  id int\n  n int\n}\n\nTable b {\n  a_id int [ref: > a.id]\n}\n";
+    let names = vec!["a".to_string(), "b".to_string()];
+    let clip = crate::copy_tables(src, names.clone()).unwrap();
+    for command in [
+        Command::PasteTables { dbml: clip },
+        Command::DuplicateTables { names },
+    ] {
+        let patch = apply_command_internal(src, command).unwrap();
+        assert_eq!(patch.byte_start, src.len(), "patch só acrescenta");
+        assert_eq!(
+            patch.created_tables,
+            [
+                ("a".to_string(), "a_copy".to_string()),
+                ("b".to_string(), "b_copy".to_string())
+            ]
+        );
+    }
+    assert!(apply_command_internal(src, Command::PasteTables { dbml: "x".into() }).is_err());
+}
+
+#[test]
+fn move_column_command_swaps_rows() {
+    let src = "Table a {\n  id int\n  n int\n}\n";
+    let patch = apply_command_internal(
+        src,
+        Command::MoveColumn {
+            table: "a".into(),
+            column: "n".into(),
+            delta: -1,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        patch.updated_source.as_deref(),
+        Some("Table a {\n  n int\n  id int\n}\n")
+    );
 }

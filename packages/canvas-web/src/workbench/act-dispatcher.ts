@@ -3,13 +3,15 @@
  * coluna, índice) tem seu tratador; o que nenhum reconhece vira uma ação do catálogo (`ActionId`).
  */
 
-import { DIFF_ACT, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
+import { COLUMN_MOVE_ACT, DBML_2026_UI, DIFF_ACT, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
 import { CARD_W, Mode } from '../glass';
 import { ActionId } from '../actions';
 import { Language, setLanguage, t } from '../i18n';
+import type { MigrationDirection } from '../diff/migration';
 import { actSelector } from '../motion';
-import { qualifiedEndpointTable, qualifiedTableName, type IndexDef, type IndexType, type RefAction, type RefKind } from '../types';
+import { qualifiedEndpointTable, qualifiedTableName, type IndexDef, type IndexType, type RefAction, type RefKind, type SqlDialectId } from '../types';
 import { WorkbenchPart } from './part';
+import { propertyOwner } from './inspector-view';
 
 type Data = DOMStringMap;
 
@@ -98,7 +100,15 @@ export class ActDispatcher extends WorkbenchPart {
     switch (act) {
       case 'open-file': this.openFile(d.path!); return true;
       case DIFF_ACT.FOCUS: this.ctx.diffs.focusDiffItem(d.diffId!); return true;
-      case DIFF_ACT.RETRY: this.ctx.diffs.startDiff(); return true;
+      case DIFF_ACT.RETRY: this.ctx.diffs.retryDiff(); return true;
+      case DIFF_ACT.BRING: this.ctx.diffs.bringToModel(d.diffId); return true;
+      case DIFF_ACT.BRING_ALL: this.ctx.diffs.bringToModel(); return true;
+      case DIFF_ACT.MIGRATION_CLOSE: this.ctx.diffs.closeMigration(); return true;
+      case DIFF_ACT.DIALECT: this.ctx.diffs.updateMigration({ dialect: d.choice as SqlDialectId }); return true;
+      case DIFF_ACT.DIRECTION: this.ctx.diffs.updateMigration({ direction: d.choice as MigrationDirection }); return true;
+      case DIFF_ACT.RENAME: this.ctx.diffs.toggleRename(d.rename!); return true;
+      case DIFF_ACT.COPY_SQL: void this.ctx.diffs.copyMigration(); return true;
+      case DIFF_ACT.SAVE_SQL: void this.ctx.diffs.saveMigration(); return true;
       case 'focus-table': this.s.selectedEnum = null; this.ctx.canvas.focusTable(d.table!); return true;
       case 'focus-enum': this.focusEnumCard(d.enum!); return true;
       case 'goto-diag': this.gotoDiagnostic(parseInt(d.i!, 10)); return true;
@@ -254,6 +264,13 @@ export class ActDispatcher extends WorkbenchPart {
         this.ctx.inspector.renderInspector();
         return true;
       }
+      case COLUMN_MOVE_ACT:
+        // `data-up` = 1 sobe (delta -1); o foco volta ao botão da mesma coluna depois do redesenho
+        this.s.focusColMove = { column: d.col!, up: d.up === '1' };
+        if (!this.ctx.doc.dispatch({ action: 'move_column', payload: { table: d.table!, column: d.col!, delta: d.up === '1' ? -1 : 1 } })) {
+          this.s.focusColMove = null;
+        }
+        return true;
       case 'set-color':
         this.ctx.doc.dispatch({ action: 'set_table_color', payload: { table: d.table!, color: d.color || null } });
         return true;
@@ -296,6 +313,41 @@ export class ActDispatcher extends WorkbenchPart {
       case 'idx-toggle-flag':
       case 'idx-set-type':
         this.updateIndex(act, d);
+        return true;
+      case DBML_2026_UI.ACT_DEL_INH_COL:
+        this.ctx.doc.dispatch({
+          action: 'delete_inherited_column',
+          payload: { table: d.table!, column: d.col!, from_partial: d.fromPartial === '1' },
+        });
+        return true;
+      case DBML_2026_UI.ACT_ADD_PROP:
+        this.ctx.doc.dispatch({ action: 'add_custom_property', payload: propertyOwner(d) });
+        return true;
+      case DBML_2026_UI.ACT_DEL_PROP:
+        this.ctx.doc.dispatch({
+          action: 'set_custom_property',
+          payload: { ...propertyOwner(d), key: d.key!, value: null },
+        });
+        return true;
+      case DBML_2026_UI.ACT_ADD_REC: {
+        const tb = this.s.schema.tables.find((x) => qualifiedTableName(x) === d.table!);
+        const cols = (tb?.columns || []).map((c) => c.name);
+        const vals = Array(Math.max(1, cols.length)).fill('null');
+        this.ctx.doc.dispatch({
+          action: 'add_record_row',
+          payload: { table: d.table!, columns: cols, values: vals },
+        });
+        return true;
+      }
+      case DBML_2026_UI.ACT_DEL_REC:
+        this.ctx.doc.dispatch({
+          action: 'delete_record_row',
+          payload: { table: d.table!, row_index: parseInt(d.idx!, 10) },
+        });
+        return true;
+      case DBML_2026_UI.ACT_OPEN_EDITOR_RECORDS:
+        this.ctx.editor.openEditor();
+        this.ctx.render.renderChrome();
         return true;
       default: return false;
     }

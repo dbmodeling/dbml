@@ -6,6 +6,7 @@ use super::*;
 mod column_widgets;
 mod columns;
 mod enum_view;
+mod extras;
 mod indexes;
 mod multi;
 mod relation;

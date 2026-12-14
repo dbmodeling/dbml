@@ -6,6 +6,9 @@
 
 mod acp_markdown;
 mod agent_panel;
+mod basic_edit;
+#[cfg(test)]
+mod basic_edit_tests;
 mod collab_p2p;
 mod collab_panel;
 mod connect_dialog;
@@ -17,6 +20,7 @@ mod editing_ops;
 mod export;
 pub(crate) mod guide_ui;
 mod import_dialog;
+mod migration;
 mod overlays;
 mod panels;
 mod persistence;
@@ -55,7 +59,8 @@ use persistence::file_in_use;
 use tabs::{file_title, git_branch};
 pub use types::{Doc, apply_theme_scaled, register_global_actions};
 use types::{
-    EditTarget, Pane, ResizeDrag, ResizeEdge, STANDARD_TYPES, View, extract_enums_from_dbml,
+    EditTarget, Pane, PropOwner, ResizeDrag, ResizeEdge, STANDARD_TYPES, View,
+    extract_enums_from_dbml,
 };
 
 /// Máximo de tabelas (e de colunas) listadas na paleta por busca.
@@ -95,6 +100,8 @@ pub struct Shell {
     dragging_window: bool,
     ui_scale: f32,
     inspector_auto_hide: bool,
+    /// Export SQL inclui `INSERT` dos `Records` (opção do menu de export).
+    export_sql_records: bool,
     restoring_session: bool,
     suppress_history: bool,
     import_dialect: sql_import::SqlDialect,
@@ -161,6 +168,12 @@ pub struct Shell {
     /// seletor pesquisável aberto no composer ACP (`"__mode__"` ou `config_option.id`)
     acp_open_picker: Option<String>,
     acp_picker_search: Option<Entity<InputState>>,
+    /// busca da lista de agentes externos
+    acp_agent_search: Option<Entity<InputState>>,
+    /// lista de agentes mostra o catálogo inteiro, não só os instalados
+    acp_show_all_agents: bool,
+    /// busca de agentes (PATH + registry) em andamento
+    acp_agents_refreshing: bool,
     acp_poll_task: Option<Task<()>>,
     /// Estado e ponte do Modo Ao Vivo (Live Collaborative Room).
     collab_popover_open: bool,
@@ -519,7 +532,15 @@ impl Render for Shell {
             .on_action(cx.listener(Self::reset_edge_curve))
             .on_action(cx.listener(Self::new_table))
             .on_action(cx.listener(Self::new_enum))
-            .on_action(cx.listener(Self::duplicate_table))
+            .on_action(cx.listener(Self::duplicate_tables))
+            .on_action(cx.listener(Self::copy_tables))
+            .on_action(cx.listener(Self::cut_tables))
+            .on_action(cx.listener(Self::paste_tables))
+            .on_action(cx.listener(Self::select_all_tables))
+            .on_action(cx.listener(Self::arrange_tables))
+            .on_action(cx.listener(Self::cycle_detail))
+            .on_action(cx.listener(Self::cycle_all_detail))
+            .on_action(cx.listener(Self::open_context_menu))
             .on_action(cx.listener(Self::reveal_in_dbml))
             .on_action(cx.listener(Self::edit_table_note))
             .on_action(cx.listener(Self::delete_selection))
@@ -685,7 +706,7 @@ mod tests {
             "Self::add_preset_soft_delete",
             "Self::show_code_view",
             "Self::filter_explorer",
-            "Self::duplicate_table",
+            "Self::duplicate_tables",
             "Self::reveal_in_dbml",
             "Self::theme_light",
             "Self::theme_dark",

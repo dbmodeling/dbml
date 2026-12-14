@@ -154,7 +154,7 @@ async fn output_parses_as_valid_dbml_and_schema_filter_works() {
 async fn bad_password_does_not_leak_the_password() {
     let bad = url().replacen("Secret_123%21", "Wrong-pass-123", 1);
     let err = introspect(&bad).await.unwrap_err();
-    assert!(matches!(err, Error::Connect(_)), "{err:?}");
+    assert!(matches!(err, Error::Authentication(_)), "{err:?}");
     assert!(!err.to_string().contains("Wrong-pass-123"), "{err}");
 }
 

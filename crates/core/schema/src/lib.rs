@@ -3,17 +3,31 @@
 //! Pure semantic database schema model (tables, columns, relationships, and groups),
 //! derived as a projection from the lossless DBML CST.
 
+mod dep;
+mod detail;
 pub mod diff;
 mod index;
 mod model;
+pub mod naming;
+mod physical;
+mod props;
+mod records;
 mod refs;
 
+pub use dep::{Dep, DepEdge, DepEndpoint};
+pub use detail::{ColumnSlot, DetailLevel, DetailLevels};
 pub use diff::{
-    Change, DiffSummary, EnumChange, EnumModified, SchemaDiff, TableChange, TableModified,
-    TableProps, TablePropsChange, diff_schemas,
+    Change, DestructiveChange, DestructiveKind, DiffSummary, EnumChange, EnumModified,
+    RecordsChange, SchemaDiff, TableChange, TableModified, TableProps, TablePropsChange,
+    destructive_changes, diff_schemas,
 };
 pub use index::{IndexColumn, IndexDef, IndexType};
-pub use model::{Column, EnumDef, EnumValue, Group, Nullability, Table};
+pub use model::{Column, EnumDef, EnumValue, Group, Nullability, Table, TablePartialDef};
+pub use physical::physical;
+pub use props::{
+    COLUMN_NATIVE_KEYS, CustomProperty, CustomPropertyKind, GROUP_NATIVE_KEYS, TABLE_NATIVE_KEYS,
+};
+pub use records::{RecordValue, RecordValueKind, RecordsPage, TableRecords};
 pub use refs::{Endpoint, Ref, RefAction, RefKind};
 
 use serde::{Deserialize, Serialize};
@@ -40,12 +54,26 @@ pub struct Schema {
     /// Named `Enum` definitions declared in the schema.
     #[serde(default)]
     pub enums: Vec<EnumDef>,
+    /// Reusable `TablePartial` definitions declared in the schema.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub partials: Vec<TablePartialDef>,
+    /// Data lineage dependencies (`Dep`) declared in the schema.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deps: Vec<Dep>,
     /// Optional project-level `Note`.
     #[serde(default)]
     pub project_note: Option<String>,
 }
 
 impl Schema {
+    /// Clears full `TableRecords` payloads from every table while preserving `record_count`.
+    ///
+    /// Used before sending `Schema` to the canvas or across the Wasm boundary (D6).
+    pub fn strip_records(&mut self) {
+        for t in &mut self.tables {
+            t.records = None;
+        }
+    }
     /// Returns a reference to the table matching `(schema, name)`.
     ///
     /// When `schema` is `Some(s)`, matches `t.schema.as_deref() == Some(s) && t.name == name`.

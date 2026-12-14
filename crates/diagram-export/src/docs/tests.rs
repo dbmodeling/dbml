@@ -67,12 +67,13 @@ fn sample_schema() -> Schema {
             },
             kind: RefKind::ManyToOne,
             on_delete: Some(RefAction::Cascade),
-            on_update: None,
+            ..Default::default()
         }],
         groups: vec![Group {
             name: "core".into(),
             tables: vec!["users".into(), "orders".into()],
             color: None,
+            ..Default::default()
         }],
         enums: vec![EnumDef {
             schema: None,
@@ -82,6 +83,7 @@ fn sample_schema() -> Schema {
                 note: Some("Settled".into()),
             }],
         }],
+        ..Default::default()
     }
 }
 
@@ -114,4 +116,41 @@ fn html_is_self_contained_escapes_notes_and_embeds_svg() {
     assert!(!html.contains("https://"));
     assert!(!html.contains("http://"));
     assert_eq!(html, to_html(&s, "<svg id=\"er\"></svg>", "Shop <Docs>"));
+}
+
+#[test]
+fn docs_show_column_and_group_properties() {
+    let prop = |key: &str, value: &str| {
+        let p = schema::CustomProperty {
+            key: key.into(),
+            value: value.into(),
+            ..Default::default()
+        };
+        std::collections::BTreeMap::from([(key.to_string(), p)])
+    };
+    let schema = Schema {
+        tables: vec![Table {
+            name: "users".into(),
+            columns: vec![Column {
+                name: "id".into(),
+                ty: "int".into(),
+                properties: prop("pii", "true"),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        groups: vec![Group {
+            name: "g".into(),
+            tables: vec!["users".into()],
+            properties: prop("team", "growth"),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let md = to_markdown(&schema, "t");
+    let html = to_html(&schema, "", "t");
+    for expected in ["pii = true", "team = growth"] {
+        assert!(md.contains(expected), "{expected}: {md}");
+        assert!(html.contains(expected), "{expected}");
+    }
 }

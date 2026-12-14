@@ -9,15 +9,19 @@ use crate::constants as k;
 /// Botão de ação: `test` só confere as credenciais e lista os schemas.
 pub(super) fn action_btn(
     w: &ConnectWidgets,
+    shell_entity: &Entity<Shell>,
     g: &Glass,
     id: &'static str,
     test: bool,
     connecting: bool,
 ) -> Stateful<Div> {
+    let compare = w.compare;
     let w = w.clone();
+    let shell_entity = shell_entity.clone();
     let label = match (test, connecting) {
         (true, _) => crate::i18n::t("Testar conexão"),
         (false, true) => crate::i18n::t("Conectando…"),
+        (false, false) if compare => crate::i18n::t("Comparar"),
         (false, false) => crate::i18n::t("Conectar"),
     };
     let b = dialog_btn(
@@ -42,6 +46,7 @@ pub(super) fn action_btn(
             cx.notify();
         });
         let w = w.clone();
+        let shell_entity = shell_entity.clone();
         window
             .spawn(cx, async move |cx| {
                 let exec = cx.background_executor().clone();
@@ -58,7 +63,10 @@ pub(super) fn action_btn(
                     .ok();
                 } else {
                     let result = exec
-                        .spawn(async move { introspect_blocking(&params, filter) })
+                        .spawn({
+                            let (params, filter) = (params.clone(), filter.clone());
+                            async move { introspect_blocking(&params, filter, compare) }
+                        })
                         .await;
                     cx.update(|window, cx| {
                         w.model.update(cx, |m, cx| {
@@ -72,12 +80,40 @@ pub(super) fn action_btn(
                             });
                             w.refresh(window, cx);
                         }
+                        let model = w.model.read(cx);
+                        if compare && model.can_apply() {
+                            let (dbml, warnings) = (model.dbml.clone(), model.warnings.join("\n"));
+                            let database = database_source(&params, filter);
+                            shell_entity.update(cx, |s, cx| {
+                                s.start_database_diff(&dbml, database, cx);
+                            });
+                            w.model.update(cx, |m, _| m.close());
+                            window.close_dialog(cx);
+                            if !warnings.is_empty() {
+                                window.push_notification(warnings, cx);
+                            }
+                        }
                     })
                     .ok();
                 }
             })
             .detach();
     })
+}
+
+/// O alvo da comparação, sem credenciais.
+fn database_source(
+    params: &db_introspect::ConnectionParams,
+    schemas: Vec<String>,
+) -> crate::canvas::DatabaseSource {
+    crate::canvas::DatabaseSource {
+        label: params
+            .to_url()
+            .map(|url| db_introspect::target_label(&url))
+            .unwrap_or_default(),
+        dialect: params.dialect.into(),
+        schemas,
+    }
 }
 
 /// Contexto dos botões "Substituir"/"Inserir" (aplicar o DBML lido ao documento).

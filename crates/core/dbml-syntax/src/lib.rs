@@ -70,6 +70,26 @@ pub enum SyntaxKind {
     Note,
     /// `Project [name] { ... }` node.
     Project,
+    /// Tilde `~` token for `TablePartial` injection.
+    Tilde,
+    /// Directed lineage arrow token (`->` or `<-`).
+    Arrow,
+    /// Hex color literal (`#rgb`, `#rrggbb`, or `#rrggbbaa`).
+    Color,
+    /// `TablePartial name [settings] { ... }` node.
+    TablePartial,
+    /// Partial injection line (`~name`) inside a `Table`.
+    Injection,
+    /// `records ... { ... }` node (top-level or nested in `Table`).
+    Records,
+    /// Single data row inside a `Records` block.
+    RecordRow,
+    /// Top-level `Dep` declaration (short or block form).
+    Dep,
+    /// Single lineage edge (`a -> b` or `a <- b`) inside a `Dep` block.
+    DepEdge,
+    /// Top-level `Metadata <Kind> <target> { ... }` block.
+    Metadata,
 }
 
 impl SyntaxKind {
@@ -114,6 +134,16 @@ impl Language for DbmlLang {
             23 => SyntaxKind::Indexes,
             24 => SyntaxKind::Note,
             25 => SyntaxKind::Project,
+            26 => SyntaxKind::Tilde,
+            27 => SyntaxKind::Arrow,
+            28 => SyntaxKind::Color,
+            29 => SyntaxKind::TablePartial,
+            30 => SyntaxKind::Injection,
+            31 => SyntaxKind::Records,
+            32 => SyntaxKind::RecordRow,
+            33 => SyntaxKind::Dep,
+            34 => SyntaxKind::DepEdge,
+            35 => SyntaxKind::Metadata,
             #[expect(
                 clippy::panic,
                 reason = "rowan::Language::kind_from_raw requires infallible conversion for known SyntaxKind discriminants"
@@ -134,7 +164,76 @@ pub type SyntaxToken = rowan::SyntaxToken<DbmlLang>;
 /// Strips surrounding DBML quotes (`"`, `'`, or `` ` ``) from an identifier or literal.
 #[must_use]
 pub fn unquote(s: &str) -> &str {
-    s.trim_matches(|c| c == '"' || c == '\'' || c == '`')
+    if let Some(inner) = s.strip_prefix("'''").and_then(|t| t.strip_suffix("'''")) {
+        return inner;
+    }
+    // Só o par de fora: as aspas de dentro são do conteúdo, como em `status = 'a'`.
+    for quote in ['"', '\'', '`'] {
+        if let Some(inner) = s.strip_prefix(quote).and_then(|t| t.strip_suffix(quote)) {
+            return inner;
+        }
+    }
+    // Literal ainda aberto, no meio da digitação: nenhuma aspa, salvo as escapadas, o fecha.
+    for quote in ['"', '\'', '`'] {
+        if let Some(inner) = s.strip_prefix(quote).filter(|t| !closes(t, quote)) {
+            return inner;
+        }
+    }
+    s
+}
+
+/// Whether `text` has a `quote` that is not escaped by a backslash.
+fn closes(text: &str, quote: char) -> bool {
+    let mut escaped = false;
+    text.chars().any(|c| {
+        let closing = c == quote && !escaped;
+        escaped = c == '\\' && !escaped;
+        closing
+    })
+}
+
+/// Unquotes and unescapes a DBML string literal (`'...'`, `"..."`, `` `...` ``, or `'''...'''`).
+///
+/// Recognizes `\'`, `\"`, `` \` ``, `\\`, `\n`, `\r`, `\t`, `\b`, `\f`, `\v`, and `\0`.
+#[must_use]
+pub fn unescape_string(s: &str) -> String {
+    let inner = if let Some(t) = s.strip_prefix("'''").and_then(|t| t.strip_suffix("'''")) {
+        t
+    } else if s.len() >= 2
+        && ((s.starts_with('\'') && s.ends_with('\''))
+            || (s.starts_with('"') && s.ends_with('"'))
+            || (s.starts_with('`') && s.ends_with('`')))
+    {
+        &s[1..s.len() - 1]
+    } else {
+        unquote(s)
+    };
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('\'') => out.push('\''),
+                Some('"') => out.push('"'),
+                Some('`') => out.push('`'),
+                Some('\\') | None => out.push('\\'),
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('t') => out.push('\t'),
+                Some('b') => out.push('\u{0008}'),
+                Some('f') => out.push('\u{000C}'),
+                Some('v') => out.push('\u{000B}'),
+                Some('0') => out.push('\0'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Collects direct non-trivia child tokens of `node`.

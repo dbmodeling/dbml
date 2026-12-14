@@ -29,6 +29,8 @@ export type ParseResult =
 const MAX_DIAGNOSTICS = 2000;
 /** Teto de chaves em `save_layout.moved` (auto-layout de um esquema grande). */
 const MAX_MOVED_KEYS = 10_000;
+/** Teto do texto de `clipboard_write` (DBML de um esquema inteiro cabe com folga). */
+const MAX_CLIPBOARD_CHARS = 16 * 1024 * 1024;
 const DIAGRAM_COMMANDS: readonly string[] = Object.values(DIAGRAM_COMMAND) satisfies DiagramCommand[];
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -72,10 +74,15 @@ export function parseDiagramMessage(raw: unknown): ParseResult {
 
   switch (command) {
     case DIAGRAM_COMMAND.READY:
+    case DIAGRAM_COMMAND.CLIPBOARD_READ:
     case DIAGRAM_COMMAND.IMPORT_SQL:
     case DIAGRAM_COMMAND.NEW_TABLE:
     case DIAGRAM_COMMAND.FOLLOW_STOPPED:
       return { ok: true, message: { command, id } };
+    case DIAGRAM_COMMAND.CLIPBOARD_WRITE:
+      return isString(raw.text) && raw.text.length <= MAX_CLIPBOARD_CHARS
+        ? { ok: true, message: { command, id, text: raw.text } }
+        : invalid('invalid text');
     case DIAGRAM_COMMAND.PRESENCE: {
       const presence = parsePresence(raw);
       return presence ? { ok: true, message: { command, id, ...presence } } : invalid('invalid presence');

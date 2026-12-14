@@ -20,6 +20,8 @@ export interface Prefs {
   sidebar: boolean;
   legend: boolean;
   minimap: boolean;
+  /** Export SQL inclui `INSERT` dos `Records`. */
+  sqlRecords: boolean;
   /** `collab.p2p.allowAsGuest`: o convidado pode tentar a conexão direta (padrão `true`). */
   collabP2pAllowAsGuest: boolean;
   /** `collab.p2p.stunServers`: no máximo 2 públicos por padrão; `[]` desliga o STUN. */
@@ -37,6 +39,7 @@ export function loadPrefs(): Prefs {
     sidebar: true,
     legend: false,
     minimap: true,
+    sqlRecords: false,
     collabP2pAllowAsGuest: COLLAB_P2P_SETTINGS.ALLOW_AS_GUEST_DEFAULT,
     collabStunServers: [...COLLAB_P2P_SETTINGS.STUN_SERVERS_DEFAULT],
   };

@@ -16,6 +16,8 @@ use std::time::Duration;
 #[derive(Clone)]
 pub(super) struct ConnectWidgets {
     model: Entity<ConnectModel>,
+    /// Compara em vez de importar.
+    compare: bool,
     host: Entity<InputState>,
     port: Entity<InputState>,
     database: Entity<InputState>,
@@ -221,7 +223,26 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let model = cx.new(|_| ConnectModel::new(Dialect::Postgres));
+        self.open_connect_dialog(false, window, cx);
+    }
+
+    /// "Comparar com banco de dados…": o mesmo modal, mas o catálogo vira a base do modo Comparar.
+    pub(super) fn compare_database(
+        &mut self,
+        _: &CompareDatabase,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.doc().is_some() {
+            self.open_connect_dialog(true, window, cx);
+        }
+    }
+
+    fn open_connect_dialog(&mut self, compare: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let model = cx.new(|_| ConnectModel {
+            compare,
+            ..ConnectModel::new(Dialect::Postgres)
+        });
         let input = |window: &mut Window, cx: &mut Context<Self>, ph: &str| {
             let ph = SharedString::from(ph.to_owned());
             cx.new(|cx| InputState::new(window, cx).placeholder(ph))
@@ -229,6 +250,7 @@ impl Shell {
         let default_port = model.read(cx).port_placeholder();
         let w = ConnectWidgets {
             model: model.clone(),
+            compare,
             host: input(window, cx, "localhost"),
             port: input(window, cx, &default_port),
             database: input(window, cx, crate::i18n::t("nome do banco")),
@@ -321,11 +343,15 @@ fn render_connect_body(
     let is_file = st.dialect == Dialect::Sqlite;
     let connecting = st.status == Status::Connecting;
 
-    let connect_btn = status::action_btn(w, g, k::ID_DB_CONNECT, false, connecting);
-    let test_btn = status::action_btn(w, g, k::ID_DB_TEST, true, connecting);
+    let connect_btn = status::action_btn(w, shell_entity, g, k::ID_DB_CONNECT, false, connecting);
+    let test_btn = status::action_btn(w, shell_entity, g, k::ID_DB_TEST, true, connecting);
 
-    let can_apply = st.can_apply();
-    let conflicts = shell_entity.read(cx).import_conflicts(&st.dbml, cx);
+    let can_apply = st.can_apply() && !st.compare;
+    let conflicts = if st.compare {
+        String::new()
+    } else {
+        shell_entity.read(cx).import_conflicts(&st.dbml, cx)
+    };
     let apply = status::ApplyButtons {
         g,
         model: &model,
@@ -376,8 +402,16 @@ fn render_connect_body(
         })
         .child(dialog_header(
             g,
-            crate::i18n::t("Conectar ao banco"),
-            crate::i18n::t("Faça a engenharia reversa de um esquema existente para DBML."),
+            crate::i18n::t(if st.compare {
+                "Comparar com banco de dados"
+            } else {
+                "Conectar ao banco"
+            }),
+            crate::i18n::t(if st.compare {
+                "Mostra o que difere entre o modelo e o banco. Somente leitura no banco."
+            } else {
+                "Faça a engenharia reversa de um esquema existente para DBML."
+            }),
         ))
         .child(form)
         .child(status::status_banner(g, is_failed, status_line))

@@ -1,10 +1,11 @@
 /**
  * Estado do modo Comparar: obtém a base (git `HEAD` do arquivo aberto) pelo transporte, calcula o
- * diff no Wasm e o transforma em `DiffView`. Módulo sem DOM: o Workbench só guarda o `DiffState`
- * e desenha. O modo é somente leitura: nada aqui toca o buffer, o histórico ou o disco.
+ * diff no Wasm e o transforma em `DiffView`. A base também pode ser o catálogo de um banco já lido. Módulo sem
+ * DOM: o Workbench só guarda o `DiffState` e desenha; nada aqui toca o buffer ou o disco.
  */
 
 import { DIFF_ERROR, GIT_BASE_ERROR } from '../constants';
+import type { DbEngine } from '../connect-db';
 import type { GitBaseErrorCode, HostTransport, WasmApi } from '../types';
 import { buildDiffView, type DiffView } from './model';
 
@@ -13,8 +14,17 @@ export type DiffErrorCode = GitBaseErrorCode | (typeof DIFF_ERROR)[keyof typeof 
 export type DiffState =
   | { status: 'off' }
   | { status: 'loading' }
-  | { status: 'ready'; base: string; view: DiffView }
-  | { status: 'error'; code: DiffErrorCode; detail?: string };
+  | { status: 'ready'; base: string; view: DiffView; database?: DatabaseSource }
+  /** `base` e `database` presentes: a falha foi na comparação com um banco já lido. */
+  | { status: 'error'; code: DiffErrorCode; detail?: string; base?: string; database?: DatabaseSource };
+
+/** Banco comparado com o modelo. Só o que identifica o alvo: nunca usuário, senha ou URL. */
+export interface DatabaseSource {
+  label: string;
+  dialect: DbEngine;
+  /** Schemas escolhidos; vazio = os que o modelo usa. */
+  schemas: string[];
+}
 
 export const DIFF_OFF: DiffState = { status: 'off' };
 
@@ -28,6 +38,8 @@ const ERROR_MESSAGE: Record<DiffErrorCode, string> = {
   [GIT_BASE_ERROR.OTHER]: 'Não foi possível obter a versão do git HEAD.',
   [DIFF_ERROR.BASE_INVALID]: 'A versão do git HEAD tem erros de DBML e não pode ser comparada.',
   [DIFF_ERROR.HEAD_INVALID]: 'O documento atual tem erros de DBML. Corrija-os para comparar.',
+  [DIFF_ERROR.DATABASE_INVALID]: 'O catálogo do banco gerou DBML com erros e não pode ser comparado.',
+  [DIFF_ERROR.DATABASE_FAILED]: 'Não foi possível comparar com o banco.',
   [DIFF_ERROR.UNSUPPORTED]: 'Este ambiente não suporta o modo Comparar.',
 };
 
@@ -37,31 +49,39 @@ export function diffErrorMessageKey(code: DiffErrorCode): string {
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+type DiffWasm = Pick<WasmApi, 'diff_dbml' | 'drift_report'>;
+
 const INVALID_SIDE = /^(base|head) has DBML errors:\s*(.*)$/s;
 
 /** Calcula o diff `base` → `head` no Wasm; traduz as falhas em `DiffState` de erro. */
-export function diffFromBase(wasm: Pick<WasmApi, 'diff_dbml'> | undefined, base: string, head: string): DiffState {
-  if (!wasm?.diff_dbml) return { status: 'error', code: DIFF_ERROR.UNSUPPORTED };
+export function diffFromBase(wasm: DiffWasm | undefined, base: string, head: string, database?: DatabaseSource): DiffState {
+  const source = database && { base, database };
+  if (database ? !wasm?.drift_report : !wasm?.diff_dbml) return { status: 'error', code: DIFF_ERROR.UNSUPPORTED, ...source };
   try {
-    return { status: 'ready', base, view: buildDiffView(wasm.diff_dbml(base, head)) };
+    if (database) {
+      const result = wasm!.drift_report!(head, base, database.dialect, database.schemas);
+      return { status: 'ready', base, view: buildDiffView(result), database };
+    }
+    return { status: 'ready', base, view: buildDiffView(wasm!.diff_dbml!(base, head)) };
   } catch (e) {
     const message = errorText(e);
     const side = INVALID_SIDE.exec(message);
     if (side) {
       return {
         status: 'error',
-        code: side[1] === 'base' ? DIFF_ERROR.BASE_INVALID : DIFF_ERROR.HEAD_INVALID,
+        code: side[1] === 'head' ? DIFF_ERROR.HEAD_INVALID : database ? DIFF_ERROR.DATABASE_INVALID : DIFF_ERROR.BASE_INVALID,
         detail: side[2],
+        ...source,
       };
     }
-    return { status: 'error', code: GIT_BASE_ERROR.OTHER, detail: message };
+    return { status: 'error', code: database ? DIFF_ERROR.DATABASE_FAILED : GIT_BASE_ERROR.OTHER, detail: message, ...source };
   }
 }
 
 /** Busca a base no host e compara com `head` (o texto atual do documento). */
 export async function loadDiff(
   transport: Pick<HostTransport, 'requestGitBase'>,
-  wasm: Pick<WasmApi, 'diff_dbml'> | undefined,
+  wasm: DiffWasm | undefined,
   head: string,
   documentId?: string
 ): Promise<DiffState> {
@@ -79,9 +99,9 @@ export async function loadDiff(
  * Recalcula um resultado pronto depois de o texto mudar (a base fica guardada, sem novo `git`).
  * Se o texto atual está inválido (digitação em curso) mantém o último resultado, sem piscar.
  */
-export function refreshDiff(state: DiffState, wasm: Pick<WasmApi, 'diff_dbml'> | undefined, head: string): DiffState {
+export function refreshDiff(state: DiffState, wasm: DiffWasm | undefined, head: string): DiffState {
   if (state.status !== 'ready') return state;
-  const next = diffFromBase(wasm, state.base, head);
+  const next = diffFromBase(wasm, state.base, head, state.database);
   if (next.status === 'error' && next.code === DIFF_ERROR.HEAD_INVALID) return state;
   return next;
 }

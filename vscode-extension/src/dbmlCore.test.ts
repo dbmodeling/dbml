@@ -30,7 +30,7 @@ describe.skipIf(!existsSync(WASM_PATH))('núcleo Wasm real no host', () => {
 
   it('exporta DDL e Mermaid de um esquema com relação', () => {
     const source = 'Table a {\n  id int [pk]\n}\nTable b {\n  id int [pk]\n  a_id int\n}\nRef: b.a_id > a.id\n';
-    expect(core().exportSql(source, SQL_DIALECT.MYSQL)).toContain('CREATE TABLE');
+    expect(core().exportSql(source, SQL_DIALECT.MYSQL, false)).toContain('CREATE TABLE');
     const mermaid = core().exportMermaid(source);
     expect(mermaid.startsWith('erDiagram')).toBe(true);
     expect(mermaid).toContain('b }o--|| a');

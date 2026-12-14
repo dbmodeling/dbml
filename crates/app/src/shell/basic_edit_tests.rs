@@ -1,0 +1,340 @@
+//! Edição básica no canvas com o shell inteiro montado (headless): teclas reais, texto, posições,
+//! desfazer e sidecar.
+
+#![cfg(target_os = "linux")]
+
+use super::*;
+use crate::constants::{NUDGE_FINE_STEP, NUDGE_STEP};
+use schema::DetailLevel;
+
+const SRC: &str = "Table a {\n  id int [pk]\n  title text\n}\n\nTable b {\n  id int [pk]\n  a_id int [ref: > a.id]\n}\n\nTable c {\n  id int [pk]\n}\n";
+
+struct Fixture {
+    win: AnyWindowHandle,
+    shell: Entity<Shell>,
+    dbml: PathBuf,
+}
+
+impl Fixture {
+    fn new(dir: &Path, cx: &mut App) -> Self {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(true);
+        cx.bind_keys(actions::catalog().into_iter().filter_map(|e| e.binding));
+        // sem rede nem tour: o updater fica desligado na configuração isolada dos testes
+        let prefs = crate::settings::Settings {
+            auto_update: false,
+            onboarding_done: true,
+            ..Default::default()
+        };
+        crate::settings::save(&prefs);
+        let (win, shell) = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| Shell::new(None, Mode::Dark, false, window, cx))
+        })
+        .unwrap();
+        register_global_actions(win, &shell, cx);
+        let dbml = dir.join("schema.dbml");
+        std::fs::write(&dbml, SRC).unwrap();
+        let fixture = Self { win, shell, dbml };
+        let path = fixture.dbml.clone();
+        fixture.update(cx, |shell, window, cx| {
+            shell.add_doc(SRC.into(), Some(path), "schema.dbml".into(), window, cx);
+            shell.with_diagram(cx, |d| {
+                d.merge_positions_for_test(&[("a", 0., 0.), ("b", 500., 40.), ("c", 1200., 90.)]);
+            });
+        });
+        fixture.draw(cx);
+        fixture
+    }
+
+    fn update<R>(
+        &self,
+        cx: &mut App,
+        f: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) -> R,
+    ) -> R {
+        self.win
+            .update(cx, |_, window, cx| {
+                self.shell.update(cx, |shell, cx| f(shell, window, cx))
+            })
+            .unwrap()
+    }
+
+    fn draw(&self, cx: &mut App) {
+        self.win
+            .update(cx, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+    }
+
+    fn keys(&self, cx: &mut App, keys: &str) {
+        for key in keys.split(' ') {
+            self.win
+                .update(cx, |_, window, cx| {
+                    window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+                })
+                .unwrap();
+            self.draw(cx);
+        }
+    }
+
+    fn focus_canvas(&self, cx: &mut App) {
+        self.update(cx, |shell, window, cx| {
+            let handle = shell.doc().unwrap().diagram.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        });
+        self.draw(cx);
+    }
+
+    fn select(&self, cx: &mut App, names: &[&str]) {
+        self.update(cx, |shell, _, cx| {
+            shell.with_diagram(cx, |d| d.select_for_test(names));
+        });
+        self.draw(cx);
+    }
+
+    fn text(&self, cx: &App) -> String {
+        let shell = self.shell.read(cx);
+        shell.doc().unwrap().editor.read(cx).value().to_string()
+    }
+
+    fn selection(&self, cx: &App) -> Vec<String> {
+        self.shell
+            .read(cx)
+            .doc()
+            .unwrap()
+            .diagram
+            .read(cx)
+            .selection()
+    }
+
+    fn pos(&self, cx: &App, name: &str) -> (f32, f32) {
+        let shell = self.shell.read(cx);
+        shell.doc().unwrap().diagram.read(cx).positions()[name]
+    }
+
+    fn table_count(&self, cx: &App) -> usize {
+        dbml_analysis::analyze(&self.text(cx)).tables.len()
+    }
+}
+
+fn run(test: impl FnOnce(&Fixture, &mut App) + 'static) {
+    gpui_kit::platform::headless()
+        .with_assets(crate::AppAssets)
+        .run(move |cx| {
+            let dir = tempfile::tempdir().unwrap();
+            let fixture = Fixture::new(dir.path(), cx);
+            test(&fixture, cx);
+            if let Some(config) = crate::session::config_dir() {
+                let _ = std::fs::remove_dir_all(config);
+            }
+            cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+        });
+}
+
+/// Um teste só: a configuração isolada é do processo, e a plataforma headless é por thread.
+#[::core::prelude::v1::test]
+fn canvas_basic_editing() {
+    run(|f, cx| {
+        duplicate_and_paste(f, cx);
+        shortcuts_leave_the_editor_alone(f, cx);
+        arrows_and_arrange(f, cx);
+        detail_and_rename(f, cx);
+        keyboard_menu(f, cx);
+        viewer_is_read_only(f, cx);
+    });
+}
+
+fn duplicate_and_paste(f: &Fixture, cx: &mut App) {
+    f.focus_canvas(cx);
+    f.select(cx, &["a", "b"]);
+    // duplicar várias: texto, posições e seleção voltam com um único desfazer
+    f.keys(cx, "ctrl-d");
+    assert_eq!(f.selection(cx), ["a_copy", "b_copy"]);
+    assert_eq!(f.table_count(cx), 5);
+    assert_eq!(f.pos(cx, "a_copy"), (32., 32.));
+    assert_eq!(f.pos(cx, "b_copy"), (532., 72.));
+    assert!(f.text(cx).contains("a_copy.id"), "{}", f.text(cx));
+    f.keys(cx, "ctrl-z");
+    assert_eq!(f.text(cx), SRC);
+    assert_eq!(f.selection(cx), ["a", "b"]);
+    assert_eq!(f.pos(cx, "a"), (0., 0.));
+
+    // copiar e colar no mesmo documento: cascata a cada colagem
+    let clip = f
+        .update(cx, |shell, _, cx| shell.selected_tables_dbml(cx))
+        .unwrap();
+    assert!(clip.contains("Table a") && !clip.contains("Table c"));
+    for at in [(32., 32.), (64., 64.)] {
+        f.update(cx, |shell, window, cx| shell.paste_dbml(&clip, window, cx));
+        let first = f.selection(cx)[0].clone();
+        assert_eq!(f.pos(cx, &first), at);
+    }
+    assert_eq!(f.table_count(cx), 7);
+    f.keys(cx, "ctrl-z ctrl-z");
+    assert_eq!(f.text(cx), SRC);
+
+    // tabela que não existe aqui: colocação automática, sem cair sobre um cartão
+    f.update(cx, |shell, window, cx| {
+        shell.paste_dbml("Table outra {\n  id int\n}\n", window, cx);
+    });
+    assert_eq!(f.selection(cx), ["outra"]);
+    let (x, y) = f.pos(cx, "outra");
+    for name in ["a", "b", "c"] {
+        let p = f.pos(cx, name);
+        assert!((x - p.0).abs() >= layout::CARD_W || (y - p.1).abs() >= layout::HEADER_H);
+    }
+    f.keys(cx, "ctrl-z");
+
+    // texto sem tabela: nada muda
+    f.update(cx, |shell, window, cx| {
+        shell.paste_dbml("olá, mundo", window, cx);
+        shell.paste_dbml("", window, cx);
+    });
+    assert_eq!(f.text(cx), SRC);
+
+    // recortar exclui as tabelas em um passo só
+    f.select(cx, &["b", "c"]);
+    f.keys(cx, "ctrl-x");
+    assert_eq!(f.table_count(cx), 1);
+    f.keys(cx, "ctrl-z");
+    assert_eq!(f.text(cx), SRC);
+    // sem seleção não há o que recortar
+    f.select(cx, &[]);
+    f.keys(cx, "ctrl-x");
+    assert_eq!(f.text(cx), SRC);
+    f.keys(cx, "ctrl-a");
+    assert_eq!(f.selection(cx), ["a", "b", "c"]);
+}
+
+fn shortcuts_leave_the_editor_alone(f: &Fixture, cx: &mut App) {
+    f.select(cx, &["a"]);
+    f.update(cx, |shell, window, cx| {
+        shell.editor_open = true;
+        let editor = shell.doc().unwrap().editor.clone();
+        editor.update(cx, |e, cx| e.focus(window, cx));
+        cx.notify();
+    });
+    f.draw(cx);
+    f.draw(cx);
+    f.keys(cx, "ctrl-a ctrl-c ctrl-d ctrl-v right shift-f10");
+    assert_eq!(f.selection(cx), ["a"], "a seleção do canvas não muda");
+    assert_eq!(f.pos(cx, "a"), (0., 0.));
+    assert_eq!(f.table_count(cx), 3);
+    // Ctrl+A selecionou o texto do editor: recortar o esvazia, sem passar pelo canvas
+    f.keys(cx, "ctrl-a ctrl-x");
+    assert_eq!(f.text(cx), "");
+    f.keys(cx, "ctrl-z");
+    assert_eq!(f.text(cx), SRC);
+    f.update(cx, |shell, _, cx| {
+        shell.editor_open = false;
+        cx.notify();
+    });
+    f.draw(cx);
+}
+
+fn arrows_and_arrange(f: &Fixture, cx: &mut App) {
+    f.focus_canvas(cx);
+    f.select(cx, &["a", "b"]);
+    f.keys(cx, "right shift-down");
+    assert_eq!(f.pos(cx, "a"), (NUDGE_STEP, NUDGE_FINE_STEP));
+    assert_eq!(f.pos(cx, "b"), (500. + NUDGE_STEP, 40. + NUDGE_FINE_STEP));
+    f.keys(cx, "ctrl-z");
+    assert_eq!(f.pos(cx, "a"), (NUDGE_STEP, 0.));
+    f.keys(cx, "ctrl-z");
+    assert_eq!(f.pos(cx, "a"), (0., 0.));
+
+    let arrange = |f: &Fixture, cx: &mut App, how| {
+        f.update(cx, |shell, window, cx| {
+            shell.arrange_tables(&ArrangeTables(how), window, cx);
+        });
+        f.draw(cx);
+    };
+    f.select(cx, &["a", "b"]);
+    arrange(f, cx, layout::Arrange::Top);
+    assert_eq!(f.pos(cx, "b"), (500., 0.));
+    f.keys(cx, "ctrl-z");
+    assert_eq!(f.pos(cx, "b"), (500., 40.));
+    // distribuir precisa de três
+    arrange(f, cx, layout::Arrange::DistributeX);
+    assert_eq!(f.pos(cx, "b"), (500., 40.));
+    f.select(cx, &["a", "b", "c"]);
+    arrange(f, cx, layout::Arrange::DistributeX);
+    assert_eq!(f.pos(cx, "b"), (600., 40.));
+    f.keys(cx, "ctrl-z");
+    assert_eq!(f.pos(cx, "b"), (500., 40.));
+}
+
+fn detail_and_rename(f: &Fixture, cx: &mut App) {
+    let sidecar = f.dbml.with_file_name("schema.dbml.layout.json");
+    std::fs::write(&sidecar, r#"{"viewport":{"zoom":2}}"#).unwrap();
+    let saved = |f: &Fixture| crate::session::load_detail(&f.dbml);
+    f.focus_canvas(cx);
+    f.select(cx, &["a"]);
+    f.keys(cx, "c");
+    assert_eq!(saved(f).get("a"), Some(&DetailLevel::Keys));
+    f.keys(cx, "c");
+    assert_eq!(saved(f).get("a"), Some(&DetailLevel::Header));
+    f.keys(cx, "ctrl-z");
+    assert_eq!(saved(f).get("a"), Some(&DetailLevel::Keys));
+
+    // renomear leva posição e detalhe; desfazer devolve os dois
+    f.update(cx, |shell, window, cx| {
+        shell.with_diagram(cx, |d| d.merge_positions_for_test(&[("a", 7., 9.)]));
+        shell.rename_table("a", "novo", window, cx);
+    });
+    assert_eq!(f.pos(cx, "novo"), (7., 9.));
+    assert_eq!(f.selection(cx), ["novo"]);
+    assert_eq!(saved(f).len(), 1);
+    assert_eq!(saved(f).get("novo"), Some(&DetailLevel::Keys));
+    f.keys(cx, "ctrl-z");
+    assert_eq!(f.pos(cx, "a"), (7., 9.));
+    assert_eq!(saved(f).get("a"), Some(&DetailLevel::Keys));
+
+    // de volta a todas as colunas: a chave sai e o resto do sidecar fica
+    f.keys(cx, "c c");
+    let text = std::fs::read_to_string(&sidecar).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(json.get("detail"), None);
+    assert_eq!(json["viewport"]["zoom"], 2);
+    assert_eq!(f.text(cx), SRC);
+}
+
+fn keyboard_menu(f: &Fixture, cx: &mut App) {
+    let open = |f: &Fixture, cx: &App| {
+        let shell = f.shell.read(cx);
+        shell.doc().unwrap().diagram.read(cx).context_menu_open()
+    };
+    f.focus_canvas(cx);
+    f.select(cx, &["a"]);
+    f.keys(cx, "shift-f10");
+    assert!(open(f, cx));
+    f.keys(cx, "escape");
+    assert!(!open(f, cx));
+    // Menu, quarto item (Duplicar), Enter
+    f.keys(cx, "menu down down down down enter");
+    assert!(!open(f, cx));
+    assert_eq!(f.selection(cx), ["a_copy"]);
+    f.keys(cx, "ctrl-z");
+    assert_eq!(f.text(cx), SRC);
+}
+
+/// Viewer da sala: copiar e selecionar tudo valem; mover, alinhar, colar e recortar não.
+fn viewer_is_read_only(f: &Fixture, cx: &mut App) {
+    f.focus_canvas(cx);
+    f.update(cx, |shell, _, cx| {
+        let diagram = shell.doc().unwrap().diagram.clone();
+        diagram.update(cx, |d, cx| {
+            d.set_collab_state(true, true, false, Vec::new(), cx);
+        });
+    });
+    let before = f.pos(cx, "a");
+    f.keys(cx, "ctrl-a right");
+    assert_eq!(f.selection(cx).len(), 3);
+    assert_eq!(f.pos(cx, "a"), before);
+    f.update(cx, |shell, _, cx| {
+        assert!(shell.selected_tables_dbml(cx).is_some());
+        let diagram = shell.doc().unwrap().diagram.clone();
+        diagram.update(cx, |d, cx| {
+            d.arrange_selection(layout::Arrange::Left, cx);
+        });
+    });
+    assert_eq!(f.pos(cx, "a"), before);
+}

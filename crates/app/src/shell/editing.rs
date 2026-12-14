@@ -187,6 +187,19 @@ impl Shell {
     ) {
         // gate único: modo Comparar e Viewer são somente leitura (nenhuma ação da UI edita o DBML)
         let lock = self.announce_lock(window, cx);
+        self.edit_text_with(lock, relayout, window, cx, f);
+    }
+
+    /// [`Self::edit_text`] com a trava já consultada: "Trazer para o modelo" é a única edição
+    /// que parte do próprio modo Comparar.
+    pub(super) fn edit_text_with(
+        &mut self,
+        lock: EditLock,
+        relayout: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&str) -> Option<String>,
+    ) {
         let Some(doc) = self.docs.get_mut(self.active) else {
             return;
         };
@@ -239,6 +252,7 @@ impl Shell {
             self.suppress_history = false;
         }
         let edges_changed = *diagram.read(cx).edges() != snap.edges;
+        let detail_changed = *diagram.read(cx).detail() != snap.detail;
         let old_pos = diagram.read(cx).positions_snapshot();
         diagram.update(cx, |d, cx| {
             d.apply_snapshot(
@@ -249,10 +263,14 @@ impl Shell {
                 snap.multi,
             );
             d.set_edges(snap.edges);
+            d.set_detail(snap.detail);
             cx.notify();
         });
         if edges_changed && let Some(doc) = self.docs.get(self.active) {
             Self::save_edges(doc, self.collab_blocks_disk(doc.id), cx);
+        }
+        if detail_changed {
+            self.save_active_detail(cx);
         }
         // em sala, posições restauradas pelo undo/redo também vão para os peers
         if let Some(doc) = self.docs.get(self.active)
@@ -271,9 +289,17 @@ impl Shell {
         cx.notify();
     }
 
+    /// Comparando com um banco, "Trazer para o modelo" edita o texto: desfazer tem de valer ali.
+    fn refuse_history_step(&self, window: &mut Window, cx: &mut App) -> bool {
+        if self.comparing_database(cx) && !self.collab_viewer_lock() {
+            return false;
+        }
+        self.refuse_mutation(window, cx)
+    }
+
     pub(super) fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
         // undo/redo também mutam o documento: Viewer e modo Comparar recusam
-        if self.refuse_mutation(window, cx) {
+        if self.refuse_history_step(window, cx) {
             return;
         }
         self.history_step(true, window, cx);
@@ -281,7 +307,7 @@ impl Shell {
 
     pub(super) fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
         // undo/redo também mutam o documento: Viewer e modo Comparar recusam
-        if self.refuse_mutation(window, cx) {
+        if self.refuse_history_step(window, cx) {
             return;
         }
         self.history_step(false, window, cx);
@@ -384,11 +410,7 @@ impl Shell {
         match target {
             EditTarget::Table(old) if value != old => {
                 if ident {
-                    let new = value.clone();
-                    self.edit_text(false, window, cx, |t| {
-                        Some(dbml_edit::rename_table(t, &old, &new))
-                    });
-                    self.with_diagram(cx, |d| d.rename(&old, &value));
+                    self.rename_table(&old, &value, window, cx);
                 } else {
                     window.push_notification(
                         crate::i18n::t("Nome de tabela inválido: use letras, números e _."),
@@ -452,6 +474,31 @@ impl Shell {
                     });
                 }
             }
+            EditTarget::PropKey(owner, old) if value != old => {
+                let mut renamed = false;
+                self.edit_text(false, window, cx, |t| {
+                    let new = dbml_edit::rename_custom_property(t, owner.target(), &old, &value);
+                    renamed = new.is_some();
+                    new
+                });
+                if !renamed {
+                    window.push_notification(
+                        crate::i18n::t("Chave inválida: vazia, reservada ou já usada."),
+                        cx,
+                    );
+                }
+            }
+            EditTarget::PropValue(owner, key, old) if value != old => {
+                let literal = dbml_edit::property_literal(&value);
+                self.edit_text(false, window, cx, |t| {
+                    dbml_edit::set_custom_property(t, owner.target(), &key, Some(&literal))
+                });
+            }
+            EditTarget::RecordCell(table, row, col, old) if value != old => {
+                self.edit_text(false, window, cx, |t| {
+                    dbml_edit::update_record_cell(t, &table, row, col, &value)
+                });
+            }
             EditTarget::Enum(_)
             | EditTarget::EnumVal(_, _)
             | EditTarget::NewEnumVal(_)
@@ -461,6 +508,31 @@ impl Shell {
             _ => {}
         }
         cx.notify();
+    }
+
+    /// Renomeia a tabela no DBML; posição, seleção e nível de detalhe acompanham o nome.
+    pub(super) fn rename_table(
+        &mut self,
+        old: &str,
+        new: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self.doc() else { return };
+        let (key, at) = {
+            let d = doc.diagram.read(cx);
+            let key = d
+                .schema()
+                .table(old)
+                .map_or_else(|| old.to_owned(), schema::Table::qualified_name);
+            let at = d.positions().get(&key).copied();
+            (key, at)
+        };
+        self.edit_text(false, window, cx, |t| {
+            Some(dbml_edit::rename_table(t, old, new))
+        });
+        self.with_diagram(cx, |d| d.rename(&key, new, at));
+        self.save_active_detail(cx);
     }
 
     fn commit_enum_or_junction_edit(

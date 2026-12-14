@@ -168,6 +168,59 @@ describe('AgentPanelController (caracterização)', () => {
     expect(sent).toMatchSnapshot('commands');
   });
 
+  it('lista só instalados, busca no catálogo, atualiza e mantém o foco da busca', () => {
+    const { panel, el, sent } = setup();
+    panel.toggle();
+    const agents = [
+      { id: 'codex-acp', label: 'Codex', command: 'npx', args: [], installed: true },
+      { id: 'pi-acp', label: 'pi ACP', command: 'npx', args: [], installed: false },
+    ];
+    const ids = () => [...el.querySelectorAll<HTMLElement>('[data-acp-agent]')].map((b) => b.dataset.acpAgent);
+    const refresh = () => el.querySelector<HTMLButtonElement>('[data-acp-act="refresh-agents"]')!;
+    expect(refresh().disabled).toBe(true);
+    expect(document.activeElement).toBe(el.querySelector('[data-acp-agent-search]'));
+    panel.handleEvent({ type: 'agentsUpdated', agents });
+    expect(ids()).toEqual(['codex-acp']);
+    expect(refresh().disabled).toBe(false);
+
+    click(el, '[data-acp-act="toggle-all-agents"]');
+    expect(ids()).toEqual(['codex-acp', 'pi-acp']);
+    panel.toggle();
+    panel.toggle();
+    panel.handleEvent({ type: 'agentsUpdated', agents });
+    expect(ids()).toEqual(['codex-acp']);
+    click(el, '[data-acp-act="toggle-all-agents"]');
+    click(el, '[data-acp-act="toggle-all-agents"]');
+
+    const search = () => el.querySelector<HTMLInputElement>('[data-acp-agent-search]')!;
+    search().focus();
+    search().value = 'PI';
+    search().dispatchEvent(new Event('input'));
+    expect(ids()).toEqual(['pi-acp']);
+    refresh().click();
+    expect(sent.filter((c) => c.type === 'listAgents')).toHaveLength(3);
+    search().focus();
+    panel.handleEvent({ type: 'agentsUpdated', agents });
+    expect(document.activeElement).toBe(search());
+
+    search().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(sent.at(-1)).toMatchObject({ type: 'installAndConnect', agent: { id: 'pi-acp' } });
+  });
+
+  it('erro de programa ausente oferece copiar o comando e tentar de novo', () => {
+    const { panel, el, sent } = setup();
+    panel.toggle();
+    click(el, '[data-acp-agent="pi-acp"]');
+    panel.handleEvent({ type: 'stateChanged', state: 'connecting' });
+    panel.handleEvent({ type: 'error', message: 'pi not found. Run `npm install -g pi` first.' });
+    panel.handleEvent({ type: 'stateChanged', state: 'disconnected' });
+    expect(el.textContent).toContain('Installation required');
+    expect(el.querySelector<HTMLElement>('[data-acp-copy]')!.dataset.acpCopy).toBe('npm install -g pi');
+    click(el, '[data-acp-act="retry"]');
+    expect(sent.at(-1)).toMatchObject({ type: 'connect', profile: { command: 'pi-acp' } });
+    expect(el.textContent).not.toContain('Installation required');
+  });
+
   it('carrega perfil e sessões persistidos', () => {
     window.localStorage.setItem(ACP_STORAGE_KEY, JSON.stringify({ command: 'c', args: 'x y', label: 5 }));
     window.localStorage.setItem(

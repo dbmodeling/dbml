@@ -1,4 +1,4 @@
-import { EDIT_ACTION } from './constants.js';
+import { EDIT_ACTION, NULL_LITERAL } from './constants.js';
 import type { SchemaIndex } from './scene-types.js';
 
 /**
@@ -116,6 +116,23 @@ export const reorderEnumValue = (enumName: string, value: string, up: boolean): 
   payload: { enum_name: enumName, value, up },
 });
 
+/** Move a coluna `delta` posições dentro da tabela (-1 sobe, +1 desce); fora dos limites o núcleo não muda nada. */
+export const moveColumn = (table: string, column: string, delta: number): EditCommand => ({
+  action: EDIT_ACTION.MOVE_COLUMN,
+  payload: { table, column, delta },
+});
+
+/** Cola as tabelas do DBML `dbml` (renomeia as que colidem); lança erro se o texto não tem tabela. */
+export const pasteTables = (dbml: string): EditCommand => ({
+  action: EDIT_ACTION.PASTE_TABLES,
+  payload: { dbml },
+});
+
+export const duplicateTables = (names: readonly string[]): EditCommand => ({
+  action: EDIT_ACTION.DUPLICATE_TABLES,
+  payload: { names: [...names] },
+});
+
 export interface RefEnds {
   fromTable: string;
   fromCol: string;
@@ -174,4 +191,48 @@ export const addColumnPreset = (table: string, preset: string): EditCommand => (
 export const createJunctionTable = (leftTable: string, rightTable: string, junctionName: string | null = null): EditCommand => ({
   action: EDIT_ACTION.CREATE_JUNCTION_TABLE,
   payload: { left_table: leftTable, right_table: rightTable, junction_name: junctionName },
+});
+
+/** Dono de uma propriedade customizada (`target_kind` do núcleo). */
+export interface PropertyOwner {
+  target_kind: 'table' | 'column' | 'group';
+  target: string;
+  column?: string;
+}
+
+export const addCustomProperty = (owner: PropertyOwner): EditCommand => ({
+  action: EDIT_ACTION.ADD_CUSTOM_PROPERTY,
+  payload: { ...owner },
+});
+
+/** `null` remove a propriedade; texto que não é literal DBML é colocado entre aspas pelo núcleo. */
+export const setCustomProperty = (owner: PropertyOwner, key: string, value: string | null): EditCommand => ({
+  action: EDIT_ACTION.SET_CUSTOM_PROPERTY,
+  payload: { ...owner, key, value },
+});
+
+export const renameCustomProperty = (owner: PropertyOwner, oldKey: string, newKey: string): EditCommand => ({
+  action: EDIT_ACTION.RENAME_CUSTOM_PROPERTY,
+  payload: { ...owner, old_key: oldKey, new_key: newKey },
+});
+
+export const addRecordRow = (table: string, columns: readonly string[]): EditCommand => ({
+  action: EDIT_ACTION.ADD_RECORD_ROW,
+  payload: { table, columns: [...columns], values: columns.map(() => NULL_LITERAL) },
+});
+
+export const deleteRecordRow = (table: string, rowIndex: number): EditCommand => ({
+  action: EDIT_ACTION.DELETE_RECORD_ROW,
+  payload: { table, row_index: rowIndex },
+});
+
+export const updateRecordCell = (table: string, rowIndex: number, columnIndex: number, input: string): EditCommand => ({
+  action: EDIT_ACTION.UPDATE_RECORD_CELL,
+  payload: { table, row_index: rowIndex, column_index: columnIndex, input },
+});
+
+/** Coluna herdada de `TablePartial`: some do partial (todas as tabelas) ou só desta tabela. */
+export const deleteInheritedColumn = (table: string, column: string, fromPartial: boolean): EditCommand => ({
+  action: EDIT_ACTION.DELETE_INHERITED_COLUMN,
+  payload: { table, column, from_partial: fromPartial },
 });

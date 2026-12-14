@@ -151,6 +151,8 @@ pub struct ConnectModel {
     pub warnings: Vec<String>,
     pub tables: usize,
     pub confirm_replace: bool,
+    /// Aberto por "Comparar com banco": compara em vez de importar.
+    pub compare: bool,
     /// Last valid values of the fields that make up the connection string.
     pub fields: FormFields,
     /// Connection string of `fields`, always with the password masked (safe to keep and log).
@@ -183,6 +185,7 @@ impl ConnectModel {
             warnings: Vec::new(),
             tables: 0,
             confirm_replace: false,
+            compare: false,
             fields: FormFields {
                 host: String::new(),
                 port: String::new(),
@@ -412,12 +415,14 @@ pub struct Generated {
 pub fn introspect_blocking(
     params: &ConnectionParams,
     schemas: Vec<String>,
+    constraint_names: bool,
 ) -> Result<Generated, String> {
     let url = params.to_url().map_err(|e| e.to_string())?;
     let rt = introspect_runtime()?;
     let options = Options {
         schemas,
         timeout_secs: Duration::from_secs(crate::constants::INTROSPECT_TIMEOUT_SECS).as_secs(),
+        constraint_names,
     };
     let outcome = rt
         .block_on(Box::pin(db_introspect::introspect_with(&url, &options)))

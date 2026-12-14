@@ -14,13 +14,16 @@ import {
   WasmSession,
   EdgeStyle,
   WorkspaceFileEntry,
+  SqlDialectId,
 } from '../types';
 import { MinimapTransform } from '../minimap';
+import type { DetailMap } from '../card-detail';
 import { AgentPanelController } from '../agent-panel';
 import { DbEngine } from '../connect-db';
 import { ImportDialect } from '../import-sql';
 import { GuideState } from '../guide';
 import { TourController } from '../tour';
+import type { MigrationState } from '../diff/migration';
 import { DIFF_OFF, type DiffState } from '../diff/state';
 import { loadPrefs, type Prefs } from './prefs-store';
 
@@ -45,6 +48,8 @@ export interface Snapshot {
   selectedEnum: string | null;
   selectedRef: SelectedRef;
   edges: Record<string, EdgeStyle>;
+  /** Nível de detalhe dos cartões (preferência local salva no sidecar). */
+  detail: DetailMap;
 }
 
 /** Estado mutável compartilhado por todos os controllers/views do workbench. */
@@ -81,6 +86,12 @@ export class WorkbenchState {
   redoStack: Snapshot[] = [];
   edges: Record<string, EdgeStyle> = {};
   dragStartPositions: Record<string, Pt> | null = null;
+  /** Último nível de detalhe enviado à `Session` (JSON), para só reenviar quando mudar. */
+  detailKey = '{}';
+  /** Coluna cujo botão de mover recebe o foco quando o inspector for redesenhado. */
+  focusColMove: { column: string; up: boolean } | null = null;
+  /** Instante (ms) do último menu de contexto aberto pelo teclado. */
+  contextMenuKeyAt = Number.NEGATIVE_INFINITY;
 
   selection: string[] = [];
   selectedEnum: string | null = null;
@@ -111,13 +122,18 @@ export class WorkbenchState {
   quickSearchIdx = 0;
   focusMode = false;
   focusDepth: 1 | 2 = 1;
-  /** Modo Comparar (somente leitura): base = git HEAD do arquivo aberto; nunca toca o buffer nem o histórico. */
+  /** Modo Comparar: base = git HEAD do arquivo aberto ou o catálogo de um banco. */
   diff: DiffState = DIFF_OFF;
   /** Texto do documento contra o qual `diff` foi calculado. */
   diffHead = '';
   /** Descarta respostas atrasadas de um pedido de base já substituído ou cancelado. */
   diffSeq = 0;
   diffPrevPane: Exclude<Pane, typeof DIFF_PANE_ID> = 'schema';
+  /** Preview da migração aberto no painel do modo Comparar. */
+  migration: MigrationState | null = null;
+  /** Abre a migração assim que a comparação em curso terminar. */
+  migrationPending = false;
+  migrationDialect: SqlDialectId = 'postgres';
   diffGhostPositions: Record<string, Pt> = {};
   highlightedColumn: [string, string] | null = null;
   minimapXform: MinimapTransform | null = null;

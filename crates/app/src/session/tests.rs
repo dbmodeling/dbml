@@ -302,3 +302,70 @@ fn style_roundtrips_in_sidecar_preserving_other_keys() {
     assert!(v.get("edges").is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn lineage_visibility_roundtrips_in_the_sidecar() {
+    let dir = std::env::temp_dir().join(format!("dbm_lineage_test_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dbml = dir.join("a.dbml");
+    let sidecar = dir.join("a.dbml.layout.json");
+    assert!(super::load_show_lineage(&dbml));
+    super::save_show_lineage(&dbml, true).unwrap();
+    assert!(!sidecar.exists());
+    std::fs::write(&sidecar, r#"{"viewport":{"zoom":2}}"#).unwrap();
+    super::save_show_lineage(&dbml, false).unwrap();
+    assert!(!super::load_show_lineage(&dbml));
+    super::save_show_lineage(&dbml, true).unwrap();
+    assert!(super::load_show_lineage(&dbml));
+    assert!(
+        std::fs::read_to_string(&sidecar)
+            .unwrap()
+            .contains("viewport")
+    );
+}
+
+#[test]
+fn detail_levels_roundtrip_and_keep_the_other_keys() {
+    use schema::{DetailLevel, DetailLevels};
+    let dir = tempfile::tempdir().unwrap();
+    let dbml = dir.path().join("s.dbml");
+    let side = dir.path().join("s.dbml.layout.json");
+    let read = || -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(&side).unwrap()).unwrap()
+    };
+    save_detail(&dbml, &DetailLevels::new()).unwrap();
+    assert!(!side.exists(), "sem tabela recolhida não cria o sidecar");
+
+    std::fs::write(
+        &side,
+        r#"{"viewport":{"zoom":2},"tables":{"a":{"x":1,"y":2}},
+            "detail":{"a":"keys","app.b":"header","c":"full","d":"tudo","e":3}}"#,
+    )
+    .unwrap();
+    let levels = load_detail(&dbml);
+    assert_eq!(
+        levels,
+        DetailLevels::from([
+            ("a".into(), DetailLevel::Keys),
+            ("app.b".into(), DetailLevel::Header),
+        ])
+    );
+
+    save_detail(
+        &dbml,
+        &DetailLevels::from([("a".into(), DetailLevel::Header)]),
+    )
+    .unwrap();
+    let v = read();
+    assert_eq!(v["detail"], serde_json::json!({"a": "header"}));
+    assert_eq!(v["viewport"]["zoom"], 2);
+    assert_eq!(v["tables"]["a"]["x"], 1);
+
+    save_detail(&dbml, &DetailLevels::new()).unwrap();
+    assert_eq!(read().get("detail"), None);
+    assert_eq!(read()["viewport"]["zoom"], 2);
+
+    std::fs::write(&side, "[]").unwrap();
+    assert!(save_detail(&dbml, &levels).is_err());
+    assert_eq!(std::fs::read_to_string(&side).unwrap(), "[]");
+}

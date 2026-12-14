@@ -432,3 +432,11 @@ export class ConnectDbModel {
     this.tls = parsed.tls;
   }
 }
+
+/** Identifica o banco sem usuário nem senha: `postgres://host:porta/banco`, ou o nome do arquivo. */
+export function databaseLabel(req: IntrospectRequest): string {
+  if (req.dialect === 'sqlite') return req.path.split(/[\\/]/).pop() ?? '';
+  const port = req.port === null ? '' : `:${req.port}`;
+  const database = req.database ? `/${req.database}` : '';
+  return `${req.dialect}://${req.host || 'localhost'}${port}${database}`;
+}

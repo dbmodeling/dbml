@@ -26,6 +26,8 @@ pub struct Table {
     pub indexes: Vec<Index>,
     /// Table comment.
     pub comment: Option<String>,
+    /// Name of the primary key constraint, when the database reports one.
+    pub primary_key_name: Option<String>,
 }
 
 /// A column.
@@ -49,6 +51,8 @@ pub struct Column {
     pub comment: Option<String>,
     /// SQL CHECK expression, when representable in DBML.
     pub check: Option<String>,
+    /// Name of the constraint or index behind [`Self::unique`].
+    pub unique_name: Option<String>,
 }
 
 /// An index or composite key.
@@ -67,6 +71,8 @@ pub struct Index {
 /// A foreign key constraint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForeignKey {
+    /// Constraint name, when the database reports one.
+    pub name: Option<String>,
     /// Referencing schema.
     pub from_schema: Option<String>,
     /// Referencing table.

@@ -73,7 +73,7 @@ exports[`AgentPanelController (caracterização) > config custom, conexão, tran
           </div><div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
           <div style="font-size:12px;font-weight:600;color:var(--danger);">Could not start agent</div>
           <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">bad <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">thing</code> &lt;x&gt;</div>
-          <div style="display:flex;gap:6px;padding-top:2px;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:2px;">
             <button data-acp-act="toggle-menu" class="btn" style="font-size:11px;padding:3px 8px;">Choose another agent</button>
           </div>
         </div>
@@ -270,7 +270,7 @@ exports[`AgentPanelController (caracterização) > config custom, conexão, tran
           </div><div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
           <div style="font-size:12px;font-weight:600;color:var(--danger);">Could not start agent</div>
           <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">bad <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">thing</code> &lt;x&gt;</div>
-          <div style="display:flex;gap:6px;padding-top:2px;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:2px;">
             <button data-acp-act="toggle-menu" class="btn" style="font-size:11px;padding:3px 8px;">Choose another agent</button>
           </div>
         </div>
@@ -338,7 +338,7 @@ exports[`AgentPanelController (caracterização) > config custom, conexão, tran
           </div><div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
           <div style="font-size:12px;font-weight:600;color:var(--danger);">Could not start agent</div>
           <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">bad <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">thing</code> &lt;x&gt;</div>
-          <div style="display:flex;gap:6px;padding-top:2px;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:2px;">
             <button data-acp-act="toggle-menu" class="btn" style="font-size:11px;padding:3px 8px;">Choose another agent</button>
           </div>
         </div>
@@ -403,7 +403,7 @@ exports[`AgentPanelController (caracterização) > config custom, conexão, tran
           </div><div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
           <div style="font-size:12px;font-weight:600;color:var(--danger);">Could not start agent</div>
           <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">bad <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">thing</code> &lt;x&gt;</div>
-          <div style="display:flex;gap:6px;padding-top:2px;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:2px;">
             <button data-acp-act="toggle-menu" class="btn" style="font-size:11px;padding:3px 8px;">Choose another agent</button>
           </div>
         </div>
@@ -482,7 +482,7 @@ exports[`AgentPanelController (caracterização) > config custom, conexão, tran
           </div><div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
           <div style="font-size:12px;font-weight:600;color:var(--danger);">Could not start agent</div>
           <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">bad <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">thing</code> &lt;x&gt;</div>
-          <div style="display:flex;gap:6px;padding-top:2px;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:2px;">
             <button data-acp-act="toggle-menu" class="btn" style="font-size:11px;padding:3px 8px;">Choose another agent</button>
           </div>
         </div>
@@ -533,7 +533,7 @@ exports[`AgentPanelController (caracterização) > config custom, conexão, tran
           </div><div style="padding:10px;border-radius:8px;background:var(--sidebar);border:1px solid var(--danger);display:flex;flex-direction:column;gap:6px;">
           <div style="font-size:12px;font-weight:600;color:var(--danger);">Could not start agent</div>
           <div style="font-size:12px;color:var(--text);line-height:1.45;word-break:break-word;">bad <code style="font-family:var(--font-mono);color:var(--accent);background:var(--hover);padding:1px 4px;border-radius:4px;font-size:11px;">thing</code> &lt;x&gt;</div>
-          <div style="display:flex;gap:6px;padding-top:2px;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:2px;">
             <button data-acp-act="toggle-menu" class="btn" style="font-size:11px;padding:3px 8px;">Choose another agent</button>
           </div>
         </div>
@@ -579,61 +579,50 @@ exports[`AgentPanelController (caracterização) > fechado fica oculto e abrir l
         </div>
       </div>
       
-      <div style="padding:8px;max-height:270px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:2px;">
-          <div style="padding:0 6px 4px;font-size:11px;font-weight:500;color:var(--text-faint);">External Agents</div>
-          <button data-acp-agent="claude-agent" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Claude Agent</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="codex" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Codex</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="gemini" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Gemini CLI</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="google-antigravity" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Google Antigravity</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="amp" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Amp</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="cline" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Cline</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="opencode" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>OpenCode</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="pi-acp" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>pi ACP</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button>
-          <div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--edge-soft);">
-            <button data-acp-act="toggle-config" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">
-              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span>Add More Agents</span>
-            </button>
+      <div style="flex:0 1 auto;min-height:0;margin:10px;padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:11px;font-weight:600;color:var(--text-muted);">Agent</span>
+            <span style="display:flex;align-items:center;gap:2px;">
+              <button data-acp-act="refresh-agents" class="btn" disabled="" style="font-size:11px;padding:2px 6px;background:transparent;border:none;">Refreshing…</button>
+              
+            </span>
+          </div>
+          <input data-acp-agent-search="" type="text" value="" placeholder="Search agents…" aria-label="Search agents…" style="width:100%;flex:0 0 auto;padding:5px 7px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="flex:0 1 auto;min-height:0;max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;"><button data-acp-agent="claude-agent" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Claude Agent</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="codex" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Codex</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="gemini" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Gemini CLI</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="google-antigravity" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Google Antigravity</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="amp" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Amp</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="cline" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Cline</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="opencode" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">OpenCode</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="pi-acp" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">pi ACP</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button></div>
+          <div style="flex:0 0 auto;padding-top:4px;border-top:1px solid var(--edge-soft);">
+            <button data-acp-act="toggle-config" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span>Add Custom Agent</span></button>
           </div>
         </div>
       
@@ -675,19 +664,22 @@ exports[`AgentPanelController (caracterização) > quick prompts, instalação c
         </div>
       </div>
       
-      <div style="padding:8px;max-height:270px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:2px;">
-          <div style="padding:0 6px 4px;font-size:11px;font-weight:500;color:var(--text-faint);">External Agents</div>
-          <button data-acp-agent="z" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--ok);flex:0 0 auto;"></span>
-                  <span>Zed &lt;Agent&gt;</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--ok);padding:2px 6px;border-radius:4px;background:var(--hover);">Use</span>
-              </button>
-          <div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--edge-soft);">
-            <button data-acp-act="toggle-config" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">
-              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span>Add More Agents</span>
-            </button>
+      <div style="flex:0 1 auto;min-height:0;margin:10px;padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:11px;font-weight:600;color:var(--text-muted);">Agent</span>
+            <span style="display:flex;align-items:center;gap:2px;">
+              <button data-acp-act="refresh-agents" class="btn" disabled="" style="font-size:11px;padding:2px 6px;background:transparent;border:none;">Refreshing…</button>
+              <button data-acp-act="toggle-menu" class="ib sm" title="Close agent list"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+            </span>
+          </div>
+          <input data-acp-agent-search="" type="text" value="" placeholder="Search agents…" aria-label="Search agents…" style="width:100%;flex:0 0 auto;padding:5px 7px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="flex:0 1 auto;min-height:0;max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;"><button data-acp-agent="z" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Zed &lt;Agent&gt;</span>
+                
+                
+              </button></div>
+          <div style="flex:0 0 auto;padding-top:4px;border-top:1px solid var(--edge-soft);">
+            <button data-acp-act="toggle-config" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span>Add Custom Agent</span></button>
           </div>
         </div>
       
@@ -790,61 +782,50 @@ exports[`AgentPanelController (caracterização) > quick prompts, instalação c
         </div>
       </div>
       
-      <div style="padding:8px;max-height:270px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:2px;">
-          <div style="padding:0 6px 4px;font-size:11px;font-weight:500;color:var(--text-faint);">External Agents</div>
-          <button data-acp-agent="claude-agent" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Claude Agent</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="codex" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Codex</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="gemini" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Gemini CLI</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="google-antigravity" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Google Antigravity</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="amp" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Amp</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="cline" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Cline</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="opencode" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>OpenCode</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="pi-acp" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>pi ACP</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button>
-          <div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--edge-soft);">
-            <button data-acp-act="toggle-config" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">
-              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span>Add More Agents</span>
-            </button>
+      <div style="flex:0 1 auto;min-height:0;margin:10px;padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:11px;font-weight:600;color:var(--text-muted);">Agent</span>
+            <span style="display:flex;align-items:center;gap:2px;">
+              <button data-acp-act="refresh-agents" class="btn" disabled="" style="font-size:11px;padding:2px 6px;background:transparent;border:none;">Refreshing…</button>
+              
+            </span>
+          </div>
+          <input data-acp-agent-search="" type="text" value="" placeholder="Search agents…" aria-label="Search agents…" style="width:100%;flex:0 0 auto;padding:5px 7px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="flex:0 1 auto;min-height:0;max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;"><button data-acp-agent="claude-agent" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Claude Agent</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="codex" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Codex</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="gemini" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:var(--hover);color:var(--text);font-weight:600;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Gemini CLI</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                <span style="width:6px;height:6px;border-radius:999px;background:var(--accent);flex:0 0 auto;"></span>
+              </button><button data-acp-agent="google-antigravity" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Google Antigravity</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="amp" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Amp</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="cline" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Cline</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="opencode" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">OpenCode</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="pi-acp" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">pi ACP</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button></div>
+          <div style="flex:0 0 auto;padding-top:4px;border-top:1px solid var(--edge-soft);">
+            <button data-acp-act="toggle-config" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span>Add Custom Agent</span></button>
           </div>
         </div>
       
@@ -892,61 +873,50 @@ exports[`AgentPanelController (caracterização) > quick prompts, instalação c
         </div>
       </div>
       
-      <div style="padding:8px;max-height:270px;overflow-y:auto;border-bottom:1px solid var(--edge);background:var(--sidebar);display:flex;flex-direction:column;gap:2px;">
-          <div style="padding:0 6px 4px;font-size:11px;font-weight:500;color:var(--text-faint);">External Agents</div>
-          <button data-acp-agent="claude-agent" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Claude Agent</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="codex" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Codex</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="gemini" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Gemini CLI</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="google-antigravity" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Google Antigravity</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="amp" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Amp</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="cline" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>Cline</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="opencode" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>OpenCode</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button><button data-acp-agent="pi-acp" class="btn" style="justify-content:space-between;text-align:left;width:100%;padding:5px 8px;font-size:12px;background:transparent;border:none;">
-                <span style="display:flex;align-items:center;gap:7px;">
-                  <span style="width:6px;height:6px;border-radius:999px;background:var(--text-faint);flex:0 0 auto;"></span>
-                  <span>pi ACP</span>
-                </span>
-                <span style="font-size:10px;font-weight:600;color:var(--text-faint);padding:2px 6px;border-radius:4px;background:var(--hover);">Not found</span>
-              </button>
-          <div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--edge-soft);">
-            <button data-acp-act="toggle-config" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">
-              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span>Add More Agents</span>
-            </button>
+      <div style="flex:0 1 auto;min-height:0;margin:10px;padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:11px;font-weight:600;color:var(--text-muted);">Agent</span>
+            <span style="display:flex;align-items:center;gap:2px;">
+              <button data-acp-act="refresh-agents" class="btn" disabled="" style="font-size:11px;padding:2px 6px;background:transparent;border:none;">Refreshing…</button>
+              
+            </span>
+          </div>
+          <input data-acp-agent-search="" type="text" value="" placeholder="Search agents…" aria-label="Search agents…" style="width:100%;flex:0 0 auto;padding:5px 7px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;">
+          <div style="flex:0 1 auto;min-height:0;max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;"><button data-acp-agent="claude-agent" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Claude Agent</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="codex" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Codex</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="gemini" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:var(--hover);color:var(--text);font-weight:600;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Gemini CLI</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                <span style="width:6px;height:6px;border-radius:999px;background:var(--accent);flex:0 0 auto;"></span>
+              </button><button data-acp-agent="google-antigravity" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Google Antigravity</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="amp" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Amp</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="cline" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Cline</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="opencode" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">OpenCode</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button><button data-acp-agent="pi-acp" style="width:100%;flex:0 0 auto;text-align:left;padding:5px 8px;border-radius:6px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;background:transparent;color:var(--text-muted);font-weight:400;">
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">pi ACP</span>
+                <span style="flex:0 0 auto;font-size:11px;font-weight:400;color:var(--text-faint);">Not found</span>
+                
+              </button></div>
+          <div style="flex:0 0 auto;padding-top:4px;border-top:1px solid var(--edge-soft);">
+            <button data-acp-act="toggle-config" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;display:block;pointer-events:none;"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg><span>Add Custom Agent</span></button>
           </div>
         </div>
       

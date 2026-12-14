@@ -61,7 +61,7 @@ const TYPES: [&str; 14] = [
     "jsonb",
 ];
 
-const SETTINGS: [(&str, &str, &str); 8] = [
+const SETTINGS: [(&str, &str, &str); 10] = [
     ("pk", "pk", "primary key"),
     ("not null", "not null", "required"),
     ("unique", "unique", "unique value"),
@@ -69,6 +69,8 @@ const SETTINGS: [(&str, &str, &str); 8] = [
     ("default", "default: ", "default value"),
     ("note", "note: ''", "comment"),
     ("ref", "ref: > ", "foreign key"),
+    ("dep", "dep: -> ", "data lineage dependency"),
+    ("example", "example", "sample-only records"),
     ("null", "null", "nullable"),
 ];
 
@@ -162,43 +164,75 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
             .collect();
     }
 
-    let refs_target =
-        ctx.trim_end().ends_with(['>', '<', '-']) && (ctx.contains("ref") || ctx.contains("Ref"));
-    let items: Vec<Completion> =
-        if refs_target || (word.contains('.') && ctx.to_ascii_lowercase().contains("ref")) {
-            ref_target_items(&schema, word)
-        } else if in_brackets {
-            SETTINGS
-                .iter()
-                .map(|(l, i, d)| item(l, i, CompletionKind::Setting, d))
-                .collect()
-        } else if depth > 0 && ctx.split_whitespace().count() == 1 {
-            TYPES
-                .iter()
-                .map(|t| item(t, t, CompletionKind::Type, "type"))
-                .collect()
-        } else if depth == 0 && ctx.trim().is_empty() {
-            vec![
-                item("Table", "Table ", CompletionKind::Keyword, "new table"),
-                item("Ref", "Ref: ", CompletionKind::Keyword, "new relation"),
-                item("Enum", "Enum ", CompletionKind::Keyword, "enumeration"),
-                item(
-                    "TableGroup",
-                    "TableGroup ",
-                    CompletionKind::Keyword,
-                    "table group",
-                ),
-                item(
-                    "Project",
-                    "Project ",
-                    CompletionKind::Keyword,
-                    "project metadata",
-                ),
-                item("Note", "Note: ", CompletionKind::Keyword, "note"),
-            ]
-        } else {
-            Vec::new()
-        };
+    let refs_target = ctx.trim_end().ends_with(['>', '<', '-'])
+        && (ctx.contains("ref") || ctx.contains("Ref") || ctx.to_ascii_lowercase().contains("dep"));
+    let items: Vec<Completion> = if refs_target
+        || (word.contains('.')
+            && (ctx.to_ascii_lowercase().contains("ref")
+                || ctx.to_ascii_lowercase().contains("dep")))
+    {
+        ref_target_items(&schema, word)
+    } else if in_brackets {
+        SETTINGS
+            .iter()
+            .map(|(l, i, d)| item(l, i, CompletionKind::Setting, d))
+            .collect()
+    } else if depth > 0 && ctx.trim_end().ends_with('~') {
+        partial_names(text)
+            .into_iter()
+            .map(|p| item(&p, &p, CompletionKind::Table, "table partial"))
+            .collect()
+    } else if depth > 0 && ctx.split_whitespace().count() == 1 {
+        TYPES
+            .iter()
+            .map(|t| item(t, t, CompletionKind::Type, "type"))
+            .collect()
+    } else if depth == 0 && ctx.trim().is_empty() {
+        vec![
+            item("Table", "Table ", CompletionKind::Keyword, "new table"),
+            item(
+                "TablePartial",
+                "TablePartial ",
+                CompletionKind::Keyword,
+                "reusable table partial",
+            ),
+            item("Ref", "Ref: ", CompletionKind::Keyword, "new relation"),
+            item(
+                "Dep",
+                "Dep: ",
+                CompletionKind::Keyword,
+                "data lineage dependency",
+            ),
+            item(
+                "Records",
+                "Records ",
+                CompletionKind::Keyword,
+                "sample data rows",
+            ),
+            item(
+                "Metadata",
+                "Metadata ",
+                CompletionKind::Keyword,
+                "custom properties block",
+            ),
+            item("Enum", "Enum ", CompletionKind::Keyword, "enumeration"),
+            item(
+                "TableGroup",
+                "TableGroup ",
+                CompletionKind::Keyword,
+                "table group",
+            ),
+            item(
+                "Project",
+                "Project ",
+                CompletionKind::Keyword,
+                "project metadata",
+            ),
+            item("Note", "Note: ", CompletionKind::Keyword, "note"),
+        ]
+    } else {
+        Vec::new()
+    };
     let needle = word.rsplit('.').next().unwrap_or(word).to_ascii_lowercase();
     items
         .into_iter()
@@ -206,6 +240,19 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
         .map(|mut c| {
             c.replace = offset - word.len()..offset;
             c
+        })
+        .collect()
+}
+
+/// Coleta nomes de `TablePartial` declarados no documento para completar após `~`.
+fn partial_names(text: &str) -> Vec<String> {
+    let root = dbml_syntax::parse(text).syntax();
+    root.children()
+        .filter(|n| n.kind() == dbml_syntax::SyntaxKind::TablePartial)
+        .filter_map(|n| {
+            let head = crate::cst::header(&n);
+            let (_, name, _) = crate::cst::parse_qualified_header(&head, "tablepartial");
+            name
         })
         .collect()
 }

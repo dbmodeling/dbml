@@ -27,10 +27,13 @@ pub use layout::{CARD_W, GROUP_PAD, HEADER_H, ROW_H, TABLE_COLORS, card_h};
 
 pub(crate) use commands::apply_command_internal;
 pub use commands::compute_minimal_patch;
+pub use interop::{
+    bring_to_model_impl, diff_dbml_impl, drift_report_impl, extract_enums_from_dbml,
+    migration_sql_impl, parse_connection_url_impl,
+};
 pub(crate) use interop::{
     convert_diagnostic, enum_names, export_sql_ddl_str, import_sql_ddl_inner,
 };
-pub use interop::{diff_dbml_impl, extract_enums_from_dbml, parse_connection_url_impl};
 pub use scene::{
     auto_layout_schema, build_rounded_svg_path, compute_scene_internal, group_color,
     layout_metrics_data, route_edges_for_source, route_edges_internal, table_colors,
@@ -73,6 +76,9 @@ pub enum WasmError {
     /// Falha ao exportar o diagrama.
     #[error("export failed: {0}")]
     Export(String),
+    /// Falha ao gerar o script de migração.
+    #[error("{0}")]
+    Migration(String),
     /// Um dos lados do diff tem erros de sintaxe/semântica.
     #[error("{side} has DBML errors: line {line}: {message}")]
     InvalidDiffSource {
@@ -106,7 +112,8 @@ fn to_js_json<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
 /// Returns a [`JsValue`] error if JSON serialization fails.
 #[wasm_bindgen]
 pub fn parse_and_analyze(source: &str) -> Result<JsValue, JsValue> {
-    let schema = dbml_analysis::analyze(source);
+    let mut schema = dbml_analysis::analyze(source);
+    schema.strip_records();
     let raw_diagnostics = dbml_analysis::lint(source);
     let line_index = LineIndex::new(source);
 
@@ -123,6 +130,41 @@ pub fn parse_and_analyze(source: &str) -> Result<JsValue, JsValue> {
     };
 
     to_js_json(&output)
+}
+
+/// Queries a paginated slice of `Records` rows for `table` on demand (D6).
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if JSON serialization fails.
+#[wasm_bindgen]
+pub fn query_records(
+    source: &str,
+    table: &str,
+    offset: usize,
+    limit: usize,
+) -> Result<JsValue, JsValue> {
+    let page = dbml_analysis::query_records(source, table, offset, limit);
+    to_js_json(&page)
+}
+
+/// Exports SQL DDL for `dialect`, optionally appending `INSERT` seed statements for non-`[example]`
+/// `Records` blocks (D8).
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if `dialect` is unknown or `source` has errors.
+#[wasm_bindgen]
+pub fn export_sql_with_records(
+    source: &str,
+    dialect: &str,
+    include_records: bool,
+) -> Result<String, JsValue> {
+    let d: dbml_analysis::SqlDialect = dialect
+        .parse()
+        .map_err(|_| WasmError::UnsupportedDialect(dialect.to_string()))?;
+    dbml_analysis::try_export_sql_ddl_with_records(source, d, include_records)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 /// Sugere um nome único de tabela associativa para um relacionamento N:N entre duas tabelas.
@@ -143,6 +185,62 @@ pub fn apply_command(source: &str, command_js: JsValue) -> Result<JsValue, JsVal
         .map_err(|e| JsValue::from_str(&format!("Invalid command: {e}")))?;
     let patch = apply_command_internal(source, command).map_err(|e| JsValue::from_str(&e))?;
     to_js_json(&patch)
+}
+
+/// Texto DBML das tabelas `names` para a área de transferência, com as relações entre elas e os
+/// enums e `TablePartial`s que usam; `undefined` se nenhuma existe. Cole com `paste_tables`.
+#[wasm_bindgen]
+#[must_use]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen only accepts owned Vec<String> arguments"
+)]
+pub fn copy_tables(source: &str, names: Vec<String>) -> Option<String> {
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    dbml_edit::copy_tables(source, &names)
+}
+
+/// Alinha ou distribui cartões: recebe `{x, y, w, h}[]` e devolve `{x, y}[]` na mesma ordem.
+///
+/// `how`: `left`, `center_x`, `right`, `top`, `center_y`, `bottom`, `distribute_x` ou
+/// `distribute_y`.
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if `how` is unknown or `cards_js` is not a list of rectangles.
+#[wasm_bindgen]
+pub fn arrange_cards(cards_js: JsValue, how: &str) -> Result<JsValue, JsValue> {
+    let how = layout::Arrange::from_id(how)
+        .ok_or_else(|| JsValue::from_str(&format!("Unknown arrangement '{how}'")))?;
+    let cards: Vec<types::CardRect> = serde_wasm_bindgen::from_value(cards_js)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?;
+    let rects: Vec<layout::Rect> = cards.into_iter().map(Into::into).collect();
+    let out: Vec<NodeCoordinate> = layout::arrange(&rects, how)
+        .into_iter()
+        .map(|p| NodeCoordinate { x: p.x, y: p.y })
+        .collect();
+    to_js_json(&out)
+}
+
+/// Deslocamento (x e y) das cópias dos cartões em `sources` (`{x, y}[]`) que não cai exatamente
+/// sobre nenhum cartão de `taken` (`{x, y}[]`): colar de novo forma uma cascata.
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if an argument is not a list of points.
+#[wasm_bindgen]
+pub fn copy_offset(sources_js: JsValue, taken_js: JsValue) -> Result<f32, JsValue> {
+    let points = |v: JsValue| -> Result<Vec<layout::Pos>, JsValue> {
+        let v: Vec<NodeCoordinate> =
+            serde_wasm_bindgen::from_value(v).map_err(|e| WasmError::Deserialize(e.to_string()))?;
+        Ok(v.into_iter()
+            .map(|p| layout::Pos { x: p.x, y: p.y })
+            .collect())
+    };
+    Ok(layout::copy_offset(
+        &points(sources_js)?,
+        &points(taken_js)?,
+    ))
 }
 
 /// Move uma linha para cima ou para baixo (`Alt+Up` / `Alt+Down`) preservando terminadores CRLF/LF.
@@ -326,6 +424,56 @@ pub fn search_schema(source: &str, query: &str) -> Result<JsValue, JsValue> {
 pub fn diff_dbml(base_source: &str, head_source: &str) -> Result<JsValue, JsValue> {
     let result = diff_dbml_impl(base_source, head_source)?;
     to_js_json(&result)
+}
+
+/// Gera o script SQL (up e down) que leva `base` a `head`, com os avisos à parte.
+///
+/// Recebe um `MigrationRequest` e devolve um `MigrationResult`.
+///
+/// # Errors
+///
+/// Lança uma string se um dos lados tiver erros, se o dialeto ou uma dica de renomeação forem
+/// inválidos, ou se a serialização falhar.
+#[wasm_bindgen]
+pub fn migration_sql(request: JsValue) -> Result<JsValue, JsValue> {
+    let request = serde_wasm_bindgen::from_value(request)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?;
+    to_js_json(&migration_sql_impl(&request)?)
+}
+
+/// Compara o modelo com o catálogo de um banco (`dbml import --url ... --constraint-names`).
+///
+/// Mesmo formato de [`diff_dbml`], do banco (base) para o modelo (head): `added` só existe no
+/// modelo, e `removed`, só no banco. Sem `schemas`, valem os schemas que o modelo usa.
+///
+/// # Errors
+///
+/// Retorna erro com prefixo `base` (banco) ou `head` (modelo) se o texto tiver erros.
+#[wasm_bindgen]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "o wasm-bindgen só recebe listas por valor"
+)]
+pub fn drift_report(
+    model: &str,
+    database: &str,
+    dialect: &str,
+    schemas: Vec<String>,
+) -> Result<JsValue, JsValue> {
+    to_js_json(&drift_report_impl(model, database, dialect, &schemas)?)
+}
+
+/// Leva para o texto do modelo o lado do banco de `changes`, um `SchemaDiff` (ou parte dele)
+/// devolvido por [`drift_report`]. Devolve o texto novo, com edições mínimas.
+///
+/// # Errors
+///
+/// Retorna erro se `changes` não for um `SchemaDiff` ou se o modelo tiver erros de DBML.
+#[wasm_bindgen]
+pub fn bring_to_model(model: &str, changes: JsValue) -> Result<String, JsValue> {
+    let changes = serde_wasm_bindgen::from_value(changes)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?;
+    Ok(bring_to_model_impl(model, changes)?)
 }
 
 /// Lê uma string de conexão (`postgres://user:senha@host:porta/banco?sslmode=...`, `sqlite:caminho`

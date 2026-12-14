@@ -13,6 +13,8 @@ import {
   qualifiedTableName,
 } from '../types';
 import { CARD_W } from '../glass';
+import { CANVAS_EDIT } from '../constants';
+import { parseDetail, type DetailMap } from '../card-detail';
 import { ActionId, COLUMN_PRESET_ACTIONS } from '../actions';
 import { diagnosticMessage, t, t as translate } from '../i18n';
 import { isFatalWasmError, errorMessage } from './shared';
@@ -71,6 +73,8 @@ export class DocumentController extends WorkbenchPart {
         this.s.needsFit = false;
       }
     }
+    // preferência local do sidecar: a sessão passa a desenhar o nível de detalhe do documento atual
+    const detailChanged = this.syncDetail();
     if (first) {
       this.s.canDiscard = meta?.saved !== false || meta.savedSource !== undefined;
       this.s.savedSource = meta?.savedSource ?? source;
@@ -107,6 +111,7 @@ export class DocumentController extends WorkbenchPart {
     }
     this.s.hostSource = source;
     if (source === this.s.source && !first) {
+      if (detailChanged) this.computeScene();
       this.ctx.render.renderChrome();
       this.ctx.render.scheduleRender();
       return;
@@ -159,6 +164,7 @@ export class DocumentController extends WorkbenchPart {
 
   reanalyze(): void {
     if (!this.s.wasm || this.s.engineFailed) return;
+    this.syncDetail();
     try {
       const r = this.analysisSession()?.analyze(this.s.source) ?? this.s.wasm.parse_and_analyze(this.s.source);
       const hasError = (r.diagnostics as Diagnostic[]).some((d) => d.severity === 'error');
@@ -185,7 +191,58 @@ export class DocumentController extends WorkbenchPart {
     if (this.s.session) return this.s.session;
     if (this.s.destroyed || !this.s.wasm?.Session) return null;
     this.s.session = new this.s.wasm.Session();
+    // a sessão nova não conhece o nível de detalhe: reenvia o do documento
+    this.s.detailKey = '{}';
+    this.pushDetail(this.s.session);
     return this.s.session;
+  }
+
+  /** Níveis de detalhe do documento (valor inválido do sidecar é ignorado). */
+  detailLevels(): DetailMap {
+    return parseDetail(this.s.extraLayout.detail);
+  }
+
+  /** Níveis que a sessão desenha: no modo Comparar todas as colunas aparecem. */
+  private effectiveDetail(): DetailMap {
+    return this.s.diff.status === 'off' ? this.detailLevels() : {};
+  }
+
+  private pushDetail(session: WasmSession): boolean {
+    if (!session.set_detail) return false;
+    const levels = this.effectiveDetail();
+    const key = JSON.stringify(levels);
+    if (key === this.s.detailKey) return false;
+    try {
+      session.set_detail(levels);
+    } catch (e) {
+      this.wasmFailed('set_detail', e);
+      return false;
+    }
+    this.s.detailKey = key;
+    return true;
+  }
+
+  /** Envia o nível de detalhe vigente à sessão; `true` se mudou (a cena precisa ser recalculada). */
+  syncDetail(): boolean {
+    const session = this.analysisSession();
+    return session ? this.pushDetail(session) : false;
+  }
+
+  /**
+   * Grava os níveis de detalhe no sidecar (objeto vazio remove a chave, as demais ficam) e
+   * recalcula a cena com as novas alturas. Preferência local: não vai para a sala nem para o DBML.
+   */
+  setDetailLevels(levels: DetailMap, recompute = true): void {
+    const { detail: _old, ...rest } = this.s.extraLayout;
+    this.s.extraLayout = Object.keys(levels).length ? { ...rest, detail: levels } : rest;
+    const changed = this.syncDetail();
+    if (changed && recompute) this.computeScene();
+    this.queueSaveLayout();
+  }
+
+  /** Reaplica o nível de detalhe (o modo Comparar mostra tudo) e recalcula a cena se mudou. */
+  refreshDetail(): void {
+    if (this.syncDetail()) this.computeScene();
   }
 
   computeScene(): void {
@@ -307,7 +364,8 @@ export class DocumentController extends WorkbenchPart {
     return result;
   }
 
-  dispatch(cmd: Command): TextPatch | null {
+  /** `onError` troca o aviso padrão (a mensagem crua do núcleo) por um texto da ação. */
+  dispatch(cmd: Command, options?: { onError?: (error: unknown) => void }): TextPatch | null {
     if (!this.s.wasm || this.s.engineFailed || this.ctx.collab.blockViewerEdit()) return null;
     try {
       const before = this.ctx.history.captureSnapshot();
@@ -323,7 +381,14 @@ export class DocumentController extends WorkbenchPart {
         }
         this.s.selection = this.s.selection.map((s) => (s === o ? n : s));
         if (this.s.top === o) this.s.top = n;
+        // o nível de detalhe acompanha a tabela renomeada
+        const levels = this.detailLevels();
+        if (levels[o]) {
+          const { [o]: level, ...rest } = levels;
+          this.setDetailLevels({ ...rest, [n]: level }, false);
+        }
       }
+      if (patch.created_tables?.length) this.placeCreatedTables(patch.created_tables);
       if (patch.created_table) {
         this.s.pendingNew = patch.created_table;
         this.s.selection = [patch.created_table];
@@ -354,13 +419,55 @@ export class DocumentController extends WorkbenchPart {
         this.s.prefs.inspector = true;
       }
       this.applyPatch(patch);
+      if (patch.created_tables?.length) this.publishCreatedTables(patch.created_tables);
       if (patch.should_relayout) this.relayout(false, false);
       this.ctx.render.scheduleRender();
       return patch;
     } catch (e) {
-      if (!this.wasmFailed('apply_command', e)) this.ctx.chrome.toast(errorMessage(e));
+      if (!this.wasmFailed('apply_command', e)) (options?.onError ?? ((error) => this.ctx.chrome.toast(errorMessage(error))))(e);
       return null;
     }
+  }
+
+  /**
+   * Posiciona as tabelas coladas/duplicadas antes da análise: com origem no documento, em
+   * `origem + copy_offset` (x e y; uma cascata ao repetir); sem origem, no centro da vista em
+   * degraus. A seleção passa a ser as tabelas novas.
+   */
+  private placeCreatedTables(created: [string, string][]): void {
+    const wasm = this.s.wasm;
+    if (!wasm) return;
+    const sources = created.flatMap(([origin]) => (this.s.positions[origin] ? [{ ...this.s.positions[origin] }] : []));
+    const offset = sources.length ? wasm.copy_offset(sources, Object.values(this.s.positions)) : 0;
+    const center = this.ctx.canvas.viewCenter();
+    let step = 0;
+    for (const [origin, name] of created) {
+      const from = this.s.positions[origin];
+      if (from) {
+        this.s.positions[name] = { x: from.x + offset, y: from.y + offset };
+        continue;
+      }
+      this.s.positions[name] = {
+        x: Math.round(center.x - CARD_W / 2) + step * CANVAS_EDIT.PASTE_CASCADE_STEP,
+        y: Math.round(center.y - CANVAS_EDIT.PASTE_ANCHOR_Y) + step * CANVAS_EDIT.PASTE_CASCADE_STEP,
+      };
+      step++;
+    }
+    this.s.selection = created.map(([, name]) => name);
+    this.s.selectedEnum = null;
+    this.s.selectedRef = null;
+    this.s.top = created[created.length - 1][1];
+    this.s.prefs.inspector = true;
+    this.s.focusCol = null;
+  }
+
+  /** Posições das tabelas novas vão ao sidecar e à sala (o texto já foi publicado pelo patch). */
+  private publishCreatedTables(created: [string, string][]): void {
+    for (const [, name] of created) {
+      const p = this.s.positions[name];
+      if (p) this.ctx.collab.notifyLocalTablePos(name, p.x, p.y);
+    }
+    this.queueSaveLayout();
   }
 
   relayout(fit = true, recordHistory = true): void {
@@ -472,12 +579,19 @@ export class HistoryStack extends WorkbenchPart {
       selectedEnum: this.s.selectedEnum,
       selectedRef: this.s.selectedRef ? { ...this.s.selectedRef } : null,
       edges: structuredClone(this.s.edges),
+      detail: parseDetail(this.s.extraLayout.detail),
     };
   }
 
   pushHistory(snap = this.captureSnapshot()): void {
     const last = this.s.undoStack[this.s.undoStack.length - 1];
-    if (last && last.source === snap.source && this.positionsEqual(last.positions, snap.positions) && JSON.stringify(last.edges) === JSON.stringify(snap.edges)) {
+    if (
+      last &&
+      last.source === snap.source &&
+      this.positionsEqual(last.positions, snap.positions) &&
+      JSON.stringify(last.edges) === JSON.stringify(snap.edges) &&
+      JSON.stringify(last.detail) === JSON.stringify(snap.detail)
+    ) {
       return;
     }
     if (this.s.undoStack.length >= 100) this.s.undoStack.shift();
@@ -500,6 +614,8 @@ export class HistoryStack extends WorkbenchPart {
     const from = this.clonePositions();
     this.s.positions = this.clonePositions(snap.positions);
     this.s.edges = structuredClone(snap.edges);
+    const { detail: _current, ...layout } = this.s.extraLayout;
+    this.s.extraLayout = Object.keys(snap.detail).length ? { ...layout, detail: { ...snap.detail } } : layout;
     this.s.selection = [...snap.selection];
     this.s.selectedEnum = snap.selectedEnum;
     this.s.selectedRef = snap.selectedRef ? { ...snap.selectedRef } : null;

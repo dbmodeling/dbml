@@ -31,6 +31,8 @@ pub struct DocSnapshot {
     pub pos: Positions,
     /// Estilo das relações (`edges` do sidecar).
     pub edges: diagram_export::EdgeStyles,
+    /// Nível de detalhe dos cartões (`detail` do sidecar).
+    pub detail: schema::DetailLevels,
     /// Primary selected table.
     pub selected: Option<String>,
     /// Selected enum name.
@@ -40,12 +42,13 @@ pub struct DocSnapshot {
 }
 
 impl DocSnapshot {
-    /// Returns `true` when the DBML text, card positions and relation styles are identical.
+    /// Returns `true` when the DBML text, card positions, relation styles and detail are identical.
     #[must_use]
     pub fn same_state(&self, other: &Self) -> bool {
         (Arc::ptr_eq(&self.text, &other.text) || self.text == other.text)
             && (Arc::ptr_eq(&self.pos, &other.pos) || self.pos == other.pos)
             && self.edges == other.edges
+            && self.detail == other.detail
     }
 
     fn pos_bytes(&self) -> usize {
@@ -267,6 +270,7 @@ mod tests {
             text: Arc::from(text),
             pos: Arc::new(pos),
             edges: diagram_export::EdgeStyles::new(),
+            detail: schema::DetailLevels::new(),
             selected: Some("users".to_string()),
             selected_enum: None,
             multi: Vec::new(),

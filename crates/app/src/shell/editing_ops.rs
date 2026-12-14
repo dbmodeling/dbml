@@ -110,6 +110,15 @@ impl Shell {
             return;
         }
         let names = doc.diagram.read(cx).selection();
+        self.delete_tables(&names, window, cx);
+    }
+
+    pub(super) fn delete_tables(
+        &mut self,
+        names: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if names.is_empty() {
             return;
         }
@@ -225,39 +234,6 @@ impl Shell {
     ) {
         self.edit_text(false, window, cx, |t| {
             patched(t, dbml_edit::move_column(t, table, col, delta))
-        });
-    }
-
-    pub(super) fn duplicate_table(
-        &mut self,
-        _: &DuplicateTable,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(doc) = self.doc() else { return };
-        let Some(src) = doc
-            .diagram
-            .read(cx)
-            .selected()
-            .map(schema::Table::qualified_name)
-        else {
-            return;
-        };
-        let mut copy = None;
-        self.edit_text(false, window, cx, |t| {
-            let (patch, name) = dbml_edit::duplicate_table(t, &src).ok()?;
-            copy = Some(name);
-            Some(patch.apply(t))
-        });
-        let Some(copy) = copy else { return };
-        // a cópia nasce deslocada da original; apply_snapshot posiciona e seleciona
-        self.with_diagram(cx, |d| {
-            let mut pos = d.positions().clone();
-            if let Some(&(x, y)) = pos.get(&src) {
-                pos.insert(copy.clone(), (x + 32., y + 32.));
-            }
-            let schema = d.schema().clone();
-            d.apply_snapshot(schema, pos, Some(copy), None, Vec::new());
         });
     }
 

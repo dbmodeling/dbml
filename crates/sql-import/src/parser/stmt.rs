@@ -5,7 +5,7 @@ use super::table::{Item, create_table, table_item};
 use super::{Cursor, PResult, SILENT_CREATE, SILENT_STATEMENTS};
 use crate::SqlDialect;
 use crate::lexer::{Token, TokenKind};
-use crate::model::{AlterConstraint, Comment, EnumType, Index, IndexCol, Ir};
+use crate::model::{AlterConstraint, Comment, EnumType, Index, IndexCol, InsertStmt, Ir};
 
 pub(super) fn statement<'a>(
     ir: &mut Ir<'a>,
@@ -24,6 +24,9 @@ pub(super) fn statement<'a>(
     } else if first.is_kw("comment") {
         cur.i += 1;
         comment_on(ir, cur)
+    } else if first.is_kw("insert") {
+        cur.i += 1;
+        insert_into(ir, cur)
     } else if SILENT_STATEMENTS.iter().any(|k| first.is_kw(k)) {
         Ok(())
     } else {
@@ -272,4 +275,97 @@ pub(super) fn alter<'a>(
         }
     }
     Ok(())
+}
+
+/// Parses `INSERT [OR IGNORE|REPLACE] [IGNORE] [INTO] [schema.]table [(cols)] VALUES (...), (...)`.
+fn insert_into<'a>(ir: &mut Ir<'a>, cur: &mut Cursor<'_, 'a>) -> PResult<()> {
+    let (line, col) = cur.pos();
+    if cur.eat_kw("or") {
+        cur.i += 1;
+    }
+    cur.eat_kw("ignore");
+    cur.eat_kw("into");
+    let table = cur.name()?;
+
+    let mut columns = Vec::new();
+    if cur
+        .peek()
+        .is_some_and(|t| matches!(t.kind, TokenKind::Punct('(')))
+    {
+        let (inner, _) = cur.balanced();
+        for part in split_commas(inner) {
+            if let Some(first) = part.first()
+                && let Some(c) = text_of(first)
+            {
+                columns.push(c);
+            }
+        }
+    }
+
+    if !cur.eat_kw("values") {
+        // e.g. `INSERT INTO t SELECT ...` — skip without aborting
+        return Ok(());
+    }
+
+    let mut rows = Vec::new();
+    while cur
+        .peek()
+        .is_some_and(|t| matches!(t.kind, TokenKind::Punct('(')))
+    {
+        let (inner, _) = cur.balanced();
+        let row: Vec<String> = split_commas(inner)
+            .into_iter()
+            .map(format_insert_cell)
+            .collect();
+        if !row.is_empty() {
+            rows.push(row);
+        }
+        cur.eat_punct(',');
+    }
+
+    if !rows.is_empty() {
+        ir.inserts.push(InsertStmt {
+            table,
+            columns,
+            rows,
+            line,
+            col,
+        });
+    }
+    Ok(())
+}
+
+fn format_insert_cell(cell: &[Token<'_>]) -> String {
+    match cell {
+        [] => "null".to_string(),
+        [only] => match &only.kind {
+            TokenKind::Str(s) => {
+                let escaped = s
+                    .replace('\\', "\\\\")
+                    .replace('\'', "\\'")
+                    .replace('\n', "\\n")
+                    .replace('\r', "\\r")
+                    .replace('\t', "\\t");
+                format!("'{escaped}'")
+            }
+            TokenKind::Number(n) => (*n).to_string(),
+            TokenKind::Ident(w) if w.eq_ignore_ascii_case("null") => "null".to_string(),
+            TokenKind::Ident(w) if w.eq_ignore_ascii_case("true") => "true".to_string(),
+            TokenKind::Ident(w) if w.eq_ignore_ascii_case("false") => "false".to_string(),
+            _ => format!("`{}`", render(cell)),
+        },
+        [sign_tok, num_tok] if matches!(sign_tok.kind, TokenKind::Punct('-' | '+')) => {
+            if let TokenKind::Number(n) = num_tok.kind {
+                let sign = if matches!(sign_tok.kind, TokenKind::Punct('-')) {
+                    "-"
+                } else {
+                    "+"
+                };
+                format!("{sign}{n}")
+            } else {
+                format!("`{}`", render(cell))
+            }
+        }
+        _ => format!("`{}`", render(cell)),
+    }
 }

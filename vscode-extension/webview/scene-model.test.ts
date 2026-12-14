@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSceneModel, columnsLabel, enumLabel, tableLabel } from './scene-model.js';
+import { buildSceneModel, columnsLabel, enumLabel, hiddenColumnsLabel, tableLabel } from './scene-model.js';
 import type { LayoutMetrics, SceneAnalysis, SceneGeometry } from './scene-types.js';
 
 const METRICS: LayoutMetrics = {
@@ -146,5 +146,42 @@ describe('buildSceneModel', () => {
     const m = model();
     expect(m.rowTop).toBe(METRICS.header_h + METRICS.row_top_offset);
     expect(m.metrics).toBe(METRICS);
+  });
+});
+
+describe('nível de detalhe do cartão', () => {
+  const collapsed = (hidden: string[], h: number) =>
+    buildSceneModel({
+      analysis,
+      scene: { ...scene, tables: scene.tables.map((t) => (t.name === 'orders' ? { ...t, h, hidden_columns: hidden } : t)) },
+      metrics: METRICS,
+      palette: PALETTE,
+    }).tables.find((t) => t.id === 'orders')!;
+
+  it('só desenha as colunas visíveis, mantém o contador com o total e usa a altura visível da cena', () => {
+    const orders = collapsed(['user_id'], 42);
+    expect(orders.rows.map((r) => r.name)).toEqual(['id']);
+    expect(orders.count).toBe(2);
+    expect(orders.hidden).toBe(1);
+    expect(orders.h).toBe(42);
+  });
+
+  it('cartão só com o cabeçalho esconde todas as linhas', () => {
+    const orders = collapsed(['id', 'user_id'], 44);
+    expect(orders.rows).toEqual([]);
+    expect(orders.hidden).toBe(2);
+  });
+
+  it('o rótulo diz quantas colunas o cartão recolhido esconde', () => {
+    expect(hiddenColumnsLabel(12)).toBe('+12 colunas');
+    expect(hiddenColumnsLabel(1)).toBe('+1 coluna');
+    expect(collapsed(['user_id'], 42).label).toBe('Tabela orders, 2 colunas, +1 coluna');
+    expect(tableLabel('t', 14, 12)).toBe('Tabela t, 14 colunas, +12 colunas');
+  });
+
+  it('cartão completo não muda: sem hidden_columns, hidden é 0 e o rótulo é o de sempre', () => {
+    const orders = model().tables.find((t) => t.id === 'orders')!;
+    expect(orders.hidden).toBe(0);
+    expect(orders.label).toBe('Tabela orders, 2 colunas');
   });
 });

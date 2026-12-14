@@ -144,6 +144,7 @@ describe('desfazer em sala ao vivo', () => {
       selectedEnum: null,
       selectedRef: null,
       edges: {},
+      extraLayout: {},
       undoStack: [] as unknown[],
       redoStack: [] as unknown[],
     };
@@ -175,6 +176,7 @@ describe('desfazer em sala ao vivo', () => {
       selectedEnum: null,
       selectedRef: null,
       edges: {},
+      detail: {},
     });
     stack.undo();
     expect(state.source).toBe('novo texto dos peers');
@@ -185,7 +187,7 @@ describe('desfazer em sala ao vivo', () => {
 
   it('em sala: entrada só de texto avisa que desfazer de texto está desabilitado', () => {
     const { stack, state, doc, published, toasts } = history(true);
-    state.undoStack.push({ source: 'texto antigo', positions: { a: { x: 10, y: 10 } }, selection: [], selectedEnum: null, selectedRef: null, edges: {} });
+    state.undoStack.push({ source: 'texto antigo', positions: { a: { x: 10, y: 10 } }, selection: [], selectedEnum: null, selectedRef: null, edges: {}, detail: {} });
     stack.undo();
     expect(state.source).toBe('novo texto dos peers');
     expect(doc.sendPatch).not.toHaveBeenCalled();
@@ -195,7 +197,7 @@ describe('desfazer em sala ao vivo', () => {
 
   it('Viewer: undo e redo são bloqueados e não consomem o histórico', () => {
     const { stack, state } = history(true, true);
-    state.undoStack.push({ source: 'x', positions: {}, selection: [], selectedEnum: null, selectedRef: null, edges: {} });
+    state.undoStack.push({ source: 'x', positions: {}, selection: [], selectedEnum: null, selectedRef: null, edges: {}, detail: {} });
     stack.undo();
     stack.redo();
     expect(state.undoStack).toHaveLength(1);
@@ -203,7 +205,7 @@ describe('desfazer em sala ao vivo', () => {
 
   it('fora de sala: o texto continua sendo restaurado', () => {
     const { stack, state, doc } = history(false);
-    state.undoStack.push({ source: 'texto antigo', positions: { a: { x: 10, y: 10 } }, selection: [], selectedEnum: null, selectedRef: null, edges: {} });
+    state.undoStack.push({ source: 'texto antigo', positions: { a: { x: 10, y: 10 } }, selection: [], selectedEnum: null, selectedRef: null, edges: {}, detail: {} });
     stack.undo();
     expect(state.source).toBe('texto antigo');
     expect(doc.sendPatch).toHaveBeenCalled();

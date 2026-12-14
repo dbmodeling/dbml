@@ -15,6 +15,11 @@ export function isFatalWasmError(e: unknown): boolean {
   const message = e instanceof Error ? e.message : '';
   return /^(unreachable|memory access out of bounds|recursive use of an object)/i.test(message);
 }
+/** `true` se `el` é um campo de texto (ou o editor DBML): os atalhos do canvas não podem roubar suas teclas. */
+export function isTextEntry(el: Element | null): boolean {
+  if (!el) return false;
+  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el as HTMLElement).isContentEditable === true;
+}
 export const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 export const ICON = (n: IconName, s = 16, c = 'currentColor'): string => iconSvg(n, s, c);
 export const IDENT = /^[\p{L}\p{N}_]+$/u;
@@ -40,8 +45,8 @@ export const ACTION_ICON: Partial<Record<ActionId, IconName>> = {
   ExportSqlPostgres: 'Database', ExportSqlMysql: 'Database', ExportSqlSqlite: 'Database', ExportSqlSqlServer: 'Database',
   ExportSqlOracle: 'Database', ExportMermaid: 'GitFork', ExportDocsHtml: 'FileCode', ExportDocsMarkdown: 'FileCode',
   ExportPng: 'Image', ExportJpeg: 'Image', ExportSvg: 'PenTool',
-  OpenPalette: 'Command', QuickSearch: 'Search', ToggleFocusMode: 'Scan', ToggleDiff: 'GitCompare', CycleFocusDepth: 'Layers',
-  ShowShortcuts: 'Keyboard', ShowTour: 'Info', ShowWhatsNew: 'WandSparkles', AddPresetUuidPk: 'Fingerprint', AddPresetBigIntPk: 'KeyRound',
+  OpenPalette: 'Command', QuickSearch: 'Search', ToggleFocusMode: 'Scan', ToggleDiff: 'GitCompare', CompareDatabase: 'Database', GenerateMigration: 'Database', CycleFocusDepth: 'Layers',
+  CopyTables: 'Copy', DuplicateTables: 'Copy', SelectAllTables: 'SquareDashed', ShowShortcuts: 'Keyboard', ShowTour: 'Info', ShowWhatsNew: 'WandSparkles', AddPresetUuidPk: 'Fingerprint', AddPresetBigIntPk: 'KeyRound',
   AddPresetTimestamps: 'Clock', AddPresetSoftDelete: 'Archive',
 };
 
@@ -49,8 +54,8 @@ export const ACTION_ICON: Partial<Record<ActionId, IconName>> = {
 export const MAIN_MENU: ReadonlyArray<readonly [string, IconName, ActionId[]]> = [
   ['Arquivo', 'File', ['NewFile', 'SaveFile', 'ExportDbml', 'ImportSqlDdl', 'ConnectDatabase']],
   ['Editar', 'Pencil', ['Undo', 'Redo', 'FormatDocument']],
-  ['Exibir', 'PanelsTopLeft', ['ShowFiles', 'ShowSchema', 'ShowProblems', 'ToggleDiff', 'ToggleTheme', 'ToggleEditor', 'ToggleSidebar', 'ToggleInspector', 'ToggleAgentPanel', 'ToggleLegend']],
-  ['Canvas', 'Frame', ['ToolSelect', 'ToolHand', 'FitView', 'Relayout', 'ZoomIn', 'ZoomOut', 'Deselect']],
+  ['Exibir', 'PanelsTopLeft', ['ShowFiles', 'ShowSchema', 'ShowProblems', 'ToggleDiff', 'CompareDatabase', 'GenerateMigration', 'ToggleTheme', 'ToggleEditor', 'ToggleSidebar', 'ToggleInspector', 'ToggleAgentPanel', 'ToggleLegend']],
+  ['Canvas', 'Frame', ['ToolSelect', 'ToolHand', 'FitView', 'Relayout', 'ZoomIn', 'ZoomOut', 'ToggleLineage', 'Deselect']],
   ['Tabelas', 'Table2', ['NewTable', 'NewEnum', 'DeleteSelection', 'RenameSelected', 'GroupSelection', 'UngroupSelection']],
 ];
 

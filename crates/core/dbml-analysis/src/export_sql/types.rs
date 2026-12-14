@@ -1,7 +1,26 @@
 //! SQL identifier quoting, string escaping, column type mapping, and default literals.
 
 use super::dialect::SqlDialect;
-use schema::EnumDef;
+use schema::{Column, EnumDef, Schema};
+use std::collections::HashMap;
+
+/// Enums do schema, encontrados pelo nome que a coluna usa: simples ou `schema.nome`.
+pub(super) struct EnumLookup<'a>(HashMap<String, &'a EnumDef>);
+
+impl<'a> EnumLookup<'a> {
+    pub(super) fn new(schema: &'a Schema) -> Self {
+        let mut map: HashMap<String, &EnumDef> = HashMap::new();
+        for e in &schema.enums {
+            map.insert(e.name.clone(), e);
+            map.insert(e.qualified_name(), e);
+        }
+        Self(map)
+    }
+
+    pub(super) fn get(&self, ty: &str) -> Option<&'a EnumDef> {
+        self.0.get(ty.trim()).copied()
+    }
+}
 
 pub(super) fn write_qualified_ident(
     out: &mut String,
@@ -68,9 +87,32 @@ pub(super) fn write_sql_string(out: &mut String, val: &str, dialect: SqlDialect)
     out.push('\'');
 }
 
+/// `"col" IN ('a', 'b')`: restringe a coluna aos valores do enum, nos dialetos sem enum nativo.
+fn enum_check_expr(col_name: &str, edef: &EnumDef, dialect: SqlDialect) -> String {
+    let mut out = String::new();
+    write_single_ident(&mut out, col_name, dialect);
+    out.push_str(" IN (");
+    for (i, v) in edef.values.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        write_sql_string(&mut out, &v.name, dialect);
+    }
+    out.push(')');
+    out
+}
+
+/// `true` quando o dialeto guarda enum como texto com check constraint.
+const fn enum_is_check(dialect: SqlDialect) -> bool {
+    matches!(
+        dialect,
+        SqlDialect::Sqlite | SqlDialect::SqlServer | SqlDialect::Oracle
+    )
+}
+
+/// Escreve o tipo SQL da coluna, sem constraints (ver [`column_check_expr`]).
 pub(super) fn write_column_type(
     out: &mut String,
-    col_name: &str,
     ty: &str,
     enum_def: Option<&EnumDef>,
     dialect: SqlDialect,
@@ -99,18 +141,6 @@ pub(super) fn write_column_type(
                     _ => "TEXT",
                 };
                 out.push_str(base);
-                if !edef.values.is_empty() {
-                    out.push_str(" CHECK (");
-                    write_single_ident(out, col_name, dialect);
-                    out.push_str(" IN (");
-                    for (i, v) in edef.values.iter().enumerate() {
-                        if i > 0 {
-                            out.push_str(", ");
-                        }
-                        write_sql_string(out, &v.name, dialect);
-                    }
-                    out.push_str("))");
-                }
                 return;
             }
         }
@@ -124,6 +154,7 @@ pub(super) fn write_column_type(
     match (dialect, low.as_str()) {
         (SqlDialect::Postgres, "int" | "integer") => out.push_str("INTEGER"),
         (SqlDialect::Postgres | SqlDialect::SqlServer, "bigint") => out.push_str("BIGINT"),
+        (SqlDialect::Postgres, "double") => out.push_str("DOUBLE PRECISION"),
         (SqlDialect::Postgres, "bool" | "boolean") => out.push_str("BOOLEAN"),
         (SqlDialect::Postgres, "json" | "jsonb") => out.push_str("JSONB"),
         (SqlDialect::Postgres, "uuid") => out.push_str("UUID"),
@@ -132,6 +163,8 @@ pub(super) fn write_column_type(
             out.push_str("TIMESTAMP");
         }
 
+        // O MySQL recusa `VARCHAR` sem tamanho.
+        (SqlDialect::Mysql, "varchar") if params.is_none() => out.push_str("VARCHAR(255)"),
         (SqlDialect::Mysql, "bool" | "boolean") => out.push_str("TINYINT(1)"),
         (SqlDialect::Mysql, "uuid") => out.push_str("CHAR(36)"),
         (SqlDialect::Mysql, "json" | "jsonb") => out.push_str("JSON"),
@@ -166,12 +199,7 @@ pub(super) fn write_column_type(
             out.push_str("VARCHAR2");
             out.push_str(params.unwrap_or("(255)"));
         }
-        (SqlDialect::Oracle, "text") => out.push_str("CLOB"),
-        (SqlDialect::Oracle, "json" | "jsonb") => {
-            out.push_str("CLOB CHECK (");
-            write_single_ident(out, col_name, dialect);
-            out.push_str(" IS JSON)");
-        }
+        (SqlDialect::Oracle, "text" | "json" | "jsonb") => out.push_str("CLOB"),
         (SqlDialect::Oracle, "uuid") => out.push_str("RAW(16)"),
 
         _ => {
@@ -180,6 +208,41 @@ pub(super) fn write_column_type(
                 out.push_str(p);
             }
         }
+    }
+}
+
+/// Expressão do `CHECK` da coluna: a exigida pelo tipo (valores do enum, `IS JSON` no Oracle) e a
+/// declarada em `[check: ...]`, unidas com `AND` quando há as duas.
+pub(super) fn column_check_expr(
+    col: &Column,
+    enum_def: Option<&EnumDef>,
+    dialect: SqlDialect,
+) -> Option<String> {
+    let from_type = if let Some(edef) = enum_def {
+        (enum_is_check(dialect) && !edef.values.is_empty())
+            .then(|| enum_check_expr(&col.name, edef, dialect))
+    } else if dialect == SqlDialect::Oracle
+        && matches!(
+            col.ty.trim().to_ascii_lowercase().as_str(),
+            "json" | "jsonb"
+        )
+    {
+        let mut expr = String::new();
+        write_single_ident(&mut expr, &col.name, dialect);
+        expr.push_str(" IS JSON");
+        Some(expr)
+    } else {
+        None
+    };
+    let declared = col
+        .check
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    match (from_type, declared) {
+        (Some(t), Some(d)) => Some(format!("({t}) AND ({d})")),
+        (Some(t), None) => Some(t),
+        (None, d) => d.map(str::to_owned),
     }
 }
 

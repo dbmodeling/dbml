@@ -25,7 +25,7 @@
 
 The screenshots show the Web CLI workbench. The VS Code extension shares this interface. The desktop app renders its workbench in GPUI.
 
-[Architecture](docs/03-arquitetura.md) · [Workbench guide](docs/05-ux.md) · [Visual identity](docs/identidade-visual.md)
+[Architecture](docs/03-arquitetura.md) · [Workbench guide](docs/05-ux.md) · [SQL migrations and drift](docs/migracao-e-drift.en.md) · [Visual identity](docs/identidade-visual.md)
 
 ## Why DB Modeling
 

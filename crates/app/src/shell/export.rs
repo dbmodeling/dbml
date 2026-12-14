@@ -77,12 +77,13 @@ impl Shell {
     ) {
         let Some(doc) = self.doc() else { return };
         let text = doc.editor.read(cx).value().to_string();
+        let with_records = self.export_sql_records;
         let suggested = format!("{}.{}.sql", self.export_stem(), dialect.as_str());
         self.save_export(
             &suggested,
             format!("SQL ({})", dialect.as_str()),
             move || {
-                dbml_analysis::try_export_sql_ddl(&text, dialect)
+                dbml_analysis::try_export_sql_ddl_with_records(&text, dialect, with_records)
                     .map(String::into_bytes)
                     .map_err(|err| {
                         use dbml_analysis::SqlExportError;
@@ -145,9 +146,14 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(doc) = self.doc() else { return };
-        let (schema, pos, edges) = {
+        let (schema, drawn, pos, edges) = {
             let d = doc.diagram.read(cx);
-            (d.schema().clone(), d.positions().clone(), d.edges().clone())
+            (
+                d.schema().clone(),
+                d.drawn_schema().clone(),
+                d.positions().clone(),
+                d.edges().clone(),
+            )
         };
         let theme = if self.mode == Mode::Dark {
             diagram_export::Theme::dark()
@@ -160,7 +166,7 @@ impl Shell {
             &suggested,
             "HTML Docs".into(),
             move || {
-                let svg = diagram_export::to_svg(&schema, &pos, &edges, &theme);
+                let svg = diagram_export::to_svg(&drawn, &pos, &edges, &theme);
                 Ok(diagram_export::to_html(&schema, &svg, &stem).into_bytes())
             },
             window,
@@ -180,7 +186,7 @@ impl Shell {
             let (selected, enum_name, mut tables) = d.selection_state();
             tables.extend(selected);
             (
-                d.schema().clone(),
+                d.drawn_schema().clone(),
                 d.positions().clone(),
                 d.edges().clone(),
                 tables,

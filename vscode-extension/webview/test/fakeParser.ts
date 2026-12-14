@@ -12,13 +12,44 @@ import type {
 export const FAKE_METRICS = { card_w: 260, header_h: 44, row_h: 30, group_pad: 32, card_footer_h: 8, row_top_offset: 4 } as LayoutMetrics;
 
 const TABLE_RE = /Table (\w+)/g;
+/** Corpo de uma tabela (`Table a { x int [pk] \n y int }`); sem corpo, a tabela tem só `id int [pk]`. */
+const TABLE_BODY_RE = /Table (\w+) \{([^}]*)\}/g;
 const ENUM_RE = /Enum (\w+)/g;
 const REF_RE = /Ref: (\w+)\.(\w+) > (\w+)\.(\w+)/g;
-const CARD_H = 82;
+const HEADER_H = 44;
+const ROW_H = 30;
+const CARD_PAD = 4;
+/** Altura de um cartão com `rows` linhas visíveis (82 com uma, como antes do nível de detalhe). */
+const cardHeight = (rows: number): number => HEADER_H + CARD_PAD + rows * ROW_H + CARD_PAD;
+/** Deslocamento da cascata de `copy_offset`. */
+const COPY_STEP = 32;
 const ENUM_ROW_Y = 300;
 const SLOT_X = 400;
 
 const names = (re: RegExp, source: string): string[] => [...source.matchAll(re)].map((m) => m[1]);
+
+interface FakeColumn {
+  name: string;
+  ty: string;
+  pk: boolean;
+}
+
+/** Colunas de cada tabela do texto; corpo vazio vale `id int [pk]`. */
+function columnsByTable(source: string): Map<string, FakeColumn[]> {
+  const out = new Map<string, FakeColumn[]>();
+  for (const m of source.matchAll(TABLE_BODY_RE)) {
+    const columns = m[2]
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((l) => {
+        const [name, ty = 'int'] = l.split(/\s+/);
+        return { name, ty, pk: l.includes('[pk]') };
+      });
+    out.set(m[1], columns.length > 0 ? columns : [{ name: 'id', ty: 'int', pk: true }]);
+  }
+  return out;
+}
 
 function endOf(source: string): { line: number; character: number } {
   const lines = source.split('\n');
@@ -71,17 +102,57 @@ function applyFakeCommand(source: string, command: unknown): TextPatch {
     case 'add_column':
       return appendPatch(source, `\n// add_column ${payload.table as string}`);
     case 'rename_table':
-      return replacePatch(source, source.replace(`Table ${payload.old_name as string} `, `Table ${payload.new_name as string} `));
+      return replacePatch(source, source.replace(`Table ${payload.old_name as string} `, `Table ${payload.new_name as string} `), {
+        renamed_table: [payload.old_name as string, payload.new_name as string],
+      });
     case 'rename_enum':
       return replacePatch(source, source.replace(`Enum ${payload.old_name as string} `, `Enum ${payload.new_name as string} `));
     case 'ungroup_tables':
       return replacePatch(source, source.replace(/\n?TableGroup .*/, ''));
+    case 'paste_tables': {
+      const clip = (payload.dbml as string).replace(/\r\n/g, '\n');
+      const pasted = [...clip.matchAll(TABLE_BODY_RE)];
+      if (pasted.length === 0) throw new Error('no tables to paste');
+      const taken = new Set(names(TABLE_RE, source));
+      const created: [string, string][] = [];
+      let text = '';
+      for (const m of pasted) {
+        let name = m[1];
+        while (taken.has(name)) name = `${name}_copy`;
+        taken.add(name);
+        created.push([m[1], name]);
+        text += `\nTable ${name} {${m[2]}}`;
+      }
+      return appendPatch(source, text, { created_tables: created });
+    }
+    case 'duplicate_tables': {
+      const taken = new Set(names(TABLE_RE, source));
+      const created: [string, string][] = [];
+      let text = '';
+      for (const origin of payload.names as string[]) {
+        let name = `${origin}_copy`;
+        while (taken.has(name)) name = `${name}_copy`;
+        taken.add(name);
+        created.push([origin, name]);
+        text += `\nTable ${name} {}`;
+      }
+      return appendPatch(source, text, { created_tables: created });
+    }
     default:
       throw new Error(`comando desconhecido: ${action}`);
   }
 }
 
-function geometry(source: string, positions: Record<string, WorldPoint> | null | undefined): SceneGeometry {
+/** Nível de detalhe por tabela (`keys` | `header`), como `Session.set_detail`. */
+type FakeDetail = Record<string, string>;
+
+function hiddenColumns(columns: FakeColumn[], level: string | undefined): string[] {
+  if (level === 'header') return columns.map((c) => c.name);
+  if (level === 'keys') return columns.filter((c) => !c.pk).map((c) => c.name);
+  return [];
+}
+
+function geometry(source: string, positions: Record<string, WorldPoint> | null | undefined, detail: FakeDetail = {}): SceneGeometry {
   const tableNames = names(TABLE_RE, source);
   const enumNames = names(ENUM_RE, source);
   const pos: Record<string, WorldPoint> = {};
@@ -89,8 +160,21 @@ function geometry(source: string, positions: Record<string, WorldPoint> | null |
   enumNames.forEach((n, i) => (pos[`enum:${n}`] = positions?.[`enum:${n}`] ?? { x: i * SLOT_X, y: ENUM_ROW_Y }));
   return {
     positions: pos,
-    tables: tableNames.map((name) => ({ name, ...pos[name], w: 260, h: CARD_H, tint: null, group: null, fk_columns: [] })),
-    enums: enumNames.map((name) => ({ name, ...pos[`enum:${name}`], w: 260, h: CARD_H, values: [] })),
+    tables: tableNames.map((name) => {
+      const columns = columnsByTable(source).get(name) ?? [];
+      const hidden = hiddenColumns(columns, detail[name]);
+      return {
+        name,
+        ...pos[name],
+        w: 260,
+        h: cardHeight(columns.length - hidden.length),
+        tint: null,
+        group: null,
+        fk_columns: [],
+        ...(hidden.length > 0 ? { hidden_columns: hidden } : {}),
+      };
+    }),
+    enums: enumNames.map((name) => ({ name, ...pos[`enum:${name}`], w: 260, h: cardHeight(1), values: [] })),
     groups: [],
     edges: routeEdges(source, pos),
   };
@@ -129,12 +213,74 @@ function routeEdges(source: string, pos: Record<string, WorldPoint>): RoutedEdge
 export function fakeParser() {
   const sources: string[] = [];
   const routeCalls: Array<Record<string, WorldPoint>> = [];
+  const detailCalls: FakeDetail[] = [];
+  const clipboardCalls: Array<{ source: string; names: string[] }> = [];
   const parser: DbmParser = {
+    copy_tables(source, tables) {
+      clipboardCalls.push({ source, names: [...tables] });
+      const known = new Set(names(TABLE_RE, source));
+      const found = tables.filter((t) => known.has(t));
+      if (found.length === 0) return undefined;
+      const bodies = new Map([...source.matchAll(TABLE_BODY_RE)].map((m) => [m[1], m[2]]));
+      return found.map((t) => `Table ${t} {${bodies.get(t) ?? ''}}`).join('\n');
+    },
+    arrange_cards(cards, how) {
+      const left = Math.min(...cards.map((c) => c.x));
+      const right = Math.max(...cards.map((c) => c.x + c.w));
+      const top = Math.min(...cards.map((c) => c.y));
+      const bottom = Math.max(...cards.map((c) => c.y + c.h));
+      switch (how) {
+        case 'left':
+          return cards.map((c) => ({ x: left, y: c.y }));
+        case 'right':
+          return cards.map((c) => ({ x: right - c.w, y: c.y }));
+        case 'center_x':
+          return cards.map((c) => ({ x: (left + right) / 2 - c.w / 2, y: c.y }));
+        case 'top':
+          return cards.map((c) => ({ x: c.x, y: top }));
+        case 'bottom':
+          return cards.map((c) => ({ x: c.x, y: bottom - c.h }));
+        case 'center_y':
+          return cards.map((c) => ({ x: c.x, y: (top + bottom) / 2 - c.h / 2 }));
+        case 'distribute_x': {
+          // espaços iguais entre os cartões, na ordem de x
+          const order = cards.map((_, i) => i).sort((a, b) => cards[a].x - cards[b].x);
+          const gap = (right - left - cards.reduce((n, c) => n + c.w, 0)) / (cards.length - 1);
+          const out = cards.map((c) => ({ x: c.x, y: c.y }));
+          let cursor = left;
+          for (const i of order) {
+            out[i].x = cursor;
+            cursor += cards[i].w + gap;
+          }
+          return out;
+        }
+        case 'distribute_y': {
+          const order = cards.map((_, i) => i).sort((a, b) => cards[a].y - cards[b].y);
+          const gap = (bottom - top - cards.reduce((n, c) => n + c.h, 0)) / (cards.length - 1);
+          const out = cards.map((c) => ({ x: c.x, y: c.y }));
+          let cursor = top;
+          for (const i of order) {
+            out[i].y = cursor;
+            cursor += cards[i].h + gap;
+          }
+          return out;
+        }
+        default:
+          throw new Error(`Unknown arrangement '${how}'`);
+      }
+    },
+    copy_offset(sources, taken) {
+      for (let k = 1; ; k++) {
+        const offset = COPY_STEP * k;
+        if (sources.every((s) => !taken.some((t) => t.x === s.x + offset && t.y === s.y + offset))) return offset;
+      }
+    },
     layout_metrics: () => FAKE_METRICS,
     table_colors: () => ['#111111', '#222222'],
     apply_command: applyFakeCommand,
     Session: function () {
       let current = '';
+      let detail: FakeDetail = {};
       const session: SceneSession = {
         analyze(source): SceneAnalysis {
           sources.push(source);
@@ -144,7 +290,10 @@ export function fakeParser() {
               ? [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } }, severity: 'error', message: 'quebrado' }]
               : [],
             schema: {
-              tables: names(TABLE_RE, source).map((name) => ({ name, columns: [{ name: 'id', ty: 'int', pk: true }] })),
+              tables: names(TABLE_RE, source).map((name) => ({
+                name,
+                columns: columnsByTable(source).get(name) ?? [{ name: 'id', ty: 'int', pk: true }],
+              })),
               groups: [],
               enums: names(ENUM_RE, source).map((name) => ({ name, values: [{ name: 'a' }] })),
               refs: [...source.matchAll(REF_RE)].map((m) => ({
@@ -156,7 +305,11 @@ export function fakeParser() {
           };
         },
         compute_scene(source, positions): SceneGeometry {
-          return geometry(source, positions);
+          return geometry(source, positions, detail);
+        },
+        set_detail(levels) {
+          detail = { ...levels };
+          detailCalls.push(detail);
         },
         route_edges(positions) {
           routeCalls.push(JSON.parse(JSON.stringify(positions)));
@@ -167,5 +320,5 @@ export function fakeParser() {
       return session;
     } as unknown as DbmParser['Session'],
   };
-  return { parser, sources, routeCalls };
+  return { parser, sources, routeCalls, detailCalls, clipboardCalls };
 }

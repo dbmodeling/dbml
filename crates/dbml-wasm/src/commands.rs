@@ -19,6 +19,7 @@ pub fn compute_minimal_patch(original: &str, updated: &str, line_index: &LineInd
             new_text: String::new(),
             updated_source: Some(updated.to_string()),
             created_table: None,
+            created_tables: Vec::new(),
             created_column: None,
             renamed_table: None,
             created_enum: None,
@@ -76,6 +77,7 @@ pub fn compute_minimal_patch(original: &str, updated: &str, line_index: &LineInd
         new_text,
         updated_source: Some(updated.to_string()),
         created_table: None,
+        created_tables: Vec::new(),
         created_column: None,
         renamed_table: None,
         created_enum: None,
@@ -88,6 +90,7 @@ pub fn compute_minimal_patch(original: &str, updated: &str, line_index: &LineInd
 #[derive(Default)]
 struct PatchMeta {
     created_table: Option<String>,
+    created_tables: Vec<(String, String)>,
     created_column: Option<(String, String)>,
     renamed_table: Option<(String, String)>,
     created_enum: Option<String>,
@@ -102,6 +105,7 @@ pub(crate) fn apply_command_internal(source: &str, command: Command) -> Result<T
 
     let mut patch = compute_minimal_patch(source, &new_source, &line_index);
     patch.created_table = meta.created_table;
+    patch.created_tables = meta.created_tables;
     patch.created_column = meta.created_column;
     patch.renamed_table = meta.renamed_table;
     patch.created_enum = meta.created_enum;
@@ -128,6 +132,26 @@ fn apply_table_command(
         Command::DeleteTables { names } => names.iter().fold(source.to_string(), |acc, t| {
             dbml_edit::delete_table(&acc, t)
         }),
+        Command::DuplicateTables { names } => {
+            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+            let out = dbml_edit::duplicate_tables(source, &refs)
+                .ok_or_else(|| "No table to duplicate".to_string())?;
+            meta.created_tables = out.tables;
+            out.text
+        }
+        Command::PasteTables { dbml } => {
+            let out = dbml_edit::paste_tables(source, &dbml)
+                .ok_or_else(|| "No table in the clipboard text".to_string())?;
+            meta.created_tables = out.tables;
+            out.text
+        }
+        Command::MoveColumn {
+            table,
+            column,
+            delta,
+        } => dbml_edit::move_column(source, &table, &column, delta as isize)
+            .map_err(|e| e.to_string())?
+            .apply(source),
         Command::RenameTable { old_name, new_name } => {
             if old_name != new_name {
                 meta.renamed_table = Some((old_name.clone(), new_name.clone()));
@@ -333,6 +357,98 @@ fn apply_enum_index_command(
             dbml_edit::delete_index(source, &table, index_idx)
                 .ok_or_else(|| format!("Index #{index_idx} not found in table '{table}'"))?
         }
+        other => return apply_dbml_2026_command(source, other),
+    })
+}
+
+/// Comandos de herança, `Records` e propriedades customizadas (DBML 2025–2026).
+fn apply_dbml_2026_command(source: &str, command: Command) -> Result<String, String> {
+    Ok(match command {
+        Command::DeleteInheritedColumn {
+            table,
+            column,
+            from_partial,
+        } => dbml_edit::delete_inherited_column(source, &table, &column, from_partial)
+            .ok_or_else(|| format!("Column '{column}' not found in table '{table}'"))?,
+        Command::AddRecordRow {
+            table,
+            columns,
+            values,
+        } => {
+            let col_refs: Vec<&str> = columns.iter().map(String::as_str).collect();
+            let val_refs: Vec<&str> = values.iter().map(String::as_str).collect();
+            dbml_edit::add_record_row(source, &table, &col_refs, &val_refs)
+                .ok_or_else(|| format!("Table '{table}' not found when adding record row"))?
+        }
+        Command::UpdateRecordRow {
+            table,
+            row_index,
+            values,
+        } => {
+            let val_refs: Vec<&str> = values.iter().map(String::as_str).collect();
+            dbml_edit::update_record_row(source, &table, row_index, &val_refs)
+                .ok_or_else(|| format!("Record row #{row_index} not found in table '{table}'"))?
+        }
+        Command::DeleteRecordRow { table, row_index } => {
+            dbml_edit::delete_record_row(source, &table, row_index)
+                .ok_or_else(|| format!("Record row #{row_index} not found in table '{table}'"))?
+        }
+        Command::SetCustomProperty {
+            target_kind,
+            target,
+            column,
+            key,
+            value,
+        } => {
+            let prop_target = property_target(&target_kind, &target, column.as_deref())?;
+            let literal = value.as_deref().map(dbml_edit::property_literal);
+            dbml_edit::set_custom_property(source, prop_target, &key, literal.as_deref())
+                .ok_or_else(|| format!("Target '{target}' not found for custom property '{key}'"))?
+        }
+        Command::UpdateRecordCell {
+            table,
+            row_index,
+            column_index,
+            input,
+        } => dbml_edit::update_record_cell(source, &table, row_index, column_index, &input)
+            .ok_or_else(|| format!("Record row #{row_index} not found in table '{table}'"))?,
+        Command::AddCustomProperty {
+            target_kind,
+            target,
+            column,
+        } => {
+            let prop_target = property_target(&target_kind, &target, column.as_deref())?;
+            dbml_edit::add_custom_property(source, prop_target)
+                .ok_or_else(|| format!("Target '{target}' not found for a new custom property"))?
+        }
+        Command::RenameCustomProperty {
+            target_kind,
+            target,
+            column,
+            old_key,
+            new_key,
+        } => {
+            let prop_target = property_target(&target_kind, &target, column.as_deref())?;
+            dbml_edit::rename_custom_property(source, prop_target, &old_key, &new_key).ok_or_else(
+                || format!("Cannot rename custom property '{old_key}' to '{new_key}'"),
+            )?
+        }
         other => return Err(format!("Unhandled command: {other:?}")),
     })
+}
+
+fn property_target<'a>(
+    kind: &str,
+    target: &'a str,
+    column: Option<&'a str>,
+) -> Result<dbml_edit::PropertyTarget<'a>, String> {
+    match kind.to_ascii_lowercase().as_str() {
+        "table" => Ok(dbml_edit::PropertyTarget::Table(target)),
+        "column" => Ok(dbml_edit::PropertyTarget::Column {
+            table: target,
+            column: column.unwrap_or_default(),
+        }),
+        "group" => Ok(dbml_edit::PropertyTarget::Group(target)),
+        other => Err(format!("Unsupported property target kind: {other}")),
+    }
 }

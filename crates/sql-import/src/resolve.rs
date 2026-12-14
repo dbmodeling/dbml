@@ -41,12 +41,21 @@ pub(crate) struct RRef<'a> {
     pub(crate) on_update: Option<FkAction>,
 }
 
+/// Resolved `Records` block for a single table (all `INSERT` statements merged per table).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RRecords<'a> {
+    pub(crate) table: Name<'a>,
+    pub(crate) columns: Vec<Text<'a>>,
+    pub(crate) rows: Vec<Vec<String>>,
+}
+
 /// An [`Ir`] whose references are all valid; the only input accepted by the emitter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Resolved<'a> {
     pub(crate) tables: Vec<RTable<'a>>,
     pub(crate) enums: Vec<EnumType<'a>>,
     pub(crate) refs: Vec<RRef<'a>>,
+    pub(crate) records: Vec<RRecords<'a>>,
     pub(crate) warnings: Vec<ImportWarning>,
 }
 
@@ -135,6 +144,9 @@ fn strip_public_schema(ir: &mut Ir<'_>, default_schema: &str) {
     for a in &mut ir.alter_constraints {
         strip_public(&mut a.table, default_schema);
         constraint(&mut a.constraint, default_schema);
+    }
+    for ins in &mut ir.inserts {
+        strip_public(&mut ins.table, default_schema);
     }
 }
 
@@ -442,6 +454,7 @@ pub(crate) fn resolve<'a>(mut ir: Ir<'a>, dialect: SqlDialect) -> Resolved<'a> {
         indexes,
         alter_constraints,
         comments,
+        inserts,
         mut warnings,
     } = ir;
 
@@ -510,10 +523,97 @@ pub(crate) fn resolve<'a>(mut ir: Ir<'a>, dialect: SqlDialect) -> Resolved<'a> {
         .filter_map(|(idx, fk)| resolve_fk(&out, idx, fk, &mut warnings))
         .collect();
 
+    let records = resolve_inserts(&out, inserts, &mut warnings);
+
     Resolved {
         tables: out,
         enums,
         refs,
+        records,
         warnings,
     }
+}
+
+fn resolve_inserts<'a>(
+    tables: &[RTable<'a>],
+    inserts: Vec<crate::model::InsertStmt<'a>>,
+    warnings: &mut Vec<ImportWarning>,
+) -> Vec<RRecords<'a>> {
+    let mut by_table: Vec<(usize, RRecords<'a>)> = Vec::new();
+    for ins in inserts {
+        let pos = (ins.line, ins.col);
+        let Some(tidx) = find_table(tables, &ins.table) else {
+            warn(
+                warnings,
+                pos,
+                format!(
+                    "INSERT references unknown table `{}`; dropped",
+                    ins.table.name
+                ),
+            );
+            continue;
+        };
+        let Some(tbl) = tables.get(tidx) else {
+            continue;
+        };
+        let cols: Vec<Text<'a>> = if ins.columns.is_empty() {
+            tbl.columns.iter().map(|c| c.name.clone()).collect()
+        } else {
+            let Some(valid) = known_cols(tbl, &ins.columns, "INSERT", pos, warnings) else {
+                continue;
+            };
+            valid
+        };
+
+        if let Some((_, existing)) = by_table.iter_mut().find(|(i, _)| *i == tidx) {
+            // Merge columns if needed, padding missing columns with `null`
+            let mut col_map = Vec::with_capacity(cols.len());
+            for c in &cols {
+                if let Some(pos_c) = existing
+                    .columns
+                    .iter()
+                    .position(|ec| ec.eq_ignore_ascii_case(c))
+                {
+                    col_map.push(pos_c);
+                } else {
+                    let new_idx = existing.columns.len();
+                    existing.columns.push(c.clone());
+                    for prev_row in &mut existing.rows {
+                        prev_row.push("null".to_string());
+                    }
+                    col_map.push(new_idx);
+                }
+            }
+            for row in ins.rows {
+                let mut merged = vec!["null".to_string(); existing.columns.len()];
+                for (ri, val) in row.into_iter().enumerate() {
+                    if let Some(&dst) = col_map.get(ri)
+                        && let Some(slot) = merged.get_mut(dst)
+                    {
+                        *slot = val;
+                    }
+                }
+                existing.rows.push(merged);
+            }
+        } else {
+            let col_len = cols.len();
+            let rows: Vec<Vec<String>> = ins
+                .rows
+                .into_iter()
+                .map(|mut r| {
+                    r.resize(col_len, "null".to_string());
+                    r
+                })
+                .collect();
+            by_table.push((
+                tidx,
+                RRecords {
+                    table: tbl.name.clone(),
+                    columns: cols,
+                    rows,
+                },
+            ));
+        }
+    }
+    by_table.into_iter().map(|(_, r)| r).collect()
 }

@@ -40,6 +40,24 @@ export class Session {
      */
     route_edges(positions_js: any): any;
     /**
+     * Arestas de linhagem (`RoutedLineageEdge[]`) para `positions`, nas mesmas condições de
+     * `route_edges`.
+     *
+     * # Errors
+     *
+     * Same as `route_edges`.
+     */
+    route_lineage_edges(positions_js: any): any;
+    /**
+     * Nível de detalhe dos cartões: `{tabela: "full" | "keys" | "header"}`; tabela ausente
+     * mostra tudo. Vale para `compute_scene` e as rotas seguintes, sem reanalisar.
+     *
+     * # Errors
+     *
+     * Returns a [`JsValue`] error if `levels_js` is not such an object.
+     */
+    set_detail(levels_js: any): void;
+    /**
      * Número de análises completas feitas por esta sessão (diagnóstico/testes).
      */
     readonly analysis_count: number;
@@ -53,6 +71,28 @@ export class Session {
  * Returns a [`JsValue`] error if `command_js` cannot be deserialized or serialization fails.
  */
 export function apply_command(source: string, command_js: any): any;
+
+/**
+ * Alinha ou distribui cartões: recebe `{x, y, w, h}[]` e devolve `{x, y}[]` na mesma ordem.
+ *
+ * `how`: `left`, `center_x`, `right`, `top`, `center_y`, `bottom`, `distribute_x` ou
+ * `distribute_y`.
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if `how` is unknown or `cards_js` is not a list of rectangles.
+ */
+export function arrange_cards(cards_js: any, how: string): any;
+
+/**
+ * Leva para o texto do modelo o lado do banco de `changes`, um `SchemaDiff` (ou parte dele)
+ * devolvido por [`drift_report`]. Devolve o texto novo, com edições mínimas.
+ *
+ * # Errors
+ *
+ * Retorna erro se `changes` não for um `SchemaDiff` ou se o modelo tiver erros de DBML.
+ */
+export function bring_to_model(model: string, changes: any): string;
 
 /**
  * Executa o algoritmo de auto-layout oficial (`auto_layout_schema`: `layout::layered` ou `layout::clustered`).
@@ -73,6 +113,22 @@ export function compute_layout(source: string, _params_js: any): any;
 export function compute_scene(source: string, positions_js: any): any;
 
 /**
+ * Deslocamento (x e y) das cópias dos cartões em `sources` (`{x, y}[]`) que não cai exatamente
+ * sobre nenhum cartão de `taken` (`{x, y}[]`): colar de novo forma uma cascata.
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if an argument is not a list of points.
+ */
+export function copy_offset(sources_js: any, taken_js: any): number;
+
+/**
+ * Texto DBML das tabelas `names` para a área de transferência, com as relações entre elas e os
+ * enums e `TablePartial`s que usam; `undefined` se nenhuma existe. Cole com `paste_tables`.
+ */
+export function copy_tables(source: string, names: string[]): string | undefined;
+
+/**
  * Compara dois textos DBML estruturalmente (base vs. head).
  *
  * Retorna `{ diff, summary }`: `diff` é o `SchemaDiff` (`tables`, `enums`, `refs`; cada
@@ -85,6 +141,18 @@ export function compute_scene(source: string, positions_js: any): any;
  * severidade erro, ou se a serialização falhar.
  */
 export function diff_dbml(base_source: string, head_source: string): any;
+
+/**
+ * Compara o modelo com o catálogo de um banco (`dbml import --url ... --constraint-names`).
+ *
+ * Mesmo formato de [`diff_dbml`], do banco (base) para o modelo (head): `added` só existe no
+ * modelo, e `removed`, só no banco. Sem `schemas`, valem os schemas que o modelo usa.
+ *
+ * # Errors
+ *
+ * Retorna erro com prefixo `base` (banco) ou `head` (modelo) se o texto tiver erros.
+ */
+export function drift_report(model: string, database: string, dialect: string, schemas: string[]): any;
 
 /**
  * Exports DBML `source` to a self-contained static HTML documentation page.
@@ -108,6 +176,16 @@ export function export_docs_markdown(source: string, title: string): string;
  * Returns an error if `dialect` is not recognized.
  */
 export function export_sql_ddl(source: string, dialect: string): string;
+
+/**
+ * Exports SQL DDL for `dialect`, optionally appending `INSERT` seed statements for non-`[example]`
+ * `Records` blocks (D8).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if `dialect` is unknown or `source` has errors.
+ */
+export function export_sql_with_records(source: string, dialect: string, include_records: boolean): string;
 
 /**
  * Executa a formatação canônica de código do documento DBML.
@@ -148,6 +226,18 @@ export function install_panic_hook(): void;
 export function layout_metrics(): any;
 
 /**
+ * Gera o script SQL (up e down) que leva `base` a `head`, com os avisos à parte.
+ *
+ * Recebe um `MigrationRequest` e devolve um `MigrationResult`.
+ *
+ * # Errors
+ *
+ * Lança uma string se um dos lados tiver erros, se o dialeto ou uma dica de renomeação forem
+ * inválidos, ou se a serialização falhar.
+ */
+export function migration_sql(request: any): any;
+
+/**
  * Analisa o código-fonte DBML e devolve a projeção semântica (`Schema`), diagnósticos e `Enum`s.
  *
  * # Errors
@@ -172,6 +262,15 @@ export function parse_and_analyze(source: string): any;
  * Lança o objeto `{ code, message }` descrito acima, ou um erro de serialização.
  */
 export function parse_connection_url(url: string): any;
+
+/**
+ * Queries a paginated slice of `Records` rows for `table` on demand (D6).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if JSON serialization fails.
+ */
+export function query_records(source: string, table: string, offset: number, limit: number): any;
 
 /**
  * Arestas roteadas (`RoutedEdge[]`: `points`, `svg_path`, `auto_path`, rótulos) para o `source`
@@ -218,19 +317,27 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_session_free: (a: number, b: number) => void;
     readonly apply_command: (a: number, b: number, c: any) => [number, number, number];
+    readonly arrange_cards: (a: any, b: number, c: number) => [number, number, number];
+    readonly bring_to_model: (a: number, b: number, c: any) => [number, number, number, number];
     readonly compute_layout: (a: number, b: number, c: any) => [number, number, number];
     readonly compute_scene: (a: number, b: number, c: any) => [number, number, number];
+    readonly copy_offset: (a: any, b: any) => [number, number, number];
+    readonly copy_tables: (a: number, b: number, c: number, d: number) => [number, number];
     readonly diff_dbml: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly drift_report: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
     readonly export_docs_html: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly export_docs_markdown: (a: number, b: number, c: number, d: number) => [number, number];
     readonly export_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly export_sql_with_records: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly format_dbml: (a: number, b: number) => [number, number];
     readonly import_conflicts: (a: number, b: number, c: number, d: number) => [number, number];
     readonly import_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly install_panic_hook: () => void;
     readonly layout_metrics: () => [number, number, number];
+    readonly migration_sql: (a: any) => [number, number, number];
     readonly parse_and_analyze: (a: number, b: number) => [number, number, number];
     readonly parse_connection_url: (a: number, b: number) => [number, number, number];
+    readonly query_records: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly route_edges: (a: number, b: number, c: any) => [number, number, number];
     readonly search_schema: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly session_analysis_count: (a: number) => number;
@@ -238,6 +345,8 @@ export interface InitOutput {
     readonly session_compute_scene: (a: number, b: number, c: number, d: any) => [number, number, number];
     readonly session_new: () => number;
     readonly session_route_edges: (a: number, b: any) => [number, number, number];
+    readonly session_route_lineage_edges: (a: number, b: any) => [number, number, number];
+    readonly session_set_detail: (a: number, b: any) => [number, number];
     readonly suggest_junction_name: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly swap_dbml_lines: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly table_colors: () => [number, number];

@@ -19,14 +19,15 @@ import {
   type IndexDef,
   type Ref,
   type RefKind,
+  type SchemaDiff,
   type Table,
 } from '../types';
 
 export type DiffStatus = 'added' | 'removed' | 'modified';
-export type DiffGroup = 'tables' | 'columns' | 'indexes' | 'enums' | 'refs';
+export type DiffGroup = 'tables' | 'columns' | 'indexes' | 'enums' | 'refs' | 'data';
 
 /** Ordem de exibição dos grupos no painel. */
-export const DIFF_GROUPS: readonly DiffGroup[] = ['tables', 'columns', 'indexes', 'enums', 'refs'];
+export const DIFF_GROUPS: readonly DiffGroup[] = ['tables', 'columns', 'indexes', 'enums', 'refs', 'data'];
 
 /** Marcador textual por status (acessibilidade: nunca só cor). */
 export const STATUS_MARK: Record<DiffStatus, string> = { added: '+', modified: '~', removed: '−' };
@@ -95,6 +96,10 @@ export interface DiffView {
   /** Relações adicionadas, removidas ou modificadas, por chave de aresta (`edgeKey`). */
   refs: Map<string, RefDiff>;
   items: DiffItem[];
+  /** A mudança de cada item, por `id`, como um diff só dela. */
+  changes: Map<string, SchemaDiff>;
+  /** O diff inteiro. */
+  diff: SchemaDiff;
 }
 
 const KIND_LABEL: Record<RefKind, string> = {
@@ -188,62 +193,70 @@ export function buildDiffView(result: DiffResult): DiffView {
   const enums = new Map<string, EnumDiff>();
   const removedEnums: EnumDef[] = [];
   const refs = new Map<string, RefDiff>();
-  const byGroup: Record<DiffGroup, DiffItem[]> = { tables: [], columns: [], indexes: [], enums: [], refs: [] };
+  const byGroup: Record<DiffGroup, DiffItem[]> = { tables: [], columns: [], indexes: [], enums: [], refs: [], data: [] };
 
-  const push = (item: Omit<DiffItem, 'id'>): void => {
-    byGroup[item.group].push({ ...item, id: `${item.group}:${item.status}:${item.label}` });
+  const changes = new Map<string, SchemaDiff>();
+  const push = (item: Omit<DiffItem, 'id'>, change: Partial<SchemaDiff>): void => {
+    const id = `${item.group}:${item.status}:${item.label}`;
+    byGroup[item.group].push({ ...item, id });
+    changes.set(id, { tables: [], enums: [], refs: [], ...change });
   };
 
   for (const change of result.diff.tables) {
     if (change.kind === 'added') {
       const qname = qualifiedTableName(change.value);
       tables.set(qname, { qname, status: 'added', columns: new Map(), ghostColumns: [] });
-      push({ group: 'tables', status: 'added', label: qname, detail: `${change.value.columns.length}`, target: { kind: 'table', name: qname, removed: false } });
+      push({ group: 'tables', status: 'added', label: qname, detail: `${change.value.columns.length}`, target: { kind: 'table', name: qname, removed: false } }, { tables: [change] });
     } else if (change.kind === 'removed') {
       const qname = qualifiedTableName(change.value);
       removedTables.push(change.value);
-      push({ group: 'tables', status: 'removed', label: qname, detail: `${change.value.columns.length}`, target: { kind: 'table', name: qname, removed: true } });
+      push({ group: 'tables', status: 'removed', label: qname, detail: `${change.value.columns.length}`, target: { kind: 'table', name: qname, removed: true } }, { tables: [change] });
     } else {
       const m = change.value;
       const qname = qualifiedTableName(m);
       const view: TableDiff = { qname, status: 'modified', columns: new Map(), ghostColumns: [] };
       tables.set(qname, view);
+      const only = (part: Partial<typeof m>): Partial<SchemaDiff> => ({
+        tables: [{ kind: 'modified', value: { ...m, props: null, columns: [], indexes: [], ...part } }],
+      });
       const target: DiffTarget = { kind: 'table', name: qname, removed: false };
       if (m.props) {
-        push({ group: 'tables', status: 'modified', label: qname, detail: tablePropsDetail(m.props.before, m.props.after), target });
+        push({ group: 'tables', status: 'modified', label: qname, detail: tablePropsDetail(m.props.before, m.props.after), target }, only({ props: m.props }));
       }
       for (const c of m.columns) {
         if (c.kind === 'added') {
           view.columns.set(c.value.name, { name: c.value.name, status: 'added', column: c.value, changes: [] });
-          push({ group: 'columns', status: 'added', label: `${qname}.${c.value.name}`, detail: c.value.ty, target });
+          push({ group: 'columns', status: 'added', label: `${qname}.${c.value.name}`, detail: c.value.ty, target }, only({ columns: [c] }));
         } else if (c.kind === 'removed') {
           view.ghostColumns.push(c.value);
           view.columns.set(c.value.name, { name: c.value.name, status: 'removed', column: c.value, changes: [] });
-          push({ group: 'columns', status: 'removed', label: `${qname}.${c.value.name}`, detail: c.value.ty, target });
+          push({ group: 'columns', status: 'removed', label: `${qname}.${c.value.name}`, detail: c.value.ty, target }, only({ columns: [c] }));
         } else {
           const { before, after } = c.value;
           const changes = columnFieldChanges(before, after);
           view.columns.set(after.name, { name: after.name, status: 'modified', column: after, before, changes });
-          push({ group: 'columns', status: 'modified', label: `${qname}.${after.name}`, detail: changes.map(formatFieldChange).join(', '), target });
+          push({ group: 'columns', status: 'modified', label: `${qname}.${after.name}`, detail: changes.map(formatFieldChange).join(', '), target }, only({ columns: [c] }));
         }
       }
-      for (const ix of m.indexes) pushIndex(push, qname, ix, target);
+      for (const ix of m.indexes) pushIndex((item) => push(item, only({ indexes: [ix] })), qname, ix, target);
     }
   }
 
   for (const change of result.diff.enums) {
     if (change.kind === 'added') {
       enums.set(change.value.name, { name: change.value.name, status: 'added', values: new Map(), ghostValues: [] });
-      push({ group: 'enums', status: 'added', label: change.value.name, detail: `${change.value.values.length}`, target: { kind: 'enum', name: change.value.name, removed: false } });
+      push({ group: 'enums', status: 'added', label: change.value.name, detail: `${change.value.values.length}`, target: { kind: 'enum', name: change.value.name, removed: false } }, { enums: [change] });
     } else if (change.kind === 'removed') {
       removedEnums.push(change.value);
-      push({ group: 'enums', status: 'removed', label: change.value.name, detail: `${change.value.values.length}`, target: { kind: 'enum', name: change.value.name, removed: true } });
+      push({ group: 'enums', status: 'removed', label: change.value.name, detail: `${change.value.values.length}`, target: { kind: 'enum', name: change.value.name, removed: true } }, { enums: [change] });
     } else {
       const m = change.value;
       const view: EnumDiff = { name: m.name, status: 'modified', values: new Map(), ghostValues: [] };
       enums.set(m.name, view);
       const target: DiffTarget = { kind: 'enum', name: m.name, removed: false };
-      for (const v of m.values) enumValue(view, v, push, target);
+      for (const v of m.values) {
+        enumValue(view, v, (item) => push(item, { enums: [{ kind: 'modified', value: { ...m, values: [v] } }] }), target);
+      }
     }
   }
 
@@ -258,7 +271,18 @@ export function buildDiffView(result: DiffResult): DiffView {
       label: refLabel(ref),
       detail: before ? refDetail(before, ref) : refKindLabel(ref.kind),
       target: { kind: 'ref', key, removed: change.kind === 'removed' },
-    });
+    }, { refs: [change] });
+  }
+
+  for (const change of result.diff.records ?? []) {
+    const name = qualifiedTableName(change);
+    push({
+      group: 'data',
+      status: 'modified',
+      label: name,
+      detail: `${change.before_rows} → ${change.after_rows}`,
+      target: { kind: 'table', name, removed: false },
+    }, { records: [change] });
   }
 
   return {
@@ -269,6 +293,8 @@ export function buildDiffView(result: DiffResult): DiffView {
     removedEnums,
     refs,
     items: DIFF_GROUPS.flatMap((g) => byGroup[g]),
+    changes,
+    diff: result.diff,
   };
 }
 
@@ -297,7 +323,7 @@ function enumValue(
 
 /** Contagem de itens por grupo (cabeçalhos do painel). */
 export function groupCounts(view: DiffView): Record<DiffGroup, number> {
-  const counts: Record<DiffGroup, number> = { tables: 0, columns: 0, indexes: 0, enums: 0, refs: 0 };
+  const counts: Record<DiffGroup, number> = { tables: 0, columns: 0, indexes: 0, enums: 0, refs: 0, data: 0 };
   for (const item of view.items) counts[item.group]++;
   return counts;
 }

@@ -105,9 +105,35 @@ pub fn merge_discovered_agents(
     out
 }
 
+/// Agents to list in the picker. A query searches the whole catalog by name or id; without one,
+/// only installed agents are returned unless `show_all` is set or none is installed.
+#[must_use]
+pub fn filter_agents(
+    agents: &[DiscoveredAgent],
+    query: &str,
+    show_all: bool,
+) -> Vec<DiscoveredAgent> {
+    let query = query.trim().to_lowercase();
+    let everything = show_all || !agents.iter().any(|a| a.installed);
+    agents
+        .iter()
+        .filter(|a| {
+            if query.is_empty() {
+                everything || a.installed
+            } else {
+                a.label.to_lowercase().contains(&query) || a.id.to_lowercase().contains(&query)
+            }
+        })
+        .cloned()
+        .collect()
+}
+
 /// Discovers local agents and merges them with the official ACP Registry when reachable.
+///
+/// Re-reads the user's shell `PATH` first, so it blocks: call it from a background thread.
 #[must_use]
 pub fn discover_agents_with_registry() -> Vec<DiscoveredAgent> {
+    crate::path_env::refresh_user_path();
     let local = discover_agents();
     match fetch_registry_agents() {
         Ok(registry) => merge_discovered_agents(local, registry),
@@ -115,5 +141,37 @@ pub fn discover_agents_with_registry() -> Vec<DiscoveredAgent> {
             tracing::debug!(error = %err, "ACP registry unavailable; using local discovery");
             local
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent(id: &str, label: &str, installed: bool) -> DiscoveredAgent {
+        DiscoveredAgent {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            command: "npx".to_owned(),
+            args: Vec::new(),
+            installed,
+            source: "registry".to_owned(),
+            version: None,
+            download_url: None,
+        }
+    }
+
+    fn ids(agents: &[DiscoveredAgent]) -> Vec<&str> {
+        agents.iter().map(|a| a.id.as_str()).collect()
+    }
+
+    #[test]
+    fn filter_lists_installed_until_asked_for_more() {
+        let all = [agent("codex", "Codex", true), agent("amp", "Amp", false)];
+        assert_eq!(ids(&filter_agents(&all, "", false)), ["codex"]);
+        assert_eq!(ids(&filter_agents(&all, "", true)), ["codex", "amp"]);
+        assert_eq!(ids(&filter_agents(&all, " AMP ", false)), ["amp"]);
+        assert_eq!(ids(&filter_agents(&all, "zzz", true)), [""; 0]);
+        assert_eq!(ids(&filter_agents(&all[1..], "", false)), ["amp"]);
     }
 }

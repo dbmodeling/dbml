@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use super::DiscoveredAgent;
 use super::install::{cached_agent_binary, load_installed_agent_ids};
-use super::local::is_executable_available;
+use super::local::{is_adapter_installed, is_executable_available};
 use crate::constants::{
     ACP_REGISTRY_FALLBACK_URL, ACP_REGISTRY_MAX_BYTES, ACP_REGISTRY_TIMEOUT, ACP_REGISTRY_URL,
 };
@@ -112,7 +112,11 @@ impl RegistryAgent {
     pub fn to_discovered_agent(&self) -> Option<DiscoveredAgent> {
         let has_npx = is_executable_available("npx");
         let has_uvx = is_executable_available("uvx");
-        let marked = load_installed_agent_ids();
+        let adapter_installed = is_adapter_installed(
+            &self.id,
+            load_installed_agent_ids().contains(&self.id),
+            is_executable_available,
+        );
         let version = (!self.version.is_empty()).then(|| self.version.clone());
 
         if let Some(npx) = &self.distribution.npx {
@@ -123,7 +127,7 @@ impl RegistryAgent {
                 label: self.name.clone(),
                 command: "npx".to_owned(),
                 args,
-                installed: has_npx && marked.contains(&self.id),
+                installed: has_npx && adapter_installed,
                 source: "registry".to_owned(),
                 version,
                 download_url: None,
@@ -138,7 +142,7 @@ impl RegistryAgent {
                 label: self.name.clone(),
                 command: "uvx".to_owned(),
                 args,
-                installed: has_uvx && marked.contains(&self.id),
+                installed: has_uvx && adapter_installed,
                 source: "registry".to_owned(),
                 version,
                 download_url: None,

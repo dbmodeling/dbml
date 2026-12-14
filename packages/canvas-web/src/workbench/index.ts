@@ -14,6 +14,8 @@ import { setLanguage, t } from '../i18n';
 import type { HostTransport, WasmApi } from '../types';
 import { WORKBENCH_CSS } from '../workbench-css';
 import { ActionController } from './action-controller';
+import { ContextMenuController } from './context-menu';
+import { TableEditController } from './table-edit-controller';
 import { CanvasController } from './canvas-controller';
 import { ChromeView } from './chrome-view';
 import { CollabController } from './collab-controller';
@@ -57,6 +59,8 @@ export class WorkbenchParts implements WorkbenchContext {
   readonly collab: CollabController = new CollabController(this);
   readonly actions: ActionController = new ActionController(this);
   readonly input: InputController = new InputController(this);
+  readonly edit: TableEditController = new TableEditController(this);
+  readonly contextMenu: ContextMenuController = new ContextMenuController(this);
 
   constructor(readonly state: WorkbenchState) {}
 }

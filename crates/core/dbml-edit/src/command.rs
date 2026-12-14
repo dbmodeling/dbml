@@ -1,7 +1,7 @@
 //! Comandos estruturais (`Command`), presets de coluna e criação de tabela de junção.
 
-use crate::{LineEnding, Patch, model, unique_table_name};
-use dbml_syntax::{SyntaxKind, parse};
+use crate::{LineEnding, Patch, model, records, unique_table_name};
+use dbml_syntax::{SyntaxKind, parse, unquote};
 use rowan::TextRange;
 use std::fmt::Write as _;
 
@@ -225,11 +225,34 @@ pub(crate) fn add_column_preset(
     insert_columns(text, table, &lines)
 }
 
+/// Insere as colunas `lines` em `table`. Num `Records` aninhado sem lista de colunas, cada linha
+/// ganha um `null` na posição da coluna nova, senão o bloco ficaria inválido.
 pub(crate) fn insert_columns(
     text: &str,
     table: &str,
     lines: &[String],
 ) -> Result<Patch, EditError> {
+    let root = parse(text).syntax();
+    let before: Vec<String> = model::find_table(&root, table)
+        .map(|t| model::effective_columns(&root, &t))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let patch = insert_column_lines(text, table, lines)?;
+    let inserted = patch.apply(text);
+    let filled = lines
+        .iter()
+        .filter_map(|line| line.split_whitespace().next())
+        .map(unquote)
+        .filter(|name| !before.iter().any(|b| b == name))
+        .try_fold(inserted, |acc, name| {
+            records::fill_implicit_column(&acc, table, name)
+        });
+    Ok(filled.map_or(patch, |new| Patch::between(text, &new)))
+}
+
+fn insert_column_lines(text: &str, table: &str, lines: &[String]) -> Result<Patch, EditError> {
     let root = parse(text).syntax();
     let t =
         model::find_table(&root, table).ok_or_else(|| EditError::TableNotFound(table.into()))?;

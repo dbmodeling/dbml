@@ -6,7 +6,7 @@ use super::{
 };
 use crate::to_mermaid;
 use schema::{EnumDef, Schema, Table};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 /// Generates structured Markdown documentation for `schema`, including a table index,
@@ -143,9 +143,21 @@ fn write_tables(out: &mut String, schema: &Schema) {
         }
         if let Some(g) = schema.group_of(&q) {
             meta.push(format!("**Group:** `{}`", g.name));
+            if !g.properties.is_empty() {
+                meta.push(format!(
+                    "**Group properties:** {}",
+                    properties_list(&g.properties)
+                ));
+            }
         }
         if let Some(a) = &t.alias {
             meta.push(format!("**Alias:** `{a}`"));
+        }
+        if !t.properties.is_empty() {
+            meta.push(format!(
+                "**Properties:** {}",
+                properties_list(&t.properties)
+            ));
         }
         if !meta.is_empty() {
             let _ = writeln!(out, "{}\n", meta.join(" · "));
@@ -158,7 +170,16 @@ fn write_tables(out: &mut String, schema: &Schema) {
         write_columns(out, t, &q, &fk_targets);
         write_indexes(out, t);
         write_relationships(out, schema, &q);
+        write_lineage_md(out, schema, &q);
     }
+}
+
+fn properties_list(props: &BTreeMap<String, schema::CustomProperty>) -> String {
+    props
+        .values()
+        .map(|p| format!("`{} = {}`", p.key, p.value))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn write_columns(
@@ -184,6 +205,11 @@ fn write_columns(
                 attrs.push(format!("→ [`{tt}.{tc}`](#table-{})", slug(tt)));
             }
         }
+        attrs.extend(
+            c.properties
+                .values()
+                .map(|p| format!("`{} = {}`", esc_md_cell(&p.key), esc_md_cell(&p.value))),
+        );
         let def = non_blank(c.default_value.as_deref())
             .map(|d| format!("`{}`", esc_md_cell(d)))
             .unwrap_or_default();
@@ -269,6 +295,31 @@ fn write_relationships(out: &mut String, schema: &Schema, q: &str) {
             slug(&from_t),
             ref_cardinality_label(r.kind),
             slug(&to_t),
+        );
+    }
+    out.push('\n');
+}
+
+fn write_lineage_md(out: &mut String, schema: &Schema, q: &str) {
+    let edges: Vec<(&schema::Dep, &schema::DepEdge)> = schema
+        .deps
+        .iter()
+        .flat_map(|d| d.edges.iter().map(move |e| (d, e)))
+        .filter(|(_, e)| e.upstream.qualified_table() == q || e.downstream.qualified_table() == q)
+        .collect();
+    if edges.is_empty() {
+        return;
+    }
+    out.push_str("#### Data Lineage\n\n");
+    for (dep, e) in edges {
+        let note_suffix = non_blank(dep.note.as_deref())
+            .map(|n| format!(" — {}", n.lines().next().unwrap_or("")))
+            .unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "- `{}` → `{}`{note_suffix}",
+            e.upstream.display_name(),
+            e.downstream.display_name(),
         );
     }
     out.push('\n');

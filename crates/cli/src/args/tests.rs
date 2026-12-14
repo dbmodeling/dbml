@@ -119,9 +119,11 @@ fn cli_parses_export_subcommand_with_all_dialects() {
                 file,
                 format,
                 dialect,
+                with_records,
                 output,
                 force,
             }) => {
+                assert!(!with_records);
                 assert_eq!(file, PathBuf::from("schema.dbml"));
                 assert_eq!(format, ExportFormat::Sql);
                 assert_eq!(dialect.to_sql_dialect(), expected);
@@ -209,9 +211,11 @@ fn cli_should_require_dialect_for_import() {
 fn cli_parses_diff_subcommand() {
     let cli = Cli::try_parse_from(["dbml", "diff", "a.dbml", "b.dbml"]).unwrap();
     match cli.command {
-        Some(Commands::Diff { old, new, format }) => {
+        Some(Commands::Diff {
+            old, new, format, ..
+        }) => {
             assert_eq!(old, PathBuf::from("a.dbml"));
-            assert_eq!(new, PathBuf::from("b.dbml"));
+            assert_eq!(new, Some(PathBuf::from("b.dbml")));
             assert_eq!(format, DiffFormat::Text);
         }
         other => panic!("expected Diff command, got {other:?}"),
@@ -226,6 +230,14 @@ fn cli_parses_diff_subcommand() {
         })
     ));
     assert!(Cli::try_parse_from(["dbml", "diff", "a.dbml"]).is_err());
+    let live = ["dbml", "diff", "a.dbml", "--against", "app.db"];
+    assert!(Cli::try_parse_from(live).is_ok());
+    for bad in [
+        vec!["dbml", "diff", "a.dbml", "b.dbml", "--against", "app.db"],
+        vec!["dbml", "diff", "a.dbml", "b.dbml", "--rename", "sem-igual"],
+    ] {
+        assert!(Cli::try_parse_from(&bad).is_err(), "{bad:?}");
+    }
 }
 
 #[test]
