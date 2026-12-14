@@ -1,11 +1,10 @@
 use super::CtxOn;
-use super::DatabaseSource;
-#[cfg(target_os = "linux")]
-use super::Diagram;
 use super::diff_mode::{DiffSaved, DiffSession};
 use super::input::context_menu_items;
 use super::layout_routing::{ENUM_W, auto_layout, enum_h};
 use super::overlays::tool_items;
+#[cfg(target_os = "linux")]
+use super::{DatabaseSource, Diagram};
 use crate::actions::{
     DeleteSelection, DuplicateTable, FitView, GroupSelection, NewEnum, NewTable, Relayout,
     RenameSelected, ResetEdgeCurve, RevealInDbml, ToggleDiffMode, ToggleEdgeStraight, ToggleEditor,
