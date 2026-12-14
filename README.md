@@ -44,11 +44,12 @@ Most visual database modeling tools either lock your schemas inside a cloud web 
 
 ## Highlights
 
-- **Strict DBML as the single source of truth** — `.dbml` files stay 100% pure and compatible with `dbdiagram.io`. Positions and colors are saved in a deterministic `<file>.dbml.layout.json` sidecar with sorted keys for clean Git diffs.
-- **Shared modeling workflow across Desktop, Browser, and VS Code** — Shared Rust core (`schema`, `dbml-syntax`, `dbml-analysis`, `dbml-edit`, `layout`) compiled to native GPUI and WebAssembly (`dbml-wasm` + `canvas-web`), with the same Topbar, Sidebar, Canvas, Inspector, DBML Editor, Command Palette (`Ctrl+K`), and Shortcuts (`Ctrl+/`).
-- **Bidirectional real-time editing** — Edit in the DBML editor or visually on the canvas (tables, columns, `PK`/`NOT NULL`/`UNIQUE`, groups, drag-to-connect `Ref:` foreign keys). Visual edits generate minimal textual patches (`dbml-edit`) preserving comments and formatting.
-- **Deterministic layout and relation routing** — Automatic placement, column-to-column relations, cardinality labels and obstacle avoidance.
-- **High-resolution Export** — Export diagrams to **PNG (2x)** and **SVG** with optional title, color legend, and light/dark themes.
+- **Strict DBML as the single source of truth** — `.dbml` files stay 100% pure and compatible with `dbdiagram.io`, including DBML 2025–2026 (`TablePartial`, custom properties, `Records`, and `dep` data lineage). Positions, colors, and local card detail levels (`"detail"`) are saved in a deterministic `<file>.dbml.layout.json` sidecar with sorted keys for clean Git diffs.
+- **Shared modeling workflow across Desktop, Browser, and VS Code** — Shared Rust core (`schema`, `dbml-syntax`, `dbml-analysis`, `dbml-edit`, `layout`) compiled to native GPUI and WebAssembly (`dbml-wasm` + `canvas-web`), with Command Palette (`Ctrl+K`), Shortcuts (`Ctrl+/`), and native VS Code views (`Schema`, `Relationships`, `Problems`, `Connections`, and `Properties`).
+- **Bidirectional real-time canvas editing** — Edit in the DBML editor or visually on the canvas: tables, columns (including reordering), `PK`/`NOT NULL`/`UNIQUE`, groups, drag-to-connect `Ref:` foreign keys, copy/cut/paste/duplicate/select-all (pure DBML with cascading placement), right-click context menu, arrow-key movement (`Alt+Arrow` in VS Code), 8 align/distribute actions, and 3 card detail levels (`C`). Visual edits generate minimal textual patches (`dbml-edit`) preserving comments and formatting.
+- **SQL migrations (up/down) and live database drift** — Compare your model against `git HEAD` or a live database (read-only), pull differences into DBML, or generate SQL up/down migration scripts for PostgreSQL, MySQL, SQLite, SQL Server, and Oracle with destructive-change warnings (`dbml diff --format sql --against`).
+- **End-to-end encrypted Live Rooms (Relay & P2P WebRTC)** — Collaborate in real time across Desktop, Browser, and VS Code with Editor/Viewer links, Follow mode, `dbml relay`, and direct serverless P2P rooms with automatic reconnect.
+- **AI Agents (ACP) & High-resolution Export** — Built-in ACP agent panel (Desktop and Web), plus **PNG (2x)**, **SVG**, Mermaid, and SQL DDL export with light/dark themes.
 
 ---
 
@@ -64,10 +65,12 @@ Most visual database modeling tools either lock your schemas inside a cloud web 
   ```bash
   code --install-extension dbmodeling-vscode-<version>.vsix
   ```
-- **Interactive Web CLI (`dbml`):** Start a local HTTP + WebSocket server with live reload and two-way persistence:
+- **Interactive Web CLI (`dbml`):** Bundled with the Desktop installers (and updated with them). Start a local HTTP + WebSocket server with live reload and two-way persistence:
   ```bash
-  dbml path/to/schema.dbml
+  dbml run path/to/schema.dbml     # or `dbml run` to open the current folder
   # Options: --port 3000 --no-open --no-watch
+  # Diff / SQL migration: dbml diff schema.dbml --against postgres://... --format sql --dialect postgres
+  # Self-hosted collab relay: dbml relay
   ```
 - **Docker (Self-Hosted Web Server):** Run the `dbml` web server in a container without installing Rust or Node.js:
   ```bash

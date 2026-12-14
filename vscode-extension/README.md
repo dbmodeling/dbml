@@ -8,7 +8,9 @@ Design relational databases visually with **DBML (Database Markup Language)**, r
 
 - **Text and diagram side by side.** Opening a `.dbml` file shows two tabs: the DBML text and the diagram. Edits in either one update the other instantly, with shared Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
 - **Properties panel in the Secondary Side Bar.** Select a table, column, enum or relationship to edit it: name, TableGroup, header color, note, column type (searchable list of SQL types and your enums), PK / FK / NOT NULL / UNIQUE, default, check, indexes, relationship cardinality and `ON DELETE` / `ON UPDATE`. Column presets add UUID or BigInt primary keys, timestamps and soft delete in one click.
+- **Full canvas editing.** Copy, cut, paste (pure DBML with cascading offset), duplicate, select all, native right-click context menus, column reordering in **Properties**, `Alt+Arrow` / `Alt+Shift+Arrow` table movement with undo/redo, 8 Align/Distribute actions, and 3 card detail levels (`C` shortcut, stored locally in the sidecar).
 - **Draw relationships by dragging.** Drag from the handle on the right of a column to another table to create a relationship. Select several tables with a selection rectangle, rename a table with `F2` or a double-click, and add columns from the `+` on each card.
+- **Compare, SQL migrations, and Live Rooms.** Compare your model with `git HEAD` or a live database (read-only), pull differences into DBML, generate SQL up/down migrations (PostgreSQL, MySQL, SQLite, SQL Server, Oracle), and collaborate in end-to-end encrypted Live Rooms (Relay or P2P WebRTC) with Desktop and browser users.
 - **Native VS Code look and feel.** The diagram follows your theme (Light, Dark and High Contrast). The **DB Modeling** Activity Bar shows **Schema** (tables grouped by TableGroup), **Relationships**, **Problems** and **Connections**, and the Status Bar shows validity, table and relationship counts, and zoom.
 - **Import, connect and export.** Import SQL DDL from a file or the clipboard, introspect a live database (credentials are kept in VS Code's `SecretStorage`), and export to DBML, SQL (PostgreSQL, MySQL, SQLite, SQL Server, Oracle), Mermaid, PNG, JPEG or SVG.
 - **Your DBML stays yours.** Positions and colors are saved in a `<schema>.dbml.layout.json` sidecar, so the `.dbml` file stays valid, plain DBML that works with any other DBML tool.
@@ -24,7 +26,7 @@ New to DBML? Run **Help: Get Started** and pick **Get Started with DB Modeling**
 ## Settings
 
 - `dbmodeling.defaultEditor` (`both` | `text` | `canvas`, default `both`): how `.dbml` files open. `both` shows the text and the diagram as two tabs; `text` opens only the text (the diagram is one click away in the editor title bar); `canvas` opens only the diagram. Source Control diffs and merge conflicts always stay in the text editor.
-- `dbmodeling.cliPath`: path to the `dbml` CLI used by **Connect to Database**. It is only read from your user settings (a workspace cannot set it), a path other than `dbml` asks for confirmation before first use, and the CLI must be version 0.7.0 or newer. The CLI ships inside the DB Modeling desktop app package and is updated together with it.
+- `dbmodeling.cliPath`: path to the `dbml` CLI used by **Connect to Database** and **Compare with Database**. It is only read from your user settings (a workspace cannot set it), a path other than `dbml` asks for confirmation before first use, and the CLI must be version 0.7.0 or newer (0.8.0+ for **Compare with Database**). The CLI ships inside the DB Modeling desktop app package and is updated together with it.
 
 ## Trust and virtual workspaces
 
