@@ -112,7 +112,12 @@ pub(super) fn warning_text(w: &Warning) -> String {
         }
         WarningCode::PossibleRename => "Parece uma renomeação: {}",
         WarningCode::Unsupported => "O dialeto não muda o auto-incremento de {}: faça à mão.",
-        WarningCode::TableRebuilt => "Recria a tabela {}: os triggers dela se perdem.",
+        WarningCode::TableRebuilt => {
+            "Recria a tabela {}: os triggers e os índices parciais dela se perdem."
+        }
+        WarningCode::CheckBlocksRename => {
+            "Renomear {} falha se um check do banco usar a coluna: remova-o antes."
+        }
         WarningCode::NeedsEmptyColumn => {
             "Muda o tipo de {}: o Oracle só aceita com a coluna vazia."
         }

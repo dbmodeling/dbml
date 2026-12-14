@@ -317,11 +317,15 @@ fn type_change_in_sqlite_rebuilds_the_table_in_a_transaction() {
     let steps = [
         "PRAGMA foreign_keys = OFF;",
         "BEGIN;",
-        "CREATE TABLE \"__new_items\"",
-        "INSERT INTO \"__new_items\" (\"id\", \"price\", \"sku\") SELECT",
-        "DROP TABLE \"items\";",
-        "ALTER TABLE \"__new_items\" RENAME TO \"items\";",
+        "SAVEPOINT dbml_rebuild;",
+        "PRAGMA legacy_alter_table = ON;",
+        "ALTER TABLE \"items\" RENAME TO \"__old_items\";",
+        "CREATE TABLE \"items\"",
+        "INSERT OR ROLLBACK INTO \"items\" (\"id\", \"price\", \"sku\") SELECT",
+        "DROP TABLE \"__old_items\";",
+        "PRAGMA legacy_alter_table = OFF;",
         "CREATE INDEX \"idx_items_sku\"",
+        "RELEASE dbml_rebuild;",
         "PRAGMA foreign_key_check;",
         "COMMIT;",
         "PRAGMA foreign_keys = ON;",
@@ -502,4 +506,118 @@ fn oracle_warns_when_a_type_change_needs_an_empty_column() {
     ] {
         assert!(!needs_empty(from, to), "{from} -> {to}");
     }
+}
+
+#[test]
+fn sqlite_fills_missing_values_with_the_default_when_a_column_becomes_not_null() {
+    let up = script(
+        "Table users {\n id int [pk]\n name text\n}\n",
+        "Table users {\n id int [pk]\n name text [not null, default: 'x']\n}\n",
+        SqlDialect::Sqlite,
+    )
+    .render_up();
+    assert!(
+        up.contains("SELECT \"id\", COALESCE(\"name\", 'x') FROM"),
+        "{up}"
+    );
+}
+
+#[test]
+fn sqlite_rebuild_keeps_the_expression_indexes_of_the_model() {
+    let database = analyze("Table users {\n id int [pk]\n name text\n}\n");
+    let model = analyze(
+        "Table users {\n id int [pk]\n name text [not null]\n indexes {\n `lower(name)` [name: 'ix_lower']\n }\n}\n",
+    );
+    let up = migrate_database(&database, &model, SqlDialect::Sqlite, &[])
+        .unwrap()
+        .render_up();
+    assert!(
+        position(&up, "DROP TABLE") < position(&up, "\"ix_lower\""),
+        "{up}"
+    );
+}
+
+#[test]
+fn a_check_leaves_before_its_column_is_renamed() {
+    for dialect in [SqlDialect::Mysql, SqlDialect::SqlServer] {
+        let up = renamed(
+            "Table people {\n id int [pk]\n age int [check: `age > 0`]\n}\n",
+            "Table persons {\n id int [pk]\n years int [check: `years > 0`]\n}\n",
+            dialect,
+            &["people=persons", "people.age=persons.years"],
+        )
+        .render_up();
+        let drop = position(&up, "DROP CONSTRAINT");
+        assert!(
+            up[..drop].ends_with("people` ") || up[..drop].ends_with("[people] "),
+            "{up}"
+        );
+        let rename = up
+            .find("RENAME TO")
+            .or_else(|| up.find("sp_rename"))
+            .unwrap();
+        assert!(
+            drop < rename && rename < position(&up, "ADD CONSTRAINT"),
+            "{up}"
+        );
+    }
+}
+
+#[test]
+fn a_removed_enum_value_is_reported_even_if_the_column_is_renamed() {
+    let base = "Enum s {\n a\n b\n}\nTable t {\n id int [pk]\n status s\n}\n";
+    let head = "Enum s {\n a\n}\nTable t {\n id int [pk]\n state s\n}\n";
+    for dialect in [SqlDialect::Mysql, SqlDialect::SqlServer, SqlDialect::Sqlite] {
+        let s = renamed(base, head, dialect, &["t.status=t.state"]);
+        assert!(
+            codes(&s.warnings).contains(&(WarningCode::EnumValueRemoved, "s.b")),
+            "{dialect}: {:?}",
+            s.warnings
+        );
+    }
+}
+
+#[test]
+fn postgres_identity_starts_after_the_existing_rows() {
+    let up = script(
+        "Table t {\n id int [pk]\n}\n",
+        "Table t {\n id int [pk, increment]\n}\n",
+        SqlDialect::Postgres,
+    )
+    .render_up();
+    assert!(
+        position(&up, "AS IDENTITY")
+            < position(&up, "setval(pg_get_serial_sequence('\"t\"', 'id')"),
+        "{up}"
+    );
+}
+
+#[test]
+fn sqlserver_recreates_the_foreign_key_when_nullability_changes() {
+    let refs = "Table c {\n id int [pk]\n p_email varchar(20) [ref: > p.email]\n}\n";
+    let up = script(
+        &format!("Table p {{\n id int [pk]\n email varchar(20) [unique]\n}}\n{refs}"),
+        &format!("Table p {{\n id int [pk]\n email varchar(20) [unique, not null]\n}}\n{refs}"),
+        SqlDialect::SqlServer,
+    )
+    .render_up();
+    assert!(
+        position(&up, "DROP CONSTRAINT [fk_") < position(&up, "ALTER COLUMN")
+            && position(&up, "ALTER COLUMN") < position(&up, "ADD CONSTRAINT [fk_"),
+        "{up}"
+    );
+}
+
+#[test]
+fn sqlite_counts_the_copied_rows_when_the_key_type_changes() {
+    let up = script(
+        "Table t {\n id text [pk]\n}\n",
+        "Table t {\n id int [pk]\n}\n",
+        SqlDialect::Sqlite,
+    )
+    .render_up();
+    assert!(
+        position(&up, "INSERT OR ROLLBACK INTO __copied") < position(&up, "DROP TABLE \"__old_t\""),
+        "{up}"
+    );
 }

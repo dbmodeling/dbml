@@ -57,7 +57,11 @@ recreates the structure but **does not bring back the data** the up script delet
 Limits per dialect:
 
 - **SQLite:** requires version 3.35 or newer. Changes that `ALTER TABLE` cannot make rebuild the
-  table, and its triggers are lost.
+  table, and its triggers and partial indexes are lost. If a row does not fit the new table, the
+  copy rolls everything back and the data stays as it was. In the shell, run it with
+  `sqlite3 -bail`, so that it stops at the first error.
+- **MySQL and SQL Server:** refuse to rename a column used by a check, and the comparison with the
+  database does not read their checks. The warning then asks you to drop the check first.
 - **Oracle:** some type changes are only accepted if the column is empty.
 - **Auto-increment:** not every dialect can change it on an existing column; the warning then asks
   for a manual change.

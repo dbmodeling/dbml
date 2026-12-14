@@ -46,6 +46,7 @@ export class DiffController extends WorkbenchPart {
   startDatabaseDiff(base: string, database: DatabaseSource): void {
     this.showPanel();
     this.s.diffSeq++;
+    this.s.migrationPending = false;
     this.s.diffHead = this.s.source;
     this.s.diff = diffFromBase(this.s.wasm, base, this.s.source, database);
     this.ctx.render.announce(this.s.diff.status === 'error' ? t(diffErrorMessageKey(this.s.diff.code)) : t('Comparar com o banco'));
@@ -82,8 +83,10 @@ export class DiffController extends WorkbenchPart {
   syncDiff(): void {
     if (this.s.diff.status !== 'ready' || this.s.diffHead === this.s.source) return;
     this.s.diffHead = this.s.source;
-    this.s.diff = refreshDiff(this.s.diff, this.s.wasm, this.s.source);
-    this.refreshMigration();
+    const previous = this.s.diff;
+    this.s.diff = refreshDiff(previous, this.s.wasm, this.s.source);
+    // Sem um resultado novo, o texto está inválido: digitação em curso.
+    this.refreshMigration(this.s.diff === previous);
   }
 
   // ───────────────────────── migração SQL ─────────────────────────
@@ -124,7 +127,7 @@ export class DiffController extends WorkbenchPart {
   }
 
   /** O texto mudou com o preview aberto: gera de novo; uma dica que não vale mais é descartada. */
-  private refreshMigration(): void {
+  private refreshMigration(headInvalid: boolean): void {
     const current = this.s.migration;
     if (!current || this.s.diff.status !== 'ready') return;
     const { base, database } = this.s.diff;
@@ -133,7 +136,7 @@ export class DiffController extends WorkbenchPart {
       return { ...choice, outcome: generateMigration(this.s.wasm, base, this.s.source, choice, database) };
     };
     const next = generate(current.renames);
-    this.s.migration = next.outcome.ok || !current.renames.length ? next : generate([]);
+    this.s.migration = next.outcome.ok || headInvalid || !current.renames.length ? next : generate([]);
   }
 
   async copyMigration(): Promise<void> {

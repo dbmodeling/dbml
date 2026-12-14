@@ -124,9 +124,13 @@ pub fn drift_report_impl(
 }
 
 /// Núcleo nativo (testável sem Wasm) de [`bring_to_model`](crate::bring_to_model).
-#[must_use]
-pub fn bring_to_model_impl(model: &str, changes: schema::SchemaDiff) -> String {
-    dbml_edit::apply_diff(model, &dbml_analysis::analyze(model), &changes.inverted())
+///
+/// # Errors
+///
+/// Falha se o modelo tiver erros: uma tabela escondida pelo erro seria trazida de novo.
+pub fn bring_to_model_impl(model: &str, changes: schema::SchemaDiff) -> Result<String, WasmError> {
+    let schema = analyze_strict("head", model)?;
+    Ok(dbml_edit::apply_diff(model, &schema, &changes.inverted()))
 }
 
 fn parse_dialect(dialect: &str) -> Result<dbml_analysis::SqlDialect, WasmError> {

@@ -57,7 +57,11 @@ estrutura, mas **não devolve os dados apagados** pelo up.
 Limites por dialeto:
 
 - **SQLite:** exige a versão 3.35 ou mais nova. Mudanças que o `ALTER TABLE` não faz recriam a
-  tabela, e os triggers dela se perdem.
+  tabela, e os triggers e índices parciais dela se perdem. Se uma linha não couber na tabela nova, a
+  cópia desfaz tudo e os dados ficam como estavam. No shell, rode com `sqlite3 -bail`, para parar
+  no primeiro erro.
+- **MySQL e SQL Server:** recusam renomear uma coluna usada por um check, e a comparação com o banco
+  não lê os checks deles. Nesse caso o aviso pede para remover o check antes.
 - **Oracle:** algumas mudanças de tipo só são aceitas com a coluna vazia.
 - **Auto-incremento:** nem todo dialeto o muda numa coluna existente; nesse caso o aviso pede a
   mudança manual.

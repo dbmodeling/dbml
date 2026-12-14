@@ -8,14 +8,19 @@ use schema::{Change, Column, IndexDef, Ref, Table, TableChange, TableModified};
 use super::super::dialect::SqlDialect;
 use super::super::emit::{write_create_index, write_create_table, write_default_clause};
 use super::super::graph::topological_order;
-use super::super::types::{EnumLookup, write_column_type, write_single_ident};
+use super::super::types::{
+    EnumLookup, write_column_type, write_default_literal, write_single_ident,
+};
 use super::plan::{Input, key};
 use super::rename::Rename;
 use super::{Stmt, Warning, WarningCode};
 
 const D: SqlDialect = SqlDialect::Sqlite;
-/// Prefixo da tabela nova enquanto a antiga ainda existe.
-const REBUILD_PREFIX: &str = "__new_";
+/// Prefixo da tabela antiga enquanto as linhas passam para a nova.
+const OLD_PREFIX: &str = "__old_";
+const SAVEPOINT: &str = "dbml_rebuild";
+/// Tabela temporária que confere se todas as linhas foram copiadas.
+const COPIED: &str = "__copied";
 
 const ALL_DESTRUCTIVE: &[WarningCode] = &[
     WarningCode::ColumnDropped,
@@ -50,7 +55,7 @@ pub(super) fn plan(input: &Input<'_>) -> Vec<Stmt> {
         let refs = refs_of(&input.head.refs, t);
         match base {
             None => {
-                push(&mut out, create_table(t, &t.name, &refs, &enums));
+                push(&mut out, create_table(t, &refs, &enums));
                 create_indexes(&mut out, t);
             }
             Some(b) => {
@@ -110,13 +115,9 @@ fn refs_of<'a>(refs: &'a [Ref], t: &Table) -> Vec<&'a Ref> {
     out
 }
 
-fn create_table(t: &Table, name: &str, refs: &[&Ref], enums: &EnumLookup<'_>) -> String {
+fn create_table(t: &Table, refs: &[&Ref], enums: &EnumLookup<'_>) -> String {
     let mut sql = String::new();
-    let named = Table {
-        name: name.to_owned(),
-        ..t.clone()
-    };
-    write_create_table(&mut sql, &named, enums, refs, D);
+    write_create_table(&mut sql, t, enums, refs, D);
     sql
 }
 
@@ -223,7 +224,12 @@ fn alter(
     }
 }
 
-/// Cria a tabela nova, copia as colunas em comum, troca pela antiga e recria os índices.
+/// Renomeia a tabela, cria a nova, copia as colunas em comum, apaga a antiga e recria os índices.
+///
+/// O `sqlite3` continua depois de um erro. Por isso a cópia usa `OR ROLLBACK`: se uma linha não
+/// couber na tabela nova, a renomeação também é desfeita e o `DROP` não acha o que apagar. O
+/// savepoint reabre a transação para a próxima tabela quando a anterior falhou. Com
+/// `legacy_alter_table`, as FKs e views que citam a tabela continuam apontando para o nome dela.
 fn rebuild(
     out: &mut Vec<Stmt>,
     input: &Input<'_>,
@@ -232,7 +238,6 @@ fn rebuild(
     refs: &[&Ref],
     enums: &EnumLookup<'_>,
 ) {
-    let temp = format!("{REBUILD_PREFIX}{}", head.name);
     let mut warnings: Vec<Warning> = base
         .columns
         .iter()
@@ -248,27 +253,80 @@ fn rebuild(
         target: head.name.clone(),
     });
 
-    // O nome do check sai do nome da tabela: usa o definitivo, não o temporário.
-    let mut create = create_table(head, &head.name, refs, enums);
-    let prefix = format!("CREATE TABLE {}", ident(&head.name));
-    create.replace_range(..prefix.len(), &format!("CREATE TABLE {}", ident(&temp)));
-    push_warned(out, create, warnings);
+    let (table, old) = (
+        ident(&head.name),
+        ident(&format!("{OLD_PREFIX}{}", head.name)),
+    );
+    push_warned(out, format!("SAVEPOINT {SAVEPOINT};"), warnings);
+    push(out, "PRAGMA legacy_alter_table = ON;");
+    push(out, format!("ALTER TABLE {table} RENAME TO {old};"));
+    push(out, create_table(head, refs, enums));
 
-    let shared: Vec<String> = head
+    let (columns, values): (Vec<String>, Vec<String>) = head
         .columns
         .iter()
-        .filter(|h| base.columns.iter().any(|b| b.name == h.name))
-        .map(|c| ident(&c.name))
-        .collect();
-    let (table, temp) = (ident(&head.name), ident(&temp));
-    if !shared.is_empty() {
-        let columns = shared.join(", ");
+        .filter_map(|h| {
+            let b = base.columns.iter().find(|b| b.name == h.name)?;
+            Some((ident(&h.name), copied_value(b, h)))
+        })
+        .unzip();
+    if !columns.is_empty() {
         push(
             out,
-            format!("INSERT INTO {temp} ({columns}) SELECT {columns} FROM {table};"),
+            format!(
+                "INSERT OR ROLLBACK INTO {table} ({}) SELECT {} FROM {old};",
+                columns.join(", "),
+                values.join(", ")
+            ),
         );
     }
-    push(out, format!("DROP TABLE {table};"));
-    push(out, format!("ALTER TABLE {temp} RENAME TO {table};"));
+    // Um valor que não vira `INTEGER PRIMARY KEY` é erro de tipo, que ignora o `OR ROLLBACK`: a
+    // contagem o transforma numa violação de check, que não ignora.
+    let key_retyped = head.columns.iter().any(|h| {
+        let in_pk = |ix: &IndexDef| ix.pk && ix.references_column(&h.name);
+        head.indexes.iter().any(in_pk)
+            && base
+                .columns
+                .iter()
+                .any(|b| b.name == h.name && b.ty != h.ty)
+    });
+    if key_retyped {
+        push(
+            out,
+            format!("CREATE TEMP TABLE {COPIED} (all_rows INTEGER CHECK (all_rows));"),
+        );
+        push(
+            out,
+            format!(
+                "INSERT OR ROLLBACK INTO {COPIED} SELECT (SELECT COUNT(*) FROM {table}) = (SELECT COUNT(*) FROM {old});"
+            ),
+        );
+        push(out, format!("DROP TABLE {COPIED};"));
+    }
+    push(out, format!("DROP TABLE {old};"));
+    push(out, "PRAGMA legacy_alter_table = OFF;");
     create_indexes(out, head);
+    // A comparação com um banco ignora os índices por expressão, mas a tabela antiga os levou.
+    let declared = input.source.tables.iter().find(|t| key(t) == key(head));
+    for ix in declared.iter().flat_map(|t| &t.indexes) {
+        let by_expression = ix.columns.iter().any(|c| c.column_name().is_none());
+        if by_expression && !head.indexes.contains(ix) {
+            push(out, create_index(head, ix));
+        }
+    }
+    push(out, format!("RELEASE {SAVEPOINT};"));
+}
+
+/// O que a cópia grava na coluna: uma linha sem valor recebe o default se a coluna virou
+/// `not null`.
+fn copied_value(base: &Column, head: &Column) -> String {
+    let name = ident(&head.name);
+    match &head.default_value {
+        Some(default) if head.not_null && !base.not_null => {
+            let mut value = String::new();
+            write_default_literal(&mut value, default, D);
+            format!("COALESCE({name}, {value})")
+        }
+        _ => name,
+    }
 }

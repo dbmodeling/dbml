@@ -58,7 +58,8 @@ const WARNING_TEXT: Record<MigrationWarningCode, string> = {
   [MIGRATION_WARNING.ENUM_VALUE_REMOVED]: 'Remove o valor de enum {}: as linhas que o usam ficam inválidas.',
   [MIGRATION_WARNING.POSSIBLE_RENAME]: 'Parece uma renomeação: {}',
   [MIGRATION_WARNING.UNSUPPORTED]: 'O dialeto não muda o auto-incremento de {}: faça à mão.',
-  [MIGRATION_WARNING.TABLE_REBUILT]: 'Recria a tabela {}: os triggers dela se perdem.',
+  [MIGRATION_WARNING.TABLE_REBUILT]: 'Recria a tabela {}: os triggers e os índices parciais dela se perdem.',
+  [MIGRATION_WARNING.CHECK_BLOCKS_RENAME]: 'Renomear {} falha se um check do banco usar a coluna: remova-o antes.',
   [MIGRATION_WARNING.NEEDS_EMPTY_COLUMN]: 'Muda o tipo de {}: o Oracle só aceita com a coluna vazia.',
 };
 

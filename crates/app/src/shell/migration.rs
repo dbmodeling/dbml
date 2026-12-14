@@ -138,6 +138,16 @@ impl Shell {
             return;
         };
         let text = doc.editor.read(cx).value().to_string();
+        // Uma tabela escondida pelo erro pareceria faltar no modelo e entraria em duplicata.
+        if super::documents::has_dbml_errors(&dbml_analysis::lint(&text)) {
+            window.push_notification(
+                crate::i18n::t(
+                    "O documento atual tem erros de DBML. Corrija-os para trazer as mudanças.",
+                ),
+                cx,
+            );
+            return;
+        }
         let new = dbml_edit::apply_diff(&text, &dbml_analysis::analyze(&text), &changes);
         if new == text {
             window.push_notification(

@@ -182,4 +182,27 @@ describe('preview da migração', () => {
     await act(DIFF_ACT.RENAME);
     expect($('.mig-sql').textContent).toBe('ALTER up;');
   });
+
+  it('texto inválido durante a digitação não descarta a renomeação declarada', async () => {
+    let invalid = false;
+    const { act, $, wasm, transport } = await compared(() => {
+      if (invalid) throw 'head has DBML errors: line 1';
+      return DRIFT;
+    });
+    const generate = wasm.migration_sql.getMockImplementation()!;
+    wasm.migration_sql.mockImplementation((req) => {
+      if (invalid) throw 'head has DBML errors: line 1';
+      return generate(req);
+    });
+    await act(DIFF_ACT.MIGRATE);
+    await act(DIFF_ACT.RENAME);
+    invalid = true;
+    transport.update(`${SOURCE}\nTable x {`, undefined, { saved: false, documentId: '/ws/schema.dbml' });
+    await frame();
+    expect($('.mig-sql')).toBeNull();
+    invalid = false;
+    transport.update(`${SOURCE}\nTable x { id int }`, undefined, { saved: false, documentId: '/ws/schema.dbml' });
+    await frame();
+    expect($('.mig-sql').textContent).toBe('RENAME <up>;');
+  });
 });

@@ -361,6 +361,7 @@ export const MIGRATION_WARNING = {
   UNSUPPORTED: 'unsupported',
   TABLE_REBUILT: 'table_rebuilt',
   NEEDS_EMPTY_COLUMN: 'needs_empty_column',
+  CHECK_BLOCKS_RENAME: 'check_blocks_rename',
 } as const;
 export const MIGRATION_FILE = { PREFIX: 'migration', EXTENSION: 'sql' } as const;
 /** Cor (variável CSS do tema) por status: verde = adicionado, âmbar = modificado, vermelho = removido. */

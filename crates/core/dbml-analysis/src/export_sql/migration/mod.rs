@@ -44,10 +44,13 @@ pub enum WarningCode {
     PossibleRename,
     /// O dialeto não faz essa alteração numa coluna existente: precisa ser manual.
     Unsupported,
-    /// A tabela é recriada, e os triggers dela se perdem.
+    /// A tabela é recriada: os triggers e os índices que o DBML não descreve se perdem.
     TableRebuilt,
     /// O Oracle só faz esta mudança de tipo se a coluna estiver vazia.
     NeedsEmptyColumn,
+    /// `MySQL` e SQL Server não renomeiam uma coluna citada por um check, e a introspecção não lê
+    /// os checks deles.
+    CheckBlocksRename,
 }
 
 impl WarningCode {
@@ -112,6 +115,12 @@ impl fmt::Display for Warning {
                     "changes the type of {t}: Oracle refuses it unless the column is empty"
                 )
             }
+            WarningCode::CheckBlocksRename => {
+                write!(
+                    f,
+                    "renaming {t} fails if a check constraint uses the column: drop it first"
+                )
+            }
             WarningCode::PossibleRename => {
                 write!(f, "looks like a rename; to keep the data, declare it: {t}")
             }
@@ -122,7 +131,10 @@ impl fmt::Display for Warning {
                 )
             }
             WarningCode::TableRebuilt => {
-                write!(f, "rebuilds table {t}: recreate its triggers, if any")
+                write!(
+                    f,
+                    "rebuilds table {t}: recreate its triggers and partial indexes, if any"
+                )
             }
         }
     }
@@ -270,18 +282,26 @@ fn one_way(
     }
     // Os nomes dos checks são os de antes das renomeações: é como estão no banco.
     let old_checks = plan::check_names(&b);
-    let removed_values = removed_enum_values(base, head, &b, dialect);
     let renames = rename::apply(&mut b, &h, renames)?;
+    let removed_values = removed_enum_values((base, &b), (head, &h), dialect);
     let old_checks = plan::follow_renames(old_checks, &renames);
+    // As notas só existem no schema declarado; os nomes dos índices, só no preparado.
+    let prepared = h.clone();
+    let source = if dialect == SqlDialect::Sqlite {
+        &prepared
+    } else {
+        head
+    };
     prepare::align(&mut b, &mut h, dialect, matching);
     let diff = diff_schemas(&b, &h);
 
     let input = plan::Input {
         base: &b,
         head: &h,
-        source: head,
+        source,
         diff: &diff,
         dialect,
+        catalog: matching == Matching::Catalog,
         renames: &renames,
         destructive: destructive(&diff, removed_values),
         old_checks: &old_checks,
@@ -304,10 +324,12 @@ fn one_way(
 
 /// Valores que somem dos enums usados por colunas, nos dialetos em que o enum vive na coluna (no
 /// Postgres o próprio diff de enums os traz). Cada item é `(tabela, coluna, aviso)`.
+///
+/// Cada lado chega como declarado e como preparado (com as renomeações aplicadas): o preparado diz
+/// quais colunas se correspondem, e o declarado, de que enum elas são.
 fn removed_enum_values(
-    base: &Schema,
-    head: &Schema,
-    prepared: &Schema,
+    (base, prepared_base): (&Schema, &Schema),
+    (head, prepared_head): (&Schema, &Schema),
     dialect: SqlDialect,
 ) -> Vec<(String, String, DestructiveChange)> {
     if dialect == SqlDialect::Postgres {
@@ -318,12 +340,22 @@ fn removed_enum_values(
         super::types::EnumLookup::new(head),
     );
     let mut out = Vec::new();
-    for (t, table) in base.tables.iter().zip(&prepared.tables) {
-        let Some(head_table) = head.tables.iter().find(|h| h.name == t.name) else {
+    for (declared, table) in base.tables.iter().zip(&prepared_base.tables) {
+        let Some((declared_head, head_table)) = head
+            .tables
+            .iter()
+            .zip(&prepared_head.tables)
+            .find(|(_, h)| plan::key(h) == plan::key(table))
+        else {
             continue;
         };
-        for c in &t.columns {
-            let Some(head_column) = head_table.columns.iter().find(|h| h.name == c.name) else {
+        for (c, renamed) in declared.columns.iter().zip(&table.columns) {
+            let Some((head_column, _)) = declared_head
+                .columns
+                .iter()
+                .zip(&head_table.columns)
+                .find(|(_, h)| h.name == renamed.name)
+            else {
                 continue;
             };
             let (Some(before), Some(after)) = (old.get(&c.ty), new.get(&head_column.ty)) else {
@@ -333,7 +365,7 @@ fn removed_enum_values(
                 if !after.values.iter().any(|a| a.name == v.name) {
                     out.push((
                         table.qualified_name(),
-                        c.name.clone(),
+                        renamed.name.clone(),
                         DestructiveChange {
                             kind: DestructiveKind::EnumValueRemoved,
                             target: format!("{}.{}", after.qualified_name(), v.name),
@@ -481,7 +513,10 @@ fn render(stmts: &[Stmt], dialect: SqlDialect, direction: &str) -> String {
             "COMMIT TRANSACTION;\n",
         ),
         SqlDialect::Sqlite => {
-            let _ = writeln!(out, "-- Requires SQLite {SQLITE_MIN_VERSION} or newer");
+            let _ = writeln!(
+                out,
+                "-- Requires SQLite {SQLITE_MIN_VERSION} or newer; with the sqlite3 shell, use -bail"
+            );
             (
                 "PRAGMA foreign_keys = OFF;\nBEGIN;\n",
                 "-- Must return no rows; otherwise, run ROLLBACK\nPRAGMA foreign_key_check;\nCOMMIT;\nPRAGMA foreign_keys = ON;\n",

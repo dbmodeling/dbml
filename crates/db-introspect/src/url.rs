@@ -60,6 +60,9 @@ pub fn mask_url(target: &str) -> String {
     format!("{scheme}://{user}:{PASSWORD_MASK}@{host}{sep}{tail}")
 }
 
+/// Connection parameters that carry a secret.
+const SECRET_PARAMS: [&str; 2] = ["password=", "pwd="];
+
 /// Short description of a target for reports: `postgres://host:port/db`, without user, password or
 /// query parameters, or the file name of an SQLite database.
 #[must_use]
@@ -74,9 +77,14 @@ pub fn target_label(target: &str) -> String {
     match target.split_once("://") {
         Some((scheme, rest)) if !scheme.eq_ignore_ascii_case("sqlite") => {
             // O usuário vai até o último `@` da autoridade; senhas cruas podem ter `/` ou `?`.
-            let rest = rest.rsplit_once('@').map_or(rest, |(_, host)| host);
-            let rest = rest.split(['?', '#', ';']).next().unwrap_or_default();
-            format!("{scheme}://{rest}")
+            let (secret, host) = rest.rsplit_once('@').unwrap_or(("", rest));
+            // Esse `@` pode ser de uma senha nos parâmetros: aí não dá para saber onde ela acaba.
+            let secret = secret.to_ascii_lowercase();
+            if SECRET_PARAMS.iter().any(|p| secret.contains(p)) {
+                return format!("{scheme}://");
+            }
+            let host = host.split(['?', '#', ';']).next().unwrap_or_default();
+            format!("{scheme}://{host}")
         }
         Some((_, path)) => file_name(path.split('?').next().unwrap_or_default()),
         None => {
@@ -176,6 +184,7 @@ mod tests {
                 "sqlserver://sa:x@h:1433/dbi;password=y",
                 "sqlserver://h:1433/dbi",
             ),
+            ("postgres://h/db?password=a@b", "postgres://"),
             ("/home/ana/dados/app.db", "app.db"),
             ("sqlite:/home/ana/app.db?mode=ro", "app.db"),
             ("sqlite:///home/ana/app.db", "app.db"),

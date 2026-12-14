@@ -415,12 +415,12 @@ pub fn drift_report(
 ///
 /// # Errors
 ///
-/// Retorna erro se `changes` não for um `SchemaDiff`.
+/// Retorna erro se `changes` não for um `SchemaDiff` ou se o modelo tiver erros de DBML.
 #[wasm_bindgen]
 pub fn bring_to_model(model: &str, changes: JsValue) -> Result<String, JsValue> {
     let changes = serde_wasm_bindgen::from_value(changes)
         .map_err(|e| WasmError::Deserialize(e.to_string()))?;
-    Ok(bring_to_model_impl(model, changes))
+    Ok(bring_to_model_impl(model, changes)?)
 }
 
 /// Lê uma string de conexão (`postgres://user:senha@host:porta/banco?sslmode=...`, `sqlite:caminho`

@@ -8,28 +8,32 @@ use std::ops::Range;
 
 use dbml_syntax::{SyntaxKind, SyntaxNode, SyntaxToken, descendant_tokens as sig, parse, unquote};
 use schema::{
-    Change, Column, Endpoint, EnumChange, EnumDef, IndexColumn, IndexDef, Ref, Schema, SchemaDiff,
-    Table, TableChange, TableModified, naming,
+    Change, Column, Endpoint, EnumChange, IndexColumn, IndexDef, Ref, Schema, SchemaDiff, Table,
+    TableChange, TableModified, naming,
 };
 
-use crate::enums::{add_enum_value, delete_enum_value, format_ident};
+use crate::enums::{add_enum_value, delete_enum_value, enum_values, format_ident};
 use crate::indexes::{add_index, delete_index, set_column_check, set_column_default};
 use crate::model::{
-    append_block, apply, bare_table_name, delete_inherited_column, delete_table, find_column,
-    find_effective_column, find_table, line_of, set_column_flag, set_column_type,
-    table_qualified_name,
+    append_block, apply, delete_inherited_column, delete_table, find_column, find_effective_column,
+    find_table, line_of, set_column_flag, set_column_type, table_qualified_name,
 };
 
 const PK: &str = "pk";
 const NOT_NULL: &str = "not null";
 const UNIQUE: &str = "unique";
 const INCREMENT: &str = "increment";
+/// Schemas que um banco assume quando o nome vem sem qualificador: o diff os omite.
+const DEFAULT_SCHEMAS: [&str; 2] = ["public", "dbo"];
+/// Início do tipo de uma coluna enum do `MySQL`, que guarda os valores na própria coluna.
+const INLINE_ENUM: &str = "enum(";
 
 /// Aplica `diff` a `text`, cujo schema atual é `model`.
 pub(crate) fn apply_diff(text: &str, model: &Schema, diff: &SchemaDiff) -> String {
     let mut doc = Doc {
         text: text.to_owned(),
         model,
+        diff,
     };
     // Primeiro o que sai, do mais preso ao mais solto; depois o que entra, na ordem inversa.
     for r in &diff.refs {
@@ -39,18 +43,24 @@ pub(crate) fn apply_diff(text: &str, model: &Schema, diff: &SchemaDiff) -> Strin
     }
     for t in &diff.tables {
         if let TableChange::Removed(t) = t {
-            doc.text = delete_table(&doc.text, &t.qualified_name());
+            let name = doc.address(SyntaxKind::Table, t.schema.as_deref(), &t.name);
+            doc.edit(|text| Some(delete_table(text, &name?)));
         }
     }
     for e in &diff.enums {
         match e {
-            EnumChange::Added(e) => doc.text = append_block(&doc.text, &enum_block(e)),
+            EnumChange::Added(e) => {
+                let values: Vec<String> = e.values.iter().map(|v| v.name.clone()).collect();
+                doc.text = append_block(&doc.text, &enum_block(&e.qualified_name(), &values));
+            }
             EnumChange::Removed(e) => {
-                doc.text =
-                    crate::enums::delete_enum(&doc.text, &qualified(e.schema.as_deref(), &e.name));
+                let name = doc.address(SyntaxKind::Enum, e.schema.as_deref(), &e.name);
+                doc.edit(|text| Some(crate::enums::delete_enum(text, &name?)));
             }
             EnumChange::Modified(m) => {
-                let name = qualified(m.schema.as_deref(), &m.name);
+                let Some(name) = doc.address(SyntaxKind::Enum, m.schema.as_deref(), &m.name) else {
+                    continue;
+                };
                 for v in &m.values {
                     doc.edit(|text| match v {
                         Change::Added(v) => add_enum_value(text, &name, &v.name),
@@ -63,7 +73,13 @@ pub(crate) fn apply_diff(text: &str, model: &Schema, diff: &SchemaDiff) -> Strin
     }
     for t in &diff.tables {
         match t {
-            TableChange::Added(t) => doc.text = append_block(&doc.text, &table_block(t)),
+            TableChange::Added(t) => {
+                let mut t = t.clone();
+                for c in &mut t.columns {
+                    c.ty = doc.declared_type(&t.name, c, None);
+                }
+                doc.text = append_block(&doc.text, &table_block(&t));
+            }
             TableChange::Modified(m) => doc.modify_table(m),
             TableChange::Removed(_) => {}
         }
@@ -79,6 +95,7 @@ pub(crate) fn apply_diff(text: &str, model: &Schema, diff: &SchemaDiff) -> Strin
 struct Doc<'a> {
     text: String,
     model: &'a Schema,
+    diff: &'a SchemaDiff,
 }
 
 impl Doc<'_> {
@@ -89,12 +106,99 @@ impl Doc<'_> {
         }
     }
 
-    fn modify_table(&mut self, m: &TableModified) {
-        let table = qualified(m.schema.as_deref(), &m.name);
-        let before =
-            self.model.tables.iter().find(|t| {
-                t.name == m.name && same_schema(t.schema.as_deref(), m.schema.as_deref())
+    /// Nome com que a tabela ou o enum aparece no texto. O schema padrão pode estar escrito num
+    /// lado e omitido no outro; qualquer outro schema é outro objeto.
+    fn address(&self, kind: SyntaxKind, schema: Option<&str>, name: &str) -> Option<String> {
+        let written: Vec<String> = parse(&self.text)
+            .syntax()
+            .children()
+            .filter(|n| n.kind() == kind)
+            .filter_map(|n| table_qualified_name(&n))
+            .collect();
+        let mut candidates = vec![qualified(schema, name)];
+        match schema {
+            None => candidates.extend(DEFAULT_SCHEMAS.map(|s| qualified(Some(s), name))),
+            Some(s) if DEFAULT_SCHEMAS.contains(&s) => candidates.push(name.to_owned()),
+            Some(_) => {}
+        }
+        candidates.into_iter().find(|c| written.contains(c))
+    }
+
+    /// O tipo de `c` como o DBML o escreve. Um `ENUM('a', 'b')` do banco vira um bloco `Enum`: o
+    /// que a coluna já usa (`current`), outro com os mesmos valores ou um novo.
+    fn declared_type(&mut self, table: &str, c: &Column, current: Option<&str>) -> String {
+        let Some(values) = inline_enum_values(&c.ty) else {
+            return c.ty.clone();
+        };
+        let enums = enum_values(&parse(&self.text).syntax());
+        let used = enums
+            .iter()
+            .find(|(name, _)| current == Some(name.as_str()))
+            .map(|(name, old)| (name.clone(), old.clone()));
+        if let Some((name, old)) = used
+            && (old == values || !self.shared_enum(&name, &c.ty))
+        {
+            if old != values {
+                self.set_enum_values(&name, &old, &values);
+            }
+            return name;
+        }
+        if let Some((name, _)) = enums.iter().find(|(_, v)| *v == values) {
+            return type_ident(name);
+        }
+        let base = format!("{table}_{}", c.name);
+        let name = std::iter::once(base.clone())
+            .chain((2..=enums.len() + 2).map(|n| format!("{base}_{n}")))
+            .find(|n| !enums.iter().any(|(e, _)| e == n))
+            .unwrap_or(base);
+        self.text = append_block(&self.text, &enum_block(&name, &values));
+        type_ident(&name)
+    }
+
+    /// `true` se o enum também é usado por uma coluna que não passa a ter o tipo `ty`.
+    fn shared_enum(&self, name: &str, ty: &str) -> bool {
+        self.model.tables.iter().any(|t| {
+            t.columns.iter().filter(|c| c.ty == name).any(|c| {
+                !self.diff.tables.iter().any(|change| {
+                    matches!(change, TableChange::Modified(m) if m.name == t.name
+                    && m.columns.iter().any(|change| {
+                        matches!(change, Change::Modified { before, after }
+                            if before.name == c.name && after.ty == ty)
+                    }))
+                })
+            })
+        })
+    }
+
+    /// Troca os valores de um enum mexendo só nos que mudaram; se a ordem não bater, que no `MySQL`
+    /// faz parte do tipo, reescreve o bloco.
+    fn set_enum_values(&mut self, name: &str, old: &[String], new: &[String]) {
+        for v in old.iter().filter(|v| !new.contains(v)) {
+            self.edit(|text| delete_enum_value(text, name, v));
+        }
+        for v in new.iter().filter(|v| !old.contains(v)) {
+            self.edit(|text| add_enum_value(text, name, v));
+        }
+        let written = enum_values(&parse(&self.text).syntax());
+        if !written.iter().any(|(n, v)| n == name && v == new) {
+            self.edit(|text| {
+                Some(append_block(
+                    &crate::enums::delete_enum(text, name),
+                    &enum_block(name, new),
+                ))
             });
+        }
+    }
+
+    fn modify_table(&mut self, m: &TableModified) {
+        let Some(table) = self.address(SyntaxKind::Table, m.schema.as_deref(), &m.name) else {
+            return;
+        };
+        let before = self
+            .model
+            .tables
+            .iter()
+            .find(|t| t.qualified_name() == table);
         self.remove_indexes(&table, before, m);
         // Tirar uma coluna herdada expande o partial: precisa vir antes de mexer nas outras.
         for c in &m.columns {
@@ -105,7 +209,11 @@ impl Doc<'_> {
         for c in &m.columns {
             match c {
                 Change::Added(c) => {
-                    let line = column_line(c, false, false, None);
+                    let c = Column {
+                        ty: self.declared_type(&m.name, c, None),
+                        ..c.clone()
+                    };
+                    let line = column_line(&c, false, false, None);
                     self.edit(|text| {
                         crate::command::insert_columns(text, &table, &[line])
                             .ok()
@@ -115,6 +223,14 @@ impl Doc<'_> {
                 Change::Removed(_) => {}
                 Change::Modified { before: b, after } => {
                     self.own_column(&table, before, &b.name);
+                    let mut after = after.clone();
+                    if b.ty != after.ty {
+                        let current = before
+                            .and_then(|t| t.columns.iter().find(|c| c.name == b.name))
+                            .map(|c| c.ty.as_str());
+                        after.ty = self.declared_type(&m.name, &after, current);
+                    }
+                    let after = &after;
                     self.modify_column(&table, b, after, m);
                     // Onde o enum vira um check, o check do banco substitui o enum inteiro.
                     let is_enum = before
@@ -359,25 +475,33 @@ impl Doc<'_> {
             .iter()
             .find(|t| t.alias.as_deref() == Some(written))
             .map_or_else(|| written.to_owned(), Table::qualified_name);
-        resolved == name
-            || (bare_table_name(&resolved) == bare_table_name(name)
-                && resolved.contains('.') != name.contains('.'))
+        without_default_schema(&resolved) == without_default_schema(name)
     }
 
     /// Acrescenta a relação, se as duas pontas existirem no texto.
     fn add_ref(&mut self, r: &Ref) {
         let root = parse(&self.text).syntax();
         let exists = |ep: &Endpoint| {
-            find_table(&root, &ep.qualified_table()).is_some_and(|t| {
-                ep.cols()
-                    .iter()
-                    .all(|c| find_effective_column(&root, &t, c).is_some())
-            })
+            let name = self.address(SyntaxKind::Table, ep.schema.as_deref(), &ep.table)?;
+            let table = find_table(&root, &name)?;
+            ep.cols()
+                .iter()
+                .all(|c| find_effective_column(&root, &table, c).is_some())
+                .then(|| Endpoint {
+                    schema: name
+                        .strip_suffix(&format!(".{}", ep.table))
+                        .map(str::to_owned),
+                    ..ep.clone()
+                })
         };
-        if !exists(&r.from) || !exists(&r.to) {
+        let (Some(from), Some(to)) = (exists(&r.from), exists(&r.to)) else {
             return;
-        }
-        let line = ref_line(r);
+        };
+        let line = ref_line(&Ref {
+            from,
+            to,
+            ..r.clone()
+        });
         let last_is_ref = self
             .text
             .lines()
@@ -451,8 +575,41 @@ fn endpoint(toks: &[SyntaxToken]) -> Option<((String, Vec<String>), usize)> {
     (!path.is_empty()).then(|| ((path.join("."), vec![column]), i))
 }
 
-fn same_schema(a: Option<&str>, b: Option<&str>) -> bool {
-    a == b || a.is_none() || b.is_none()
+fn without_default_schema(name: &str) -> &str {
+    DEFAULT_SCHEMAS
+        .iter()
+        .find_map(|s| name.strip_prefix(s)?.strip_prefix('.'))
+        .unwrap_or(name)
+}
+
+/// Valores de um `ENUM('a', 'it''s')` como a exportação do `MySQL` o escreve.
+fn inline_enum_values(ty: &str) -> Option<Vec<String>> {
+    let head = ty.get(..INLINE_ENUM.len())?;
+    if !head.eq_ignore_ascii_case(INLINE_ENUM) {
+        return None;
+    }
+    let mut values = Vec::new();
+    let mut value: Option<String> = None;
+    let mut chars = ty.get(INLINE_ENUM.len()..)?.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match (&mut value, ch) {
+            (Some(v), '\\') => v.extend(chars.next()),
+            (Some(v), '\'') if chars.peek() == Some(&'\'') => v.extend(chars.next()),
+            (Some(_), '\'') => values.extend(value.take()),
+            (Some(v), _) => v.push(ch),
+            (None, '\'') => value = Some(String::new()),
+            (None, _) => {}
+        }
+    }
+    (!values.is_empty()).then_some(values)
+}
+
+/// `schema.nome` com aspas onde o DBML exige.
+fn type_ident(name: &str) -> String {
+    name.split('.')
+        .map(format_ident)
+        .collect::<Vec<_>>()
+        .join(".")
 }
 
 /// A coluna e o setting que bastam para escrever `ix`: PK de uma coluna ou único com o nome padrão.
@@ -548,14 +705,12 @@ fn table_block(t: &Table) -> String {
     out
 }
 
-fn enum_block(e: &EnumDef) -> String {
-    let mut out = format!(
-        "Enum {} {{\n",
-        qualified_ident(e.schema.as_deref(), &e.name)
-    );
-    for v in &e.values {
+/// `name` pode vir qualificado.
+fn enum_block(name: &str, values: &[String]) -> String {
+    let mut out = format!("Enum {} {{\n", type_ident(name));
+    for v in values {
         out.push_str("  ");
-        out.push_str(&format_ident(&v.name));
+        out.push_str(&format_ident(v));
         out.push('\n');
     }
     out.push_str("}\n");

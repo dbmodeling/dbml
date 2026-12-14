@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Trazer um diff para o texto: o resultado precisa ser igual ao head e tocar só o necessário.
 
+use dbml_analysis::SqlDialect;
+use dbml_analysis::migration::diff_for_database;
 use dbml_analysis::{Severity, analyze, lint};
 use dbml_edit::apply_diff;
 use schema::{SchemaDiff, diff_schemas, physical};
@@ -98,4 +100,97 @@ fn line_endings_are_preserved() {
     let head = "Table a {\n  id int\n  b int\n}\n";
     let out = apply_diff(base, &analyze(base), &diff(base, head));
     assert_eq!(out, "Table a {\r\n  id int\r\n  b int\r\n}\r\n");
+}
+
+/// Traz o que está em `database` e confere que o modelo continua válido e sem divergência.
+fn adopt_database(model: &str, database: &str, dialect: SqlDialect) -> String {
+    let diff = |model: &str| diff_for_database(&analyze(model), &analyze(database), dialect);
+    let out = apply_diff(model, &analyze(model), &diff(model));
+    let errors: Vec<_> = lint(&out)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}\n{out}");
+    let left = diff(&out);
+    assert!(left.is_empty(), "{left:#?}\n--- resultado ---\n{out}");
+    out
+}
+
+#[test]
+fn the_default_schema_never_reaches_a_table_of_another_schema() {
+    let auth = "Table auth.users {\n  id int [pk]\n  token text\n}\n";
+    let posts = "Table posts {\n  id int [pk]\n  user_id int\n}\n";
+    for (dialect, schema) in [
+        (SqlDialect::Postgres, "public"),
+        (SqlDialect::SqlServer, "dbo"),
+    ] {
+        let model = format!("{auth}Table {schema}.users {{\n  id int [pk]\n}}\n{posts}");
+        // Some só a do schema padrão.
+        let out = adopt_database(&model, &format!("{auth}{posts}"), dialect);
+        assert!(
+            out.starts_with(auth) && !out.contains(&format!("{schema}.users")),
+            "{out}"
+        );
+        // A coluna e a relação novas vão para ela.
+        let out = adopt_database(
+            &model,
+            &format!(
+                "{auth}Table users {{\n  id int [pk]\n  email text\n}}\n{posts}Ref: posts.user_id > users.id\n"
+            ),
+            dialect,
+        );
+        assert!(out.starts_with(auth), "{out}");
+        assert!(out.contains(&format!("> {schema}.users.id")), "{out}");
+    }
+}
+
+#[test]
+fn enums_of_another_schema_are_left_alone() {
+    let auth = "Enum auth.status {\n  on\n}\n";
+    let table = "Table t {\n  id int [pk]\n  s status\n}\n";
+    let out = adopt_database(
+        &format!("{auth}Enum status {{\n  new\n}}\n{table}"),
+        &format!("{auth}Enum status {{\n  new\n  paid\n}}\n{table}"),
+        SqlDialect::Postgres,
+    );
+    assert!(out.starts_with(auth), "{out}");
+}
+
+#[test]
+fn mysql_enum_columns_become_enum_blocks() {
+    let mysql = |model: &str, database: &str| adopt_database(model, database, SqlDialect::Mysql);
+    let column =
+        "Enum e {\n  a\n  \"it's\"\n}\nTable t {\n  id int [pk]\n  s e [default: 'a']\n}\n";
+    let out = mysql("Table t {\n  id int [pk]\n}\n", column);
+    assert!(out.contains("Enum t_s {") && out.contains("s t_s"), "{out}");
+    let out = mysql(
+        "Table x {\n  id int [pk]\n}\n",
+        &format!("Table x {{\n  id int [pk]\n}}\n{column}"),
+    );
+    assert!(out.contains("Enum t_s {"), "{out}");
+
+    // Um enum só desta coluna muda no lugar, com os comentários.
+    let model =
+        "Enum status {\n  new // recém-criado\n  old\n}\nTable t {\n  id int [pk]\n  s status\n}\n";
+    let out = mysql(
+        model,
+        "Enum x {\n  new\n  paid\n}\nTable t {\n  id int [pk]\n  s x\n}\n",
+    );
+    assert_eq!(out, model.replace("old", "paid"));
+    // A ordem faz parte do tipo.
+    mysql(
+        model,
+        "Enum x {\n  old\n  new\n}\nTable t {\n  id int [pk]\n  s x\n}\n",
+    );
+
+    // Um enum que outra coluna ainda usa não muda.
+    let shared = "Enum status {\n  new\n  old\n}\nTable t {\n  id int [pk]\n  s status\n}\nTable u {\n  id int [pk]\n  s status\n}\n";
+    let out = mysql(
+        shared,
+        "Enum status {\n  new\n  old\n}\nEnum x {\n  new\n}\nTable t {\n  id int [pk]\n  s x\n}\nTable u {\n  id int [pk]\n  s status\n}\n",
+    );
+    assert!(out.starts_with("Enum status {\n  new\n  old\n}"), "{out}");
+    // Se todas mudam para o mesmo, ele muda uma vez só.
+    let out = mysql(shared, &shared.replace("  old\n", ""));
+    assert_eq!(out, shared.replace("  old\n", ""));
 }

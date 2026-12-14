@@ -119,7 +119,8 @@ fn drift_report_impl_reads_from_database_to_model_and_brings_changes_back() {
     assert_eq!(report.summary.removed, 1);
     assert_eq!(report.summary.total(), 1);
     let json = serde_json::to_string(&report.diff).expect("json");
-    let updated = bring_to_model_impl(model, serde_json::from_str(&json).expect("volta"));
+    let updated = bring_to_model_impl(model, serde_json::from_str(&json).expect("volta"))
+        .expect("modelo válido");
     assert_eq!(
         updated,
         "// meu modelo\nTable users {\n  id int [pk]\n  last_login timestamp\n}\n"

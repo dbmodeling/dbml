@@ -5,7 +5,7 @@
 //! `DBI_POSTGRES_URL=... DBI_MYSQL_URL=... DBI_MSSQL_URL=... cargo test -p db-introspect --test migration -- --ignored`
 
 use db_introspect::{Dialect, Drift, Options, detect_dialect, read_catalog_with};
-use dbml_analysis::migration::{MigrationScript, RenameHint, migrate};
+use dbml_analysis::migration::{MigrationScript, RenameHint, WarningCode, migrate};
 use dbml_analysis::{SqlDialect, analyze, export_sql_ddl};
 use sqlx::{Connection, MySqlConnection, PgConnection};
 use tiberius::{AuthMethod, Client, Config};
@@ -62,16 +62,27 @@ const CASES: &[Case] = &[
     },
     Case {
         name: "renomeações",
-        base: "Table users {\n id int [pk]\n nick varchar(50) [unique]\n age int [check: `age > 0`]\n}\nTable posts {\n id int [pk]\n user_id int\n indexes {\n user_id\n }\n}\nRef: posts.user_id > users.id\n",
-        head: "Table accounts {\n id int [pk]\n handle varchar(50) [unique]\n age int [check: `age > 0`]\n}\nTable posts {\n id int [pk]\n account_id int\n indexes {\n account_id\n }\n}\nRef: posts.account_id > accounts.id\n",
+        base: "Table users {\n id int [pk]\n nick varchar(50) [unique]\n age int [check: `age > 0`]\n points int [check: `points > 0`]\n}\nTable posts {\n id int [pk]\n user_id int\n indexes {\n user_id\n }\n}\nRef: posts.user_id > users.id\n",
+        head: "Table accounts {\n id int [pk]\n handle varchar(50) [unique]\n age int [check: `age > 0`]\n score int [check: `score > 0`]\n}\nTable posts {\n id int [pk]\n account_id int\n indexes {\n account_id\n }\n}\nRef: posts.account_id > accounts.id\n",
         renames: &[
             "users=accounts",
             "users.nick=accounts.handle",
+            "users.points=accounts.score",
             "posts.user_id=posts.account_id",
         ],
         seed: &[
-            "INSERT INTO users (id, nick, age) VALUES (1, 'ana', 30)",
+            "INSERT INTO users (id, nick, age, points) VALUES (1, 'ana', 30, 5)",
             "INSERT INTO posts (id, user_id) VALUES (1, 1)",
+        ],
+    },
+    Case {
+        name: "nulidade de coluna com FK",
+        base: "Table p {\n id int [pk]\n email varchar(20) [unique]\n name varchar(20)\n}\nTable c {\n id int [pk]\n p_email varchar(20)\n}\nRef: c.p_email > p.email\n",
+        head: "Table p {\n id int [pk]\n email varchar(20) [unique, not null]\n name varchar(20) [not null]\n}\nTable c {\n id int [pk]\n p_email varchar(20) [not null]\n}\nRef: c.p_email > p.email\n",
+        renames: &[],
+        seed: &[
+            "INSERT INTO p (id, email, name) VALUES (1, 'a', 'b')",
+            "INSERT INTO c (id, p_email) VALUES (1, 'a')",
         ],
     },
 ];
@@ -240,8 +251,20 @@ async fn round_trip(dialect: SqlDialect) {
         assert!(!found.is_empty(), "{}", step("drift não detectado"));
         // "Trazer para o modelo": o texto passa a descrever o banco, e continua sem divergência.
         let adopted = dbml_edit::apply_diff(case.head, &head, &found.diff);
+        let errors: Vec<_> = dbml_analysis::lint(&adopted)
+            .into_iter()
+            .filter(|d| d.severity == dbml_analysis::Severity::Error)
+            .collect();
+        assert!(errors.is_empty(), "{}: {errors:?}\n{adopted}", case.name);
         assert_in_sync(&url, &adopted, &step("depois de trazer para o modelo")).await;
         let script = found.migration(&hints).unwrap();
+        // O aviso pede para derrubar antes o check que a introspecção não lê.
+        for w in &script.warnings {
+            if w.code == WarningCode::CheckBlocksRename && w.target == "accounts.points" {
+                db.run("ALTER TABLE users DROP CONSTRAINT chk_users_points")
+                    .await;
+            }
+        }
         db.run_script(&script, true).await;
         assert_in_sync(&url, case.head, &step("depois do drift")).await;
         if dialect == SqlDialect::Sqlite {
@@ -307,4 +330,65 @@ async fn postgres_database_with_its_own_constraint_names() {
     let mut db = Db::Postgres(c);
     db.run_script(&script, true).await;
     assert_in_sync(&url, &changed, "depois da migração").await;
+}
+
+#[tokio::test]
+#[ignore = "needs a PostgreSQL server (DBI_POSTGRES_URL)"]
+async fn postgres_identity_continues_after_the_existing_rows() {
+    let mut c = PgConnection::connect(&env("DBI_POSTGRES_URL"))
+        .await
+        .unwrap();
+    let script = migrate(
+        &analyze("Table tmp_ids {\n id int [pk]\n n int\n}\n"),
+        &analyze("Table tmp_ids {\n id int [pk, increment]\n n int\n}\n"),
+        SqlDialect::Postgres,
+        &[],
+    )
+    .unwrap();
+    // Uma tabela temporária some com a conexão.
+    let sql = format!(
+        "CREATE TEMP TABLE tmp_ids (id int PRIMARY KEY, n int); INSERT INTO tmp_ids VALUES (1), (7); {} INSERT INTO tmp_ids (n) VALUES (1);",
+        script.render_up()
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(&mut c)
+        .await
+        .unwrap();
+    let last: i32 = sqlx::query_scalar("SELECT max(id) FROM tmp_ids")
+        .fetch_one(&mut c)
+        .await
+        .unwrap();
+    assert_eq!(last, 8);
+}
+
+/// O `sqlite3` sem `-bail` continua depois de um erro: mesmo assim nenhuma linha pode sumir.
+#[test]
+fn a_failed_sqlite_rebuild_keeps_every_row() {
+    let base = "Table a {\n id int [pk]\n n text\n}\nTable b {\n id int [pk]\n n text\n}\nTable c {\n id text [pk]\n n text\n}\n";
+    let head = base
+        .replace("n text", "n text [not null]")
+        .replace("id text", "id int");
+    let script = migrate(&analyze(base), &analyze(&head), SqlDialect::Sqlite, &[]).unwrap();
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(&export_sql_ddl(base, SqlDialect::Sqlite))
+        .unwrap();
+    conn.execute_batch(
+        "INSERT INTO a VALUES (1, NULL), (2, 'x'); INSERT INTO b VALUES (1, NULL); INSERT INTO c VALUES ('abc', 'x'); CREATE VIEW v AS SELECT n FROM a;",
+    )
+    .unwrap();
+    conn.execute_batch("PRAGMA foreign_keys = OFF; BEGIN")
+        .unwrap();
+    let failures = script
+        .up
+        .iter()
+        .filter(|s| conn.execute_batch(&s.sql).is_err())
+        .count();
+    let _ = conn.execute_batch("COMMIT");
+    assert!(failures > 0);
+    for (table, rows) in [("a", 2), ("b", 1), ("c", 1), ("v", 2)] {
+        let found: i64 = conn
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(found, rows, "{table}");
+    }
 }

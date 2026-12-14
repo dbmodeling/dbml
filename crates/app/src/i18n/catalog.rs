@@ -315,8 +315,12 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "The dialect cannot change the auto-increment of {}: do it by hand.",
     ),
     (
-        "Recria a tabela {}: os triggers dela se perdem.",
-        "Rebuilds table {}: its triggers are lost.",
+        "Recria a tabela {}: os triggers e os índices parciais dela se perdem.",
+        "Rebuilds table {}: its triggers and partial indexes are lost.",
+    ),
+    (
+        "Renomear {} falha se um check do banco usar a coluna: remova-o antes.",
+        "Renaming {} fails if a check in the database uses the column: drop it first.",
     ),
     (
         "Muda o tipo de {}: o Oracle só aceita com a coluna vazia.",
@@ -360,6 +364,10 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     (
         "Comparando com {} · N / Shift+N navega · B traz o item para o modelo · Esc sai",
         "Comparing with {} · N / Shift+N to navigate · B brings the item to the model · Esc to exit",
+    ),
+    (
+        "O documento atual tem erros de DBML. Corrija-os para trazer as mudanças.",
+        "The current document has DBML errors. Fix them to bring the changes.",
     ),
     (
         "O documento atual tem erros de DBML. Corrija-os para gerar a migração.",

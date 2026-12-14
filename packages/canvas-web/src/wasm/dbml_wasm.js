@@ -117,7 +117,7 @@ export function apply_command(source, command_js) {
  *
  * # Errors
  *
- * Retorna erro se `changes` não for um `SchemaDiff`.
+ * Retorna erro se `changes` não for um `SchemaDiff` ou se o modelo tiver erros de DBML.
  * @param {string} model
  * @param {any} changes
  * @returns {string}

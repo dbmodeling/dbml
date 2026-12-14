@@ -60,7 +60,7 @@ export function apply_command(source: string, command_js: any): any;
  *
  * # Errors
  *
- * Retorna erro se `changes` não for um `SchemaDiff`.
+ * Retorna erro se `changes` não for um `SchemaDiff` ou se o modelo tiver erros de DBML.
  */
 export function bring_to_model(model: string, changes: any): string;
 
