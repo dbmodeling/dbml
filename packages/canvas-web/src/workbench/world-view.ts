@@ -68,7 +68,7 @@ export class WorldView extends WorkbenchPart {
       dv,
       ghostPos: dv ? this.ctx.diffs.ghostLayout(dv) : {},
     };
-    const lineageSvg = this.s.prefs.lineage
+    const lineageSvg = this.s.extraLayout.show_lineage !== false
       ? (sc.lineage_edges || []).map((le) => this.lineageEdgeSvg(le)).join('')
       : '';
     let svg = sc.edges.map((e) => this.edgeSvg(pass, e)).join('') + lineageSvg + this.linkDraftSvg(g);

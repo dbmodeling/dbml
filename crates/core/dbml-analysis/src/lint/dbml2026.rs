@@ -12,7 +12,9 @@ use crate::dep::{disambiguate_dep_endpoint, parse_dep_edge_tokens};
 use crate::props::{
     DEP_NATIVE_KEYS, GROUP_NATIVE_KEYS, REF_NATIVE_KEYS, TABLE_NATIVE_KEYS, parse_typed_value,
 };
-use crate::records::{parse_record_cell, parse_records_header};
+use crate::records::{
+    base_type, is_bool_type, is_numeric_type, parse_record_cell, parse_records_header, record_bool,
+};
 
 fn node_range(n: &SyntaxNode) -> Range<usize> {
     usize::from(n.text_range().start())..usize::from(n.text_range().end())
@@ -267,24 +269,14 @@ fn check_record_value_type(
     enum_values: &HashMap<String, HashSet<String>>,
     out: &mut Vec<Diagnostic>,
 ) {
-    let base = col_ty.split('(').next().unwrap_or(col_ty).trim();
-    let is_numeric = matches!(
-        base,
-        "int"
-            | "integer"
-            | "bigint"
-            | "smallint"
-            | "tinyint"
-            | "serial"
-            | "bigserial"
-            | "decimal"
-            | "numeric"
-            | "float"
-            | "double"
-            | "real"
-            | "number"
-    );
-    let is_bool = matches!(base, "bool" | "boolean");
+    let base = base_type(col_ty);
+    let is_numeric = is_numeric_type(&base);
+    let is_bool = is_bool_type(&base);
+    // Reference: an empty string in a non-string column is NULL.
+    let is_null_text = val.kind == RecordValueKind::String && val.raw.is_empty();
+    if is_null_text && (is_numeric || is_bool || enum_values.contains_key(&base)) {
+        return;
+    }
 
     if is_numeric {
         match val.kind {
@@ -302,9 +294,7 @@ fn check_record_value_type(
             }
         }
     } else if is_bool {
-        let valid_str_bool = val.kind == RecordValueKind::String
-            && (val.raw.eq_ignore_ascii_case("true") || val.raw.eq_ignore_ascii_case("false"));
-        if val.kind != RecordValueKind::Bool && !valid_str_bool {
+        if val.kind == RecordValueKind::Enum || record_bool(&val.raw).is_none() {
             out.push(diag(
                 range(&cell[0]),
                 Severity::Error,
@@ -314,7 +304,7 @@ fn check_record_value_type(
                 ),
             ));
         }
-    } else if let Some(variants) = enum_values.get(base) {
+    } else if let Some(variants) = enum_values.get(&base) {
         let variant = if val.kind == RecordValueKind::Enum {
             val.raw.rsplit('.').next().unwrap_or(&val.raw)
         } else {
@@ -504,6 +494,11 @@ fn lint_metadata_block(node: &SyntaxNode, schema: &Schema, out: &mut Vec<Diagnos
     }
 }
 
+fn resolve_dep_endpoint(ep: &mut DepEndpoint, schema: &Schema) {
+    crate::project::resolve_dep_alias(ep, schema);
+    disambiguate_dep_endpoint(ep, schema);
+}
+
 /// Validates Data Lineage (`Dep`) declarations: target existence, self-loops, duplicate edges,
 /// and single-downstream-table constraint inside block form (D14).
 pub(super) fn lint_deps(root: &SyntaxNode, schema: &Schema, out: &mut Vec<Diagnostic>) {
@@ -521,8 +516,8 @@ pub(super) fn lint_deps(root: &SyntaxNode, schema: &Schema, out: &mut Vec<Diagno
                 }
                 let ct = sig_tokens(&child);
                 if let Some(mut edge) = parse_dep_edge_tokens(&ct) {
-                    disambiguate_dep_endpoint(&mut edge.upstream, schema);
-                    disambiguate_dep_endpoint(&mut edge.downstream, schema);
+                    resolve_dep_endpoint(&mut edge.upstream, schema);
+                    resolve_dep_endpoint(&mut edge.downstream, schema);
                     let ds_tbl = edge.downstream.qualified_table();
                     if let Some(ref expected) = block_downstream {
                         if expected != &ds_tbl {
@@ -545,8 +540,8 @@ pub(super) fn lint_deps(root: &SyntaxNode, schema: &Schema, out: &mut Vec<Diagno
             if let Some(colon) = toks.iter().position(|t| t.kind() == SyntaxKind::Colon)
                 && let Some(mut edge) = parse_dep_edge_tokens(&toks[colon + 1..])
             {
-                disambiguate_dep_endpoint(&mut edge.upstream, schema);
-                disambiguate_dep_endpoint(&mut edge.downstream, schema);
+                resolve_dep_endpoint(&mut edge.upstream, schema);
+                resolve_dep_endpoint(&mut edge.downstream, schema);
                 validate_dep_edge(&edge, node_range(&dep), schema, &mut seen_edges, out);
             }
         }
@@ -565,8 +560,8 @@ pub(super) fn lint_deps(root: &SyntaxNode, schema: &Schema, out: &mut Vec<Diagno
         };
         for d in crate::dep::extract_inline_deps(&head, &tbl_ep) {
             for mut edge in d.edges {
-                disambiguate_dep_endpoint(&mut edge.upstream, schema);
-                disambiguate_dep_endpoint(&mut edge.downstream, schema);
+                resolve_dep_endpoint(&mut edge.upstream, schema);
+                resolve_dep_endpoint(&mut edge.downstream, schema);
                 validate_dep_edge(&edge, node_range(&t), schema, &mut seen_edges, out);
             }
         }
@@ -580,8 +575,8 @@ pub(super) fn lint_deps(root: &SyntaxNode, schema: &Schema, out: &mut Vec<Diagno
             };
             for d in crate::dep::extract_inline_deps(&ct, &col_ep) {
                 for mut edge in d.edges {
-                    disambiguate_dep_endpoint(&mut edge.upstream, schema);
-                    disambiguate_dep_endpoint(&mut edge.downstream, schema);
+                    resolve_dep_endpoint(&mut edge.upstream, schema);
+                    resolve_dep_endpoint(&mut edge.downstream, schema);
                     validate_dep_edge(&edge, node_range(&c), schema, &mut seen_edges, out);
                 }
             }

@@ -87,6 +87,7 @@ pub(super) const fn diff_group_label(group: DiffGroup) -> &'static str {
         DiffGroup::Indexes => "Índices",
         DiffGroup::Enums => "Enums",
         DiffGroup::Refs => "Relações",
+        DiffGroup::Data => "Dados alterados",
     }
 }
 

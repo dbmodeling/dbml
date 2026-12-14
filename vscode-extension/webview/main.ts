@@ -65,7 +65,7 @@ import { DiagramView } from './diagram-view.js';
 import { FocusMode } from './focus-mode.js';
 import { hitNode, InteractionController, type ColumnRef, type NodeMove } from './interaction-controller.js';
 import { KeyboardController } from './keyboard.js';
-import { readSidecarViewport, withPositions, withViewport } from './layout-sidecar.js';
+import { readShowLineage, readSidecarViewport, withPositions, withShowLineage, withViewport } from './layout-sidecar.js';
 import { nextNode, type NavNode } from './navigation.js';
 import { buildDiagnostics, buildOutline, edgeSelectionName, findEdgeByName } from './outline.js';
 import { PatchQueue } from './patch-queue.js';
@@ -386,6 +386,7 @@ export class DiagramApp {
       this.selection?.refresh();
       this.focus.apply(model, view.renderer);
       this.toolbar?.setZoom(view.viewport.zoom);
+      this.toolbar?.setPressed(ACTION_ID.TOGGLE_LINEAGE, readShowLineage(this.layoutData));
       this.publish();
       this.consumePendingReveal();
       this.renderPresence();
@@ -636,6 +637,7 @@ export class DiagramApp {
       positions[positionKey(move)] = { x: move.x, y: move.y };
     }
     view.renderer.replaceEdges(this.pipeline.routeEdges(positions));
+    if (readShowLineage(this.layoutData)) view.renderer.replaceLineage(this.pipeline.routeLineage(positions));
     this.selection?.refresh();
     if (this.scene) this.focus.apply(this.scene, view.renderer);
   }
@@ -764,6 +766,7 @@ export class DiagramApp {
       [ACTION_ID.DELETE_SELECTION]: () => this.deleteSelection(),
       [ACTION_ID.RELAYOUT]: () => this.relayout(),
       [ACTION_ID.FOCUS_MODE]: () => this.cycleFocus(),
+      [ACTION_ID.TOGGLE_LINEAGE]: () => this.toggleLineage(),
       [ACTION_ID.ZOOM_OUT]: () => this.view?.zoomBy(1 / VIEW.ZOOM_STEP),
       [ACTION_ID.ZOOM_IN]: () => this.view?.zoomBy(VIEW.ZOOM_STEP),
       [ACTION_ID.ZOOM_FIT]: () => this.view?.fit(),
@@ -824,6 +827,13 @@ export class DiagramApp {
     this.layoutData = withPositions(this.layoutData, positions);
     this.draw();
     this.view.fit();
+    this.scheduleLayoutSave();
+  }
+
+  /** Só o sidecar muda (nenhum patch no DBML). */
+  private toggleLineage(): void {
+    this.layoutData = withShowLineage(this.layoutData, !readShowLineage(this.layoutData));
+    this.draw();
     this.scheduleLayoutSave();
   }
 

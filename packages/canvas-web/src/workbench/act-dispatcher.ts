@@ -10,6 +10,7 @@ import { Language, setLanguage, t } from '../i18n';
 import { actSelector } from '../motion';
 import { qualifiedEndpointTable, qualifiedTableName, type IndexDef, type IndexType, type RefAction, type RefKind } from '../types';
 import { WorkbenchPart } from './part';
+import { propertyOwner } from './inspector-view';
 
 type Data = DOMStringMap;
 
@@ -303,20 +304,13 @@ export class ActDispatcher extends WorkbenchPart {
           payload: { table: d.table!, column: d.col!, from_partial: d.fromPartial === '1' },
         });
         return true;
-      case DBML_2026_UI.ACT_ADD_PROP: {
-        const tb = this.s.schema.tables.find((x) => qualifiedTableName(x) === d.table!);
-        const count = Object.keys(tb?.properties || {}).length;
-        const key = count === 0 ? 'owner' : `prop_${count + 1}`;
-        this.ctx.doc.dispatch({
-          action: 'set_custom_property',
-          payload: { target_kind: 'table', target: d.table!, key, value: "'value'" },
-        });
+      case DBML_2026_UI.ACT_ADD_PROP:
+        this.ctx.doc.dispatch({ action: 'add_custom_property', payload: propertyOwner(d) });
         return true;
-      }
       case DBML_2026_UI.ACT_DEL_PROP:
         this.ctx.doc.dispatch({
           action: 'set_custom_property',
-          payload: { target_kind: 'table', target: d.table!, key: d.key!, value: null },
+          payload: { ...propertyOwner(d), key: d.key!, value: null },
         });
         return true;
       case DBML_2026_UI.ACT_ADD_REC: {

@@ -53,6 +53,8 @@ export interface RecordValue {
 export interface RecordsPage {
   columns: string[];
   rows: RecordValue[][];
+  /** Fonte DBML exata de cada célula de `rows` (edição no inspector). */
+  literals?: string[][];
   total_rows: number;
   offset: number;
   example?: boolean;
@@ -112,6 +114,7 @@ export interface Group {
   name: string;
   tables: string[];
   color?: string | null;
+  properties?: Table['properties'];
 }
 
 export interface Schema {
@@ -240,6 +243,8 @@ export interface SidecarLayout {
   /** Cor e collapse por grupo (`groups[nome] = { color?, collapsed? }`). */
   groups?: Record<string, { color?: string; collapsed?: boolean }>;
   edges?: Record<string, EdgeStyle>;
+  /** Linhas de `Dep` visíveis no diagrama; ausente = visíveis. */
+  show_lineage?: boolean;
   viewport?: {
     zoom: number;
     pan_x: number;
@@ -299,10 +304,17 @@ export type Command =
   | { action: 'add_record_row'; payload: { table: string; columns?: string[]; values: string[] } }
   | { action: 'update_record_row'; payload: { table: string; row_index: number; values: string[] } }
   | { action: 'delete_record_row'; payload: { table: string; row_index: number } }
-  | {
-      action: 'set_custom_property';
-      payload: { target_kind: 'table' | 'column' | 'group'; target: string; column?: string; key: string; value?: string | null };
-    };
+  | { action: 'update_record_cell'; payload: { table: string; row_index: number; column_index: number; input: string } }
+  | { action: 'add_custom_property'; payload: PropertyOwner }
+  | { action: 'rename_custom_property'; payload: PropertyOwner & { old_key: string; new_key: string } }
+  | { action: 'set_custom_property'; payload: PropertyOwner & { key: string; value?: string | null } };
+
+/** Dono de uma propriedade customizada (D13). */
+export interface PropertyOwner {
+  target_kind: 'table' | 'column' | 'group';
+  target: string;
+  column?: string;
+}
 
 export interface WorkspaceFileEntry {
   name: string;
@@ -461,6 +473,8 @@ export interface WasmSession {
   compute_scene(source: string, positions: Record<string, NodeCoordinate>): SceneGeometry;
   /** Só as arestas roteadas para `positions` (sem reparse): barato por quadro de arrasto. */
   route_edges(positions: Record<string, NodeCoordinate>): RoutedEdge[];
+  /** Como `route_edges`, para a linhagem (`Dep`). */
+  route_lineage_edges?(positions: Record<string, NodeCoordinate>): RoutedLineageEdge[];
   /** Quantas análises completas a sessão fez. */
   readonly analysis_count: number;
   free(): void;
@@ -523,6 +537,16 @@ export interface SchemaDiff {
   tables: DiffTableChange[];
   enums: DiffEnumChange[];
   refs: DiffChange<Ref>[];
+  /** Dados de exemplo alterados: informativo, fora do resumo estrutural. */
+  records?: DiffRecordsChange[];
+}
+
+/** `schema::RecordsChange`. */
+export interface DiffRecordsChange {
+  schema?: string | null;
+  name: string;
+  before_rows: number;
+  after_rows: number;
 }
 
 /** Contagens agregadas de mudanças atômicas (`schema::DiffSummary`). */

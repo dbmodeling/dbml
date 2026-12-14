@@ -119,9 +119,11 @@ fn cli_parses_export_subcommand_with_all_dialects() {
                 file,
                 format,
                 dialect,
+                with_records,
                 output,
                 force,
             }) => {
+                assert!(!with_records);
                 assert_eq!(file, PathBuf::from("schema.dbml"));
                 assert_eq!(format, ExportFormat::Sql);
                 assert_eq!(dialect.to_sql_dialect(), expected);

@@ -67,6 +67,7 @@ async function main() {
       Session: Session,
       swap_dbml_lines: swap_dbml_lines,
       export_sql_ddl: export_sql_ddl,
+      query_records: query_records,
       import_sql_ddl: import_sql_ddl,
       wasmInstance: __dbmInstance
     };

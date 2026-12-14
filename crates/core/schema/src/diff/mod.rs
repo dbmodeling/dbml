@@ -140,9 +140,24 @@ impl DiffSummary {
     }
 }
 
+/// Dados de exemplo (`Records`) alterados numa tabela presente nos dois lados.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordsChange {
+    /// Qualificador de schema da tabela.
+    pub schema: Option<String>,
+    /// Nome da tabela.
+    pub name: String,
+    /// Linhas na base (`0` sem bloco `Records`).
+    pub before_rows: usize,
+    /// Linhas no head (`0` sem bloco `Records`).
+    pub after_rows: usize,
+}
+
 /// Diferença estrutural entre dois [`Schema`].
 ///
 /// Cobre tabelas (com colunas e índices aninhados), enums (com valores) e refs.
+/// [`Self::records`] é informativo: dados não são estrutura e não entram em
+/// [`Self::is_empty`] nem em [`Self::summary`].
 /// Grupos e nota do projeto ficam fora desta fatia.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct SchemaDiff {
@@ -152,6 +167,9 @@ pub struct SchemaDiff {
     pub enums: Vec<EnumChange>,
     /// Mudanças de refs (casadas pelos endpoints `from` e `to`).
     pub refs: Vec<Change<Ref>>,
+    /// Tabelas com dados de exemplo alterados.
+    #[serde(default)]
+    pub records: Vec<RecordsChange>,
 }
 
 impl SchemaDiff {
@@ -367,10 +385,26 @@ pub fn diff_schemas(base: &Schema, head: &Schema) -> SchemaDiff {
 
     let refs = diff_items(&base.refs, &head.refs, ref_key, ref_differs);
 
+    let records = pair_by_key(&base.tables, &head.tables, |t| {
+        (t.schema.clone(), t.name.clone())
+    })
+    .into_iter()
+    .filter_map(|pair| match pair {
+        Pair::Both(b, h) if b.records != h.records => Some(RecordsChange {
+            schema: h.schema.clone(),
+            name: h.name.clone(),
+            before_rows: b.record_count,
+            after_rows: h.record_count,
+        }),
+        _ => None,
+    })
+    .collect();
+
     SchemaDiff {
         tables,
         enums,
         refs,
+        records,
     }
 }
 

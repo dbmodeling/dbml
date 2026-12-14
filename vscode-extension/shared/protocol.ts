@@ -75,6 +75,7 @@ export const ACTION_ID = {
   DELETE_SELECTION: 'DeleteSelection',
   RELAYOUT: 'Relayout',
   FOCUS_MODE: 'FocusMode',
+  TOGGLE_LINEAGE: 'ToggleLineage',
   ZOOM_OUT: 'ZoomOut',
   ZOOM_IN: 'ZoomIn',
   ZOOM_FIT: 'ZoomFit',

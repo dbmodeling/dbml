@@ -111,6 +111,23 @@ export const INSPECTOR_TEXT_EN: InspectorText = {
   DELETE_TABLE: 'Delete table',
   DELETE_ENUM: 'Delete enum',
   DELETE_REF: 'Delete relationship',
+  PROPERTIES_SECTION: 'Custom properties',
+  PROPERTIES_EMPTY: 'No custom properties.',
+  GROUP_PROPERTIES_SECTION: 'Group properties',
+  ADD_PROPERTY: '+ Property',
+  DELETE_PROPERTY: 'Delete property',
+  PROPERTY_KEY_LABEL: 'Property key',
+  PROPERTY_VALUE_LABEL: 'Property value',
+  INVALID_PROPERTY_KEY: 'Invalid key: empty, reserved or already in use.',
+  RECORDS_SECTION: 'Sample data',
+  RECORDS_EMPTY: 'No sample data (Records).',
+  RECORDS_MORE: 'Only the first rows are shown here; edit the rest in the text.',
+  ADD_RECORD: '+ Row',
+  DELETE_RECORD: 'Delete row',
+  RECORD_CELL_PLACEHOLDER: 'null',
+  COLUMN_ORIGIN_LABEL: 'Inherited from partial',
+  DELETE_FROM_PARTIAL: 'Remove from partial',
+  HIDE_ONLY_HERE: 'Hide only here',
 };
 
 /** Textos do Properties para o idioma do webview: `pt*` usa pt-BR; qualquer outro, inglês. */

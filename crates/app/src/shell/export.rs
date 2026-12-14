@@ -77,12 +77,13 @@ impl Shell {
     ) {
         let Some(doc) = self.doc() else { return };
         let text = doc.editor.read(cx).value().to_string();
+        let with_records = self.export_sql_records;
         let suggested = format!("{}.{}.sql", self.export_stem(), dialect.as_str());
         self.save_export(
             &suggested,
             format!("SQL ({})", dialect.as_str()),
             move || {
-                dbml_analysis::try_export_sql_ddl(&text, dialect)
+                dbml_analysis::try_export_sql_ddl_with_records(&text, dialect, with_records)
                     .map(String::into_bytes)
                     .map_err(|err| {
                         use dbml_analysis::SqlExportError;

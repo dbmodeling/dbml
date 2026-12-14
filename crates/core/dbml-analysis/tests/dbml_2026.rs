@@ -348,3 +348,69 @@ fn records_benchmark_10k_rows_stays_fast() {
     // Generous budget for debug builds while proving no O(n^2) blowup
     assert!(elapsed.as_secs() < 5, "10k rows took too long: {elapsed:?}");
 }
+
+#[test]
+fn dep_accepts_table_alias() {
+    let src = "Table users as U {\n  id int [pk]\n}\n\nTable b {\n  id int [pk]\n}\n\nDep: U -> b\nDep: U.id -> b.id\n";
+    let errors: Vec<_> = lint(src)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
+fn checked_sql_export_with_records_rejects_invalid_source() {
+    let ok = "Table t {\n  id int [pk]\n}\nrecords t(id) {\n  1\n}\n";
+    let sql = dbml_analysis::try_export_sql_ddl_with_records(ok, SqlDialect::Postgres, true)
+        .expect("export");
+    assert!(
+        sql.contains("INSERT INTO \"t\" (\"id\") VALUES\n  (1);"),
+        "{sql}"
+    );
+    let bad = "Table t {\n  id int [pk]\n}\nrecords t(nope) {\n  1\n}\n";
+    assert!(
+        dbml_analysis::try_export_sql_ddl_with_records(bad, SqlDialect::Postgres, true).is_err()
+    );
+}
+
+#[test]
+fn changed_records_are_reported_apart_from_the_structural_diff() {
+    let base = analyze("Table t {\n  id int [pk]\n}\nrecords t(id) {\n  1\n}\n");
+    let head = analyze("Table t {\n  id int [pk]\n}\nrecords t(id) {\n  1\n  2\n}\n");
+    let diff = schema::diff_schemas(&base, &head);
+    assert!(diff.is_empty());
+    assert_eq!(diff.summary().total(), 0);
+    assert_eq!(
+        (diff.records[0].before_rows, diff.records[0].after_rows),
+        (1, 2)
+    );
+    assert_eq!(schema::diff_schemas(&base, &base).records, vec![]);
+}
+
+#[test]
+fn records_accept_every_literal_form_of_the_official_reference() {
+    let src = "enum status {\n  active\n}\n\nTable t {\n  id int [pk]\n  ok boolean\n  at timestamp\n  st status\n  name varchar\n}\n\nrecords t(id, ok, at, st, name) {\n  1, 'Y', '', '', ''\n  '2', 0, '2024-01-15', status.active, 'f'\n  '', 'f', `now()`, 'active', null\n}\n";
+    let errors: Vec<_> = lint(src)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+
+    let export = |dialect| {
+        dbml_analysis::try_export_sql_ddl_with_records(src, dialect, true).expect("export")
+    };
+    let pg = export(SqlDialect::Postgres);
+    assert!(pg.contains("(1, TRUE, NULL, NULL, '')"), "{pg}");
+    assert!(
+        pg.contains("('2', FALSE, '2024-01-15', 'active', 'f')"),
+        "{pg}"
+    );
+    assert!(pg.contains("(NULL, FALSE, now(), 'active', NULL)"), "{pg}");
+    assert!(export(SqlDialect::Oracle).contains("VALUES (1, 1, NULL, NULL, '')"));
+    assert!(
+        lint("Table t {\n  ok boolean\n}\nrecords t(ok) {\n  'maybe'\n}\n")
+            .iter()
+            .any(|d| d.message.contains("incompatible with boolean"))
+    );
+}

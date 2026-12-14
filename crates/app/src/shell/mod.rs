@@ -55,7 +55,8 @@ use persistence::file_in_use;
 use tabs::{file_title, git_branch};
 pub use types::{Doc, apply_theme_scaled, register_global_actions};
 use types::{
-    EditTarget, Pane, ResizeDrag, ResizeEdge, STANDARD_TYPES, View, extract_enums_from_dbml,
+    EditTarget, Pane, PropOwner, ResizeDrag, ResizeEdge, STANDARD_TYPES, View,
+    extract_enums_from_dbml,
 };
 
 /// Máximo de tabelas (e de colunas) listadas na paleta por busca.
@@ -95,6 +96,8 @@ pub struct Shell {
     dragging_window: bool,
     ui_scale: f32,
     inspector_auto_hide: bool,
+    /// Export SQL inclui `INSERT` dos `Records` (opção do menu de export).
+    export_sql_records: bool,
     restoring_session: bool,
     suppress_history: bool,
     import_dialect: sql_import::SqlDialect,

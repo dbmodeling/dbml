@@ -35,6 +35,7 @@
   "command.deleteSelection.title": "Excluir seleção",
   "command.relayout.title": "Auto-layout",
   "command.focusMode.title": "Modo foco",
+  "command.toggleLineage.title": "Mostrar/ocultar linhagem",
   "command.zoomOut.title": "Diminuir zoom",
   "command.zoomIn.title": "Aumentar zoom",
   "command.zoomFit.title": "Ajustar à tela",

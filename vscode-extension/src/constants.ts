@@ -230,6 +230,7 @@ export const DIAGRAM_ACTION_COMMAND = {
   DELETE_SELECTION: 'dbmodeling.deleteSelection',
   RELAYOUT: 'dbmodeling.relayout',
   FOCUS_MODE: 'dbmodeling.focusMode',
+  TOGGLE_LINEAGE: 'dbmodeling.toggleLineage',
   ZOOM_OUT: 'dbmodeling.zoomOut',
   ZOOM_IN: 'dbmodeling.zoomIn',
   ZOOM_FIT: 'dbmodeling.zoomFit',
@@ -392,6 +393,7 @@ export const MANIFEST_COMMAND_IDS: readonly string[] = [
   DIAGRAM_ACTION_COMMAND.DELETE_SELECTION,
   DIAGRAM_ACTION_COMMAND.RELAYOUT,
   DIAGRAM_ACTION_COMMAND.FOCUS_MODE,
+  DIAGRAM_ACTION_COMMAND.TOGGLE_LINEAGE,
   DIAGRAM_ACTION_COMMAND.ZOOM_OUT,
   DIAGRAM_ACTION_COMMAND.ZOOM_IN,
   DIAGRAM_ACTION_COMMAND.ZOOM_FIT,
@@ -590,11 +592,20 @@ export const NATIVE_FLOW_TEXT = {
   SHOW_LOG: 'Mostrar log',
   EXPORT_FORMAT_PLACEHOLDER: 'Exportar o esquema como…',
   EXPORT_DIALECT_PLACEHOLDER: 'Dialeto do SQL exportado',
+  EXPORT_RECORDS_PLACEHOLDER: 'Este esquema tem dados de exemplo (Records). Incluir no SQL?',
   EXPORT_SAVE_LABEL: 'Exportar',
   EXPORT_NO_ACTIVE: 'Abra um diagrama DBML para exportar.',
   exportDone: (name: string) => `Arquivo exportado: ${name}`,
   IMAGE_NOT_DELIVERED: 'O diagrama não recebeu o pedido de exportação.',
 } as const;
+
+/** O que o SQL exportado leva quando o esquema tem `Records`. */
+export const SQL_CONTENT = { STRUCTURE: 'structure', WITH_RECORDS: 'withRecords' } as const;
+export type SqlContent = (typeof SQL_CONTENT)[keyof typeof SQL_CONTENT];
+export const SQL_CONTENT_LABEL: Readonly<Record<SqlContent, string>> = {
+  [SQL_CONTENT.STRUCTURE]: 'Só a estrutura',
+  [SQL_CONTENT.WITH_RECORDS]: 'Incluir dados de exemplo (INSERT)',
+};
 
 export const NATIVE_FLOW_MESSAGE = {
   EXPORT_TIMEOUT: 'O diagrama não devolveu a imagem a tempo.',

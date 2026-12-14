@@ -333,6 +333,13 @@ fn apply_enum_index_command(
             dbml_edit::delete_index(source, &table, index_idx)
                 .ok_or_else(|| format!("Index #{index_idx} not found in table '{table}'"))?
         }
+        other => return apply_dbml_2026_command(source, other),
+    })
+}
+
+/// Comandos de herança, `Records` e propriedades customizadas (DBML 2025–2026).
+fn apply_dbml_2026_command(source: &str, command: Command) -> Result<String, String> {
+    Ok(match command {
         Command::DeleteInheritedColumn {
             table,
             column,
@@ -369,18 +376,55 @@ fn apply_enum_index_command(
             key,
             value,
         } => {
-            let prop_target = match target_kind.to_ascii_lowercase().as_str() {
-                "table" => dbml_edit::PropertyTarget::Table(&target),
-                "column" => dbml_edit::PropertyTarget::Column {
-                    table: &target,
-                    column: column.as_deref().unwrap_or(""),
-                },
-                "group" => dbml_edit::PropertyTarget::Group(&target),
-                other => return Err(format!("Unsupported property target kind: {other}")),
-            };
-            dbml_edit::set_custom_property(source, prop_target, &key, value.as_deref())
+            let prop_target = property_target(&target_kind, &target, column.as_deref())?;
+            let literal = value.as_deref().map(dbml_edit::property_literal);
+            dbml_edit::set_custom_property(source, prop_target, &key, literal.as_deref())
                 .ok_or_else(|| format!("Target '{target}' not found for custom property '{key}'"))?
+        }
+        Command::UpdateRecordCell {
+            table,
+            row_index,
+            column_index,
+            input,
+        } => dbml_edit::update_record_cell(source, &table, row_index, column_index, &input)
+            .ok_or_else(|| format!("Record row #{row_index} not found in table '{table}'"))?,
+        Command::AddCustomProperty {
+            target_kind,
+            target,
+            column,
+        } => {
+            let prop_target = property_target(&target_kind, &target, column.as_deref())?;
+            dbml_edit::add_custom_property(source, prop_target)
+                .ok_or_else(|| format!("Target '{target}' not found for a new custom property"))?
+        }
+        Command::RenameCustomProperty {
+            target_kind,
+            target,
+            column,
+            old_key,
+            new_key,
+        } => {
+            let prop_target = property_target(&target_kind, &target, column.as_deref())?;
+            dbml_edit::rename_custom_property(source, prop_target, &old_key, &new_key).ok_or_else(
+                || format!("Cannot rename custom property '{old_key}' to '{new_key}'"),
+            )?
         }
         other => return Err(format!("Unhandled command: {other:?}")),
     })
+}
+
+fn property_target<'a>(
+    kind: &str,
+    target: &'a str,
+    column: Option<&'a str>,
+) -> Result<dbml_edit::PropertyTarget<'a>, String> {
+    match kind.to_ascii_lowercase().as_str() {
+        "table" => Ok(dbml_edit::PropertyTarget::Table(target)),
+        "column" => Ok(dbml_edit::PropertyTarget::Column {
+            table: target,
+            column: column.unwrap_or_default(),
+        }),
+        "group" => Ok(dbml_edit::PropertyTarget::Group(target)),
+        other => Err(format!("Unsupported property target kind: {other}")),
+    }
 }

@@ -354,6 +354,12 @@
         "category": "DB Modeling"
       },
       {
+        "command": "dbmodeling.toggleLineage",
+        "title": "%command.toggleLineage.title%",
+        "icon": "$(type-hierarchy)",
+        "category": "DB Modeling"
+      },
+      {
         "command": "dbmodeling.zoomOut",
         "title": "%command.zoomOut.title%",
         "icon": "$(zoom-out)",
@@ -639,6 +645,11 @@
           "group": "2_dbmodeling_layout@2"
         },
         {
+          "command": "dbmodeling.toggleLineage",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "2_dbmodeling_layout@3"
+        },
+        {
           "command": "dbmodeling.importSql",
           "when": "activeCustomEditorId == dbmodeling.editor",
           "group": "3_dbmodeling_io@1"
@@ -708,6 +719,10 @@
         },
         {
           "command": "dbmodeling.focusMode",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.toggleLineage",
           "when": "dbmodeling.diagramActive"
         },
         {

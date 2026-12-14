@@ -35,6 +35,7 @@
   "command.deleteSelection.title": "Delete Selection",
   "command.relayout.title": "Auto-layout",
   "command.focusMode.title": "Focus Mode",
+  "command.toggleLineage.title": "Show/Hide Lineage",
   "command.zoomOut.title": "Zoom Out",
   "command.zoomIn.title": "Zoom In",
   "command.zoomFit.title": "Fit to Screen",

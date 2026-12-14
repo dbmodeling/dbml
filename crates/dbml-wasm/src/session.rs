@@ -13,12 +13,16 @@
 //! existindo por compatibilidade (VS Code embute apenas a lista antiga de exports).
 
 use crate::line_index::LineIndex;
-use crate::types::{AnalysisResult, NodeCoordinate, RoutedEdge, SceneGeometry, WasmDiagnostic};
+use crate::scene::route_lineage_edges_internal;
+use crate::types::{
+    AnalysisResult, NodeCoordinate, RoutedEdge, RoutedLineageEdge, SceneGeometry, WasmDiagnostic,
+};
 use crate::{
     auto_layout_schema, compute_scene_internal, convert_diagnostic, enum_names,
     route_edges_internal, to_js_json,
 };
 use schema::Schema;
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
@@ -86,20 +90,39 @@ impl AnalyzedDocument {
     /// sem layout, sem grupos/enums. Tabelas ausentes de `positions` usam o slot do auto-layout.
     #[must_use]
     pub fn route_edges(&self, positions: &HashMap<String, NodeCoordinate>) -> Vec<RoutedEdge> {
+        route_edges_internal(&self.schema, &self.complete_positions(positions))
+    }
+
+    /// Como [`Self::route_edges`], para as arestas de linhagem (`Dep`).
+    #[must_use]
+    pub fn route_lineage_edges(
+        &self,
+        positions: &HashMap<String, NodeCoordinate>,
+    ) -> Vec<RoutedLineageEdge> {
+        if self.schema.deps.is_empty() {
+            return Vec::new();
+        }
+        route_lineage_edges_internal(&self.schema, &self.complete_positions(positions))
+    }
+
+    fn complete_positions<'a>(
+        &self,
+        positions: &'a HashMap<String, NodeCoordinate>,
+    ) -> Cow<'a, HashMap<String, NodeCoordinate>> {
         let complete = self
             .schema
             .tables
             .iter()
             .all(|t| positions.contains_key(&t.qualified_name()));
         if complete {
-            return route_edges_internal(&self.schema, positions);
+            return Cow::Borrowed(positions);
         }
         let mut merged = self
             .auto_positions
             .get_or_init(|| auto_layout_schema(&self.schema))
             .clone();
         merged.extend(positions.iter().map(|(k, v)| (k.clone(), *v)));
-        route_edges_internal(&self.schema, &merged)
+        Cow::Owned(merged)
     }
 }
 
@@ -202,6 +225,22 @@ impl Session {
         to_js_json(&doc.route_edges(&positions))
     }
 
+    /// Arestas de linhagem (`RoutedLineageEdge[]`) para `positions`, nas mesmas condições de
+    /// `route_edges`.
+    ///
+    /// # Errors
+    ///
+    /// Same as `route_edges`.
+    pub fn route_lineage_edges(&self, positions_js: &JsValue) -> Result<JsValue, JsValue> {
+        let doc = self
+            .core
+            .document()
+            .ok_or_else(|| JsValue::from_str("route_lineage_edges: nenhum documento analisado"))?;
+        let positions = positions_from_js(positions_js)
+            .ok_or_else(|| JsValue::from_str("route_lineage_edges: posições inválidas"))?;
+        to_js_json(&doc.route_lineage_edges(&positions))
+    }
+
     /// Número de análises completas feitas por esta sessão (diagnóstico/testes).
     #[wasm_bindgen(getter)]
     #[must_use]
@@ -270,6 +309,19 @@ mod tests {
             serde_json::to_value(&routed).unwrap(),
             serde_json::to_value(&scene.edges).unwrap()
         );
+    }
+
+    #[test]
+    fn route_lineage_edges_follow_new_positions() {
+        let doc = AnalyzedDocument::analyze(&format!("{SRC}\nDep: users -> posts\n"));
+        let provided = pos(&[("users", 0.0, 0.0), ("posts", 600.0, 0.0)]);
+        let left = doc.route_lineage_edges(&provided);
+        assert_eq!(
+            serde_json::to_value(&left).unwrap(),
+            serde_json::to_value(doc.scene(Some(&provided)).lineage_edges).unwrap()
+        );
+        let right = doc.route_lineage_edges(&pos(&[("users", 600.0, 0.0), ("posts", 0.0, 0.0)]));
+        assert!(left[0].ax < left[0].bx && right[0].ax > right[0].bx);
     }
 
     #[test]

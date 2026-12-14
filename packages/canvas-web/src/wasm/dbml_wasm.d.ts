@@ -40,6 +40,15 @@ export class Session {
      */
     route_edges(positions_js: any): any;
     /**
+     * Arestas de linhagem (`RoutedLineageEdge[]`) para `positions`, nas mesmas condições de
+     * `route_edges`.
+     *
+     * # Errors
+     *
+     * Same as `route_edges`.
+     */
+    route_lineage_edges(positions_js: any): any;
+    /**
      * Número de análises completas feitas por esta sessão (diagnóstico/testes).
      */
     readonly analysis_count: number;
@@ -115,7 +124,7 @@ export function export_sql_ddl(source: string, dialect: string): string;
  *
  * # Errors
  *
- * Returns a [`JsValue`] error if `dialect` is unknown.
+ * Returns a [`JsValue`] error if `dialect` is unknown or `source` has errors.
  */
 export function export_sql_with_records(source: string, dialect: string, include_records: boolean): string;
 
@@ -259,6 +268,7 @@ export interface InitOutput {
     readonly session_compute_scene: (a: number, b: number, c: number, d: any) => [number, number, number];
     readonly session_new: () => number;
     readonly session_route_edges: (a: number, b: any) => [number, number, number];
+    readonly session_route_lineage_edges: (a: number, b: any) => [number, number, number];
     readonly suggest_junction_name: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly swap_dbml_lines: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly table_colors: () => [number, number];

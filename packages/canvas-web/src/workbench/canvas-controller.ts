@@ -345,7 +345,8 @@ export class CanvasController extends WorkbenchPart {
         // sem reparse: só as arestas; as molduras de grupo seguem as posições em TS
         const edges = session.route_edges(this.s.positions);
         const groups = canvasGroups(this.s.scene.groups, this.s.schema, this.s.positions);
-        this.s.scene = { ...this.s.scene, edges, groups };
+        const lineage_edges = session.route_lineage_edges?.(this.s.positions) ?? this.s.scene.lineage_edges;
+        this.s.scene = { ...this.s.scene, edges, lineage_edges, groups };
       } else {
         this.s.scene = this.s.wasm.compute_scene(this.s.source, this.s.positions);
       }

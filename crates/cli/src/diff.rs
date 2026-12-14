@@ -106,7 +106,7 @@ pub fn run_diff(old: &Path, new: &Path, format: DiffFormat) -> anyhow::Result<Di
 /// `+` adicionado, `-` removido, `~` modificado (com `antes -> depois`).
 #[must_use]
 pub fn format_text(diff: &SchemaDiff) -> String {
-    if diff.is_empty() {
+    if diff.is_empty() && diff.records.is_empty() {
         return "No differences.\n".to_owned();
     }
     let mut out = String::new();
@@ -127,6 +127,22 @@ pub fn format_text(diff: &SchemaDiff) -> String {
         for change in &diff.refs {
             write_ref_change(&mut out, change);
         }
+    }
+    if !diff.records.is_empty() {
+        out.push_str("Data\n");
+        for r in &diff.records {
+            let _ = writeln!(
+                out,
+                "  ~ {} ({} rows -> {} rows)",
+                qualified(r.schema.as_deref(), &r.name),
+                r.before_rows,
+                r.after_rows
+            );
+        }
+    }
+    if diff.is_empty() {
+        out.push_str("No structural differences.\n");
+        return out;
     }
     let s = diff.summary();
     let _ = writeln!(

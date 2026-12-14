@@ -46,6 +46,7 @@ const GROUP_TITLE: Record<DiffGroup, string> = {
   indexes: 'ÍNDICES',
   enums: 'ENUMS',
   refs: 'RELAÇÕES',
+  data: 'DADOS ALTERADOS',
 };
 
 /** Marcador de texto (`+`, `~`, `−`) colorido pelo status. */

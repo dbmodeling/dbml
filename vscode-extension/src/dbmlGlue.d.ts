@@ -7,6 +7,8 @@ declare module 'dbml-wasm-glue' {
   export function initSync(module: { module: BufferSource }): unknown;
   export function import_sql_ddl(sql: string, dialect: string): unknown;
   export function export_sql_ddl(source: string, dialect: string): string;
+  export function export_sql_with_records(source: string, dialect: string, includeRecords: boolean): string;
+  export function parse_and_analyze(source: string): unknown;
   export function export_docs_markdown(source: string, title: string): string;
   export function import_conflicts(existing: string, incoming: string): string[];
 }

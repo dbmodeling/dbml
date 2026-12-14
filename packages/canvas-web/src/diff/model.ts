@@ -23,10 +23,10 @@ import {
 } from '../types';
 
 export type DiffStatus = 'added' | 'removed' | 'modified';
-export type DiffGroup = 'tables' | 'columns' | 'indexes' | 'enums' | 'refs';
+export type DiffGroup = 'tables' | 'columns' | 'indexes' | 'enums' | 'refs' | 'data';
 
 /** Ordem de exibição dos grupos no painel. */
-export const DIFF_GROUPS: readonly DiffGroup[] = ['tables', 'columns', 'indexes', 'enums', 'refs'];
+export const DIFF_GROUPS: readonly DiffGroup[] = ['tables', 'columns', 'indexes', 'enums', 'refs', 'data'];
 
 /** Marcador textual por status (acessibilidade: nunca só cor). */
 export const STATUS_MARK: Record<DiffStatus, string> = { added: '+', modified: '~', removed: '−' };
@@ -188,7 +188,7 @@ export function buildDiffView(result: DiffResult): DiffView {
   const enums = new Map<string, EnumDiff>();
   const removedEnums: EnumDef[] = [];
   const refs = new Map<string, RefDiff>();
-  const byGroup: Record<DiffGroup, DiffItem[]> = { tables: [], columns: [], indexes: [], enums: [], refs: [] };
+  const byGroup: Record<DiffGroup, DiffItem[]> = { tables: [], columns: [], indexes: [], enums: [], refs: [], data: [] };
 
   const push = (item: Omit<DiffItem, 'id'>): void => {
     byGroup[item.group].push({ ...item, id: `${item.group}:${item.status}:${item.label}` });
@@ -261,6 +261,17 @@ export function buildDiffView(result: DiffResult): DiffView {
     });
   }
 
+  for (const change of result.diff.records ?? []) {
+    const name = qualifiedTableName(change);
+    push({
+      group: 'data',
+      status: 'modified',
+      label: name,
+      detail: `${change.before_rows} → ${change.after_rows}`,
+      target: { kind: 'table', name, removed: false },
+    });
+  }
+
   return {
     summary: result.summary,
     tables,
@@ -297,7 +308,7 @@ function enumValue(
 
 /** Contagem de itens por grupo (cabeçalhos do painel). */
 export function groupCounts(view: DiffView): Record<DiffGroup, number> {
-  const counts: Record<DiffGroup, number> = { tables: 0, columns: 0, indexes: 0, enums: 0, refs: 0 };
+  const counts: Record<DiffGroup, number> = { tables: 0, columns: 0, indexes: 0, enums: 0, refs: 0, data: 0 };
   for (const item of view.items) counts[item.group]++;
   return counts;
 }

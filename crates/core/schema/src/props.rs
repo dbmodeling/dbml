@@ -2,6 +2,26 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Native bracket setting keys for `Table` (never custom properties).
+pub const TABLE_NATIVE_KEYS: &[&str] = &["headercolor", "note", "dep"];
+/// Native bracket setting keys for `Column`.
+pub const COLUMN_NATIVE_KEYS: &[&str] = &[
+    "pk",
+    "primary",
+    "fk",
+    "null",
+    "not",
+    "unique",
+    "increment",
+    "default",
+    "check",
+    "note",
+    "ref",
+    "dep",
+];
+/// Native bracket setting keys for `TableGroup`.
+pub const GROUP_NATIVE_KEYS: &[&str] = &["color", "note"];
+
 /// Value type of a DBML custom property (`[key: val]` or `Metadata <Kind> <target> { key: val }`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

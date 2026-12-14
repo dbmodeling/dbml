@@ -147,7 +147,7 @@ pub fn query_records(
 ///
 /// # Errors
 ///
-/// Returns a [`JsValue`] error if `dialect` is unknown.
+/// Returns a [`JsValue`] error if `dialect` is unknown or `source` has errors.
 #[wasm_bindgen]
 pub fn export_sql_with_records(
     source: &str,
@@ -157,11 +157,8 @@ pub fn export_sql_with_records(
     let d: dbml_analysis::SqlDialect = dialect
         .parse()
         .map_err(|_| WasmError::UnsupportedDialect(dialect.to_string()))?;
-    Ok(dbml_analysis::export_sql_ddl_with_records(
-        source,
-        d,
-        include_records,
-    ))
+    dbml_analysis::try_export_sql_ddl_with_records(source, d, include_records)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 /// Sugere um nome único de tabela associativa para um relacionamento N:N entre duas tabelas.

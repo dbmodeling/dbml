@@ -172,7 +172,16 @@ export class ActionController extends WorkbenchPart {
       case 'CollabJoinRoom': this.ctx.collab.openJoinRoom(); return 'done';
       case 'ToggleLegend': this.s.prefs.legend = !this.s.prefs.legend; return 'persist';
       case 'ToggleMinimap': this.s.prefs.minimap = !this.s.prefs.minimap; return 'persist';
-      case 'ToggleLineage': this.s.prefs.lineage = !this.s.prefs.lineage; return 'persist';
+      case 'ToggleLineage': {
+        const { show_lineage: visible = true, ...layout } = this.s.extraLayout;
+        this.s.extraLayout = visible ? { ...layout, show_lineage: false } : layout;
+        this.ctx.doc.queueSaveLayout();
+        return 'persist';
+      }
+      case 'ToggleSqlRecords':
+        this.s.prefs.sqlRecords = !this.s.prefs.sqlRecords;
+        this.ctx.chrome.toast(t(this.s.prefs.sqlRecords ? 'Export SQL: dados de exemplo incluídos' : 'Export SQL: só a estrutura'));
+        return 'persist';
       case 'ZoomInUi': this.ctx.prefsStore.stepUi(1); return 'persist';
       case 'ZoomOutUi': this.ctx.prefsStore.stepUi(-1); return 'persist';
       case 'ResetUiZoom': this.s.prefs.uiScale = 1; return 'persist';
@@ -301,7 +310,10 @@ export class ActionController extends WorkbenchPart {
   ): Promise<void> {
     if (!this.s.transport.exportFile || !this.s.wasm?.export_sql_ddl) return;
     try {
-      const sql = this.s.wasm.export_sql_ddl(this.s.source, dialect) as string;
+      const { wasm, source, prefs } = this.s;
+      const sql = prefs.sqlRecords && wasm.export_sql_with_records
+        ? wasm.export_sql_with_records(source, dialect, true)
+        : wasm.export_sql_ddl!(source, dialect);
       await this.s.transport.exportFile(`schema.${dialect}.sql`, sql, false);
     } catch (e) {
       console.error('SQL export failed:', e);

@@ -162,6 +162,11 @@ eol_fn! {
         => records::update_record_row
 }
 eol_fn! {
+    /// Replaces one cell of `table`'s `Records` block with what the user typed (quoted if needed).
+    update_record_cell(table: &str, row_index: usize, column_index: usize, input: &str)
+        -> Option<String> => records::update_record_cell
+}
+eol_fn! {
     /// Deletes the `row_index`-th row inside `table`'s `Records` block.
     delete_record_row(table: &str, row_index: usize) -> Option<String>
         => records::delete_record_row
@@ -173,4 +178,14 @@ eol_fn! {
         key: &str,
         value_literal: Option<&str>,
     ) -> Option<String> => props::set_custom_property
+}
+eol_fn! {
+    /// Renames a custom property everywhere it is defined on `target`; `None` if `new` is empty,
+    /// native or already in use.
+    rename_custom_property(target: PropertyTarget<'_>, old: &str, new: &str) -> Option<String>
+        => props::rename_custom_property
+}
+eol_fn! {
+    /// Adds a custom property with a placeholder value under a key not in use yet on `target`.
+    add_custom_property(target: PropertyTarget<'_>) -> Option<String> => props::add_custom_property
 }

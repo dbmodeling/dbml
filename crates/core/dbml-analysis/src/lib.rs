@@ -16,6 +16,7 @@ mod tests;
 pub use complete::{Completion, CompletionKind, complete};
 pub use export_sql::{
     SqlDialect, SqlExportError, export_sql_ddl, export_sql_ddl_with_records, try_export_sql_ddl,
+    try_export_sql_ddl_with_records,
 };
 pub use lint::{Diagnostic, Severity, lint};
 pub use records::query_records;

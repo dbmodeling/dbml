@@ -6,7 +6,7 @@ use super::{
 };
 use crate::to_mermaid;
 use schema::{EnumDef, Schema, Table};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 /// Generates structured Markdown documentation for `schema`, including a table index,
@@ -143,17 +143,21 @@ fn write_tables(out: &mut String, schema: &Schema) {
         }
         if let Some(g) = schema.group_of(&q) {
             meta.push(format!("**Group:** `{}`", g.name));
+            if !g.properties.is_empty() {
+                meta.push(format!(
+                    "**Group properties:** {}",
+                    properties_list(&g.properties)
+                ));
+            }
         }
         if let Some(a) = &t.alias {
             meta.push(format!("**Alias:** `{a}`"));
         }
         if !t.properties.is_empty() {
-            let props: Vec<String> = t
-                .properties
-                .values()
-                .map(|p| format!("`{} = {}`", p.key, p.value))
-                .collect();
-            meta.push(format!("**Properties:** {}", props.join(", ")));
+            meta.push(format!(
+                "**Properties:** {}",
+                properties_list(&t.properties)
+            ));
         }
         if !meta.is_empty() {
             let _ = writeln!(out, "{}\n", meta.join(" · "));
@@ -168,6 +172,14 @@ fn write_tables(out: &mut String, schema: &Schema) {
         write_relationships(out, schema, &q);
         write_lineage_md(out, schema, &q);
     }
+}
+
+fn properties_list(props: &BTreeMap<String, schema::CustomProperty>) -> String {
+    props
+        .values()
+        .map(|p| format!("`{} = {}`", p.key, p.value))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn write_columns(
@@ -193,6 +205,11 @@ fn write_columns(
                 attrs.push(format!("→ [`{tt}.{tc}`](#table-{})", slug(tt)));
             }
         }
+        attrs.extend(
+            c.properties
+                .values()
+                .map(|p| format!("`{} = {}`", esc_md_cell(&p.key), esc_md_cell(&p.value))),
+        );
         let def = non_blank(c.default_value.as_deref())
             .map(|d| format!("`{}`", esc_md_cell(d)))
             .unwrap_or_default();

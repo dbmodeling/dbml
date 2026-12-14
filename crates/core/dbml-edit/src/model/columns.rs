@@ -1,5 +1,8 @@
 //! Edições de coluna: inserir (avulsa ou preset), remover, renomear, tipo e flags.
 
+use super::dependents::{
+    drop_orphan_metadata, expand_injection, remove_column_dependents, rename_records_column,
+};
 use super::*;
 
 /// Aplica um [`crate::ColumnPreset`] a `table`; `None` se a tabela não existe.
@@ -49,81 +52,80 @@ pub(crate) fn delete_inherited_column(
 ) -> Option<String> {
     let root = parse(text).syntax();
     let t_node = find_table(&root, table)?;
-    let (c, origin) = find_effective_column(&root, &t_node, col)?;
+    let (_, origin) = find_effective_column(&root, &t_node, col)?;
 
-    if let Some(ref pname) = origin
-        && !from_partial
-    {
-        // Local override: replace `~pname` line in `t_node` with all other columns of `pname`
-        let inj_node = t_node
-            .children()
-            .filter(|n| n.kind() == SyntaxKind::Injection)
-            .find(|n| injection_name(n).as_deref() == Some(pname.as_str()))?;
-        let pnode = find_table_partial(&root, pname)?;
-        let inj_range = line_of(
-            text,
-            usize::from(inj_node.text_range().start())..usize::from(inj_node.text_range().end()),
-        );
-        let indent: String = text[inj_range.start..]
-            .chars()
-            .take_while(|ch| *ch == ' ' || *ch == '\t')
-            .collect();
-        let mut replacement = String::new();
-        for pcol in pnode.children().filter(|n| n.kind() == SyntaxKind::Column) {
-            if sig(&pcol).first().is_some_and(|k| unquote(k.text()) == col) {
-                continue;
-            }
-            replacement.push_str(&indent);
-            replacement.push_str(pcol.text().to_string().trim());
-            replacement.push('\n');
+    if origin.is_some() && !from_partial {
+        let mut out = remove_column_dependents(text, table, col);
+        // Esconder a coluna do último partial pode revelar a de um anterior: repete até sumir.
+        loop {
+            let root = parse(&out).syntax();
+            let t_node = find_table(&root, table)?;
+            let Some((_, Some(pname))) = find_effective_column(&root, &t_node, col) else {
+                break;
+            };
+            out = expand_injection(&out, &root, &t_node, &pname, col)?;
         }
-        let mut edits = vec![(inj_range, replacement)];
-        for r in root.children().filter(|n| n.kind() == SyntaxKind::Ref) {
-            if let Some((ft, fc, tt, tc)) = parse_top_ref_endpoints(&r)
-                && ((ft == table && fc == col) || (tt == table && tc == col))
-            {
-                edits.push((
-                    line_of(
-                        text,
-                        usize::from(r.text_range().start())..usize::from(r.text_range().end()),
-                    ),
-                    String::new(),
-                ));
-            }
-        }
-        return Some(apply(text, edits).trim_end().to_string() + "\n");
+        let out = remove_top_refs(&out, &[table.to_string()], col);
+        return Some(drop_orphan_metadata(text, &out).trim_end().to_string() + "\n");
     }
 
-    let mut edits = vec![(
-        line_of(
-            text,
-            usize::from(c.text_range().start())..usize::from(c.text_range().end()),
-        ),
-        String::new(),
-    )];
     let affected_tables: Vec<String> = match origin {
+        // Uma tabela que também recebe a coluna de outro partial continua com ela.
         Some(ref pname) => tables_inheriting_column(&root, pname, col)
             .into_iter()
+            .filter(|(t, _)| !has_column_from_other_partial(&root, t, pname, col))
             .map(|(_, qn)| qn)
             .collect(),
         None => vec![table.to_string()],
     };
-    for r in root.children().filter(|n| n.kind() == SyntaxKind::Ref) {
-        if let Some((ft, fc, tt, tc)) = parse_top_ref_endpoints(&r)
-            && affected_tables
-                .iter()
-                .any(|at| (ft == *at && fc == col) || (tt == *at && tc == col))
-        {
-            edits.push((
-                line_of(
-                    text,
-                    usize::from(r.text_range().start())..usize::from(r.text_range().end()),
-                ),
-                String::new(),
-            ));
-        }
-    }
-    Some(apply(text, edits).trim_end().to_string() + "\n")
+    let cleaned = affected_tables.iter().fold(text.to_string(), |acc, t| {
+        remove_column_dependents(&acc, t, col)
+    });
+    let root = parse(&cleaned).syntax();
+    let t_node = find_table(&root, table)?;
+    let (c, _) = find_effective_column(&root, &t_node, col)?;
+    let line = line_of(
+        &cleaned,
+        usize::from(c.text_range().start())..usize::from(c.text_range().end()),
+    );
+    let out = apply(&cleaned, vec![(line, String::new())]);
+    let out = remove_top_refs(&out, &affected_tables, col);
+    Some(drop_orphan_metadata(text, &out).trim_end().to_string() + "\n")
+}
+
+fn has_column_from_other_partial(
+    root: &SyntaxNode,
+    t: &SyntaxNode,
+    partial: &str,
+    col: &str,
+) -> bool {
+    t.children()
+        .filter(|n| n.kind() == SyntaxKind::Injection)
+        .filter_map(|n| injection_name(&n))
+        .filter(|name| name != partial)
+        .filter_map(|name| find_table_partial(root, &name))
+        .any(|p| find_column(&p, col).is_some())
+}
+
+/// Remove os `Ref:` de topo que citam `col` em qualquer uma das `tables`.
+fn remove_top_refs(text: &str, tables: &[String], col: &str) -> String {
+    let root = parse(text).syntax();
+    let edits = root
+        .children()
+        .filter(|n| n.kind() == SyntaxKind::Ref)
+        .filter(|r| {
+            parse_top_ref_endpoints(r).is_some_and(|(ft, fc, tt, tc)| {
+                tables
+                    .iter()
+                    .any(|t| (ft == *t && fc == col) || (tt == *t && tc == col))
+            })
+        })
+        .map(|r| {
+            let span = usize::from(r.text_range().start())..usize::from(r.text_range().end());
+            (line_of(text, span), String::new())
+        })
+        .collect();
+    apply(text, edits)
 }
 
 /// Renames column `old` to `new` in `table` (or in its `TablePartial` when inherited) and updates
@@ -149,6 +151,12 @@ pub(crate) fn rename_column(text: &str, table: &str, old: &str, new: &str) -> Op
         index_owners.push(t_node);
         ref_tables.push(table.to_string());
     }
+
+    edits.extend(
+        ref_tables
+            .iter()
+            .filter_map(|t| rename_records_column(&root, t, old, new)),
+    );
 
     for owner in &index_owners {
         for idx_block in owner.children().filter(|n| n.kind() == SyntaxKind::Indexes) {

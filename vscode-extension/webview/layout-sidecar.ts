@@ -20,6 +20,17 @@ export function readSidecarViewport(layout: unknown): Viewport | undefined {
   return isRecord(layout) ? Viewport.fromLayout(layout[SIDECAR.VIEWPORT]) : undefined;
 }
 
+/** Linhagem visível? Ausente ou inválido = sim. */
+export function readShowLineage(layout: unknown): boolean {
+  return !(isRecord(layout) && layout[SIDECAR.SHOW_LINEAGE] === false);
+}
+
+/** Sidecar com a visibilidade da linhagem trocada; visível é o padrão e não ocupa a chave. */
+export function withShowLineage(layout: unknown, visible: boolean): Record<string, unknown> {
+  const { [SIDECAR.SHOW_LINEAGE]: _, ...rest } = isRecord(layout) ? layout : {};
+  return visible ? rest : { ...rest, [SIDECAR.SHOW_LINEAGE]: false };
+}
+
 /** Sidecar com o viewport trocado, preservando posições, cores, arestas e o que mais houver. */
 export function withViewport(layout: unknown, viewport: Viewport): Record<string, unknown> {
   return { ...(isRecord(layout) ? layout : {}), [SIDECAR.VIEWPORT]: viewport.toLayout() };

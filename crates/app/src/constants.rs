@@ -712,9 +712,14 @@ pub const COLLAB_QR_BOX_PX: f32 = COLLAB_POPOVER_W_PX - 2.0 * COLLAB_POPOVER_PAD
 pub const COLLAB_STATUS_ICON_PX: f32 = 12.0;
 pub const COLLAB_STATUS_GAP_PX: f32 = 5.0;
 
-/// Paginação e limite de exibição da grade de `Records` no inspector (D9).
+/// Paginação da grade de `Records` no inspector (D9).
 pub const RECORDS_PAGE_SIZE: usize = 50;
-pub const RECORDS_DISPLAY_LIMIT: usize = 500;
+/// Largura do nome da coluna ao lado de cada célula editável de `Records`.
+pub const RECORD_CELL_LABEL_W_PX: f32 = 84.0;
+/// Chave do sidecar com a visibilidade da linhagem (mesma do Web e do VS Code).
+pub const SIDECAR_SHOW_LINEAGE: &str = "show_lineage";
+/// Preferência "Incluir dados de exemplo" do export SQL.
+pub const SETTING_EXPORT_SQL_RECORDS: &str = "export_sql_records";
 /// Estilo das arestas de linhagem (`Dep`) no canvas (D10).
 pub const LINEAGE_DASH_PX: f32 = 6.0;
 pub const LINEAGE_DASH_GAP_PX: f32 = 4.0;

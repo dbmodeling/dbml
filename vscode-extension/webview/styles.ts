@@ -49,6 +49,8 @@ const RULES: readonly string[] = [
   `.${CLS.GROUP_BOX} { stroke-dasharray: ${DRAW.GROUP_DASH}; stroke-width: ${DRAW.BORDER_W}; pointer-events: stroke; }`,
   `.${CLS.GROUP_LABEL} { font-size: ${px(DRAW.FONT_SMALL)}; font-weight: ${DRAW.TITLE_WEIGHT}; }`,
   `.${CLS.EDGE} path:not(.${CLS.EDGE_HIT}) { fill: none; stroke: ${v(THEME_VAR.EDGE)}; stroke-width: ${DRAW.EDGE_W}; stroke-opacity: ${DRAW.EDGE_OPACITY}; }`,
+  `.${CLS.LINEAGE} path { fill: none; stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.LINEAGE_W}; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }`,
+  `.${CLS.LINEAGE} path:first-child { stroke-dasharray: ${DRAW.LINEAGE_DASH}; stroke-linecap: butt; }`,
   `.${CLS.EDGE_HIT} { stroke: transparent; stroke-width: ${DRAW.EDGE_HIT_W}; fill: none; pointer-events: stroke; }`,
   `.${CLS.EDGE}:hover path:not(.${CLS.EDGE_HIT}) { stroke-opacity: 1; }`,
   `.${CLS.EDGE}.${CLS.SELECTED} path:not(.${CLS.EDGE_HIT}) { stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.SELECTED_EDGE_W}; stroke-opacity: 1; }`,

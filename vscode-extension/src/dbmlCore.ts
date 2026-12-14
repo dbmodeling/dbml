@@ -15,7 +15,10 @@ export interface SqlImportResult {
 /** O que o host precisa do núcleo DBML (o mesmo `dbml-wasm` do diagrama). */
 export interface DbmlCore {
   importSql(sql: string, dialect: SqlDialect): SqlImportResult;
-  exportSql(source: string, dialect: SqlDialect): string;
+  /** DDL; `withRecords` acrescenta `INSERT` dos blocos `Records`. */
+  exportSql(source: string, dialect: SqlDialect, withRecords: boolean): string;
+  /** Alguma tabela tem dados de exemplo (`Records`). */
+  hasRecords(source: string): boolean;
   exportMermaid(source: string): string;
   /** Nomes que já existem em `existing` e voltam a aparecer em `incoming`. */
   importConflicts(existing: string, incoming: string): string[];
@@ -44,7 +47,11 @@ export function createDbmlCore(wasmBytes: Uint8Array): DbmlCore {
   }
   return {
     importSql: (sql, dialect) => glue.import_sql_ddl(sql, dialect) as SqlImportResult,
-    exportSql: (source, dialect) => glue.export_sql_ddl(source, dialect),
+    exportSql: (source, dialect, withRecords) => glue.export_sql_with_records(source, dialect, withRecords),
+    hasRecords: (source) => {
+      const { schema } = glue.parse_and_analyze(source) as { schema: { tables: Array<{ record_count?: number }> } };
+      return schema.tables.some((t) => (t.record_count ?? 0) > 0);
+    },
     exportMermaid: (source) => extractMermaid(glue.export_docs_markdown(source, MERMAID_DOC_TITLE)),
     importConflicts: (existing, incoming) => glue.import_conflicts(existing, incoming),
   };

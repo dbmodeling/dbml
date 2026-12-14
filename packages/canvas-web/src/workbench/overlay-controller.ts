@@ -102,7 +102,11 @@ export class OverlayController extends WorkbenchPart {
       : EXPORT_IMAGE_ROWS.map(
           ([id, n, d, ext]) => `<button class="mi image-option" data-act="${id}"><span class="image-icon">${ICON(ACTION_ICON[id] || 'Image', 16)}</span><span class="two"><span>${translate(n)}</span><small>${translate(d)}</small></span><span class="ext">${ext}</span></button>`
         );
-    this.openMenu(anchor, `<div class="lb">${t(code ? GROUP_EXPORT_CODE : GROUP_EXPORT_IMAGE).toUpperCase()}</div>${rows.join('')}`, Math.min(290, window.innerWidth - 16), code ? '' : 'image-menu');
+    const on = this.s.prefs.sqlRecords;
+    const options = code
+      ? `<hr><button class="mi" role="menuitemcheckbox" aria-checked="${on}" data-act="ToggleSqlRecords">${ICON('Database', 14)}${translate('Incluir dados de exemplo (Records)')}<span class="k" aria-hidden="true">${on ? '✓' : ''}</span></button>`
+      : '';
+    this.openMenu(anchor, `<div class="lb">${t(code ? GROUP_EXPORT_CODE : GROUP_EXPORT_IMAGE).toUpperCase()}</div>${rows.join('')}${options}`, Math.min(290, window.innerWidth - 16), code ? '' : 'image-menu');
   }
 
   tableGroupMenu(anchor: HTMLElement, table: string): void {

@@ -39,9 +39,17 @@ pub(crate) async fn run(command: Commands) -> anyhow::Result<()> {
             file,
             format,
             dialect,
+            with_records,
             output,
             force,
-        } => run_export(&file, format, dialect, output.as_deref(), force),
+        } => run_export(
+            &file,
+            format,
+            dialect,
+            with_records,
+            output.as_deref(),
+            force,
+        ),
         Commands::Docs {
             file,
             format,
@@ -85,12 +93,17 @@ fn run_export(
     file: &Path,
     format: ExportFormat,
     dialect: CliDialect,
+    with_records: bool,
     output: Option<&Path>,
     force: bool,
 ) -> anyhow::Result<()> {
     let src = std::fs::read_to_string(file)?;
     let out = match format {
-        ExportFormat::Sql => dbml_analysis::try_export_sql_ddl(&src, dialect.to_sql_dialect())?,
+        ExportFormat::Sql => dbml_analysis::try_export_sql_ddl_with_records(
+            &src,
+            dialect.to_sql_dialect(),
+            with_records,
+        )?,
     };
     write_output(&out, output, force)
 }

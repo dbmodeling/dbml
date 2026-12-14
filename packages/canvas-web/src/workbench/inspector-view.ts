@@ -3,7 +3,7 @@
  */
 
 import { DBML_2026_UI, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
-import { qualifiedEndpointTable, qualifiedTableName, type Table } from '../types';
+import { qualifiedEndpointTable, qualifiedTableName, type PropertyOwner, type Table } from '../types';
 import { STANDARD_TYPES, getGlass } from '../glass';
 import { t as translate } from '../i18n';
 import { esc, ICON, IDENT } from './shared';
@@ -19,6 +19,15 @@ import {
   relationRowHtml,
   tableHtml,
 } from './inspector-html';
+
+/** Dono da propriedade gravado nos `data-*` do controle. */
+export function propertyOwner(d: DOMStringMap): PropertyOwner {
+  return {
+    target_kind: d.kind as PropertyOwner['target_kind'],
+    target: d.target!,
+    column: d.col || undefined,
+  };
+}
 
 export class InspectorView extends WorkbenchPart {
   private renderJunctionControl(left: string, right: string, primary: boolean): string {
@@ -154,6 +163,7 @@ export class InspectorView extends WorkbenchPart {
       table: t,
       tileCol: this.ctx.world.tint(tq) || g.accent,
       groupName: grp ? grp.name : null,
+      groupProperties: grp?.properties,
       groupHtml: groupButtonHtml(tq, grp ? { name: grp.name, color: grpCol } : null),
       cols: t.columns.map((c) => columnCardHtml(tq, c, !!c.fk || fkSet.has(c.name), this.s.openCol === c.name)).join(''),
       indexes: (t.indexes || []).map((ix, idx) => indexCardHtml(tq, t.columns, ix, idx)).join(''),
@@ -218,6 +228,33 @@ export class InspectorView extends WorkbenchPart {
           table: t.dataset.table!,
           index_idx: idxNum,
           index: { ...ix, name: val || null },
+        },
+      });
+      return;
+    }
+    if (kind === DBML_2026_UI.EDIT_PROP_KEY || kind === DBML_2026_UI.EDIT_PROP_VALUE) {
+      const owner = propertyOwner(t.dataset);
+      const patch = this.ctx.doc.dispatch(
+        kind === DBML_2026_UI.EDIT_PROP_KEY
+          ? { action: 'rename_custom_property', payload: { ...owner, old_key: t.dataset.key!, new_key: val } }
+          : { action: 'set_custom_property', payload: { ...owner, key: t.dataset.key!, value: val } }
+      );
+      if (!patch) {
+        t.value = orig;
+        if (kind === DBML_2026_UI.EDIT_PROP_KEY) {
+          this.ctx.chrome.toast(translate('Chave inválida: vazia, reservada ou já usada.'));
+        }
+      }
+      return;
+    }
+    if (kind === DBML_2026_UI.EDIT_RECORD_CELL) {
+      this.ctx.doc.dispatch({
+        action: 'update_record_cell',
+        payload: {
+          table: t.dataset.table!,
+          row_index: parseInt(t.dataset.idx!, 10),
+          column_index: parseInt(t.dataset.cell!, 10),
+          input: val,
         },
       });
       return;

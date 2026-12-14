@@ -96,17 +96,24 @@ pub(crate) fn resolve_aliases(schema: &mut Schema) {
             }
         }
     }
-    for d in &mut schema.deps {
-        for edge in &mut d.edges {
-            for ep in [&mut edge.upstream, &mut edge.downstream] {
-                if ep.schema.is_none()
-                    && let Some((sch, real_name)) = alias_map.get(&ep.table)
-                {
-                    ep.schema = sch.clone();
-                    ep.table = real_name.clone();
-                }
-            }
-        }
+    let mut deps = std::mem::take(&mut schema.deps);
+    for edge in deps.iter_mut().flat_map(|d| &mut d.edges) {
+        resolve_dep_alias(&mut edge.upstream, schema);
+        resolve_dep_alias(&mut edge.downstream, schema);
+    }
+    schema.deps = deps;
+}
+
+/// Replaces a table alias (`Table users as U`) in `ep` by the real table name.
+pub(crate) fn resolve_dep_alias(ep: &mut DepEndpoint, schema: &Schema) {
+    if ep.schema.is_none()
+        && let Some(t) = schema
+            .tables
+            .iter()
+            .find(|t| t.alias.as_deref() == Some(ep.table.as_str()))
+    {
+        ep.schema.clone_from(&t.schema);
+        ep.table.clone_from(&t.name);
     }
 }
 

@@ -11,6 +11,7 @@ mod tests;
 pub use dialect::{SqlDialect, SqlExportError};
 
 use crate::analyze;
+use crate::records::{base_type, is_bool_type, is_numeric_type, is_temporal_type, record_bool};
 use emit::{
     emit_schemas, emit_table_comments, write_alter_fk, write_create_index, write_create_table,
 };
@@ -26,6 +27,20 @@ use types::{write_qualified_ident, write_sql_string};
 ///
 /// Returns an error for invalid DBML or schema names that SQLite cannot represent.
 pub fn try_export_sql_ddl(source: &str, dialect: SqlDialect) -> Result<String, SqlExportError> {
+    try_export_sql_ddl_with_records(source, dialect, false)
+}
+
+/// Like [`try_export_sql_ddl`], optionally appending `INSERT` statements for the `Records` blocks
+/// not marked `[example]` (D8).
+///
+/// # Errors
+///
+/// Same as [`try_export_sql_ddl`].
+pub fn try_export_sql_ddl_with_records(
+    source: &str,
+    dialect: SqlDialect,
+    include_records: bool,
+) -> Result<String, SqlExportError> {
     if let Some(diagnostic) = crate::lint(source)
         .into_iter()
         .find(|d| d.severity == crate::Severity::Error)
@@ -41,7 +56,12 @@ pub fn try_export_sql_ddl(source: &str, dialect: SqlDialect) -> Result<String, S
     {
         return Err(SqlExportError::SqliteSchema(name.to_owned()));
     }
-    Ok(export_schema_sql_ddl(source, dialect, &schema, false))
+    Ok(export_schema_sql_ddl(
+        source,
+        dialect,
+        &schema,
+        include_records,
+    ))
 }
 
 /// Generates SQL DDL from DBML `source` for the requested `dialect`.
@@ -206,7 +226,7 @@ fn export_schema_sql_ddl(
                 continue;
             }
             out.push('\n');
-            write_insert_records(&mut out, table, recs, dialect);
+            write_insert_records(&mut out, schema, table, recs, dialect);
         }
     }
 
@@ -215,11 +235,16 @@ fn export_schema_sql_ddl(
 
 fn write_insert_records(
     out: &mut String,
+    schema: &schema::Schema,
     table: &schema::Table,
     recs: &schema::TableRecords,
     dialect: SqlDialect,
 ) {
-    use schema::RecordValueKind;
+    let kinds: Vec<ColumnKind> = recs
+        .columns
+        .iter()
+        .map(|name| column_kind(schema, table, name))
+        .collect();
     if dialect == SqlDialect::Oracle {
         for row in &recs.rows {
             out.push_str("INSERT INTO ");
@@ -232,7 +257,7 @@ fn write_insert_records(
                 write_qualified_ident(out, None, col, dialect);
             }
             out.push_str(") VALUES (");
-            write_record_row_values(out, row, dialect);
+            write_record_row_values(out, row, &kinds, dialect);
             out.push_str(");\n");
         }
         return;
@@ -250,40 +275,79 @@ fn write_insert_records(
     out.push_str(") VALUES\n");
     for (ri, row) in recs.rows.iter().enumerate() {
         out.push_str("  (");
-        write_record_row_values(out, row, dialect);
+        write_record_row_values(out, row, &kinds, dialect);
         if ri + 1 < recs.rows.len() {
             out.push_str("),\n");
         } else {
             out.push_str(");\n");
         }
     }
-
-    let _ = RecordValueKind::Null;
 }
 
-fn write_record_row_values(out: &mut String, row: &[schema::RecordValue], dialect: SqlDialect) {
+/// What a column type changes in how a record value is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ColumnKind {
+    Bool,
+    /// Numbers, dates and enums: an empty string means `NULL`.
+    NonText,
+    Text,
+}
+
+fn column_kind(schema: &schema::Schema, table: &schema::Table, name: &str) -> ColumnKind {
+    let Some(col) = table.columns.iter().find(|c| c.name == name) else {
+        return ColumnKind::Text;
+    };
+    let base = base_type(&col.ty);
+    if is_bool_type(&base) {
+        ColumnKind::Bool
+    } else if is_numeric_type(&base)
+        || is_temporal_type(&base)
+        || schema.enums.iter().any(|e| e.name.to_lowercase() == base)
+    {
+        ColumnKind::NonText
+    } else {
+        ColumnKind::Text
+    }
+}
+
+fn write_record_bool(out: &mut String, value: bool, dialect: SqlDialect) {
+    let numeric = matches!(dialect, SqlDialect::SqlServer | SqlDialect::Oracle);
+    out.push_str(match (numeric, value) {
+        (true, true) => "1",
+        (true, false) => "0",
+        (false, true) => "TRUE",
+        (false, false) => "FALSE",
+    });
+}
+
+fn write_record_row_values(
+    out: &mut String,
+    row: &[schema::RecordValue],
+    kinds: &[ColumnKind],
+    dialect: SqlDialect,
+) {
     use schema::RecordValueKind;
     for (vi, val) in row.iter().enumerate() {
         if vi > 0 {
             out.push_str(", ");
         }
+        let kind = kinds.get(vi).copied().unwrap_or(ColumnKind::Text);
+        if val.kind == RecordValueKind::String && val.raw.is_empty() && kind != ColumnKind::Text {
+            out.push_str("NULL");
+            continue;
+        }
+        if kind == ColumnKind::Bool
+            && matches!(val.kind, RecordValueKind::String | RecordValueKind::Number)
+            && let Some(value) = record_bool(&val.raw)
+        {
+            write_record_bool(out, value, dialect);
+            continue;
+        }
         match val.kind {
             RecordValueKind::Null | RecordValueKind::Empty => out.push_str("NULL"),
             RecordValueKind::Number | RecordValueKind::Expr => out.push_str(&val.raw),
             RecordValueKind::Bool => {
-                if dialect == SqlDialect::SqlServer || dialect == SqlDialect::Oracle {
-                    out.push_str(if val.raw.eq_ignore_ascii_case("true") {
-                        "1"
-                    } else {
-                        "0"
-                    });
-                } else {
-                    out.push_str(if val.raw.eq_ignore_ascii_case("true") {
-                        "TRUE"
-                    } else {
-                        "FALSE"
-                    });
-                }
+                write_record_bool(out, val.raw.eq_ignore_ascii_case("true"), dialect);
             }
             RecordValueKind::Enum => {
                 let variant = val.raw.rsplit('.').next().unwrap_or(&val.raw);

@@ -1,10 +1,11 @@
 import { refLabel } from '../shared/outline.js';
-import { ENUM_KEY_PREFIX, LABEL, NODE_KIND, QUALIFIER_SEPARATOR, type NodeKind } from './constants.js';
+import { DRAW, ENUM_KEY_PREFIX, LABEL, NODE_KIND, QUALIFIER_SEPARATOR, type NodeKind } from './constants.js';
 import type {
   GroupBox,
   LayoutMetrics,
   Rect,
   RoutedEdge,
+  RoutedLineageEdge,
   SceneAnalysis,
   SceneGeometry,
   SchemaTable,
@@ -59,12 +60,22 @@ export interface EdgeModel {
   endLabelPos: WorldPoint;
 }
 
+/** Aresta de linhagem: só desenho, sem seleção. */
+export interface LineageModel {
+  path: string;
+  arrow: string;
+  /** Cor declarada no `Dep`; ausente = cor do tema. */
+  color: string | undefined;
+  label: string;
+}
+
 /** Cena pronta para desenhar: dados puros, sem DOM. */
 export interface SceneModel {
   groups: GroupModel[];
   tables: TableModel[];
   enums: EnumModel[];
   edges: EdgeModel[];
+  lineage: LineageModel[];
   /** Limites de tudo que é desenhado (para "ajustar à tela"); `undefined` com cena vazia. */
   bounds: Rect | undefined;
   metrics: LayoutMetrics;
@@ -126,6 +137,25 @@ export function buildEdgeModels(routed: readonly RoutedEdge[]): EdgeModel[] {
     }));
 }
 
+const lineageEnd = (table: string, column?: string | null): string =>
+  column ? `${table}${QUALIFIER_SEPARATOR}${column}` : table;
+
+/** Rotas de linhagem do núcleo -> modelos, com a seta encostada no destino. */
+export function buildLineageModels(routed: readonly RoutedLineageEdge[]): LineageModel[] {
+  return routed
+    .filter((e) => e.svg_path)
+    .map((e) => {
+      const x = e.bx + e.sb * DRAW.LINEAGE_ARROW;
+      const dy = DRAW.LINEAGE_ARROW * DRAW.LINEAGE_ARROW_RATIO;
+      return {
+        path: e.svg_path,
+        arrow: `M ${x} ${e.by - dy} L ${e.bx} ${e.by} L ${x} ${e.by + dy}`,
+        color: e.color ?? undefined,
+        label: `${LABEL.LINEAGE} ${lineageEnd(e.upstream_table, e.upstream_column)} ${LABEL.TO} ${lineageEnd(e.downstream_table, e.downstream_column)}`,
+      };
+    });
+}
+
 /** Junta o esquema (colunas) e a cena geométrica (posições, rotas) num modelo só de dados. */
 export function buildSceneModel({ analysis, scene, metrics, palette }: BuildSceneInput): SceneModel {
   const schemaByName = new Map(analysis.schema.tables.map((t) => [qualifiedName(t), t]));
@@ -178,6 +208,7 @@ export function buildSceneModel({ analysis, scene, metrics, palette }: BuildScen
     tables,
     enums,
     edges,
+    lineage: buildLineageModels(scene.lineage_edges ?? []),
     bounds: unionRects([...groups, ...tables, ...enums]),
     metrics,
     rowTop: metrics.header_h + metrics.row_top_offset,

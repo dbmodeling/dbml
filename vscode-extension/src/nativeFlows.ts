@@ -31,10 +31,13 @@ import {
   RESULT_TARGET,
   SAVEABLE_DIALECTS,
   type ResultTarget,
+  SQL_CONTENT,
+  SQL_CONTENT_LABEL,
   SQL_DIALECT,
   SQL_DIALECT_LABEL,
   SQL_DIALECTS,
   SQLITE_FILE_FILTER,
+  type SqlContent,
   type SqlDialect,
   TEMP_FILE_INFIX,
   WEBVIEW_DIST_DIR,
@@ -337,6 +340,8 @@ class NativeFlows {
     if (info.id === EXPORT_FORMAT.SQL && !dialect) return;
 
     const documentUri = vscode.Uri.parse(active.documentId);
+    const content = dialect ? await this.pickSqlContent(documentUri) : SQL_CONTENT.STRUCTURE;
+    if (!content) return;
     const name = stripExtension(baseName(documentUri.path)) || EXPORT_DEFAULT_BASENAME;
     const suffix = dialect ? `.${dialect}` : '';
     const target = await vscode.window.showSaveDialog({
@@ -346,7 +351,7 @@ class NativeFlows {
     });
     if (!target) return;
 
-    const bytes = await this.exportBytes(info.id, active.editorId, documentUri, dialect);
+    const bytes = await this.exportBytes(info.id, active.editorId, documentUri, dialect, content === SQL_CONTENT.WITH_RECORDS);
     await writeAtomic(target, bytes);
     void vscode.window.showInformationMessage(NATIVE_FLOW_TEXT.exportDone(displayPath(target)));
   }
@@ -355,7 +360,8 @@ class NativeFlows {
     format: ExportFormat,
     editorId: string,
     documentUri: vscode.Uri,
-    dialect: SqlDialect | undefined
+    dialect: SqlDialect | undefined,
+    withRecords: boolean
   ): Promise<Uint8Array> {
     const encode = (text: string) => new TextEncoder().encode(text);
     if (isExportImageFormat(format)) {
@@ -366,7 +372,17 @@ class NativeFlows {
     const source = (await vscode.workspace.openTextDocument(documentUri)).getText();
     if (format === EXPORT_FORMAT.DBML) return encode(source);
     const core = await this.loadCore();
-    return encode(format === EXPORT_FORMAT.SQL ? core.exportSql(source, dialect ?? SQL_DIALECT.POSTGRES) : core.exportMermaid(source));
+    return encode(format === EXPORT_FORMAT.SQL ? core.exportSql(source, dialect ?? SQL_DIALECT.POSTGRES, withRecords) : core.exportMermaid(source));
+  }
+
+  /** Só pergunta pelos dados de exemplo quando o esquema tem `Records`. */
+  private async pickSqlContent(documentUri: vscode.Uri): Promise<SqlContent | undefined> {
+    const source = (await vscode.workspace.openTextDocument(documentUri)).getText();
+    if (!(await this.loadCore()).hasRecords(source)) return SQL_CONTENT.STRUCTURE;
+    return this.pick<SqlContent>(
+      Object.values(SQL_CONTENT).map((id) => ({ id, label: SQL_CONTENT_LABEL[id] })),
+      NATIVE_FLOW_TEXT.EXPORT_RECORDS_PLACEHOLDER
+    );
   }
 
   private async pickExportFormat(formats?: readonly ExportFormat[]): Promise<ExportFormatInfo | undefined> {

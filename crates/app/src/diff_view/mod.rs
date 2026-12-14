@@ -55,16 +55,19 @@ pub enum DiffGroup {
     Indexes,
     Enums,
     Refs,
+    /// Dados de exemplo (`Records`): informativo, fora do resumo estrutural.
+    Data,
 }
 
 impl DiffGroup {
     /// Ordem de exibição dos grupos no painel.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Tables,
         Self::Columns,
         Self::Indexes,
         Self::Enums,
         Self::Refs,
+        Self::Data,
     ];
 }
 
@@ -130,7 +133,7 @@ pub struct DiffView {
 }
 
 impl DiffView {
-    /// `true` quando base e head são estruturalmente iguais.
+    /// `true` quando não há nada a mostrar (nem estrutura nem dados).
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -389,6 +392,28 @@ fn collect_ref_diffs(
     }
 }
 
+fn collect_record_diffs(diff: &SchemaDiff, by_group: &mut HashMap<DiffGroup, Vec<DiffItem>>) {
+    for change in &diff.records {
+        let name = Table {
+            schema: change.schema.clone(),
+            name: change.name.clone(),
+            ..Table::default()
+        }
+        .qualified_name();
+        push_diff_item(
+            by_group,
+            DiffGroup::Data,
+            DiffStatus::Modified,
+            name.clone(),
+            format!("{} → {}", change.before_rows, change.after_rows),
+            DiffTarget::Table {
+                name,
+                removed: false,
+            },
+        );
+    }
+}
+
 /// Monta o modelo de visualização do diff (as listas já vêm ordenadas pelo núcleo).
 pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
     let mut view = DiffView {
@@ -399,6 +424,7 @@ pub fn build_diff_view(diff: &SchemaDiff) -> DiffView {
     collect_table_diffs(diff, &mut view, &mut by_group);
     collect_enum_diffs(diff, &mut view, &mut by_group);
     collect_ref_diffs(diff, &mut view, &mut by_group);
+    collect_record_diffs(diff, &mut by_group);
     view.items = DiffGroup::ALL
         .iter()
         .flat_map(|g| by_group.remove(g).unwrap_or_default())
@@ -417,6 +443,19 @@ mod tests {
 
     fn view(base: &str, head: &str) -> DiffView {
         build_diff_view(&diff_schemas(&parse(base), &parse(head)))
+    }
+
+    #[test]
+    fn changed_records_show_as_data_without_marking_the_table() {
+        let table = "Table t {\n  id int [pk]\n}\n";
+        let v = view(
+            &format!("{table}records t(id) {{\n  1\n}}\n"),
+            &format!("{table}records t(id) {{\n  1\n  2\n}}\n"),
+        );
+        assert_eq!(v.group_count(DiffGroup::Data), 1);
+        assert_eq!(v.items[0].detail, "1 → 2");
+        assert_eq!(v.table_status("t"), None);
+        assert_eq!(v.summary.total(), 0);
     }
 
     const BASE: &str = "Table users {\n  id int [pk]\n  email varchar\n  legacy text\n}\n\

@@ -452,6 +452,31 @@ impl Shell {
                     });
                 }
             }
+            EditTarget::PropKey(owner, old) if value != old => {
+                let mut renamed = false;
+                self.edit_text(false, window, cx, |t| {
+                    let new = dbml_edit::rename_custom_property(t, owner.target(), &old, &value);
+                    renamed = new.is_some();
+                    new
+                });
+                if !renamed {
+                    window.push_notification(
+                        crate::i18n::t("Chave inválida: vazia, reservada ou já usada."),
+                        cx,
+                    );
+                }
+            }
+            EditTarget::PropValue(owner, key, old) if value != old => {
+                let literal = dbml_edit::property_literal(&value);
+                self.edit_text(false, window, cx, |t| {
+                    dbml_edit::set_custom_property(t, owner.target(), &key, Some(&literal))
+                });
+            }
+            EditTarget::RecordCell(table, row, col, old) if value != old => {
+                self.edit_text(false, window, cx, |t| {
+                    dbml_edit::update_record_cell(t, &table, row, col, &value)
+                });
+            }
             EditTarget::Enum(_)
             | EditTarget::EnumVal(_, _)
             | EditTarget::NewEnumVal(_)

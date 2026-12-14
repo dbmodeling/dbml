@@ -1,5 +1,5 @@
-import { readSidecarPositions } from './layout-sidecar.js';
-import { buildEdgeModels, buildSceneModel, type EdgeModel, type SceneModel } from './scene-model.js';
+import { readShowLineage, readSidecarPositions } from './layout-sidecar.js';
+import { buildEdgeModels, buildLineageModels, buildSceneModel, type EdgeModel, type LineageModel, type SceneModel } from './scene-model.js';
 import type { DbmParser, LayoutMetrics, SceneAnalysis, SceneSession, TextPatch, WorldPoint } from './scene-types.js';
 
 const qualified = (t: { name: string; schema?: string | null }): string => (t.schema ? `${t.schema}.${t.name}` : t.name);
@@ -34,7 +34,8 @@ export class ScenePipeline {
       positions = { ...this.session.compute_scene(source, null).positions, ...saved };
     }
     const scene = this.session.compute_scene(source, positions);
-    return buildSceneModel({ analysis, scene, metrics: this.metrics, palette: this.palette });
+    const model = buildSceneModel({ analysis, scene, metrics: this.metrics, palette: this.palette });
+    return readShowLineage(layout) ? model : { ...model, lineage: [] };
   }
 
   /** Análise da última chamada a `compute` (esquema e diagnósticos). */
@@ -50,6 +51,11 @@ export class ScenePipeline {
   /** Só as arestas para `positions`, sem reparse (a cada quadro do arrasto). */
   routeEdges(positions: Record<string, WorldPoint>): EdgeModel[] {
     return buildEdgeModels(this.session.route_edges(positions));
+  }
+
+  /** Linhagem para `positions`, como `routeEdges`. */
+  routeLineage(positions: Record<string, WorldPoint>): LineageModel[] {
+    return buildLineageModels(this.session.route_lineage_edges?.(positions) ?? []);
   }
 
   /** Posições do auto-layout oficial do núcleo, ignorando o sidecar (tabelas e enums). */

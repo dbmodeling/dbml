@@ -22,7 +22,7 @@ import {
   VIEW,
   type NodeKind,
 } from './constants.js';
-import type { EdgeModel, EnumModel, GroupModel, SceneModel, TableModel } from './scene-model.js';
+import type { EdgeModel, EnumModel, GroupModel, LineageModel, SceneModel, TableModel } from './scene-model.js';
 import type { Rect, Size, WorldPoint } from './scene-types.js';
 import { DIAGRAM_STYLESHEET } from './styles.js';
 import { rectsIntersect, type Viewport } from './viewport.js';
@@ -71,6 +71,7 @@ export class SceneRenderer {
   private readonly world: SVGGElement;
   private readonly groupLayer: SVGGElement;
   private readonly edgeLayer: SVGGElement;
+  private readonly lineageLayer: SVGGElement;
   private readonly nodeLayer: SVGGElement;
   /** Linha-fantasma e retângulo de seleção (por cima de tudo, sem eventos de ponteiro). */
   private readonly overlayLayer: SVGGElement;
@@ -122,10 +123,11 @@ export class SceneRenderer {
 
     this.groupLayer = this.make(SVG_TAG.G) as SVGGElement;
     this.edgeLayer = this.make(SVG_TAG.G) as SVGGElement;
+    this.lineageLayer = this.make(SVG_TAG.G) as SVGGElement;
     this.nodeLayer = this.make(SVG_TAG.G) as SVGGElement;
     this.overlayLayer = this.make(SVG_TAG.G, { [ATTR.CLASS]: CLS.OVERLAY }) as SVGGElement;
     this.world = this.make(SVG_TAG.G, { [ATTR.CLASS]: CLS.WORLD }) as SVGGElement;
-    this.world.append(this.groupLayer, this.edgeLayer, this.nodeLayer, this.overlayLayer);
+    this.world.append(this.groupLayer, this.edgeLayer, this.lineageLayer, this.nodeLayer, this.overlayLayer);
 
     this.svg.append(style, defs, gridFill, this.world);
   }
@@ -222,6 +224,11 @@ export class SceneRenderer {
     if (this.lastView) this.applyViewport(this.lastView.viewport, this.lastView.size);
   }
 
+  /** Troca só as arestas de linhagem (arrasto e redesenho). */
+  replaceLineage(lineage: readonly LineageModel[]): void {
+    this.lineageLayer.replaceChildren(...lineage.map((e) => this.drawLineage(e)));
+  }
+
   /** Redesenha a cena inteira. Mantém o foco no mesmo cartão e reaplica o último viewport. */
   render(model: SceneModel): void {
     const focused = this.focusedNode();
@@ -240,6 +247,7 @@ export class SceneRenderer {
     const nodeEls = [...model.tables.map((t) => this.drawTable(t, model)), ...model.enums.map((e) => this.drawEnum(e, model))];
     this.groupLayer.replaceChildren(...groupEls);
     this.edgeLayer.replaceChildren(...edgeEls);
+    this.replaceLineage(model.lineage);
     this.nodeLayer.replaceChildren(...nodeEls);
 
     if (this.lastView) this.applyViewport(this.lastView.viewport, this.lastView.size);
@@ -336,6 +344,16 @@ export class SceneRenderer {
       this.text(CLS.EDGE_LABEL, e.endLabel, e.endLabelPos.x, e.endLabelPos.y)
     );
     return this.track(this.edges, el, e.bounds, NODE_KIND.EDGE, e.id);
+  }
+
+  private drawLineage(e: LineageModel): SVGElement {
+    const el = this.make(SVG_TAG.G, { [ATTR.CLASS]: CLS.LINEAGE, [ATTR.ROLE]: ROLE.IMG, [ATTR.ARIA_LABEL]: e.label });
+    for (const d of [e.path, e.arrow]) {
+      const path = this.make(SVG_TAG.PATH, { [ATTR.D]: d });
+      if (e.color) path.style.stroke = e.color;
+      el.append(path);
+    }
+    return el;
   }
 
   private drawTable(t: TableModel, model: SceneModel): SVGElement {

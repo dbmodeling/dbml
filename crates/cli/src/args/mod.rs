@@ -306,6 +306,10 @@ pub enum Commands {
         #[arg(long, value_enum, default_value_t = CliDialect::Postgres)]
         dialect: CliDialect,
 
+        /// Append `INSERT` statements for the `Records` blocks (except those marked `[example]`)
+        #[arg(long)]
+        with_records: bool,
+
         /// Optional output file path (writes to stdout if omitted)
         #[arg(short, long, value_name = "OUTPUT")]
         output: Option<PathBuf>,

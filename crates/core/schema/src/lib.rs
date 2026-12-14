@@ -13,12 +13,14 @@ mod refs;
 
 pub use dep::{Dep, DepEdge, DepEndpoint};
 pub use diff::{
-    Change, DiffSummary, EnumChange, EnumModified, SchemaDiff, TableChange, TableModified,
-    TableProps, TablePropsChange, diff_schemas,
+    Change, DiffSummary, EnumChange, EnumModified, RecordsChange, SchemaDiff, TableChange,
+    TableModified, TableProps, TablePropsChange, diff_schemas,
 };
 pub use index::{IndexColumn, IndexDef, IndexType};
 pub use model::{Column, EnumDef, EnumValue, Group, Nullability, Table, TablePartialDef};
-pub use props::{CustomProperty, CustomPropertyKind};
+pub use props::{
+    COLUMN_NATIVE_KEYS, CustomProperty, CustomPropertyKind, GROUP_NATIVE_KEYS, TABLE_NATIVE_KEYS,
+};
 pub use records::{RecordValue, RecordValueKind, RecordsPage, TableRecords};
 pub use refs::{Endpoint, Ref, RefAction, RefKind};
 

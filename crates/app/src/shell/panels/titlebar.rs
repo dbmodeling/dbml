@@ -260,6 +260,7 @@ impl Shell {
                                 IconName::DatabaseZap,
                                 crate::i18n::t("Exportar código (SQL / Mermaid)…"),
                                 actions::GROUP_EXPORT_CODE,
+                                self.export_sql_records,
                             ))
                             .child(export_dropdown(
                                 g,
@@ -268,6 +269,7 @@ impl Shell {
                                 IconName::ImageDown,
                                 crate::i18n::t("Exportar imagem (PNG / JPEG / SVG)…"),
                                 actions::GROUP_EXPORT_IMAGE,
+                                self.export_sql_records,
                             ))
                             .child(crate::shell::guide_ui::track_tour_anchor(
                                 crate::guide::TourTarget::ExportBtn,

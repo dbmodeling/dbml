@@ -88,6 +88,23 @@ export class Session {
         }
         return takeFromExternrefTable0(ret[0]);
     }
+    /**
+     * Arestas de linhagem (`RoutedLineageEdge[]`) para `positions`, nas mesmas condições de
+     * `route_edges`.
+     *
+     * # Errors
+     *
+     * Same as `route_edges`.
+     * @param {any} positions_js
+     * @returns {any}
+     */
+    route_lineage_edges(positions_js) {
+        const ret = wasm.session_route_lineage_edges(this.__wbg_ptr, positions_js);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
 }
 if (Symbol.dispose) Session.prototype[Symbol.dispose] = Session.prototype.free;
 
@@ -270,7 +287,7 @@ export function export_sql_ddl(source, dialect) {
  *
  * # Errors
  *
- * Returns a [`JsValue`] error if `dialect` is unknown.
+ * Returns a [`JsValue`] error if `dialect` is unknown or `source` has errors.
  * @param {string} source
  * @param {string} dialect
  * @param {boolean} include_records

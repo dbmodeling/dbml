@@ -98,6 +98,47 @@ fn parse_table_target(toks: &[SyntaxToken]) -> Option<(Option<String>, String)> 
     }
 }
 
+/// Type name without arguments, lowercased (`DECIMAL(10,2)` -> `decimal`).
+pub(crate) fn base_type(ty: &str) -> String {
+    ty.split('(').next().unwrap_or(ty).trim().to_lowercase()
+}
+
+pub(crate) fn is_numeric_type(base: &str) -> bool {
+    matches!(
+        base,
+        "int"
+            | "integer"
+            | "bigint"
+            | "smallint"
+            | "tinyint"
+            | "serial"
+            | "bigserial"
+            | "decimal"
+            | "numeric"
+            | "float"
+            | "double"
+            | "real"
+            | "number"
+    )
+}
+
+pub(crate) fn is_bool_type(base: &str) -> bool {
+    matches!(base, "bool" | "boolean")
+}
+
+pub(crate) fn is_temporal_type(base: &str) -> bool {
+    base.starts_with("date") || base.starts_with("time")
+}
+
+/// Boolean constants accepted by the DBML reference in `Records`, quoted or not.
+pub(crate) fn record_bool(raw: &str) -> Option<bool> {
+    match raw.to_ascii_lowercase().as_str() {
+        "true" | "y" | "t" | "1" => Some(true),
+        "false" | "n" | "f" | "0" => Some(false),
+        _ => None,
+    }
+}
+
 /// Parses a single `RecordRow` node into a list of [`RecordValue`] cells.
 pub(crate) fn parse_record_row(row_node: &SyntaxNode) -> Vec<RecordValue> {
     let toks = tokens(row_node);
@@ -106,6 +147,14 @@ pub(crate) fn parse_record_row(row_node: &SyntaxNode) -> Vec<RecordValue> {
     }
     toks.split(|t| t.kind() == SyntaxKind::Comma)
         .map(parse_record_cell)
+        .collect()
+}
+
+/// Exact DBML source of each cell of a `RecordRow`, aligned with [`parse_record_row`].
+fn record_row_literals(row_node: &SyntaxNode) -> Vec<String> {
+    let toks = tokens(row_node);
+    toks.split(|t| t.kind() == SyntaxKind::Comma)
+        .map(|cell| cell.iter().map(SyntaxToken::text).collect())
         .collect()
 }
 
@@ -268,17 +317,13 @@ fn paginate_records_node(
         .collect();
     let total_rows = row_nodes.len();
     let end = offset.saturating_add(limit).min(total_rows);
-    let rows = if offset < total_rows {
-        row_nodes[offset..end]
-            .iter()
-            .map(parse_record_row)
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let window = row_nodes.get(offset..end).unwrap_or_default();
+    let rows = window.iter().map(parse_record_row).collect();
+    let literals = window.iter().map(record_row_literals).collect();
     RecordsPage {
         columns,
         rows,
+        literals,
         total_rows,
         offset,
         example: hdr.example,

@@ -344,6 +344,10 @@ impl Shell {
             .as_deref()
             .map(crate::session::load_positions)
             .unwrap_or_default();
+        let show_lineage = doc
+            .path
+            .as_deref()
+            .is_none_or(crate::session::load_show_lineage);
         let title = doc.title.clone();
         if editor.read(cx).value().as_ref() != text {
             self.suppress_history = true;
@@ -355,6 +359,7 @@ impl Shell {
             d.set_schema(schema);
             d.set_edges(edges);
             d.seed_positions(saved_positions);
+            d.show_lineage = show_lineage;
             cx.notify();
         });
         if changed {
@@ -415,6 +420,7 @@ impl Shell {
                 doc.path = Some(path.clone());
                 // arquivo novo/"salvar como": leva estilo das relações e posições para o sidecar
                 Self::save_edges(doc, false, cx);
+                Self::save_lineage(doc, false, cx);
                 doc.layout_saved.clear();
                 self.save_layout(i, cx);
                 if let Some(dir) = self.project.clone() {

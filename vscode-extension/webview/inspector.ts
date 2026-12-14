@@ -2,6 +2,8 @@ import { ELEMENT_KIND, type DiagramSelection } from '../shared/protocol.js';
 import { refElementName } from '../shared/outline.js';
 import {
   addColumn,
+  addCustomProperty,
+  addRecordRow,
   addColumnPreset,
   addEnumValue,
   addIndex,
@@ -11,10 +13,13 @@ import {
   deleteEnum,
   deleteEnumValue,
   deleteIndex,
+  deleteInheritedColumn,
+  deleteRecordRow,
   deleteRef,
   deleteTables,
   groupTables,
   renameColumn,
+  renameCustomProperty,
   renameEnum,
   renameEnumValue,
   renameTable,
@@ -24,12 +29,15 @@ import {
   setColumnFlag,
   setColumnNote,
   setColumnType,
+  setCustomProperty,
   setTableColor,
   setTableNote,
   ungroupTable,
   updateIndex,
+  updateRecordCell,
   updateRef,
   type EditCommand,
+  type PropertyOwner,
 } from './commands.js';
 import {
   COLUMN_FLAG,
@@ -58,6 +66,8 @@ import { createEl } from './inspector-dom.js';
 import { INSPECTOR_STYLESHEET } from './inspector-styles.js';
 import { isValidIdentifier, usedColumnTypes } from './inspector-types.js';
 import type {
+  CustomProperty,
+  RecordsPage,
   SceneAnalysis,
   SchemaColumn,
   SchemaEnum,
@@ -69,6 +79,8 @@ import type {
 
 export interface InspectorCallbacks {
   onCommand(command: EditCommand): void;
+  /** O núcleo aceita o comando? Ausente = assume que sim. */
+  canApply?(command: EditCommand): boolean;
   onNewTable(): void;
   onImportSql(): void;
 }
@@ -82,6 +94,8 @@ export interface InspectorInput {
   schema: SceneAnalysis['schema'] | undefined;
   selection: DiagramSelection | null;
   palette: readonly string[];
+  /** Página de `Records` da tabela; `null` = tabela sem dados de exemplo. */
+  queryRecords?(table: string): RecordsPage | null;
 }
 
 const qualified = (item: { name: string; schema?: string | null }): string =>
@@ -223,7 +237,8 @@ export class InspectorView {
 
   private renderTable(table: SchemaTable, schema: SceneAnalysis['schema'], palette: readonly string[]): void {
     const tableName = qualified(table);
-    const currentGroup = schema.groups.find((g) => g.tables.includes(tableName) || g.tables.includes(table.name))?.name ?? '';
+    const group = schema.groups.find((g) => g.tables.includes(tableName) || g.tables.includes(table.name));
+    const currentGroup = group?.name ?? '';
 
     const tableSection = createEl(this.doc, TAG.SECTION, C.SECTION);
     tableSection.append(
@@ -259,6 +274,17 @@ export class InspectorView {
     const indexesSection = this.renderIndexesSection(tableName, table.indexes ?? [], table.columns);
     const relationsSection = this.renderRelationsSection(tableName, schema.refs ?? []);
 
+    const propertiesSection = createEl(this.doc, TAG.SECTION, C.SECTION);
+    propertiesSection.append(
+      ...this.propertyFields(this.t.PROPERTIES_SECTION, { target_kind: 'table', target: tableName }, table.properties)
+    );
+    if (group) {
+      propertiesSection.append(
+        ...this.propertyFields(`${this.t.GROUP_PROPERTIES_SECTION} · ${group.name}`, { target_kind: 'group', target: group.name }, group.properties)
+      );
+    }
+    const recordsSection = this.renderRecordsSection(tableName, table);
+
     const actionsSection = createEl(this.doc, TAG.SECTION, C.SECTION);
     const otherTables = schema.tables.map((t) => qualified(t)).filter((n) => n !== tableName);
     if (otherTables.length > 0) {
@@ -281,7 +307,7 @@ export class InspectorView {
     delTableBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteTables([tableName])));
     actionsSection.append(delTableBtn);
 
-    this.element.replaceChildren(tableSection, columnsSection, indexesSection, relationsSection, actionsSection);
+    this.element.replaceChildren(tableSection, columnsSection, indexesSection, relationsSection, propertiesSection, recordsSection, actionsSection);
   }
 
   private colorField(tableName: string, current: string | null, palette: readonly string[]): HTMLElement {
@@ -485,7 +511,127 @@ export class InspectorView {
       })
     );
 
+    const owner: PropertyOwner = { target_kind: 'column', target: tableName, column: col.name };
+    form.append(...this.propertyFields(this.t.PROPERTIES_SECTION, owner, col.properties));
+
+    if (col.origin) {
+      form.append(this.readonlyField('column-origin', this.t.COLUMN_ORIGIN_LABEL, `~${col.origin}`));
+      const row = createEl(this.doc, TAG.DIV, C.INLINE_ROW);
+      for (const [label, action, fromPartial] of [
+        [this.t.DELETE_FROM_PARTIAL, 'delete-from-partial', true],
+        [this.t.HIDE_ONLY_HERE, 'hide-inherited', false],
+      ] as const) {
+        row.append(
+          this.button(C.BUTTON_SECONDARY, label, action, () =>
+            this.callbacks.onCommand(deleteInheritedColumn(tableName, col.name, fromPartial))
+          )
+        );
+      }
+      form.append(row);
+    }
+
     return form;
+  }
+
+  private button(cls: string, text: string, action: string, onClick: () => void, ariaLabel?: string): HTMLElement {
+    const btn = createEl(this.doc, TAG.BUTTON, cls, text);
+    btn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
+    btn.setAttribute(A.DATA_ACTION, action);
+    if (ariaLabel) btn.setAttribute(A.ARIA_LABEL, ariaLabel);
+    btn.addEventListener(E.CLICK, onClick);
+    return btn;
+  }
+
+  private inlineInput(fieldKey: string, item: string, ariaLabel: string, value: string): HTMLInputElement {
+    const input = createEl(this.doc, TAG.INPUT, C.INPUT);
+    input.setAttribute(A.TYPE, INPUT_TYPE.TEXT);
+    input.setAttribute(A.DATA_FIELD, fieldKey);
+    input.setAttribute(A.DATA_ITEM, item);
+    input.setAttribute(A.ARIA_LABEL, ariaLabel);
+    input.value = value;
+    return input;
+  }
+
+  /** Propriedades customizadas de uma tabela, coluna ou grupo: chave e valor editáveis no lugar. */
+  private propertyFields(title: string, owner: PropertyOwner, props: Record<string, CustomProperty> = {}): HTMLElement[] {
+    const header = createEl(this.doc, TAG.DIV, C.SECTION_HEADER);
+    header.append(
+      createEl(this.doc, TAG.H3, C.SECTION_TITLE, title),
+      this.button(C.BUTTON_SECONDARY, this.t.ADD_PROPERTY, `add-property-${owner.target_kind}`, () =>
+        this.callbacks.onCommand(addCustomProperty(owner))
+      )
+    );
+    const entries = Object.values(props);
+    if (entries.length === 0) return [header, createEl(this.doc, TAG.SPAN, C.DESC, this.t.PROPERTIES_EMPTY)];
+    const rows = entries.map((prop) => {
+      const wrap = createEl(this.doc, TAG.DIV, C.FIELD);
+      const row = createEl(this.doc, TAG.DIV, C.INLINE_ROW);
+      const key = this.inlineInput(`property-key-${owner.target_kind}`, prop.key, this.t.PROPERTY_KEY_LABEL, prop.key);
+      const rename = (next: string): EditCommand => renameCustomProperty(owner, prop.key, next);
+      key.addEventListener(E.CHANGE, () =>
+        this.commitName(key, wrap, prop.key, (next) => this.callbacks.onCommand(rename(next)), {
+          valid: (next) => this.callbacks.canApply?.(rename(next)) ?? true,
+          message: this.t.INVALID_PROPERTY_KEY,
+        })
+      );
+      const value = this.inlineInput(`property-value-${owner.target_kind}`, prop.key, `${this.t.PROPERTY_VALUE_LABEL} ${prop.key}`, prop.value);
+      value.addEventListener(E.CHANGE, () => this.callbacks.onCommand(setCustomProperty(owner, prop.key, value.value.trim())));
+      row.append(
+        key,
+        value,
+        this.button(
+          C.BUTTON_ICON,
+          this.t.REMOVE_GLYPH,
+          `delete-property-${owner.target_kind}`,
+          () => this.callbacks.onCommand(setCustomProperty(owner, prop.key, null)),
+          `${this.t.DELETE_PROPERTY} ${prop.key}`
+        )
+      );
+      wrap.append(row);
+      return wrap;
+    });
+    return [header, ...rows];
+  }
+
+  /** `Records` da tabela: cada linha é um bloco com uma célula editável por coluna. */
+  private renderRecordsSection(tableName: string, table: SchemaTable): HTMLElement {
+    const section = createEl(this.doc, TAG.SECTION, C.SECTION);
+    const page = this.lastInput?.queryRecords?.(tableName) ?? null;
+    const header = createEl(this.doc, TAG.DIV, C.SECTION_HEADER);
+    header.append(
+      createEl(this.doc, TAG.H3, C.SECTION_TITLE, this.t.RECORDS_SECTION),
+      createEl(this.doc, TAG.SPAN, C.COUNT, String(page?.total_rows ?? 0)),
+      this.button(C.BUTTON_SECONDARY, this.t.ADD_RECORD, 'add-record', () =>
+        this.callbacks.onCommand(addRecordRow(tableName, table.columns.map((c) => c.name)))
+      )
+    );
+    section.append(header);
+    if (!page) {
+      section.append(createEl(this.doc, TAG.SPAN, C.DESC, this.t.RECORDS_EMPTY));
+      return section;
+    }
+    page.literals.forEach((literals, ri) => {
+      const box = createEl(this.doc, TAG.DIV, C.SUBFORM);
+      const top = createEl(this.doc, TAG.DIV, C.SECTION_HEADER);
+      top.append(
+        createEl(this.doc, TAG.SPAN, C.DESC, `#${ri + 1}`),
+        this.button(
+          C.BUTTON_ICON,
+          this.t.REMOVE_GLYPH,
+          'delete-record',
+          () => this.callbacks.onCommand(deleteRecordRow(tableName, ri)),
+          `${this.t.DELETE_RECORD} ${ri + 1}`
+        )
+      );
+      box.append(top);
+      page.columns.forEach((name, ci) => {
+        const commit = (next: string): void => this.callbacks.onCommand(updateRecordCell(tableName, ri, ci, next));
+        box.append(this.textField(`record-${ri}-${ci}`, name, undefined, literals[ci] ?? '', commit, this.t.RECORD_CELL_PLACEHOLDER));
+      });
+      section.append(box);
+    });
+    if (page.total_rows > page.literals.length) section.append(createEl(this.doc, TAG.SPAN, C.HINT, this.t.RECORDS_MORE));
+    return section;
   }
 
   private renderIndexesSection(tableName: string, indexes: readonly SchemaIndex[], columns: readonly SchemaColumn[]): HTMLElement {
@@ -810,7 +956,13 @@ export class InspectorView {
    * Confirma um campo de nome: só letras, números e `_` (como o Desktop). Nome inválido volta ao valor
    * atual e mostra o erro no próprio campo (sem toast nem modal); vazio ou igual ao atual não faz nada.
    */
-  private commitName(input: HTMLInputElement, host: HTMLElement, current: string, apply: (next: string) => void): void {
+  private commitName(
+    input: HTMLInputElement,
+    host: HTMLElement,
+    current: string,
+    apply: (next: string) => void,
+    rule: { valid(next: string): boolean; message: string } = { valid: isValidIdentifier, message: this.t.INVALID_NAME }
+  ): void {
     const previous = this.errors.get(input);
     previous?.remove();
     this.errors.delete(input);
@@ -822,10 +974,10 @@ export class InspectorView {
       input.value = current;
       return;
     }
-    if (!isValidIdentifier(next)) {
+    if (!rule.valid(next)) {
       input.value = current;
       const id = this.nextId('error');
-      const error = createEl(this.doc, TAG.DIV, C.ERROR, this.t.INVALID_NAME);
+      const error = createEl(this.doc, TAG.DIV, C.ERROR, rule.message);
       error.setAttribute(A.ID, id);
       error.setAttribute(A.ROLE, R.ALERT);
       input.setAttribute(A.ARIA_INVALID, String(true));

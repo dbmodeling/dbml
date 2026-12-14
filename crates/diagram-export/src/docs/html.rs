@@ -227,6 +227,14 @@ fn write_table_card(
             "<span class=\"pill\">group: {}</span>",
             esc_html(&g.name)
         );
+        for prop in g.properties.values() {
+            let _ = write!(
+                body,
+                "<span class=\"pill\">group {} = {}</span>",
+                esc_html(&prop.key),
+                esc_html(&prop.value)
+            );
+        }
     }
     if let Some(a) = &t.alias {
         let _ = write!(body, "<span class=\"pill\">as {}</span>", esc_html(a));
@@ -292,6 +300,14 @@ fn write_columns_table(
                     esc_html(tc)
                 );
             }
+        }
+        for prop in c.properties.values() {
+            let _ = write!(
+                badges_html,
+                " <code>{} = {}</code>",
+                esc_html(&prop.key),
+                esc_html(&prop.value)
+            );
         }
         let def = non_blank(c.default_value.as_deref())
             .map(|d| format!("<code>{}</code>", esc_html(d)))

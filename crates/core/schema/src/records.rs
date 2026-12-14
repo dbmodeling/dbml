@@ -51,6 +51,9 @@ pub struct RecordsPage {
     pub columns: Vec<String>,
     /// Rows in the requested `[offset .. offset + rows.len()]` window.
     pub rows: Vec<Vec<RecordValue>>,
+    /// Exact DBML source of each cell in [`Self::rows`] (`''` for an empty cell), for editing.
+    #[serde(default)]
+    pub literals: Vec<Vec<String>>,
     /// Total number of rows in the table's records block.
     pub total_rows: usize,
     /// Starting row offset of this page.

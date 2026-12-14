@@ -35,6 +35,7 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
   { id: ACTION_ID.GROUP_SELECTION, label: 'Agrupar tabelas selecionadas', shortLabel: 'Agrupar', icon: 'group-by-ref-type', group: TOOLBAR_GROUP.CREATE },
   { id: ACTION_ID.RELAYOUT, label: 'Auto-layout', shortLabel: 'Auto-layout', icon: 'layout', shortcut: 'Ctrl+L', group: TOOLBAR_GROUP.LAYOUT },
   { id: ACTION_ID.FOCUS_MODE, label: 'Modo foco (1 e 2 saltos)', shortLabel: 'Foco', icon: 'target', group: TOOLBAR_GROUP.LAYOUT, toggle: true },
+  { id: ACTION_ID.TOGGLE_LINEAGE, label: 'Mostrar/ocultar linhagem', shortLabel: 'Linhagem', icon: 'type-hierarchy', group: TOOLBAR_GROUP.LAYOUT, toggle: true },
   { id: ACTION_ID.ZOOM_OUT, label: 'Diminuir zoom', shortLabel: '−', icon: 'zoom-out', group: TOOLBAR_GROUP.ZOOM },
   { id: ACTION_ID.ZOOM_IN, label: 'Aumentar zoom', shortLabel: '+', icon: 'zoom-in', group: TOOLBAR_GROUP.ZOOM },
   { id: ACTION_ID.ZOOM_FIT, label: 'Ajustar à tela', shortLabel: 'Ajustar', icon: 'screen-full', shortcut: 'Shift+1', group: TOOLBAR_GROUP.ZOOM },

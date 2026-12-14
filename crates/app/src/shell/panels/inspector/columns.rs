@@ -467,6 +467,7 @@ impl Shell {
                 }
 
                 let _ = (ed_def, ed_chk);
+                let prop_owner = PropOwner::Column(qname.clone(), c.name.clone());
                 open_body = open_body
                     .child(
                         div()
@@ -511,6 +512,25 @@ impl Shell {
                             .child(row_lbl(crate::i18n::t("Nota")))
                             .child(col_note_box),
                     )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .text_size(px(11.5))
+                            .text_color(g.text_faint)
+                            .child(crate::i18n::t("Propriedades"))
+                            .child(super::extras::add_property_button(g, &prop_owner, cx)),
+                    )
+                    .when(!c.properties.is_empty(), |d| {
+                        d.child(super::extras::properties_list(
+                            g,
+                            &prop_owner,
+                            &c.properties,
+                            editing,
+                            cx,
+                        ))
+                    })
                     .when_some(c.origin.clone(), |d, origin_partial| {
                         let qt_partial = qname.clone();
                         let col_partial = c.name.clone();

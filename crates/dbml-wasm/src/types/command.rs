@@ -331,6 +331,41 @@ pub enum Command {
         /// Formatted DBML literal values for the updated row.
         values: Vec<String>,
     },
+    /// Replace one cell in `table`'s `Records` block with what the user typed.
+    UpdateRecordCell {
+        /// Target table name.
+        table: String,
+        /// 0-based row index.
+        row_index: usize,
+        /// 0-based position in the block's column list.
+        column_index: usize,
+        /// Text typed by the user; quoted when it is not a DBML literal.
+        input: String,
+    },
+    /// Add a custom property with a placeholder value under a key not in use yet.
+    AddCustomProperty {
+        /// Target kind: `"table"`, `"column"`, or `"group"`.
+        target_kind: String,
+        /// Table name (for `"table"` / `"column"`) or group name (for `"group"`).
+        target: String,
+        /// Column name (required when `target_kind == "column"`).
+        #[serde(default)]
+        column: Option<String>,
+    },
+    /// Rename a custom property everywhere it is defined on the target.
+    RenameCustomProperty {
+        /// Target kind: `"table"`, `"column"`, or `"group"`.
+        target_kind: String,
+        /// Table name (for `"table"` / `"column"`) or group name (for `"group"`).
+        target: String,
+        /// Column name (required when `target_kind == "column"`).
+        #[serde(default)]
+        column: Option<String>,
+        /// Current property key.
+        old_key: String,
+        /// New property key.
+        new_key: String,
+    },
     /// Delete the `row_index`-th row in `table`'s `Records` block.
     DeleteRecordRow {
         /// Target table name.
@@ -349,7 +384,7 @@ pub enum Command {
         column: Option<String>,
         /// Property key.
         key: String,
-        /// Formatted DBML value literal (`None` removes the property).
+        /// Value typed by the user, quoted when it is not a DBML literal (`None` removes the property).
         #[serde(default)]
         value: Option<String>,
     },

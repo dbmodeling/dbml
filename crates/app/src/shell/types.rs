@@ -58,6 +58,30 @@ pub(super) enum EditTarget {
     EnumVal(String, String),
     NewEnumVal(String),
     NewJunction(String, String),
+    /// Chave da propriedade customizada.
+    PropKey(PropOwner, String),
+    /// Chave e valor atual da propriedade customizada.
+    PropValue(PropOwner, String, String),
+    /// Tabela, linha, coluna e literal atual da célula de `Records`.
+    RecordCell(String, usize, usize, String),
+}
+
+/// Dono de uma propriedade customizada.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(super) enum PropOwner {
+    Table(String),
+    Column(String, String),
+    Group(String),
+}
+
+impl PropOwner {
+    pub(super) fn target(&self) -> dbml_edit::PropertyTarget<'_> {
+        match self {
+            Self::Table(table) => dbml_edit::PropertyTarget::Table(table),
+            Self::Column(table, column) => dbml_edit::PropertyTarget::Column { table, column },
+            Self::Group(group) => dbml_edit::PropertyTarget::Group(group),
+        }
+    }
 }
 
 /// Visão do espaço de trabalho: só canvas, canvas + editor, ou só editor.
@@ -249,6 +273,7 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         ToggleLegend => toggle_legend,
         ToggleMinimap => toggle_minimap,
         ToggleLineage => toggle_lineage,
+        ToggleSqlRecords => toggle_sql_records,
         FitView => fit,
         Relayout => relayout,
         ZoomIn => zoom_in,
@@ -337,6 +362,7 @@ impl Shell {
             dragging_window: false,
             ui_scale: prefs.ui_scale,
             inspector_auto_hide: prefs.inspector_auto_hide,
+            export_sql_records: prefs.export_sql_records,
             restoring_session: false,
             suppress_history: false,
             import_dialect: sql_import::SqlDialect::Postgres,

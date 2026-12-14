@@ -582,7 +582,7 @@ pub fn compute_scene_internal(
 
 /// Computes orthogonal routed edges for all `Dep` data lineage declarations in `schema` (D10).
 #[must_use]
-fn route_lineage_edges_internal(
+pub fn route_lineage_edges_internal(
     schema: &Schema,
     pos: &HashMap<String, NodeCoordinate>,
 ) -> Vec<RoutedLineageEdge> {

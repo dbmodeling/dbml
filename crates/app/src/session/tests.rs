@@ -302,3 +302,24 @@ fn style_roundtrips_in_sidecar_preserving_other_keys() {
     assert!(v.get("edges").is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn lineage_visibility_roundtrips_in_the_sidecar() {
+    let dir = std::env::temp_dir().join(format!("dbm_lineage_test_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dbml = dir.join("a.dbml");
+    let sidecar = dir.join("a.dbml.layout.json");
+    assert!(super::load_show_lineage(&dbml));
+    super::save_show_lineage(&dbml, true).unwrap();
+    assert!(!sidecar.exists());
+    std::fs::write(&sidecar, r#"{"viewport":{"zoom":2}}"#).unwrap();
+    super::save_show_lineage(&dbml, false).unwrap();
+    assert!(!super::load_show_lineage(&dbml));
+    super::save_show_lineage(&dbml, true).unwrap();
+    assert!(super::load_show_lineage(&dbml));
+    assert!(
+        std::fs::read_to_string(&sidecar)
+            .unwrap()
+            .contains("viewport")
+    );
+}

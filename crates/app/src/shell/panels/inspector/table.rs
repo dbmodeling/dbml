@@ -35,7 +35,9 @@ impl Shell {
                 | EditTarget::ColType(tb, col)
                 | EditTarget::ColDefault(tb, col)
                 | EditTarget::ColCheck(tb, col)
-                | EditTarget::ColNote(tb, col),
+                | EditTarget::ColNote(tb, col)
+                | EditTarget::PropKey(PropOwner::Column(tb, col), _)
+                | EditTarget::PropValue(PropOwner::Column(tb, col), _, _),
                 _,
             )) if tb == &t_qname => Some(col.clone()),
             _ => {
@@ -581,86 +583,41 @@ impl Shell {
             .child(rels_el);
 
         // Seção PROPRIEDADES CUSTOMIZADAS (D13)
-        let mut props_list = div().flex().flex_col().gap(px(4.));
-        if t.properties.is_empty() {
-            props_list = props_list.child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(g.text_faint)
-                    .child(crate::i18n::t("Sem propriedades customizadas")),
-            );
+        let owner = PropOwner::Table(t_qname.clone());
+        let mut props_list = if t.properties.is_empty() {
+            div()
+                .text_size(px(11.5))
+                .text_color(g.text_faint)
+                .child(crate::i18n::t("Sem propriedades customizadas"))
         } else {
-            for (pi, prop) in t.properties.values().enumerate() {
-                let p_table = t_qname.clone();
-                let p_key = prop.key.clone();
-                props_list = props_list.child(
+            super::extras::properties_list(g, &owner, &t.properties, &editing, cx)
+        };
+        if let Some(gr) = &group {
+            let owner = PropOwner::Group(gr.name.clone());
+            props_list = div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(props_list)
+                .child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(6.))
-                        .px(px(8.))
-                        .py(px(4.))
-                        .rounded(px(5.))
-                        .bg(g.hover)
-                        .child(
-                            div()
-                                .font_family(FONT_MONO)
-                                .text_size(px(11.5))
-                                .text_color(g.text)
-                                .truncate()
-                                .child(format!("{} = {}", prop.key, prop.value)),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("del-prop-{pi}")))
-                                .cursor_pointer()
-                                .text_size(px(10.5))
-                                .text_color(g.text_faint)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    let (tbl, k) = (p_table.clone(), p_key.clone());
-                                    this.edit_text(false, window, cx, |text| {
-                                        dbml_edit::set_custom_property(
-                                            text,
-                                            dbml_edit::PropertyTarget::Table(&tbl),
-                                            &k,
-                                            None,
-                                        )
-                                    });
-                                }))
-                                .child("×"),
-                        ),
-                );
-            }
+                        .text_size(px(11.5))
+                        .text_color(g.text_faint)
+                        .child(format!("{} · {}", crate::i18n::t("Grupo"), gr.name))
+                        .child(super::extras::add_property_button(g, &owner, cx)),
+                )
+                .child(super::extras::properties_list(
+                    g,
+                    &owner,
+                    &gr.properties,
+                    &editing,
+                    cx,
+                ));
         }
-        let add_prop_tbl = t_qname.clone();
-        let next_prop_idx = t.properties.len() + 1;
-        let add_prop_btn = div()
-            .id("insp-add-prop")
-            .cursor_pointer()
-            .px(px(6.))
-            .py(px(2.))
-            .rounded(px(4.))
-            .text_size(px(11.))
-            .text_color(g.accent)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                let tbl = add_prop_tbl.clone();
-                let key = if next_prop_idx == 1 {
-                    "owner".to_string()
-                } else {
-                    format!("prop_{next_prop_idx}")
-                };
-                this.edit_text(false, window, cx, |text| {
-                    dbml_edit::set_custom_property(
-                        text,
-                        dbml_edit::PropertyTarget::Table(&tbl),
-                        &key,
-                        Some("'value'"),
-                    )
-                });
-            }))
-            .child("+")
-            .into_any_element();
+        let add_prop_btn = super::extras::add_property_button(g, &owner, cx);
         let props_sec = div()
             .flex_none()
             .flex()
@@ -690,7 +647,7 @@ impl Shell {
         });
         let mut records_list = div().flex().flex_col().gap(px(4.));
         if let Some(page) = &records_page {
-            if page.total_rows > crate::constants::RECORDS_DISPLAY_LIMIT {
+            if page.total_rows > page.rows.len() {
                 records_list = records_list.child(
                     div()
                         .id("insp-records-open-editor")
@@ -703,54 +660,16 @@ impl Shell {
                         .child(crate::i18n::t("Muitas linhas — abrir no editor de texto")),
                 );
             }
-            records_list = records_list.child(
-                div()
-                    .font_family(FONT_MONO)
-                    .text_size(px(10.5))
-                    .text_color(g.text_muted)
-                    .truncate()
-                    .child(page.columns.join(" | ")),
-            );
-            for (ri, row) in page.rows.iter().enumerate() {
-                let r_tbl = t_qname.clone();
-                let preview = row
-                    .iter()
-                    .map(|v| v.raw.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" | ");
-                records_list = records_list.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(6.))
-                        .px(px(6.))
-                        .py(px(3.))
-                        .rounded(px(4.))
-                        .bg(g.hover)
-                        .child(
-                            div()
-                                .font_family(FONT_MONO)
-                                .text_size(px(11.))
-                                .text_color(g.text)
-                                .truncate()
-                                .child(preview),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("del-rec-{ri}")))
-                                .cursor_pointer()
-                                .text_size(px(10.5))
-                                .text_color(g.text_faint)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    let tbl = r_tbl.clone();
-                                    this.edit_text(false, window, cx, |text| {
-                                        dbml_edit::delete_record_row(text, &tbl, ri)
-                                    });
-                                }))
-                                .child("×"),
-                        ),
-                );
+            for (ri, literals) in page.literals.iter().enumerate() {
+                records_list = records_list.child(super::extras::record_row(
+                    g,
+                    &t_qname,
+                    &page.columns,
+                    ri,
+                    literals,
+                    &editing,
+                    cx,
+                ));
             }
         } else {
             records_list = records_list.child(

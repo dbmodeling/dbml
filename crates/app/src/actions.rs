@@ -44,6 +44,7 @@ actions!(
         ToggleLegend,
         ToggleMinimap,
         ToggleLineage,
+        ToggleSqlRecords,
         FitView,
         Relayout,
         ZoomIn,
@@ -397,6 +398,12 @@ pub fn catalog() -> Vec<Entry> {
             ExportSqlOracle,
             GROUP_EXPORT_CODE,
             "Exportar código: Oracle (.sql)",
+        ),
+        e(
+            "",
+            ToggleSqlRecords,
+            "Arquivo",
+            "Exportar SQL: incluir dados de exemplo",
         ),
         e(
             "",

@@ -110,6 +110,7 @@ export const CLS = {
   GROUP_LABEL: 'dbm-group-label',
   EDGE: 'dbm-edge',
   EDGE_LABEL: 'dbm-edge-label',
+  LINEAGE: 'dbm-lineage',
   CARD: 'dbm-card',
   CARD_BODY: 'dbm-card-body',
   CARD_STRIPE: 'dbm-card-stripe',
@@ -167,6 +168,7 @@ export const LABEL = {
   TABLE: 'Tabela',
   ENUM: 'Enum',
   GROUP: 'Grupo',
+  LINEAGE: 'Linhagem',
   RELATION: 'Relação',
   COLUMN_ONE: 'coluna',
   COLUMN_MANY: 'colunas',
@@ -210,6 +212,11 @@ export const DRAW = {
   SEPARATOR_OPACITY: 0.4,
   /** Padrão tracejado da borda do grupo. */
   GROUP_DASH: '5 4',
+  /** Aresta de linhagem (`Dep`): tracejado, espessura e seta no destino. */
+  LINEAGE_DASH: '6 4',
+  LINEAGE_W: 1.6,
+  LINEAGE_ARROW: 6,
+  LINEAGE_ARROW_RATIO: 0.6,
   /** Tamanho do passo da grade de pontos (px de mundo). */
   GRID_SIZE: 24,
   GRID_DOT_R: 0.85,
@@ -301,6 +308,8 @@ export const EVENT = {
 export const SIDECAR = {
   TABLES: 'tables',
   VIEWPORT: 'viewport',
+  /** Visibilidade da linhagem; ausente = visível (mesma chave do Desktop e do Web). */
+  SHOW_LINEAGE: 'show_lineage',
   ZOOM: 'zoom',
   PAN_X: 'pan_x',
   PAN_Y: 'pan_y',
@@ -460,6 +469,11 @@ export const ERROR_EDIT_PREFIX = 'Não foi possível editar o diagrama: ';
 
 // --- Edição: comandos semânticos do `dbml-wasm` (`apply_command`) ------------------------------
 
+/** Valor inicial das células de uma linha nova de `Records`. */
+export const NULL_LITERAL = 'null';
+/** Linhas de `Records` mostradas no Properties. */
+export const RECORDS_PAGE_SIZE = 50;
+
 export const EDIT_ACTION = {
   ADD_TABLE: 'add_table',
   DELETE_TABLES: 'delete_tables',
@@ -492,6 +506,13 @@ export const EDIT_ACTION = {
   GROUP_TABLES: 'group_tables',
   UNGROUP_TABLE: 'ungroup_table',
   UNGROUP_TABLES: 'ungroup_tables',
+  ADD_CUSTOM_PROPERTY: 'add_custom_property',
+  SET_CUSTOM_PROPERTY: 'set_custom_property',
+  RENAME_CUSTOM_PROPERTY: 'rename_custom_property',
+  ADD_RECORD_ROW: 'add_record_row',
+  DELETE_RECORD_ROW: 'delete_record_row',
+  UPDATE_RECORD_CELL: 'update_record_cell',
+  DELETE_INHERITED_COLUMN: 'delete_inherited_column',
 } as const;
 
 /** `RefKind` do núcleo -> operador DBML (descrição da relação na árvore Relationships). */

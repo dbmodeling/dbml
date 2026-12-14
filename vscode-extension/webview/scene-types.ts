@@ -49,6 +49,20 @@ export interface SchemaIndex {
   index_type?: string | null;
 }
 
+/** `schema::CustomProperty`. */
+export interface CustomProperty {
+  key: string;
+  value: string;
+}
+
+/** `schema::RecordsPage` (só o que o Properties usa). */
+export interface RecordsPage {
+  columns: string[];
+  /** Fonte DBML exata de cada célula. */
+  literals: string[][];
+  total_rows: number;
+}
+
 export interface SchemaColumn {
   name: string;
   ty: string;
@@ -59,6 +73,9 @@ export interface SchemaColumn {
   default_value?: string | null;
   check?: string | null;
   note?: string | null;
+  /** `TablePartial` de onde a coluna veio. */
+  origin?: string | null;
+  properties?: Record<string, CustomProperty>;
 }
 
 export interface SchemaTable {
@@ -68,12 +85,15 @@ export interface SchemaTable {
   color?: string | null;
   note?: string | null;
   indexes?: SchemaIndex[];
+  properties?: Record<string, CustomProperty>;
+  record_count?: number;
 }
 
 export interface SchemaGroup {
   name: string;
   tables: string[];
   color?: string | null;
+  properties?: Record<string, CustomProperty>;
 }
 
 export interface SchemaEndpoint {
@@ -172,6 +192,19 @@ export interface RoutedEdge {
   cardinality: string;
 }
 
+/** Aresta de linhagem (`Dep`) roteada; `sb` é o lado de chegada (-1 esquerda, 1 direita). */
+export interface RoutedLineageEdge {
+  upstream_table: string;
+  upstream_column?: string | null;
+  downstream_table: string;
+  downstream_column?: string | null;
+  color?: string | null;
+  bx: number;
+  by: number;
+  sb: number;
+  svg_path: string;
+}
+
 /** Retorno de `Session.compute_scene` / `compute_scene`. */
 export interface SceneGeometry {
   positions: Record<string, WorldPoint>;
@@ -179,6 +212,7 @@ export interface SceneGeometry {
   enums?: EnumVisual[];
   groups: GroupBox[];
   edges: RoutedEdge[];
+  lineage_edges?: RoutedLineageEdge[];
 }
 
 /** Sessão Wasm: analisa uma vez por versão do texto e reaproveita na cena. */
@@ -187,6 +221,7 @@ export interface SceneSession {
   compute_scene(source: string, positions: Record<string, WorldPoint> | null | undefined): SceneGeometry;
   /** Só as arestas, sem reparse: barato o bastante para rodar a cada quadro do arrasto. */
   route_edges(positions: Record<string, WorldPoint>): RoutedEdge[];
+  route_lineage_edges?(positions: Record<string, WorldPoint>): RoutedLineageEdge[];
   free(): void;
 }
 
@@ -196,5 +231,6 @@ export interface DbmParser {
   table_colors(): string[];
   /** Comando semântico (`{ action, payload }`) -> patch textual mínimo. */
   apply_command(source: string, command: unknown): TextPatch;
+  query_records?(source: string, table: string, offset: number, limit: number): RecordsPage | null;
   Session: new () => SceneSession;
 }

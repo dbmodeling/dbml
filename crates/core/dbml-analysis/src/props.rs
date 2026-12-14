@@ -9,25 +9,8 @@ use schema::{CustomProperty, CustomPropertyKind, Schema};
 
 use crate::cst::header;
 
-/// Native bracket setting keys for `Table`.
-pub(crate) const TABLE_NATIVE_KEYS: &[&str] = &["headercolor", "note", "dep"];
-/// Native bracket setting keys for `Column`.
-pub(crate) const COLUMN_NATIVE_KEYS: &[&str] = &[
-    "pk",
-    "primary",
-    "fk",
-    "null",
-    "not",
-    "unique",
-    "increment",
-    "default",
-    "check",
-    "note",
-    "ref",
-    "dep",
-];
-/// Native bracket setting keys for `TableGroup`.
-pub(crate) const GROUP_NATIVE_KEYS: &[&str] = &["color", "note"];
+pub(crate) use schema::{COLUMN_NATIVE_KEYS, GROUP_NATIVE_KEYS, TABLE_NATIVE_KEYS};
+
 /// Native bracket setting keys for `Ref`.
 pub(crate) const REF_NATIVE_KEYS: &[&str] = &["delete", "update", "color", "note", "inactive"];
 /// Native bracket setting keys for `Dep`.

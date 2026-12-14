@@ -166,6 +166,21 @@ impl Shell {
         }
     }
 
+    /// Grava no sidecar se a linhagem está visível (mesmas regras de [`Self::save_edges`]).
+    pub(super) fn save_lineage(doc: &Doc, blocked: bool, cx: &App) {
+        if let Some(path) = edges_sidecar_target(doc.path.as_deref(), blocked)
+            && let Err(e) =
+                crate::session::save_show_lineage(path, doc.diagram.read(cx).show_lineage)
+        {
+            eprintln!(
+                "{}",
+                crate::i18n::t("não foi possível gravar o layout de {}: {}")
+                    .replacen("{}", &path.display().to_string(), 1)
+                    .replacen("{}", &e.to_string(), 1)
+            );
+        }
+    }
+
     pub(super) fn add_doc(
         &mut self,
         text: String,
@@ -183,11 +198,15 @@ impl Shell {
             .as_deref()
             .map(crate::session::load_positions)
             .unwrap_or_default();
+        let show_lineage = path
+            .as_deref()
+            .is_none_or(crate::session::load_show_lineage);
         let tour_bounds = self.tour_bounds.clone();
         let diagram = cx.new(|cx| {
             let mut d = Diagram::new(dbml_analysis::analyze(&text), cx);
             d.set_edges(edges);
             d.seed_positions(saved_positions);
+            d.show_lineage = show_lineage;
             d.tour_bounds = Some(tour_bounds);
             d
         });

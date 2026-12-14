@@ -15,6 +15,8 @@ pub struct Settings {
     pub col_type_w: f32,
     pub ui_scale: f32,
     pub inspector_auto_hide: bool,
+    /// Export SQL inclui `INSERT` dos `Records`; padrão desligado.
+    pub export_sql_records: bool,
     pub sidebar_open: bool,
     pub inspector_open: bool,
     pub onboarding_done: bool,
@@ -51,6 +53,7 @@ impl Default for Settings {
             col_type_w: 110.0,
             ui_scale: 1.0,
             inspector_auto_hide: true,
+            export_sql_records: false,
             sidebar_open: false,
             inspector_open: true,
             onboarding_done: false,
@@ -154,6 +157,9 @@ fn parse(text: &str) -> Settings {
             }
             Some(("inspector_auto_hide", v)) => {
                 s.inspector_auto_hide = v.trim() != "false";
+            }
+            Some((crate::constants::SETTING_EXPORT_SQL_RECORDS, v)) => {
+                s.export_sql_records = v.trim() == "true";
             }
             Some(("sidebar_open", v)) => {
                 s.sidebar_open = v.trim() == "true";
@@ -302,7 +308,7 @@ fn serialize(s: &Settings) -> String {
             .join(&crate::constants::COLLAB_STUN_LIST_SEPARATOR.to_string()),
     );
     format!(
-        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}{collab_name}{collab_relay}{collab_secret}{collab_p2p}",
+        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}{collab_name}{collab_relay}{collab_secret}{collab_p2p}",
         s.sidebar_w.round(),
         s.editor_w.round(),
         s.inspector_w.round(),
@@ -315,6 +321,8 @@ fn serialize(s: &Settings) -> String {
         s.onboarding_done,
         crate::constants::SETTING_AUTO_UPDATE,
         s.auto_update,
+        crate::constants::SETTING_EXPORT_SQL_RECORDS,
+        s.export_sql_records,
     )
 }
 
@@ -328,6 +336,16 @@ pub fn save(s: &Settings) {
 #[cfg(test)]
 mod tests {
     use super::{Mode, Settings, parse, serialize};
+
+    #[test]
+    fn sql_records_option_roundtrips_and_defaults_off() {
+        assert!(!parse("mode=light\n").export_sql_records);
+        let on = Settings {
+            export_sql_records: true,
+            ..Settings::default()
+        };
+        assert!(parse(&serialize(&on)).export_sql_records);
+    }
 
     #[test]
     fn language_is_optional_and_roundtrips() {

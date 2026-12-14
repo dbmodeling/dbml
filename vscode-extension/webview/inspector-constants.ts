@@ -401,6 +401,23 @@ export const INSPECTOR_TEXT = {
   DELETE_TABLE: 'Excluir tabela',
   DELETE_ENUM: 'Excluir enum',
   DELETE_REF: 'Excluir relação',
+  PROPERTIES_SECTION: 'Propriedades customizadas',
+  PROPERTIES_EMPTY: 'Sem propriedades customizadas.',
+  GROUP_PROPERTIES_SECTION: 'Propriedades do grupo',
+  ADD_PROPERTY: '+ Propriedade',
+  DELETE_PROPERTY: 'Excluir propriedade',
+  PROPERTY_KEY_LABEL: 'Chave da propriedade',
+  PROPERTY_VALUE_LABEL: 'Valor da propriedade',
+  INVALID_PROPERTY_KEY: 'Chave inválida: vazia, reservada ou já usada.',
+  RECORDS_SECTION: 'Dados de exemplo',
+  RECORDS_EMPTY: 'Sem dados de exemplo (Records).',
+  RECORDS_MORE: 'Só as primeiras linhas aparecem aqui; edite as demais no texto.',
+  ADD_RECORD: '+ Linha',
+  DELETE_RECORD: 'Excluir linha',
+  RECORD_CELL_PLACEHOLDER: 'null',
+  COLUMN_ORIGIN_LABEL: 'Herdada do partial',
+  DELETE_FROM_PARTIAL: 'Remover do partial',
+  HIDE_ONLY_HERE: 'Ocultar só aqui',
 } as const;
 
 /** Forma de um dicionário de textos do Properties; `INSPECTOR_TEXT` (pt-BR) é a referência das chaves. */

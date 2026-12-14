@@ -8,7 +8,7 @@ import {
   type HostToProperties,
 } from '../shared/protocol.js';
 import type { EditCommand } from './commands.js';
-import { ERROR_EDIT_PREFIX, ERROR_NO_PARSER, STYLE_TAG, WINDOW_MESSAGE_EVENT } from './constants.js';
+import { ERROR_EDIT_PREFIX, ERROR_NO_PARSER, RECORDS_PAGE_SIZE, STYLE_TAG, WINDOW_MESSAGE_EVENT } from './constants.js';
 import { InspectorView } from './inspector.js';
 import { inspectorTextFor } from './inspector-i18n.js';
 import { INSPECTOR_STYLESHEET } from './inspector-styles.js';
@@ -56,6 +56,7 @@ export class PropertiesApp {
       root.ownerDocument,
       {
         onCommand: (command) => this.submitCommand(command),
+        canApply: (command) => this.canApply(command),
         onNewTable: () => this.host.postMessage({ command: DIAGRAM_COMMAND.NEW_TABLE }),
         onImportSql: () => this.host.postMessage({ command: DIAGRAM_COMMAND.IMPORT_SQL }),
       },
@@ -120,6 +121,17 @@ export class PropertiesApp {
     });
   }
 
+  /** Testa o comando no texto atual, sem enviar nada. */
+  private canApply(command: EditCommand): boolean {
+    if (!this.doc) return false;
+    try {
+      this.requireParser().apply_command(this.doc.source, command);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private requireParser(): DbmParser {
     const p = this.parser ?? this.win.DbModelingParser;
     if (!p) throw new Error(ERROR_NO_PARSER);
@@ -140,11 +152,13 @@ export class PropertiesApp {
       this.session = new parser.Session();
       this.palette = parser.table_colors();
     }
-    const analysis = this.session.analyze(this.doc.source);
+    const { source } = this.doc;
+    const analysis = this.session.analyze(source);
     this.view.render({
       schema: analysis.schema,
       selection: this.doc.selection,
       palette: this.palette,
+      queryRecords: (table) => parser.query_records?.(source, table, 0, RECORDS_PAGE_SIZE) ?? null,
     });
   }
 }

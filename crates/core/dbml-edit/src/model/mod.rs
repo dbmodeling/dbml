@@ -2,6 +2,7 @@
 //! novo tocando só o necessário; comentários e formatação do resto ficam intactos.
 
 mod columns;
+mod dependents;
 mod refs;
 mod tables;
 #[cfg(test)]
@@ -10,6 +11,10 @@ mod tests;
 pub(crate) use columns::{
     add_column, add_column_preset, delete_column, delete_inherited_column, rename_column,
     set_column_flag, set_column_type,
+};
+pub(crate) use dependents::{
+    block_range, effective_columns, header_tokens, records_header_columns, remove_list_item,
+    setting_is, settings,
 };
 pub use refs::RefUpdate;
 use refs::parse_top_ref_endpoints;

@@ -15,6 +15,7 @@ import {
   REDACTED,
   REMEMBER_CHOICE,
   RESULT_TARGET,
+  SQL_CONTENT,
   SQL_DIALECT,
 } from './constants.js';
 import { createDbmlCore, type DbmlCore } from './dbmlCore.js';
@@ -76,7 +77,8 @@ function setup(opts: { cli?: Partial<CliHost> | null; core?: DbmlCore | 'real' }
       ? opts.core
       : {
           importSql: (sql, dialect) => ({ dbml: `// ${dialect}\n${sql}`, warnings: [] }),
-          exportSql: (source, dialect) => `-- ${dialect}\n${source}`,
+          exportSql: (source, dialect, withRecords) => `-- ${dialect}${withRecords ? ' + records' : ''}\n${source}`,
+          hasRecords: (source) => source.includes('records '),
           exportMermaid: () => 'erDiagram\n',
           importConflicts: () => [],
         };
@@ -198,6 +200,7 @@ describe('dbmodeling.importSql', () => {
       core: {
         importSql: () => ({ dbml: IMPORTED_DBML, warnings: [{ line: 2, column: 5, message: 'unsupported' }] }),
         exportSql: () => '',
+        hasRecords: () => false,
         exportMermaid: () => '',
         importConflicts: () => [],
       },
@@ -441,6 +444,20 @@ describe('dbmodeling.export', () => {
 
     expect(decode(written(target))).toBe(`-- oracle\n${SCHEMA_TEXT}`);
     expect((mockState.saveDialogCalls[0] as { defaultUri: Uri }).defaultUri.path).toBe('/ws/shop.oracle.sql');
+  });
+
+  it('SQL com Records: pergunta pelos dados de exemplo; cancelar não grava nada', async () => {
+    const s = setup();
+    const source = 'Table a {\n  id int\n  records (id) {\n    1\n  }\n}\n';
+    openActive(s, source);
+    mockState.saveDialogResult = target;
+    answerPicks(EXPORT_FORMAT.SQL, SQL_DIALECT.POSTGRES, undefined);
+    await run(NATIVE_FLOW_COMMAND.EXPORT);
+    expect(mockState.saveDialogCalls).toEqual([]);
+
+    answerPicks(EXPORT_FORMAT.SQL, SQL_DIALECT.POSTGRES, SQL_CONTENT.WITH_RECORDS);
+    await run(NATIVE_FLOW_COMMAND.EXPORT);
+    expect(decode(written(target))).toBe(`-- postgres + records\n${source}`);
   });
 
   it('Mermaid: grava o erDiagram do núcleo', async () => {
