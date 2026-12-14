@@ -49,8 +49,9 @@ Protótipos descartáveis, cada um respondendo uma pergunta:
 ## Estado atual implementado
 
 - **Núcleo Rust puro:** `schema`, `dbml-syntax`, `dbml-analysis`, `dbml-edit` e `layout` implementados com `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`, testes unitários, snapshots (`insta`) e `proptest`.
-- **3 alvos entregues:** App Desktop (`crates/app`), CLI Web (`crates/cli` / `dbml` com Axum/WebSocket) e Extensão VS Code (`vscode-extension/` + `crates/dbml-wasm` + `packages/canvas-web`), sincronizados por `./scripts/sync-build.sh`.
-- **Empacotamento:** Windows (`.exe` Inno Setup), macOS (`.dmg`/`.pkg`), Debian/Ubuntu (`.deb`), Fedora (`.rpm`) e `scripts/install.sh`.
+- **3 alvos entregues (`v0.8.0`):** App Desktop (`crates/app`), CLI Web (`crates/cli` / `dbml` com Axum/WebSocket) e Extensão VS Code com layout nativo (`vscode-extension/` + `crates/dbml-wasm` + `packages/canvas-web`), sincronizados por `./scripts/sync-build.sh`.
+- **Recursos recentes concluídos:** edição básica no canvas nas 3 telas (copiar/colar, menu de contexto, ordem de colunas, setas/Alt+seta, alinhar/distribuir e nível de detalhe do cartão), migração SQL (up/down) e drift contra banco ao vivo (`migracao-e-drift`), paridade DBML 2025–2026 (`TablePartial`, propriedades customizadas, `Records`, linhagem `dep`), colaboração ao vivo E2EE (Relay, `dbml relay` e P2P WebRTC) e agentes de IA via ACP.
+- **Empacotamento:** Windows (`.exe` Inno Setup), macOS (`.dmg`/`.pkg`), Debian/Ubuntu (`.deb`), Fedora (`.rpm`), extensão `.vsix` por Release, CLI `dbml` embutida no Desktop com auto-update e `scripts/install.sh`.
 
 ## Lacunas frente aos concorrentes (levantamento de 2026-12-11)
 
