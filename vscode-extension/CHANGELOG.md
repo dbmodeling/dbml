@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 — 2026-12-13
 
 ### Added
-- **Compare with Database** (`DB Modeling: Compare with Database...`): lists where the database and the active diagram differ. Pick the differences to bring to the model in a single undoable edit, or generate the migration that updates the database. Read-only on the database. Needs a `dbml` CLI newer than 0.7.1.
+- **Basic canvas editing**: Copy, Cut, Paste (pure DBML with cascading offset), Duplicate, Select All, native right-click context menu (tables and canvas), column reordering in Properties (`↑`/`↓`, respecting `TablePartial` boundaries), `Alt+Arrow` / `Alt+Shift+Arrow` table movement with undo/redo, 8 Align/Distribute commands, and 3 card detail levels (`C` shortcut, persisted in the layout sidecar `"detail"`).
+- **Compare with Database** (`DB Modeling: Compare with Database...`): lists where the database and the active diagram differ. Pick the differences to bring to the model in a single undoable edit, or generate the migration that updates the database. Read-only on the database. Needs `dbml` CLI 0.8.0+.
 - **Generate SQL Migration** (`DB Modeling: Generate SQL Migration...`): up and down scripts from another `.dbml` file to the active diagram, for PostgreSQL, MySQL, SQLite, SQL Server and Oracle, with warnings for changes that lose data. Nothing is executed.
+- **DBML 2025–2026**: `TablePartial` (`~partial`), custom properties, `Records` sample data and data lineage (`dep`).
 
 ### Changed
 - Constraint and index names in exported SQL are now stable and different from previous versions. If a database was created with SQL from an earlier version, generate its migration from the database, not from two files.

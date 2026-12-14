@@ -81,6 +81,45 @@
   ],
   "releases": [
     {
+      "version": "0.8.0",
+      "date": "2026-12-13",
+      "highlights": [
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Edição básica no canvas em todas as telas",
+            "en": "Basic canvas editing across all targets"
+          },
+          "detail": {
+            "pt": "Copiar, recortar, colar (DBML puro em cascata), duplicar, selecionar tudo, menu do botão direito, ordem das colunas no inspector, mover tabelas com setas (Alt+seta no VS Code), alinhar/distribuir e recolher colunas do cartão (atalho C), com paridade no Desktop, Web e VS Code.",
+            "en": "Copy, cut, paste (pure DBML with cascading placement), duplicate, select all, context menu, column reordering in the inspector, arrow-key movement (Alt+arrow in VS Code), align/distribute and card detail levels (C shortcut), across Desktop, Web and VS Code."
+          }
+        },
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Migrações SQL (up/down) e drift contra o banco",
+            "en": "SQL migrations (up/down) and live database drift"
+          },
+          "detail": {
+            "pt": "Compare o modelo com um banco real em somente leitura, traga diferenças para o DBML ou gere scripts SQL up/down (Postgres, MySQL, SQLite, SQL Server e Oracle) com avisos de operações destrutivas — no Desktop, Web, VS Code e na CLI (dbml diff --format sql --against).",
+            "en": "Compare your model against a live database in read-only mode, pull differences into DBML, or generate SQL up/down scripts (Postgres, MySQL, SQLite, SQL Server and Oracle) with destructive-change warnings — across Desktop, Web, VS Code and the CLI (dbml diff --format sql --against)."
+          }
+        },
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Paridade DBML 2025–2026 e melhorias em agentes ACP",
+            "en": "DBML 2025–2026 parity and ACP agent improvements"
+          },
+          "detail": {
+            "pt": "Suporte a TablePartial (~partial), propriedades customizadas, Records e linhagem de dados (dep), além de busca, atualização e detecção de agentes instalados no painel ACP.",
+            "en": "Support for TablePartial (~partial), custom properties, Records and data lineage (dep), plus search, refresh and installed-agent detection in the ACP panel."
+          }
+        }
+      ]
+    },
+    {
       "version": "0.7.1",
       "date": "2026-12-09",
       "highlights": [
