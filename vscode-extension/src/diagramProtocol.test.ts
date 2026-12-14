@@ -193,6 +193,16 @@ describe('parseHostMessage', () => {
     });
     expect(parseHostMessage({ type: DIAGRAM_EVENT.SET_ZOOM, value: ZOOM_FIT })).toEqual({ type: 'set_zoom', value: 'fit' });
     expect(parseHostMessage({ type: DIAGRAM_EVENT.SET_ZOOM, value: 2 })).toEqual({ type: 'set_zoom', value: 2 });
+    expect(parseHostMessage({ type: DIAGRAM_EVENT.CLIPBOARD_TEXT, id: -3, text: 'Table a {}' })).toEqual({
+      type: 'clipboard_text',
+      id: -3,
+      text: 'Table a {}',
+    });
+  });
+
+  it('clipboard_text sem id ou sem texto é rejeitado', () => {
+    expect(parseHostMessage({ type: DIAGRAM_EVENT.CLIPBOARD_TEXT, text: 'x' })).toBeNull();
+    expect(parseHostMessage({ type: DIAGRAM_EVENT.CLIPBOARD_TEXT, id: 1 })).toBeNull();
   });
 
   it('rejeita tipo desconhecido e formato inválido', () => {

@@ -327,6 +327,16 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
             }
             break;
           }
+          case DIAGRAM_COMMAND.CLIPBOARD_WRITE: {
+            // Ação da paleta/menu: o DOM `copy` do webview só roda com Ctrl+C, então a cópia passa pelo host.
+            await vscode.env.clipboard.writeText(message.text);
+            break;
+          }
+          case DIAGRAM_COMMAND.CLIPBOARD_READ: {
+            const text = await vscode.env.clipboard.readText();
+            if (message.id != null) await webview.postMessage({ type: DIAGRAM_EVENT.CLIPBOARD_TEXT, id: message.id, text });
+            break;
+          }
           case DIAGRAM_COMMAND.PRESENCE: {
             const { cursor, selected, dragging, viewport } = message;
             this.collab?.onPresence(documentId, { cursor, selected, dragging, viewport });

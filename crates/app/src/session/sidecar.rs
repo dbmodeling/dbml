@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::constants::SIDECAR_SHOW_LINEAGE;
+use crate::constants::{SIDECAR_DETAIL, SIDECAR_SHOW_LINEAGE};
+use schema::DetailLevel;
 
 /// Atomically writes `content` to `path` via a unique temporary file and rename.
 pub fn atomic_write_sync(path: &Path, content: &str) -> std::io::Result<()> {
@@ -240,6 +241,57 @@ pub fn save_show_lineage(dbml: &Path, visible: bool) -> std::io::Result<()> {
         obj.remove(SIDECAR_SHOW_LINEAGE);
     } else {
         obj.insert(SIDECAR_SHOW_LINEAGE.into(), serde_json::Value::Bool(false));
+    }
+    let json = serde_json::to_string_pretty(&v).map_err(std::io::Error::other)?;
+    atomic_write_sync(&p, &json)
+}
+
+/// `detail` do sidecar: nível por tabela qualificada (`keys`/`header`). Valor inválido é ignorado.
+pub fn load_detail(dbml: &Path) -> schema::DetailLevels {
+    std::fs::read_to_string(sidecar_path(dbml))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| {
+            let levels = v.get(SIDECAR_DETAIL)?.as_object()?.iter();
+            Some(
+                levels
+                    .filter_map(|(table, level)| {
+                        let level: DetailLevel = serde_json::from_value(level.clone()).ok()?;
+                        (level != DetailLevel::Full).then(|| (table.clone(), level))
+                    })
+                    .collect(),
+            )
+        })
+        .unwrap_or_default()
+}
+
+/// Grava `detail` preservando as demais chaves; sem tabela recolhida, a chave sai. Sidecar
+/// existente que não é um objeto JSON não é sobrescrito (erro).
+pub fn save_detail(dbml: &Path, detail: &schema::DetailLevels) -> std::io::Result<()> {
+    if load_detail(dbml) == *detail {
+        return Ok(());
+    }
+    let _guard = SIDECAR_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let p = sidecar_path(dbml);
+    let mut v = match std::fs::read_to_string(&p) {
+        Ok(t) => serde_json::from_str(&t).map_err(std::io::Error::other)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            serde_json::Value::Object(serde_json::Map::new())
+        }
+        Err(e) => return Err(e),
+    };
+    let obj = v.as_object_mut().ok_or_else(|| {
+        std::io::Error::other(crate::i18n::t("sidecar de layout não é um objeto JSON"))
+    })?;
+    if detail.is_empty() {
+        obj.remove(SIDECAR_DETAIL);
+    } else {
+        obj.insert(
+            SIDECAR_DETAIL.into(),
+            serde_json::to_value(detail).map_err(std::io::Error::other)?,
+        );
     }
     let json = serde_json::to_string_pretty(&v).map_err(std::io::Error::other)?;
     atomic_write_sync(&p, &json)

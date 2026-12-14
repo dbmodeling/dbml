@@ -13,10 +13,10 @@ import {
   ROW_H,
   GROUP_PAD,
   TABLE_COLORS,
-  cardH,
   hexWithAlpha,
 } from './glass';
 import { iconSvg } from './icons';
+import { cardHeightOf, visibleColumns } from './card-detail';
 import { escHtml, renderKbd } from './panels';
 
 export interface ActiveLinkDrag {
@@ -70,7 +70,7 @@ export function renderCanvasWorld(params: {
     schema.groups
       .map((gr, idx) => {
         const members = gr.tables
-          .map((tn) => ({ pos: positions[tn], tbl: schema.tables.find((x) => x.name === tn) }))
+          .map((tn) => ({ tn, pos: positions[tn], tbl: schema.tables.find((x) => x.name === tn) }))
           .filter((m) => m.pos && m.tbl);
         if (members.length === 0) return null;
         let x0 = Infinity;
@@ -81,7 +81,7 @@ export function renderCanvasWorld(params: {
           x0 = Math.min(x0, m.pos!.x);
           y0 = Math.min(y0, m.pos!.y);
           x1 = Math.max(x1, m.pos!.x + CARD_W);
-          y1 = Math.max(y1, m.pos!.y + cardH(m.tbl!.columns.length));
+          y1 = Math.max(y1, m.pos!.y + cardHeightOf(m.tbl!, scene?.tables.find((tv) => tv.name === m.tn)));
         }
         const pad = GROUP_PAD - 8;
         const color = gr.color || TABLE_COLORS[idx % TABLE_COLORS.length][1];
@@ -216,7 +216,7 @@ export function renderCanvasWorld(params: {
       })();
 
     let rowsHtml = '';
-    t.columns.forEach((c) => {
+    visibleColumns(t.columns, visual).forEach((c) => {
       const isFk = fkSet.has(`${qname}::${c.name}`);
       const icon = c.pk
         ? iconSvg('KeyRound', 12 * g.uiScale, g.accent)
@@ -235,7 +235,7 @@ export function renderCanvasWorld(params: {
       `;
     });
 
-    const cardHeight = cardH(t.columns.length);
+    const cardHeight = cardHeightOf(t, visual);
     const iconBg = tint ? hexWithAlpha(tint, 0.2) : g.selected;
     const iconFg = tint || g.accent;
     const hdrBg = tint ? hexWithAlpha(tint, 0.08) : 'transparent';

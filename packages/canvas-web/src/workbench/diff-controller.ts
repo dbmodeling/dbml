@@ -27,6 +27,7 @@ export class DiffController extends WorkbenchPart {
   startDiff(): void {
     this.showPanel();
     this.s.diff = { status: 'loading' };
+    this.ctx.doc.refreshDetail();
     const seq = ++this.s.diffSeq;
     this.s.diffHead = this.s.source;
     this.ctx.render.renderAll();
@@ -49,6 +50,7 @@ export class DiffController extends WorkbenchPart {
     this.s.migrationPending = false;
     this.s.diffHead = this.s.source;
     this.s.diff = diffFromBase(this.s.wasm, base, this.s.source, database);
+    this.ctx.doc.refreshDetail();
     this.ctx.render.announce(this.s.diff.status === 'error' ? t(diffErrorMessageKey(this.s.diff.code)) : t('Comparar com o banco'));
     this.ctx.render.renderAll();
   }
@@ -74,6 +76,7 @@ export class DiffController extends WorkbenchPart {
     this.s.migrationPending = false;
     this.s.diffSeq++;
     this.s.diff = DIFF_OFF;
+    this.ctx.doc.refreshDetail();
     this.s.diffGhostPositions = {};
     if (this.s.pane === DIFF_PANE_ID) this.s.pane = this.s.diffPrevPane;
     this.ctx.render.renderAll();

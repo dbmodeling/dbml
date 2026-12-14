@@ -1,4 +1,4 @@
-import { CLS, DRAW, TOOLBAR_METRICS } from './constants.js';
+import { CLS, DRAW, NOTICE, TOOLBAR_METRICS } from './constants.js';
 
 /**
  * Contrato de cores e fontes do diagrama. O mapeamento `--dbm-*` -> `--vscode-*` mora em
@@ -111,6 +111,10 @@ const TOOLBAR_RULES: readonly string[] = [
   `.${CLS.RENAME_INPUT} { position: absolute; z-index: ${T.Z_INDEX}; box-sizing: border-box; margin: 0; padding: 0 ${px(T.BUTTON_PAD_X)};` +
     ` border: ${px(DRAW.BORDER_W)} solid ${v(THEME_VAR.FOCUS)}; border-radius: ${px(T.BUTTON_RADIUS)}; outline: none;` +
     ` background: ${v(TOOLBAR_VAR.INPUT_BG)}; color: ${v(TOOLBAR_VAR.INPUT_FG)}; font-family: ${v(THEME_VAR.FONT_UI)}; font-size: ${px(DRAW.FONT_UI)}; font-weight: ${DRAW.TITLE_WEIGHT}; }`,
+  // Aviso curto e não modal no pé do canvas.
+  `.${CLS.NOTICE} { position: absolute; left: 50%; bottom: ${px(NOTICE.BOTTOM_PX)}; transform: translateX(-50%); z-index: ${NOTICE.Z_INDEX}; pointer-events: none;` +
+    ` padding: ${px(NOTICE.PAD_Y)} ${px(NOTICE.PAD_X)}; border-radius: ${px(NOTICE.RADIUS)}; border: ${px(DRAW.BORDER_W)} solid ${v(THEME_VAR.CARD_BORDER)};` +
+    ` background: ${v(TOOLBAR_VAR.WIDGET_BG)}; color: ${v(THEME_VAR.FG)}; font-family: ${v(THEME_VAR.FONT_UI)}; font-size: ${v(TOOLBAR_VAR.FONT_SIZE_UI)}; }`,
   `.${CLS.TOOLBAR_ZOOM} { min-width: ${px(T.ZOOM_MIN_W)}; text-align: center; color: ${v(THEME_VAR.FG_MUTED)}; }`,
 ];
 

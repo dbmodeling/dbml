@@ -116,6 +116,23 @@ export const reorderEnumValue = (enumName: string, value: string, up: boolean): 
   payload: { enum_name: enumName, value, up },
 });
 
+/** Move a coluna `delta` posições dentro da tabela (-1 sobe, +1 desce); fora dos limites o núcleo não muda nada. */
+export const moveColumn = (table: string, column: string, delta: number): EditCommand => ({
+  action: EDIT_ACTION.MOVE_COLUMN,
+  payload: { table, column, delta },
+});
+
+/** Cola as tabelas do DBML `dbml` (renomeia as que colidem); lança erro se o texto não tem tabela. */
+export const pasteTables = (dbml: string): EditCommand => ({
+  action: EDIT_ACTION.PASTE_TABLES,
+  payload: { dbml },
+});
+
+export const duplicateTables = (names: readonly string[]): EditCommand => ({
+  action: EDIT_ACTION.DUPLICATE_TABLES,
+  payload: { names: [...names] },
+});
+
 export interface RefEnds {
   fromTable: string;
   fromCol: string;

@@ -262,4 +262,36 @@ mod tests {
             assert_eq!(translate(Lang::PtBr, key), key);
         }
     }
+
+    #[test]
+    fn canvas_editing_texts_have_english_translations() {
+        use crate::actions::{self, ARRANGE_LABELS};
+        for (_, key) in ARRANGE_LABELS {
+            assert_ne!(translate(Lang::En, key), key, "sem tradução: {key}");
+        }
+        for key in [
+            "Recortar",
+            "Selecionar tudo",
+            "Alinhar e distribuir",
+            "+{} colunas",
+            crate::constants::NUDGE_SHORTCUT_LABEL,
+        ] {
+            assert_ne!(translate(Lang::En, key), key, "sem tradução: {key}");
+        }
+        for entry in actions::catalog() {
+            let action = entry.action.as_ref();
+            if action.partial_eq(&actions::CopyTables)
+                || action.partial_eq(&actions::CutTables)
+                || action.partial_eq(&actions::PasteTables)
+                || action.partial_eq(&actions::DuplicateTable)
+                || action.partial_eq(&actions::SelectAllTables)
+                || action.partial_eq(&actions::CycleDetail)
+                || action.partial_eq(&actions::CycleAllDetail)
+                || action.partial_eq(&actions::OpenContextMenu)
+            {
+                assert_ne!(translate(Lang::En, entry.label), entry.label);
+                assert_eq!(entry.context, actions::CANVAS, "{}", entry.label);
+            }
+        }
+    }
 }

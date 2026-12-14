@@ -252,6 +252,7 @@ impl Shell {
             self.suppress_history = false;
         }
         let edges_changed = *diagram.read(cx).edges() != snap.edges;
+        let detail_changed = *diagram.read(cx).detail() != snap.detail;
         let old_pos = diagram.read(cx).positions_snapshot();
         diagram.update(cx, |d, cx| {
             d.apply_snapshot(
@@ -262,10 +263,14 @@ impl Shell {
                 snap.multi,
             );
             d.set_edges(snap.edges);
+            d.set_detail(snap.detail);
             cx.notify();
         });
         if edges_changed && let Some(doc) = self.docs.get(self.active) {
             Self::save_edges(doc, self.collab_blocks_disk(doc.id), cx);
+        }
+        if detail_changed {
+            self.save_active_detail(cx);
         }
         // em sala, posições restauradas pelo undo/redo também vão para os peers
         if let Some(doc) = self.docs.get(self.active)
@@ -405,11 +410,7 @@ impl Shell {
         match target {
             EditTarget::Table(old) if value != old => {
                 if ident {
-                    let new = value.clone();
-                    self.edit_text(false, window, cx, |t| {
-                        Some(dbml_edit::rename_table(t, &old, &new))
-                    });
-                    self.with_diagram(cx, |d| d.rename(&old, &value));
+                    self.rename_table(&old, &value, window, cx);
                 } else {
                     window.push_notification(
                         crate::i18n::t("Nome de tabela inválido: use letras, números e _."),
@@ -507,6 +508,31 @@ impl Shell {
             _ => {}
         }
         cx.notify();
+    }
+
+    /// Renomeia a tabela no DBML; posição, seleção e nível de detalhe acompanham o nome.
+    pub(super) fn rename_table(
+        &mut self,
+        old: &str,
+        new: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self.doc() else { return };
+        let (key, at) = {
+            let d = doc.diagram.read(cx);
+            let key = d
+                .schema()
+                .table(old)
+                .map_or_else(|| old.to_owned(), schema::Table::qualified_name);
+            let at = d.positions().get(&key).copied();
+            (key, at)
+        };
+        self.edit_text(false, window, cx, |t| {
+            Some(dbml_edit::rename_table(t, old, new))
+        });
+        self.with_diagram(cx, |d| d.rename(&key, new, at));
+        self.save_active_detail(cx);
     }
 
     fn commit_enum_or_junction_edit(

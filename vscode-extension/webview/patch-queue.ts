@@ -12,6 +12,8 @@ export interface PatchRequest {
   command: EditCommand;
   /** Roda depois que o host confirmou e o estado local já reflete o patch (ex.: selecionar a tabela criada). */
   after?: (patch: TextPatch) => void;
+  /** Falha do núcleo (comando recusado) ou do host; sem isto vale `deps.onError`. */
+  onError?: (message: string) => void;
 }
 
 export interface PatchQueueDeps {
@@ -28,6 +30,7 @@ interface InFlight {
   id: number;
   patch: TextPatch;
   after?: (patch: TextPatch) => void;
+  onError?: (message: string) => void;
 }
 
 /**
@@ -54,7 +57,7 @@ export class PatchQueue {
     if (!current || current.id !== result.id) return false;
     this.inflight = undefined;
     if (result.error !== undefined) {
-      this.deps.onError(result.error);
+      (current.onError ?? this.deps.onError)(result.error);
     } else {
       const state = this.deps.state.read();
       const updated = current.patch.updated_source;
@@ -77,12 +80,12 @@ export class PatchQueue {
       try {
         patch = this.deps.apply(state.source, request.command);
       } catch (err) {
-        this.deps.onError(err instanceof Error ? err.message : String(err));
+        (request.onError ?? this.deps.onError)(err instanceof Error ? err.message : String(err));
         continue;
       }
       if (patch.updated_source === undefined || patch.updated_source === state.source) continue;
       const id = this.nextId++;
-      this.inflight = { id, patch, after: request.after };
+      this.inflight = { id, patch, after: request.after, onError: request.onError };
       this.deps.post({
         command: DIAGRAM_COMMAND.APPLY_PATCH,
         id,

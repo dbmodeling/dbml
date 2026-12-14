@@ -19,6 +19,8 @@ import type { OverlayController } from './overlay-controller';
 import type { PrefsStore, SessionStore } from './prefs-store';
 import type { RenderLoop } from './render-loop';
 import type { SidebarView } from './sidebar-view';
+import type { TableEditController } from './table-edit-controller';
+import type { ContextMenuController } from './context-menu';
 import type { WorkbenchState } from './state';
 import type { WorldView } from './world-view';
 
@@ -43,4 +45,6 @@ export interface WorkbenchContext {
   readonly collab: CollabController;
   readonly actions: ActionController;
   readonly input: InputController;
+  readonly edit: TableEditController;
+  readonly contextMenu: ContextMenuController;
 }

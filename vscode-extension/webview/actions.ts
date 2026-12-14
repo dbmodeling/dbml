@@ -41,6 +41,23 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
   { id: ACTION_ID.ZOOM_FIT, label: 'Ajustar à tela', shortLabel: 'Ajustar', icon: 'screen-full', shortcut: 'Shift+1', group: TOOLBAR_GROUP.ZOOM },
   { id: ACTION_ID.ZOOM_TO_SELECTION, label: 'Focar na seleção', shortLabel: 'Focar', icon: 'search', shortcut: 'F' },
   { id: ACTION_ID.DELETE_SELECTION, label: 'Excluir seleção', shortLabel: 'Excluir', icon: 'trash', shortcut: 'Delete' },
+  { id: ACTION_ID.COPY, label: 'Copiar tabelas', shortLabel: 'Copiar', icon: 'copy', shortcut: 'Ctrl+C' },
+  { id: ACTION_ID.CUT, label: 'Recortar tabelas', shortLabel: 'Recortar', icon: 'file-symlink-file', shortcut: 'Ctrl+X' },
+  { id: ACTION_ID.PASTE, label: 'Colar tabelas', shortLabel: 'Colar', icon: 'clippy', shortcut: 'Ctrl+V' },
+  { id: ACTION_ID.DUPLICATE, label: 'Duplicar tabelas', shortLabel: 'Duplicar', icon: 'files', shortcut: 'Ctrl+D' },
+  { id: ACTION_ID.SELECT_ALL, label: 'Selecionar todas as tabelas', shortLabel: 'Selecionar tudo', icon: 'check-all', shortcut: 'Ctrl+A' },
+  { id: ACTION_ID.RENAME_SELECTION, label: 'Renomear', shortLabel: 'Renomear', icon: 'edit', shortcut: 'F2' },
+  { id: ACTION_ID.UNGROUP_SELECTION, label: 'Desagrupar tabelas selecionadas', shortLabel: 'Desagrupar', icon: 'ungroup-by-ref-type' },
+  { id: ACTION_ID.ALIGN_LEFT, label: 'Alinhar à esquerda', shortLabel: 'Esquerda', icon: 'arrow-left' },
+  { id: ACTION_ID.ALIGN_CENTER_X, label: 'Centralizar na horizontal', shortLabel: 'Centro H', icon: 'arrow-both' },
+  { id: ACTION_ID.ALIGN_RIGHT, label: 'Alinhar à direita', shortLabel: 'Direita', icon: 'arrow-right' },
+  { id: ACTION_ID.ALIGN_TOP, label: 'Alinhar ao topo', shortLabel: 'Topo', icon: 'arrow-up' },
+  { id: ACTION_ID.ALIGN_CENTER_Y, label: 'Centralizar na vertical', shortLabel: 'Centro V', icon: 'arrow-both' },
+  { id: ACTION_ID.ALIGN_BOTTOM, label: 'Alinhar à base', shortLabel: 'Base', icon: 'arrow-down' },
+  { id: ACTION_ID.DISTRIBUTE_X, label: 'Distribuir na horizontal', shortLabel: 'Distribuir H', icon: 'ellipsis' },
+  { id: ACTION_ID.DISTRIBUTE_Y, label: 'Distribuir na vertical', shortLabel: 'Distribuir V', icon: 'kebab-vertical' },
+  { id: ACTION_ID.TOGGLE_CARD_DETAIL, label: 'Alternar detalhe do cartão', shortLabel: 'Detalhe', icon: 'fold', shortcut: 'C' },
+  { id: ACTION_ID.TOGGLE_ALL_CARD_DETAIL, label: 'Alternar detalhe de todas as tabelas', shortLabel: 'Detalhe (todas)', icon: 'fold-down' },
 ];
 
 export type ActionHandlers = Readonly<Record<ActionId, () => void>>;

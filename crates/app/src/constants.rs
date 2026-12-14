@@ -732,6 +732,21 @@ pub const COLLAB_STATUS_GAP_PX: f32 = 5.0;
 pub const RECORDS_PAGE_SIZE: usize = 50;
 /// Largura do nome da coluna ao lado de cada célula editável de `Records`.
 pub const RECORD_CELL_LABEL_W_PX: f32 = 84.0;
+/// Passo das setas no canvas, em unidades de mundo, e o passo fino com Shift.
+pub const NUDGE_STEP: f32 = 8.0;
+pub const NUDGE_FINE_STEP: f32 = 1.0;
+/// Linha das setas no diálogo de atalhos: grupo do catálogo, rótulo e tecla exibida.
+pub const NUDGE_SHORTCUT_GROUP: &str = "Canvas";
+pub const NUDGE_SHORTCUT_LABEL: &str = "Mover tabelas com as setas (Shift: passo fino)";
+pub const NUDGE_SHORTCUT_KEY: &str = "right";
+/// Tabelas necessárias para alinhar (distribuir usa `layout::DISTRIBUTE_MIN`).
+pub const ALIGN_MIN: usize = 2;
+/// Tecla de menu de contexto dos teclados de PC.
+pub const KEY_MENU: &str = "menu";
+/// Distância do canto do cartão até o menu de contexto aberto pelo teclado.
+pub const KEYBOARD_MENU_OFFSET_PX: f32 = 24.0;
+/// Chave do sidecar com o nível de detalhe por tabela (mesma do Web e do VS Code).
+pub const SIDECAR_DETAIL: &str = "detail";
 /// Chave do sidecar com a visibilidade da linhagem (mesma do Web e do VS Code).
 pub const SIDECAR_SHOW_LINEAGE: &str = "show_lineage";
 /// Preferência "Incluir dados de exemplo" do export SQL.

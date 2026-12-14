@@ -22,7 +22,7 @@ import {
   VIEW,
   type NodeKind,
 } from './constants.js';
-import type { EdgeModel, EnumModel, GroupModel, LineageModel, SceneModel, TableModel } from './scene-model.js';
+import { hiddenColumnsLabel, type EdgeModel, type EnumModel, type GroupModel, type LineageModel, type SceneModel, type TableModel } from './scene-model.js';
 import type { Rect, Size, WorldPoint } from './scene-types.js';
 import { DIAGRAM_STYLESHEET } from './styles.js';
 import { rectsIntersect, type Viewport } from './viewport.js';
@@ -371,6 +371,11 @@ export class SceneRenderer {
       return row;
     });
     el.append(...this.cardChrome(t, t.name, String(t.count), t.color, metrics.header_h), ...rows);
+    if (t.hidden > 0) {
+      const tip = this.make(SVG_TAG.TITLE);
+      tip.textContent = hiddenColumnsLabel(t.hidden);
+      el.append(tip);
+    }
     if (this.interactive) el.append(this.drawAddColumn(t));
     return this.track(this.tables, el, t, NODE_KIND.TABLE, t.id);
   }

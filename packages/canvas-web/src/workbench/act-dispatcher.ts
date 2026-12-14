@@ -3,7 +3,7 @@
  * coluna, índice) tem seu tratador; o que nenhum reconhece vira uma ação do catálogo (`ActionId`).
  */
 
-import { DBML_2026_UI, DIFF_ACT, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
+import { COLUMN_MOVE_ACT, DBML_2026_UI, DIFF_ACT, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
 import { CARD_W, Mode } from '../glass';
 import { ActionId } from '../actions';
 import { Language, setLanguage, t } from '../i18n';
@@ -264,6 +264,13 @@ export class ActDispatcher extends WorkbenchPart {
         this.ctx.inspector.renderInspector();
         return true;
       }
+      case COLUMN_MOVE_ACT:
+        // `data-up` = 1 sobe (delta -1); o foco volta ao botão da mesma coluna depois do redesenho
+        this.s.focusColMove = { column: d.col!, up: d.up === '1' };
+        if (!this.ctx.doc.dispatch({ action: 'move_column', payload: { table: d.table!, column: d.col!, delta: d.up === '1' ? -1 : 1 } })) {
+          this.s.focusColMove = null;
+        }
+        return true;
       case 'set-color':
         this.ctx.doc.dispatch({ action: 'set_table_color', payload: { table: d.table!, color: d.color || null } });
         return true;

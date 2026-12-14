@@ -154,6 +154,8 @@ export interface TextPatch {
   base_version?: number;
   updated_source?: string;
   created_table?: string;
+  /** Tabelas criadas por `paste_tables`/`duplicate_tables`: `[origem, novo]`. */
+  created_tables?: [string, string][];
   created_column?: [string, string];
   renamed_table?: [string, string];
   created_enum?: string;
@@ -210,6 +212,8 @@ export interface TableVisual {
   tint?: string | null;
   group?: string | null;
   fk_columns: string[];
+  /** Colunas escondidas pelo nível de detalhe do cartão; ausente = todas visíveis. */
+  hidden_columns?: string[];
 }
 
 export interface EnumVisual {
@@ -247,6 +251,8 @@ export interface SidecarLayout {
   edges?: Record<string, EdgeStyle>;
   /** Linhas de `Dep` visíveis no diagrama; ausente = visíveis. */
   show_lineage?: boolean;
+  /** Nível de detalhe do cartão por tabela qualificada; `full` não é gravado, objeto vazio remove a chave. */
+  detail?: Record<string, CardDetailSaved>;
   viewport?: {
     zoom: number;
     pan_x: number;
@@ -258,6 +264,15 @@ export interface SidecarLayout {
 export type ColumnPresetId = 'uuid_pk' | 'bigint_pk' | 'timestamps' | 'soft_delete';
 
 /** Comandos semânticos emitidos pela UI (idênticos ao enum `Command` em `crates/dbml-wasm/src/types.rs`) */
+/** Nível de detalhe do cartão de tabela (espelha `schema::DetailLevel`). */
+export type CardDetail = 'full' | 'keys' | 'header';
+/** Níveis que vão para o sidecar: `full` é o padrão e nunca é gravado. */
+export type CardDetailSaved = Exclude<CardDetail, 'full'>;
+
+/** Como `arrange_cards` alinha/distribui (espelha `layout::Arrange`). */
+export type ArrangeHow =
+  | 'left' | 'center_x' | 'right' | 'top' | 'center_y' | 'bottom' | 'distribute_x' | 'distribute_y';
+
 export type Command =
   | { action: 'add_table'; payload: { name?: string } }
   | { action: 'delete_table'; payload: { name: string } }
@@ -297,6 +312,9 @@ export type Command =
   | { action: 'delete_enum_value'; payload: { enum_name: string; value: string } }
   | { action: 'rename_enum_value'; payload: { enum_name: string; old_value: string; new_value: string } }
   | { action: 'reorder_enum_value'; payload: { enum_name: string; value: string; up: boolean } }
+  | { action: 'paste_tables'; payload: { dbml: string } }
+  | { action: 'duplicate_tables'; payload: { names: string[] } }
+  | { action: 'move_column'; payload: { table: string; column: string; delta: number } }
   | { action: 'set_column_default'; payload: { table: string; column: string; default_value?: string | null } }
   | { action: 'set_column_check'; payload: { table: string; column: string; check?: string | null } }
   | { action: 'add_index'; payload: { table: string; index: IndexDef } }
@@ -479,6 +497,8 @@ export interface WasmSession {
   route_edges(positions: Record<string, NodeCoordinate>): RoutedEdge[];
   /** Como `route_edges`, para a linhagem (`Dep`). */
   route_lineage_edges?(positions: Record<string, NodeCoordinate>): RoutedLineageEdge[];
+  /** Nível de detalhe por tabela (`{tabela: 'keys'|'header'}`): vale para a cena e as rotas seguintes, sem reanalisar. */
+  set_detail?(levels: Record<string, CardDetailSaved>): void;
   /** Quantas análises completas a sessão fez. */
   readonly analysis_count: number;
   free(): void;
@@ -606,6 +626,12 @@ export interface WasmApi {
   compute_layout(source: string, options: object): { positions: Record<string, NodeCoordinate> };
   apply_command(source: string, command: Command): TextPatch;
   swap_dbml_lines(source: string, line: number, up: boolean): TextPatch;
+  /** DBML das tabelas `names` (com refs, enums e partials que usam) para a área de transferência. */
+  copy_tables(source: string, names: string[]): string | undefined;
+  /** Nova posição de cada cartão de `cards` (mesma ordem) para a ação de alinhar/distribuir. */
+  arrange_cards(cards: { x: number; y: number; w: number; h: number }[], how: ArrangeHow): NodeCoordinate[];
+  /** Deslocamento (x e y) da cópia de `sources` que não cai sobre nenhum cartão de `taken`. */
+  copy_offset(sources: NodeCoordinate[], taken: NodeCoordinate[]): number;
   format_dbml(source: string): string;
   export_sql_ddl?(source: string, dialect: string): string;
   export_sql_with_records?(source: string, dialect: string, includeRecords: boolean): string;

@@ -1,4 +1,4 @@
-import { SIDECAR } from './constants.js';
+import { DETAIL_LEVEL, SIDECAR, type StoredDetailLevel } from './constants.js';
 import type { WorldPoint } from './scene-types.js';
 import { Viewport } from './viewport.js';
 
@@ -49,4 +49,34 @@ export function withPositions(layout: unknown, positions: Readonly<Record<string
     tables[name] = { ...previous, x: Math.round(point.x), y: Math.round(point.y) };
   }
   return { ...base, [SIDECAR.TABLES]: tables };
+}
+
+const isStoredDetail = (v: unknown): v is StoredDetailLevel => v === DETAIL_LEVEL.KEYS || v === DETAIL_LEVEL.HEADER;
+
+/** Nível de detalhe por tabela (`detail` no sidecar); `full`, valor inválido e entrada malformada são ignorados. */
+export function readSidecarDetail(layout: unknown): Record<string, StoredDetailLevel> {
+  const out: Record<string, StoredDetailLevel> = {};
+  const detail = isRecord(layout) ? layout[SIDECAR.DETAIL] : undefined;
+  if (!isRecord(detail)) return out;
+  for (const [table, level] of Object.entries(detail)) if (isStoredDetail(level)) out[table] = level;
+  return out;
+}
+
+/**
+ * Sidecar com o nível de detalhe trocado, preservando as demais chaves. Só `keys` e `header` são
+ * gravados (`full` é o padrão) e um objeto vazio remove a chave.
+ */
+export function withDetail(layout: unknown, detail: Readonly<Record<string, StoredDetailLevel>>): Record<string, unknown> {
+  const { [SIDECAR.DETAIL]: _, ...rest } = isRecord(layout) ? layout : {};
+  const stored = Object.fromEntries(Object.entries(detail).filter(([, level]) => isStoredDetail(level)));
+  return Object.keys(stored).length === 0 ? rest : { ...rest, [SIDECAR.DETAIL]: stored };
+}
+
+/** Renomear tabela leva a entrada de `detail` junto (a preferência não se perde). */
+export function renameDetailKey(layout: unknown, oldName: string, newName: string): Record<string, unknown> {
+  const detail = readSidecarDetail(layout);
+  const level = detail[oldName];
+  if (level === undefined) return isRecord(layout) ? layout : {};
+  const { [oldName]: _, ...rest } = detail;
+  return withDetail(layout, { ...rest, [newName]: level });
 }

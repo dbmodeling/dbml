@@ -48,7 +48,8 @@ import {
   parseInviteLink,
   resolveRoomWsUrl,
 } from '../../../collab-protocol/src/index';
-import { CARD_W, cardH } from '../glass';
+import { CARD_W } from '../glass';
+import { cardHeightOf } from '../card-detail';
 import { t } from '../i18n';
 import type { SidecarLayout } from '../types';
 import { STYLE_CHANGE, diffStyle } from './collab-style';
@@ -594,7 +595,7 @@ export class CollabController extends WorkbenchPart {
       if (tableKey && this.s.positions[tableKey]) {
         const pos = this.s.positions[tableKey];
         const tbl = this.s.schema.tables.find((x) => x.name === tableKey);
-        const h = tbl ? cardH(tbl.columns.length) : COLLAB_UI.FALLBACK_CARD_H;
+        const h = tbl ? cardHeightOf(tbl, this.ctx.canvas.visualOf(tableKey)) : COLLAB_UI.FALLBACK_CARD_H;
         const sx = pos.x * this.s.zoom + this.s.pan.x;
         const sy = pos.y * this.s.zoom + this.s.pan.y;
         const sw = CARD_W * this.s.zoom;

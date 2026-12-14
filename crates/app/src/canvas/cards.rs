@@ -365,7 +365,7 @@ impl Diagram {
         let (z, pan_x, pan_y) = (f.z, f.pan_x, f.pan_y);
         let focus_sub = &f.focus_sub;
         let s = move |v: f32| px(v * z);
-        let schema = &self.schema;
+        let schema = self.drawn_schema();
         let mut out = Vec::new();
         let dark = g.mode == Mode::Dark;
         for gr in &schema.groups {

@@ -50,6 +50,22 @@ describe('parseDiagramMessage', () => {
     }
   });
 
+  describe('área de transferência', () => {
+    it('clipboard_write exige texto e preserva o id', () => {
+      expect(ok({ command: DIAGRAM_COMMAND.CLIPBOARD_WRITE, id: -1, text: 'Table a {}' })).toEqual({
+        command: DIAGRAM_COMMAND.CLIPBOARD_WRITE,
+        id: -1,
+        text: 'Table a {}',
+      });
+      bad({ command: DIAGRAM_COMMAND.CLIPBOARD_WRITE, id: -1 });
+      bad({ command: DIAGRAM_COMMAND.CLIPBOARD_WRITE, id: -1, text: 5 });
+    });
+
+    it('clipboard_read não tem corpo', () => {
+      expect(ok({ command: DIAGRAM_COMMAND.CLIPBOARD_READ, id: -2 })).toMatchObject({ command: DIAGRAM_COMMAND.CLIPBOARD_READ, id: -2 });
+    });
+  });
+
   describe('apply_patch', () => {
     const patch = { range, new_text: 'x', expected_source: 'abc' };
     it('aceita patch válido', () => {

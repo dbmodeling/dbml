@@ -20,6 +20,7 @@ pub use migration_panel::DatabaseSource;
 const MIN_ZOOM: f32 = 0.2;
 const MAX_ZOOM: f32 = 2.5;
 
+mod basic_edit;
 mod cards;
 mod diff_mode;
 mod input;
@@ -32,6 +33,7 @@ mod render;
 mod table_cards;
 mod viewport;
 
+pub use basic_edit::arrange_min;
 pub use layout_routing::group_color;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -53,7 +55,11 @@ pub enum DiagramEvent {
     Rename(String),
     Select(String),
     SelectEnum(String),
-    PositionsChanged(HashMap<String, (f32, f32)>),
+    /// posições mudaram; `same_step` = repetição de tecla, absorvida pelo passo de desfazer já aberto
+    PositionsChanged {
+        before: HashMap<String, (f32, f32)>,
+        same_step: bool,
+    },
     /// estilo de relação mudou; carrega o estado anterior (undo) — o shell grava o sidecar
     EdgesChanged(EdgeStyles),
     /// levar uma diferença do banco (índice no resumo) para o DBML; `None` = todas
@@ -148,6 +154,10 @@ struct LayoutMotion {
 
 pub struct Diagram {
     schema: Schema,
+    /// nível de detalhe por tabela (`detail` do sidecar; `Full` não entra)
+    detail: schema::DetailLevels,
+    /// `schema` com as colunas escondidas pelo nível de detalhe; `None` = nenhuma tabela recolhida
+    detail_view: Option<Schema>,
     /// Posição de mundo por nome de tabela (sobrevive a reparse).
     pos: HashMap<String, (f32, f32)>,
     pan: (f32, f32),
@@ -222,6 +232,8 @@ impl Diagram {
     pub fn new(schema: Schema, cx: &mut Context<Self>) -> Self {
         let mut d = Self {
             schema: Schema::default(),
+            detail: schema::DetailLevels::new(),
+            detail_view: None,
             pos: HashMap::new(),
             pan: (0., 0.),
             zoom: 1.,
@@ -363,18 +375,17 @@ impl Diagram {
         if let Some(layout) = self.layout_motion.take() {
             self.pos = layout.to;
         }
-        let auto = auto_layout(&schema);
-        let old = std::mem::take(&mut self.pos);
-        let cards = schema
+        self.schema = schema;
+        self.refresh_detail_view();
+        let drawn = self.drawn_schema();
+        let auto = auto_layout(drawn);
+        let cards: Vec<_> = drawn
             .tables
             .iter()
             .map(|t| (t.qualified_name(), CARD_W, card_h(t.columns.len())))
-            .chain(
-                schema
-                    .enums
-                    .iter()
-                    .map(|e| (enum_key(e), ENUM_W, enum_h(e))),
-            );
+            .chain(drawn.enums.iter().map(|e| (enum_key(e), ENUM_W, enum_h(e))))
+            .collect();
+        let old = std::mem::take(&mut self.pos);
         let (mut fixed, mut incoming, mut incoming_keys) = (Vec::new(), Vec::new(), Vec::new());
         for (key, w, h) in cards {
             if let Some(&(x, y)) = old.get(&key) {
@@ -395,8 +406,6 @@ impl Diagram {
             self.pos.insert(key, (p.x, p.y));
         }
         self.appearing.retain(|key, _| self.pos.contains_key(key));
-        self.schema = schema;
-        self.schema_rev += 1;
         self.refresh_diff();
     }
 
@@ -417,7 +426,7 @@ impl Diagram {
         self.advance_motion(Instant::now(), motion::disabled());
         let from = self.pos.clone();
         self.layout_motion = None;
-        self.pos = auto_layout(&self.schema);
+        self.pos = auto_layout(self.drawn_schema());
         self.fit();
         if !motion::disabled() && from != self.pos {
             self.layout_motion = Some(LayoutMotion {
@@ -488,7 +497,7 @@ impl Diagram {
         }
         self.appearing.retain(|key, _| pos.contains_key(key));
         self.schema = schema;
-        self.schema_rev += 1;
+        self.refresh_detail_view();
         self.pos = pos;
         self.selected = selected;
         self.selected_enum = selected_enum;
@@ -518,7 +527,7 @@ impl Diagram {
             let mut dy = f32::from(size.height - self.size.height) / 2.;
             if let Some(name) = &self.selected
                 && let (Some(table), Some(&(x, y))) =
-                    (self.schema.table(name), self.positions().get(name))
+                    (self.drawn_schema().table(name), self.positions().get(name))
             {
                 let center_x = (x + CARD_W / 2.) * self.zoom + self.pan.0 + dx;
                 let center_y = (y + card_h(table.columns.len()) / 2.) * self.zoom + self.pan.1 + dy;
@@ -542,7 +551,7 @@ impl Diagram {
 
     /// Seleciona a tabela e centraliza a vista nela em um zoom legível.
     pub fn focus_table(&mut self, name: &str) {
-        let Some(t) = self.schema.table(name) else {
+        let Some(t) = self.drawn_schema().table(name) else {
             return;
         };
         let qname = t.qualified_name();

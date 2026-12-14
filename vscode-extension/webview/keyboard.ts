@@ -18,7 +18,8 @@ interface Binding {
 /**
  * Atalhos de canvas (design D8). Valem só com o foco no webview (o listener é da janela do webview) e
  * nunca em campos de texto. Ctrl+K, Ctrl+B, Ctrl+E, Ctrl+T e Ctrl+N não aparecem aqui de propósito:
- * qualquer Ctrl que não esteja na lista passa direto para o VS Code.
+ * qualquer Ctrl que não esteja na lista passa direto para o VS Code. Copiar, recortar e colar não estão
+ * aqui: o VS Code os entrega como eventos DOM `copy`/`cut`/`paste` (tratados em `main.ts`).
  */
 export const KEY_BINDINGS: readonly Binding[] = [
   { key: 'v', action: ACTION_ID.SELECT_TOOL },
@@ -27,6 +28,9 @@ export const KEY_BINDINGS: readonly Binding[] = [
   { key: 'e', action: ACTION_ID.NEW_ENUM },
   { key: 'f', action: ACTION_ID.ZOOM_TO_SELECTION },
   { key: 'l', ctrl: true, action: ACTION_ID.RELAYOUT },
+  { key: KEY.A, ctrl: true, action: ACTION_ID.SELECT_ALL },
+  { key: KEY.D, ctrl: true, action: ACTION_ID.DUPLICATE },
+  { key: KEY.C, action: ACTION_ID.TOGGLE_CARD_DETAIL },
   { key: KEY.DELETE, action: ACTION_ID.DELETE_SELECTION },
   { key: KEY.BACKSPACE, action: ACTION_ID.DELETE_SELECTION },
   { code: KEY.DIGIT_1_CODE, shift: true, action: ACTION_ID.ZOOM_FIT },
@@ -47,6 +51,12 @@ export interface KeyboardHost {
   rename(): void;
   /** Setas: foco e seleção passam ao cartão vizinho. */
   navigate(direction: Direction): void;
+  /** Alt+seta (`fine` = com Shift): move as tabelas selecionadas. */
+  nudge(direction: Direction, fine: boolean): void;
+  /** Ctrl+Z depois de movimento/alinhamento: devolve `true` se desfez posição (senão passa ao VS Code). */
+  undoPosition?(): boolean;
+  /** Ctrl+Shift+Z / Ctrl+Y: devolve `true` se refez posição (senão passa ao VS Code). */
+  redoPosition?(): boolean;
 }
 
 function matches(binding: Binding, e: KeyboardEvent): boolean {
@@ -77,10 +87,27 @@ export class KeyboardController {
       return;
     }
     const arrow = ARROWS[e.key];
+    // As setas puras trocam a seleção; o movimento é com Alt (8 unidades) ou Alt+Shift (1).
+    if (arrow && e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      this.host.nudge(arrow, e.shiftKey);
+      return;
+    }
     if (arrow && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       this.host.navigate(arrow);
       return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === KEY.Z && !e.shiftKey && this.host.undoPosition?.()) {
+        e.preventDefault();
+        return;
+      }
+      if (((k === KEY.Z && e.shiftKey) || (k === KEY.Y && !e.shiftKey)) && this.host.redoPosition?.()) {
+        e.preventDefault();
+        return;
+      }
     }
     const binding = KEY_BINDINGS.find((b) => matches(b, e));
     if (!binding) return;

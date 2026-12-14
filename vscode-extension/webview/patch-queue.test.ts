@@ -88,4 +88,22 @@ describe('PatchQueue', () => {
     queue.submit({ command: { action: 'delete_tables', payload: { names: ['inexistente'] } } });
     expect(posted).toHaveLength(0);
   });
+
+  it('onError do pedido recebe a recusa do núcleo no lugar do onError geral', () => {
+    const { queue, posted, failed } = setup();
+    const own = vi.fn();
+    queue.submit({ command: { action: 'inexistente', payload: {} }, onError: own });
+    expect(own).toHaveBeenCalledTimes(1);
+    expect(failed).not.toHaveBeenCalled();
+    expect(posted).toHaveLength(0);
+  });
+
+  it('onError do pedido também recebe o erro devolvido pelo host', () => {
+    const { queue, posted, failed } = setup();
+    const own = vi.fn();
+    queue.submit({ command: addTable(), onError: own });
+    queue.handleResult({ id: posted[0].id, error: 'versão velha' });
+    expect(own).toHaveBeenCalledWith('versão velha');
+    expect(failed).not.toHaveBeenCalled();
+  });
 });

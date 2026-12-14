@@ -39,6 +39,10 @@ export const DIAGRAM_COMMAND = {
   PRESENCE: 'presence',
   /** Sala ao vivo: o usuário mexeu na câmera e saiu do modo Seguir. */
   FOLLOW_STOPPED: 'follow_stopped',
+  /** Põe `text` na área de transferência do sistema (ação vinda da paleta/menu); com `id`, o host confirma com `result`. */
+  CLIPBOARD_WRITE: 'clipboard_write',
+  /** Pede o texto da área de transferência do sistema; o host responde com `clipboard_text` de mesmo `id`. */
+  CLIPBOARD_READ: 'clipboard_read',
 } as const;
 export type DiagramCommand = (typeof DIAGRAM_COMMAND)[keyof typeof DIAGRAM_COMMAND];
 
@@ -59,6 +63,8 @@ export const DIAGRAM_EVENT = {
   COLLAB_STATE: 'collab_state',
   /** Sala ao vivo: posições de tabelas vindas de outros participantes (só o sidecar muda). */
   COLLAB_LAYOUT: 'collab_layout',
+  /** Resposta a um `clipboard_read`: o texto da área de transferência do sistema. */
+  CLIPBOARD_TEXT: 'clipboard_text',
 } as const;
 export type DiagramEvent = (typeof DIAGRAM_EVENT)[keyof typeof DIAGRAM_EVENT];
 
@@ -80,6 +86,26 @@ export const ACTION_ID = {
   ZOOM_IN: 'ZoomIn',
   ZOOM_FIT: 'ZoomFit',
   ZOOM_TO_SELECTION: 'ZoomToSelection',
+  // Edição básica: área de transferência, seleção, renomear/desagrupar e o menu do botão direito.
+  COPY: 'Copy',
+  CUT: 'Cut',
+  PASTE: 'Paste',
+  DUPLICATE: 'Duplicate',
+  SELECT_ALL: 'SelectAll',
+  RENAME_SELECTION: 'RenameSelection',
+  UNGROUP_SELECTION: 'UngroupSelection',
+  // Alinhar e distribuir as tabelas selecionadas.
+  ALIGN_LEFT: 'AlignLeft',
+  ALIGN_CENTER_X: 'AlignCenterX',
+  ALIGN_RIGHT: 'AlignRight',
+  ALIGN_TOP: 'AlignTop',
+  ALIGN_CENTER_Y: 'AlignCenterY',
+  ALIGN_BOTTOM: 'AlignBottom',
+  DISTRIBUTE_X: 'DistributeX',
+  DISTRIBUTE_Y: 'DistributeY',
+  // Nível de detalhe dos cartões (preferência local, no sidecar).
+  TOGGLE_CARD_DETAIL: 'ToggleCardDetail',
+  TOGGLE_ALL_CARD_DETAIL: 'ToggleAllCardDetail',
 } as const;
 export type ActionId = (typeof ACTION_ID)[keyof typeof ACTION_ID];
 
@@ -370,7 +396,9 @@ export type DiagramToHost =
   | ({ command: typeof DIAGRAM_COMMAND.IMPORT_SQL } & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.NEW_TABLE } & WithId)
   | ({ command: typeof DIAGRAM_COMMAND.PRESENCE } & PresenceBody & WithId)
-  | ({ command: typeof DIAGRAM_COMMAND.FOLLOW_STOPPED } & WithId);
+  | ({ command: typeof DIAGRAM_COMMAND.FOLLOW_STOPPED } & WithId)
+  | ({ command: typeof DIAGRAM_COMMAND.CLIPBOARD_WRITE; text: string } & WithId)
+  | ({ command: typeof DIAGRAM_COMMAND.CLIPBOARD_READ } & WithId);
 
 // --- Host -> webview -------------------------------------------------------------------------
 
@@ -384,7 +412,8 @@ export type HostToDiagram =
   | { type: typeof DIAGRAM_EVENT.RESULT; id: number; version?: number; error?: string }
   | { type: typeof DIAGRAM_EVENT.EXPORT_REQUEST; id: number; format: ExportImageFormat }
   | ({ type: typeof DIAGRAM_EVENT.COLLAB_STATE } & CollabStateBody)
-  | ({ type: typeof DIAGRAM_EVENT.COLLAB_LAYOUT } & CollabLayoutBody);
+  | ({ type: typeof DIAGRAM_EVENT.COLLAB_LAYOUT } & CollabLayoutBody)
+  | { type: typeof DIAGRAM_EVENT.CLIPBOARD_TEXT; id: number; text: string };
 
 /** Estado enviado pelo host à view Properties na Secondary Sidebar / painel (ticket 13). */
 export interface PropertiesStateMessage {
@@ -490,6 +519,8 @@ export function parseHostMessage(raw: unknown): HostToDiagram | null {
       const body = parseCollabState(raw);
       return body ? { type: raw.type, ...body } : null;
     }
+    case DIAGRAM_EVENT.CLIPBOARD_TEXT:
+      return typeof raw.id === 'number' && isString(raw.text) ? { type: raw.type, id: raw.id, text: raw.text } : null;
     case DIAGRAM_EVENT.COLLAB_LAYOUT: {
       const body = parseCollabLayout(raw);
       return body ? { type: raw.type, ...body } : null;

@@ -1,12 +1,12 @@
 //! Entrada do canvas: roda, pinça, teclado, mouse, fim de arrasto e menu de contexto.
 
 use crate::actions::{self, *};
-use crate::glass::FONT_MONO;
+use crate::constants::{KEY_MENU, NUDGE_FINE_STEP, NUDGE_STEP};
+use crate::glass::{FONT_MONO, Glass};
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::*;
 
-use layout::{CARD_W, card_h};
-
+use super::basic_edit::arrange_min;
 use super::layout_routing::enum_key;
 use super::{CtxOn, Diagram, DiagramEvent, Drag, Tool};
 
@@ -85,13 +85,28 @@ impl Diagram {
         cx.notify();
     }
 
-    pub(super) fn on_key_down(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_key_down(
+        &mut self,
+        e: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if e.keystroke.key == KEY_MENU {
+            self.open_keyboard_menu(window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if e.keystroke.key == "space" && !self.space {
             self.space = true;
             cx.notify();
         }
-        // setas com relação selecionada: movem a alça 8 (Shift = 1) unidades de mundo
-        let step = if e.keystroke.modifiers.shift { 1. } else { 8. };
+        // setas: movem a alça da relação ou as tabelas selecionadas (Shift = passo fino)
+        let modifiers = e.keystroke.modifiers;
+        let step = if modifiers.shift {
+            NUDGE_FINE_STEP
+        } else {
+            NUDGE_STEP
+        };
         let d = match e.keystroke.key.as_str() {
             "left" => (-step, 0.),
             "right" => (step, 0.),
@@ -103,6 +118,15 @@ impl Diagram {
             let before = self.edges.clone();
             self.move_edge(d.0, d.1);
             cx.emit(DiagramEvent::EdgesChanged(before));
+            cx.stop_propagation();
+            cx.notify();
+        } else if !(modifiers.control || modifiers.alt || modifiers.platform)
+            && let Some(before) = self.nudge_selection(d.0, d.1)
+        {
+            cx.emit(DiagramEvent::PositionsChanged {
+                before,
+                same_step: e.is_held,
+            });
             cx.stop_propagation();
             cx.notify();
         }
@@ -308,7 +332,10 @@ impl Diagram {
         if let Some(old_pos) = self.drag_start_pos.take()
             && old_pos != self.pos
         {
-            cx.emit(DiagramEvent::PositionsChanged(old_pos));
+            cx.emit(DiagramEvent::PositionsChanged {
+                before: old_pos,
+                same_step: false,
+            });
         }
         if let Some(Drag::Link { from, now }) = &self.drag
             && let Some(to) = self.link_target(from, *now)
@@ -327,13 +354,9 @@ impl Diagram {
             let (x0, x1) = (start.0.min(now.0), start.0.max(now.0));
             let (y0, y1) = (start.1.min(now.1), start.1.max(now.1));
             if x1 - x0 > 2. || y1 - y0 > 2. {
-                for t in &self.schema.tables {
-                    let qname = t.qualified_name();
-                    let Some(&(x, y)) = self.pos.get(&qname) else {
-                        continue;
-                    };
+                for (qname, card) in self.table_rects() {
                     let hit =
-                        x < x1 && x + CARD_W > x0 && y < y1 && y + card_h(t.columns.len()) > y0;
+                        card.x < x1 && card.x + card.w > x0 && card.y < y1 && card.y + card.h > y0;
                     if hit && !self.is_selected(&qname) {
                         if self.selected.is_none() {
                             self.selected = Some(qname);
@@ -356,29 +379,20 @@ impl Diagram {
     ) {
         let Some(g) = self.glass else { return };
         let (on, focus) = (self.ctx_on, self.focus.clone());
-        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+        let selected = self.selection().len();
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             let mut menu = menu.action_context(focus.clone()).min_w(px(220.));
-            for item in context_menu_items(on) {
+            for item in context_menu_items(on, selected) {
                 menu = match item {
-                    None => menu.separator(),
-                    Some((label, keys, action, danger)) => {
-                        menu.menu_element(action, move |_, _| {
-                            div()
-                                .h(px(30.))
-                                .w_full()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(16.))
-                                .text_color(if danger { g.danger } else { g.text })
-                                .child(label)
-                                .child(
-                                    div()
-                                        .font_family(FONT_MONO)
-                                        .text_size(px(11.))
-                                        .text_color(g.text_faint)
-                                        .child(keys),
-                                )
+                    CtxItem::Separator => menu.separator(),
+                    CtxItem::Action(action) => menu_row(menu, action, &g),
+                    CtxItem::Submenu(label, actions) => {
+                        menu.submenu(label, window, cx, move |menu, _, _| {
+                            actions
+                                .iter()
+                                .fold(menu, |menu, (label, keys, action, danger)| {
+                                    menu_row(menu, (label, keys, action.boxed_clone(), *danger), &g)
+                                })
                         })
                     }
                 };
@@ -397,69 +411,102 @@ impl Diagram {
     }
 }
 
-/// Item do menu de contexto: (rótulo, atalho exibido, ação, destrutivo). `None` = separador.
-pub(super) type CtxItem = Option<(&'static str, &'static str, Box<dyn Action>, bool)>;
+/// Ação do menu de contexto: (rótulo, atalho exibido, ação, destrutiva).
+pub(super) type CtxAction = (&'static str, &'static str, Box<dyn Action>, bool);
 
-/// Itens do menu de contexto do canvas, sobre uma tabela, uma relação ou o fundo. Ponto de
-/// extensão: itens novos (ex.: "Duplicate", "View in DBML") entram só nesta lista.
-pub(super) fn context_menu_items(on: CtxOn) -> Vec<CtxItem> {
-    let it = |label, keys, action: Box<dyn Action>| Some((label, keys, action, false));
-    if on == CtxOn::Edge {
-        return vec![
+/// Item do menu de contexto.
+pub(super) enum CtxItem {
+    Separator,
+    Action(CtxAction),
+    Submenu(&'static str, Vec<CtxAction>),
+}
+
+/// Linha do menu: rótulo à esquerda e atalho à direita.
+fn menu_row(menu: PopupMenu, (label, keys, action, danger): CtxAction, g: &Glass) -> PopupMenu {
+    let (color, faint) = (if danger { g.danger } else { g.text }, g.text_faint);
+    menu.menu_element(action, move |_, _| {
+        div()
+            .h(px(30.))
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.))
+            .text_color(color)
+            .child(label)
+            .child(
+                div()
+                    .font_family(FONT_MONO)
+                    .text_size(px(11.))
+                    .text_color(faint)
+                    .child(keys),
+            )
+    })
+}
+
+/// Itens do menu de contexto do canvas, sobre uma tabela, uma relação ou o fundo, com `selected`
+/// tabelas selecionadas. Ponto de extensão: itens novos entram só nesta lista.
+pub(super) fn context_menu_items(on: CtxOn, selected: usize) -> Vec<CtxItem> {
+    use crate::i18n::t;
+    let it = |label, keys, action: Box<dyn Action>| CtxItem::Action((label, keys, action, false));
+    match on {
+        CtxOn::Edge => vec![
+            it(t("Relação: reta/curva"), "", Box::new(ToggleEdgeStraight)),
             it(
-                crate::i18n::t("Relação: reta/curva"),
-                "",
-                Box::new(ToggleEdgeStraight),
-            ),
-            it(
-                crate::i18n::t("Relação: restaurar curva automática"),
+                t("Relação: restaurar curva automática"),
                 "",
                 Box::new(ResetEdgeCurve),
             ),
-        ];
-    }
-    if on == CtxOn::Table {
-        vec![
-            it(crate::i18n::t("Renomear"), "F2", Box::new(RenameSelected)),
-            it(
-                crate::i18n::t("Duplicar"),
-                "Ctrl+D",
-                Box::new(DuplicateTable),
-            ),
-            it(
-                crate::i18n::t("Ver no DBML"),
-                "Ctrl+Alt+D",
-                Box::new(RevealInDbml),
-            ),
-            it(
-                crate::i18n::t("Agrupar tabelas selecionadas"),
-                "Ctrl+G",
-                Box::new(GroupSelection),
-            ),
-            it(
-                crate::i18n::t("Desagrupar"),
-                "Ctrl+Shift+G",
-                Box::new(UngroupSelection),
-            ),
-            None,
-            Some((
-                crate::i18n::t("Excluir tabela"),
-                "Delete",
-                Box::new(DeleteSelection),
-                true,
-            )),
-        ]
-    } else {
-        vec![
-            it(crate::i18n::t("Nova tabela"), "T", Box::new(NewTable)),
-            it(crate::i18n::t("Novo enum"), "E", Box::new(NewEnum)),
+        ],
+        CtxOn::Table => {
+            let mut items = vec![
+                it(t("Renomear"), "F2", Box::new(RenameSelected)),
+                it(t("Copiar"), "Ctrl+C", Box::new(CopyTables)),
+                it(t("Recortar"), "Ctrl+X", Box::new(CutTables)),
+                it(t("Duplicar"), "Ctrl+D", Box::new(DuplicateTable)),
+                it(t("Ver no DBML"), "Ctrl+Alt+D", Box::new(RevealInDbml)),
+                it(t("Alternar detalhe do cartão"), "C", Box::new(CycleDetail)),
+            ];
+            let arrange: Vec<CtxAction> = ARRANGE_LABELS
+                .iter()
+                .filter(|(how, _)| selected >= arrange_min(*how))
+                .map(|&(how, label)| {
+                    let action: Box<dyn Action> = Box::new(ArrangeTables(how));
+                    (t(label), "", action, false)
+                })
+                .collect();
+            if !arrange.is_empty() {
+                items.push(CtxItem::Submenu(t("Alinhar e distribuir"), arrange));
+            }
+            items.extend([
+                it(
+                    t("Agrupar tabelas selecionadas"),
+                    "Ctrl+G",
+                    Box::new(GroupSelection),
+                ),
+                it(t("Desagrupar"), "Ctrl+Shift+G", Box::new(UngroupSelection)),
+                CtxItem::Separator,
+                CtxItem::Action((
+                    if selected > 1 {
+                        t("Excluir tabelas selecionadas")
+                    } else {
+                        t("Excluir tabela")
+                    },
+                    "Delete",
+                    Box::new(DeleteSelection),
+                    true,
+                )),
+            ]);
+            items
+        }
+        CtxOn::Background => vec![
+            it(t("Nova tabela"), "T", Box::new(NewTable)),
+            it(t("Novo enum"), "E", Box::new(NewEnum)),
+            it(t("Colar"), "Ctrl+V", Box::new(PasteTables)),
+            it(t("Selecionar tudo"), "Ctrl+A", Box::new(SelectAllTables)),
             it("Auto-layout", "Ctrl+L", Box::new(Relayout)),
-            it(crate::i18n::t("Ajustar à tela"), "", Box::new(FitView)),
-            it(
-                crate::i18n::t("Alternar editor DBML"),
-                "Ctrl+E",
-                Box::new(ToggleEditor),
-            ),
-        ]
+            it(t("Ajustar à tela"), "", Box::new(FitView)),
+            it(t("Alternar editor DBML"), "Ctrl+E", Box::new(ToggleEditor)),
+        ],
     }
 }

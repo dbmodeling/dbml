@@ -2,7 +2,7 @@
  * Inspetor de tabela/coluna/índice/relação/enum, controle de tabela de junção e autocompletar de tipos.
  */
 
-import { DBML_2026_UI, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
+import { COLUMN_MOVE_ACT, DBML_2026_UI, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
 import { qualifiedEndpointTable, qualifiedTableName, type PropertyOwner, type Table } from '../types';
 import { STANDARD_TYPES, getGlass } from '../glass';
 import { t as translate } from '../i18n';
@@ -99,6 +99,7 @@ export class InspectorView extends WorkbenchPart {
     }
     el.innerHTML = this.tableInspector(t);
     this.focusPendingColumn(el);
+    this.focusMovedColumn(el, qualifiedTableName(t));
   }
 
   private multiSelectInspector(sel: string[]): string {
@@ -165,12 +166,29 @@ export class InspectorView extends WorkbenchPart {
       groupName: grp ? grp.name : null,
       groupProperties: grp?.properties,
       groupHtml: groupButtonHtml(tq, grp ? { name: grp.name, color: grpCol } : null),
-      cols: t.columns.map((c) => columnCardHtml(tq, c, !!c.fk || fkSet.has(c.name), this.s.openCol === c.name)).join(''),
+      cols: t.columns
+        .map((c, i) => {
+          const canUp = !c.origin && i > 0 && !t.columns[i - 1].origin;
+          const canDown = !c.origin && i + 1 < t.columns.length && !t.columns[i + 1].origin;
+          return columnCardHtml(tq, c, !!c.fk || fkSet.has(c.name), this.s.openCol === c.name, canUp, canDown);
+        })
+        .join(''),
       indexes: (t.indexes || []).map((ix, idx) => indexCardHtml(tq, t.columns, ix, idx)).join(''),
       rels: refs.map((r) => relationRowHtml(tq, r)).join(''),
       refCount: refs.length,
       recordsPage,
     });
+  }
+
+  /** Depois de mover uma coluna, o foco volta ao botão da mesma coluna (ou ao outro, se este chegou na ponta). */
+  private focusMovedColumn(el: HTMLElement, table: string): void {
+    const moved = this.s.focusColMove;
+    if (!moved) return;
+    this.s.focusColMove = null;
+    const buttons = Array.from(el.querySelectorAll<HTMLButtonElement>(`[data-act="${COLUMN_MOVE_ACT}"]`))
+      .filter((b) => b.dataset.table === table && b.dataset.col === moved.column);
+    const same = buttons.find((b) => (b.dataset.up === '1') === moved.up && !b.disabled);
+    (same ?? buttons.find((b) => !b.disabled))?.focus();
   }
 
   /** Coluna recém-criada: foca e seleciona o nome no cartão aberto. */

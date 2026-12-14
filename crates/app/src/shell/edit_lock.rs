@@ -77,6 +77,7 @@ pub(crate) fn is_room_text_only(
 ) -> bool {
     *target.pos == *current.pos
         && target.edges == current.edges
+        && target.detail == current.detail
         && target.selected == current.selected
         && target.selected_enum == current.selected_enum
         && target.multi == current.multi
@@ -110,6 +111,7 @@ mod tests {
             text: Arc::from(text),
             pos: Arc::new(HashMap::from([("a".to_string(), (x, 0.0))])),
             edges: diagram_export::EdgeStyles::default(),
+            detail: schema::DetailLevels::new(),
             selected: None,
             selected_enum: None,
             multi: Vec::new(),

@@ -11,15 +11,15 @@ export type Msg = { command: string; [k: string]: any };
 export const HARNESS_SOURCE = 'Table a {}\nTable b {}\nEnum st {}\nRef: a.id > b.id';
 
 /** Monta um `DiagramApp` com DOM e parser de mentira e devolve atalhos para gestos e mensagens. */
-export function setupApp(source = HARNESS_SOURCE) {
-  const snapshot: DocumentSnapshot = { documentId: 'file:///a.dbml', version: 3, saved: true, title: 'a.dbml', source, layout: null };
+export function setupApp(source = HARNESS_SOURCE, options: { layout?: unknown } = {}) {
+  const snapshot: DocumentSnapshot = { documentId: 'file:///a.dbml', version: 3, saved: true, title: 'a.dbml', source, layout: options.layout ?? null };
   const root = fakeRoot(1000, 600);
   const listeners = new Map<string, Array<(ev: any) => void>>();
   const win = {
     addEventListener: (type: string, cb: (ev: any) => void) => listeners.set(type, [...(listeners.get(type) ?? []), cb]),
   };
   const host = { postMessage: vi.fn() };
-  const { parser } = fakeParser();
+  const { parser, detailCalls, clipboardCalls } = fakeParser();
   const app = new DiagramApp(root as never, host, win as never, parser as never);
   const emit = (type: string, ev: unknown) => (listeners.get(type) ?? []).forEach((l) => l(ev));
   app.start();
@@ -52,5 +52,19 @@ export function setupApp(source = HARNESS_SOURCE) {
     dispatch({ type: DIAGRAM_EVENT.RESULT, id: patch.id, version: patch.base_version + 1 });
     return patch;
   };
-  return { app, root, host, dispatch, svg, card, sent, lastSelection, toScreen, ptr, click, key, ack };
+  /** Evento `copy`/`cut`/`paste` do DOM; devolve o que o app fez com a área de transferência. */
+  const clip = (type: 'copy' | 'cut' | 'paste', opts: { data?: string; target?: unknown; noClipboardData?: boolean } = {}) => {
+    const written: Record<string, string> = {};
+    const state = { defaultPrevented: false };
+    emit(type, {
+      type,
+      target: opts.target ?? root,
+      clipboardData: opts.noClipboardData
+        ? null
+        : { getData: () => opts.data ?? '', setData: (mime: string, text: string) => void (written[mime] = text) },
+      preventDefault: () => (state.defaultPrevented = true),
+    });
+    return { written, ...state };
+  };
+  return { app, root, host, dispatch, emit, svg, card, sent, lastSelection, toScreen, ptr, click, key, ack, clip, detailCalls, clipboardCalls };
 }

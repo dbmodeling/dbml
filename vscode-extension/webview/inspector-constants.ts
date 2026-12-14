@@ -36,6 +36,7 @@ export const INSPECTOR_METRICS = {
   CHIP_PAD_Y: 1,
   CHIP_PAD_X: 6,
   CHIP_RADIUS: 10,
+  DISABLED_OPACITY: 0.4,
 } as const;
 
 export const INSPECTOR_CLS = {
@@ -135,6 +136,15 @@ export const INSPECTOR_ATTR = {
   AUTOCOMPLETE: 'autocomplete',
   HIDDEN: 'hidden',
   READONLY: 'readonly',
+  DISABLED: 'disabled',
+} as const;
+
+/** Ações de reordenação de coluna no inspector (`data-action` e delta de `move_column`). */
+export const COLUMN_MOVE = {
+  ACT_UP: 'move-column-up',
+  ACT_DOWN: 'move-column-down',
+  DELTA_UP: -1,
+  DELTA_DOWN: 1,
 } as const;
 
 export const INSPECTOR_ROLE = {

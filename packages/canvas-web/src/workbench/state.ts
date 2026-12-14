@@ -17,6 +17,7 @@ import {
   SqlDialectId,
 } from '../types';
 import { MinimapTransform } from '../minimap';
+import type { DetailMap } from '../card-detail';
 import { AgentPanelController } from '../agent-panel';
 import { DbEngine } from '../connect-db';
 import { ImportDialect } from '../import-sql';
@@ -47,6 +48,8 @@ export interface Snapshot {
   selectedEnum: string | null;
   selectedRef: SelectedRef;
   edges: Record<string, EdgeStyle>;
+  /** Nível de detalhe dos cartões (preferência local salva no sidecar). */
+  detail: DetailMap;
 }
 
 /** Estado mutável compartilhado por todos os controllers/views do workbench. */
@@ -83,6 +86,12 @@ export class WorkbenchState {
   redoStack: Snapshot[] = [];
   edges: Record<string, EdgeStyle> = {};
   dragStartPositions: Record<string, Pt> | null = null;
+  /** Último nível de detalhe enviado à `Session` (JSON), para só reenviar quando mudar. */
+  detailKey = '{}';
+  /** Coluna cujo botão de mover recebe o foco quando o inspector for redesenhado. */
+  focusColMove: { column: string; up: boolean } | null = null;
+  /** Instante (ms) do último menu de contexto aberto pelo teclado. */
+  contextMenuKeyAt = Number.NEGATIVE_INFINITY;
 
   selection: string[] = [];
   selectedEnum: string | null = null;

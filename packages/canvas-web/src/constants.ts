@@ -675,3 +675,38 @@ export const DBML_2026_UI = {
   EDIT_RECORD_CELL: 'reccell',
 } as const;
 
+
+/** Edição básica no canvas: mover com setas, alinhar, colar e nível de detalhe do cartão. */
+export const CANVAS_EDIT = {
+  /** Passo das setas (unidades do mundo) e, com Shift, o passo fino. */
+  MOVE_STEP: 8,
+  MOVE_STEP_FINE: 1,
+  /** Mínimo de tabelas para alinhar e para distribuir (espelha `layout::DISTRIBUTE_MIN`). */
+  ARRANGE_MIN: 2,
+  DISTRIBUTE_MIN: 3,
+  /** Deslocamento entre tabelas coladas sem origem no documento (unidades do mundo). */
+  PASTE_CASCADE_STEP: 24,
+  /** Distância (unidades do mundo) acima do centro da vista em que a tabela nova sem origem é colocada. */
+  PASTE_ANCHOR_Y: 60,
+  /** Tipo MIME do texto na área de transferência. */
+  CLIPBOARD_TEXT: 'text/plain',
+  /** Eventos DOM da área de transferência. */
+  EVENT_COPY: 'copy',
+  EVENT_CUT: 'cut',
+  EVENT_PASTE: 'paste',
+  /** Teclas do menu de contexto pelo teclado. */
+  KEY_CONTEXT_MENU: 'ContextMenu',
+  KEY_F10: 'F10',
+  /** "Ver no DBML": linhas de contexto acima da tabela e altura de uma linha do editor (px). */
+  REVEAL_CONTEXT_LINES: 3,
+  EDITOR_LINE_H: 22,
+  /** Atraso (ms) em que o `contextmenu` do navegador, disparado pela mesma tecla, é ignorado. */
+  KEY_MENU_DEDUP_MS: 400,
+  /** Folga (px) do menu de contexto em relação à borda da janela. */
+  MENU_EDGE_GAP: 8,
+  /** Deslocamento (px) do menu aberto pelo teclado a partir do canto do cartão. */
+  MENU_KEY_OFFSET: 12,
+} as const;
+
+/** `data-act` do inspector para mover coluna. */
+export const COLUMN_MOVE_ACT = 'col-move';

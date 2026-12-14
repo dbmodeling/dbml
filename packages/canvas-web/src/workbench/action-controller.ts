@@ -3,7 +3,7 @@
  */
 
 import { edgeKey } from '../types';
-import { ActionId } from '../actions';
+import { ARRANGE_ACTIONS, ActionId } from '../actions';
 import { diagnosticMessage, setLanguage, t, t as translate } from '../i18n';
 import { exportToMermaid, exportToSvg, exportSvgStringToRasterBlob } from '../export';
 import { WorkbenchPart } from './part';
@@ -75,6 +75,19 @@ export class ActionController extends WorkbenchPart {
       case 'NewEnum': this.ctx.doc.dispatch({ action: 'add_enum', payload: {} }); return 'done';
       case 'DeleteSelection': this.deleteSelection(); return 'persist';
       case 'RenameSelected': this.renameSelected(); return 'done';
+      case 'CopyTables': void this.ctx.edit.copyToClipboard(); return 'done';
+      case 'CutTables': void this.ctx.edit.cutToClipboard(); return 'done';
+      case 'PasteTables': void this.ctx.edit.pasteFromClipboard(); return 'done';
+      case 'DuplicateTables': this.ctx.edit.duplicate(); return 'done';
+      case 'SelectAllTables': this.ctx.edit.selectAll(); return 'done';
+      case 'CycleCardDetail': this.ctx.edit.cycleDetail(false); return 'done';
+      case 'CycleAllCardDetail': this.ctx.edit.cycleDetail(true); return 'done';
+      case 'RevealInDbml': this.ctx.edit.revealInDbml(); return 'done';
+      case 'OpenContextMenu': this.ctx.contextMenu.openAtSelection(); return 'done';
+      case 'AlignLeft': case 'AlignCenterX': case 'AlignRight': case 'AlignTop': case 'AlignCenterY': case 'AlignBottom':
+      case 'DistributeX': case 'DistributeY':
+        this.ctx.edit.arrange(ARRANGE_ACTIONS[id]!);
+        return 'done';
       case 'FormatDocument': this.formatDocument(); return 'persist';
       case 'MoveLineUp': this.ctx.editor.moveLine(true); return 'done';
       case 'MoveLineDown': this.ctx.editor.moveLine(false); return 'done';

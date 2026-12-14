@@ -4,6 +4,7 @@ import type { EditCommand } from './commands.js';
 import { EDIT_ACTION } from './constants.js';
 import { InspectorView } from './inspector.js';
 import {
+  COLUMN_MOVE,
   COLUMN_PRESETS,
   GROUP_NEW_VALUE,
   INSPECTOR_ATTR as A,
@@ -304,5 +305,54 @@ describe('Adicionar coluna', () => {
     const active = ctx.el.byClass(C.COLUMN_ROW).filter((r) => (r.attrs.class ?? '').split(/\s+/).includes(C.LIST_ITEM_ACTIVE));
     expect(active).toHaveLength(1);
     expect(active[0].getAttribute(A.DATA_ITEM)).not.toBe('id');
+  });
+});
+
+describe('Ordem das colunas', () => {
+  const moveBtn = (ctx: ReturnType<typeof setup>, act: string, col: string) =>
+    ctx.action(act).find((b) => b.getAttribute(A.DATA_ITEM) === col)!;
+
+  it('desabilita nas pontas, emite move_column (-1/+1) e mantém o foco na mesma coluna', () => {
+    const ctx = setup(table('users'));
+    expect(moveBtn(ctx, COLUMN_MOVE.ACT_UP, 'id').getAttribute(A.DISABLED)).toBe('');
+    expect(moveBtn(ctx, COLUMN_MOVE.ACT_DOWN, 'id').getAttribute(A.DISABLED)).toBeNull();
+    expect(moveBtn(ctx, COLUMN_MOVE.ACT_UP, 'email').getAttribute(A.DISABLED)).toBeNull();
+    expect(moveBtn(ctx, COLUMN_MOVE.ACT_DOWN, 'email').getAttribute(A.DISABLED)).toBeNull();
+    expect(moveBtn(ctx, COLUMN_MOVE.ACT_UP, 'status').getAttribute(A.DISABLED)).toBeNull();
+    expect(moveBtn(ctx, COLUMN_MOVE.ACT_DOWN, 'status').getAttribute(A.DISABLED)).toBe('');
+
+    // Move `email` para cima -> chega na ponta (índice 0); foco vai para o botão oposto (descer) da mesma coluna.
+    moveBtn(ctx, COLUMN_MOVE.ACT_UP, 'email').dispatch('click');
+    ctx.render();
+    expect(ctx.commands.at(-1)).toEqual({
+      action: EDIT_ACTION.MOVE_COLUMN,
+      payload: { table: 'users', column: 'email', delta: -1 },
+    });
+    expect(ctx.el.ownerDocument.activeElement).toBe(moveBtn(ctx, COLUMN_MOVE.ACT_DOWN, 'email'));
+
+    // Move `email` para baixo -> volta ao meio (índice 1); foco permanece no botão descer da mesma coluna.
+    moveBtn(ctx, COLUMN_MOVE.ACT_DOWN, 'email').dispatch('click');
+    ctx.render();
+    expect(ctx.commands.at(-1)).toEqual({
+      action: EDIT_ACTION.MOVE_COLUMN,
+      payload: { table: 'users', column: 'email', delta: 1 },
+    });
+    expect(ctx.el.ownerDocument.activeElement).toBe(moveBtn(ctx, COLUMN_MOVE.ACT_DOWN, 'email'));
+  });
+
+  it('desabilita subir e descer em colunas herdadas de TablePartial', () => {
+    const src = `TablePartial audit {
+  created_at timestamp
+}
+
+Table items {
+  id int [pk]
+  ~audit
+  name varchar
+}
+`;
+    const ctx = setup(table('items'), src);
+    expect(moveBtn(ctx, COLUMN_MOVE.ACT_UP, 'created_at').getAttribute(A.DISABLED)).toBe('');
+    expect(moveBtn(ctx, COLUMN_MOVE.ACT_DOWN, 'created_at').getAttribute(A.DISABLED)).toBe('');
   });
 });

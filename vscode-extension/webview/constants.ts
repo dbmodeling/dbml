@@ -137,6 +137,7 @@ export const CLS = {
   LINK_TARGET: 'dbm-link-target',
   MARQUEE: 'dbm-marquee',
   RENAME_INPUT: 'dbm-rename-input',
+  NOTICE: 'dbm-notice',
   TOOLBAR: 'dbm-toolbar',
   TOOLBAR_GROUP: 'dbm-toolbar-group',
   TOOLBAR_BUTTON: 'dbm-toolbar-button',
@@ -178,6 +179,8 @@ export const LABEL = {
   ADD_COLUMN: 'Adicionar coluna',
   LINK_PORT: 'Arraste para criar relação',
   RENAME: 'Renomear',
+  /** `+12 colunas`: quantas colunas o nível de detalhe do cartão esconde. */
+  HIDDEN_PREFIX: '+',
 } as const;
 
 export const ENUM_KEY_PREFIX = 'enum:';
@@ -302,6 +305,10 @@ export const EVENT = {
   BLUR: 'blur',
   CLICK: 'click',
   DBLCLICK: 'dblclick',
+  CONTEXT_MENU: 'contextmenu',
+  COPY: 'copy',
+  CUT: 'cut',
+  PASTE: 'paste',
 } as const;
 
 /** Campos do viewport no sidecar (`<schema>.dbml.layout.json`), iguais aos do Desktop e do canvas-web. */
@@ -310,6 +317,8 @@ export const SIDECAR = {
   VIEWPORT: 'viewport',
   /** Visibilidade da linhagem; ausente = visível (mesma chave do Desktop e do Web). */
   SHOW_LINEAGE: 'show_lineage',
+  /** Nível de detalhe dos cartões: `{ "<tabela qualificada>": "keys" | "header" }`; ausente = tudo visível. */
+  DETAIL: 'detail',
   ZOOM: 'zoom',
   PAN_X: 'pan_x',
   PAN_Y: 'pan_y',
@@ -419,6 +428,11 @@ export const KEY = {
   ARROW_LEFT: 'ArrowLeft',
   ARROW_RIGHT: 'ArrowRight',
   DIGIT_1_CODE: 'Digit1',
+  A: 'a',
+  C: 'c',
+  D: 'd',
+  Y: 'y',
+  Z: 'z',
 } as const;
 
 /** Direção de navegação por setas (vetor unitário no plano de tela). */
@@ -513,6 +527,9 @@ export const EDIT_ACTION = {
   DELETE_RECORD_ROW: 'delete_record_row',
   UPDATE_RECORD_CELL: 'update_record_cell',
   DELETE_INHERITED_COLUMN: 'delete_inherited_column',
+  MOVE_COLUMN: 'move_column',
+  PASTE_TABLES: 'paste_tables',
+  DUPLICATE_TABLES: 'duplicate_tables',
 } as const;
 
 /** `RefKind` do núcleo -> operador DBML (descrição da relação na árvore Relationships). */
@@ -592,4 +609,95 @@ export const COLLAB_ELLIPSIS = '…';
 export const COLLAB_LABEL = {
   READ_ONLY: 'Somente leitura (Viewer)',
   following: (name: string) => `Seguindo ${name}`,
+} as const;
+
+// --- Edição básica: área de transferência, menu de contexto, movimento, alinhar e detalhe ----------------
+
+/** Tipo MIME do texto que vai e vem da área de transferência (o DBML das tabelas copiadas). */
+export const CLIPBOARD_MIME = 'text/plain';
+
+/** Aviso curto e não modal desenhado sobre o canvas. */
+export const NOTICE = {
+  /** Quanto o aviso fica na tela. */
+  DURATION_MS: 3000,
+  PASTE_NO_TABLES: 'A área de transferência não tem tabelas DBML.',
+  CLIPBOARD_UNAVAILABLE: 'Não foi possível copiar as tabelas.',
+  /** Distância do aviso até a borda inferior (px). */
+  BOTTOM_PX: 16,
+  Z_INDEX: 3,
+  PAD_Y: 4,
+  PAD_X: 10,
+  RADIUS: 4,
+} as const;
+
+/** Passo do movimento por teclado (unidades de mundo): `Alt+seta` anda `STEP`; `Alt+Shift+seta`, `FINE`. */
+export const NUDGE = {
+  STEP: 8,
+  FINE: 1,
+} as const;
+
+/** Máximo de movimentos de posição mantidos na pilha local de desfazer (Alt+seta e Alinhar/Distribuir). */
+export const POSITION_UNDO_LIMIT = 50;
+
+/** `MouseEvent.button` do botão direito (0 ou outro valor indica menu disparado pelo teclado). */
+export const MOUSE_BUTTON_SECONDARY = 2;
+
+/** Nível de detalhe do cartão (os mesmos ids do sidecar e do `Session.set_detail` do núcleo). */
+export const DETAIL_LEVEL = {
+  FULL: 'full',
+  KEYS: 'keys',
+  HEADER: 'header',
+} as const;
+export type DetailLevel = (typeof DETAIL_LEVEL)[keyof typeof DETAIL_LEVEL];
+
+/** Níveis gravados no sidecar (`full` é o padrão e nunca é gravado). */
+export type StoredDetailLevel = typeof DETAIL_LEVEL.KEYS | typeof DETAIL_LEVEL.HEADER;
+
+/** Próximo nível ao alternar (mesma ordem de `DetailLevel::next` do núcleo). */
+export const DETAIL_NEXT: Readonly<Record<DetailLevel, DetailLevel>> = {
+  [DETAIL_LEVEL.FULL]: DETAIL_LEVEL.KEYS,
+  [DETAIL_LEVEL.KEYS]: DETAIL_LEVEL.HEADER,
+  [DETAIL_LEVEL.HEADER]: DETAIL_LEVEL.FULL,
+};
+
+/** Ids de `arrange_cards(cards, how)` do `dbml-wasm`. */
+export const ARRANGE = {
+  LEFT: 'left',
+  CENTER_X: 'center_x',
+  RIGHT: 'right',
+  TOP: 'top',
+  CENTER_Y: 'center_y',
+  BOTTOM: 'bottom',
+  DISTRIBUTE_X: 'distribute_x',
+  DISTRIBUTE_Y: 'distribute_y',
+} as const;
+export type ArrangeHow = (typeof ARRANGE)[keyof typeof ARRANGE];
+
+/** Mínimo de tabelas selecionadas para alinhar e para distribuir (`layout::DISTRIBUTE_MIN`). */
+export const ARRANGE_MIN_TABLES = 2;
+export const DISTRIBUTE_MIN_TABLES = 3;
+
+/**
+ * Menu do botão direito nativo do VS Code: o webview só anota o elemento clicado com
+ * `data-vscode-context` (JSON) e o `contributes.menus["webview/context"]` do `package.json` decide
+ * o que mostrar. As seções e as chaves abaixo aparecem nos `when` do manifesto.
+ */
+export const CONTEXT_MENU = {
+  /** Atributo lido pelo VS Code ao abrir o menu (sobe pelos ancestrais do alvo do clique). */
+  ATTR: 'data-vscode-context',
+  /** Chave que o VS Code usa para escolher o menu (`webviewSection` nos `when`). */
+  SECTION_KEY: 'webviewSection',
+  /** Esconde Recortar/Copiar/Colar padrão do navegador. */
+  PREVENT_DEFAULT_KEY: 'preventDefaultContextMenuItems',
+  SECTION: {
+    TABLE: 'dbmodelingTable',
+    CANVAS: 'dbmodelingCanvas',
+    OTHER: 'dbmodelingOther',
+  },
+  /** Quantas tabelas estão selecionadas (alinhar exige 2+, distribuir 3+). */
+  TABLE_COUNT_KEY: 'dbmodelingTableCount',
+  /** Alguma tabela selecionada pertence a um grupo (habilita "Desagrupar"). */
+  GROUPED_KEY: 'dbmodelingGrouped',
+  /** Viewer da sala: o menu esconde o que altera. */
+  READ_ONLY_KEY: 'dbmodelingReadOnly',
 } as const;

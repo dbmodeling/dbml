@@ -3,9 +3,10 @@
  * Mantém compatibilidade com suíte de testes unitários e constantes do Design System Glass.
  */
 
-import { Schema, Table, Column } from './types';
+import { Schema, Table, Column, TableVisual } from './types';
 import { Point } from './viewport';
-import { CARD_W, HEADER_H, ROW_H, RADIUS_CARD, cardH } from './glass';
+import { CARD_W, HEADER_H, ROW_H, RADIUS_CARD } from './glass';
+import { cardHeightOf, visibleColumns } from './card-detail';
 
 export const TABLE_WIDTH = CARD_W;
 export const HEADER_HEIGHT = HEADER_H;
@@ -70,22 +71,25 @@ export interface HitResult {
 export class DiagramRenderer {
   public theme: ThemeColors = DARK_THEME;
 
-  public getTableHeight(table: Table): number {
-    return cardH(table.columns.length);
+  public getTableHeight(table: Table, visual?: TableVisual): number {
+    return cardHeightOf(table, visual);
   }
 
   /** Hit testing: identifica se um ponto de mundo está sobre uma tabela, cabeçalho ou coluna (`canvas.rs::column_at`) */
   public hitTest(
     worldPoint: Point,
     schema: Schema,
-    positions: Record<string, Point>
+    positions: Record<string, Point>,
+    visuals: readonly TableVisual[] = []
   ): HitResult | null {
     for (let i = schema.tables.length - 1; i >= 0; i--) {
       const table = schema.tables[i];
       const pos = positions[table.name];
       if (!pos) continue;
 
-      const height = this.getTableHeight(table);
+      // altura e colunas visíveis seguem o nível de detalhe do cartão
+      const visual = visuals.find((v) => v.name === table.name);
+      const height = this.getTableHeight(table, visual);
       if (
         worldPoint.x >= pos.x &&
         worldPoint.x <= pos.x + CARD_W &&
@@ -99,8 +103,9 @@ export class DiagramRenderer {
         if (!isHeader) {
           const relativeY = worldPoint.y - (pos.y + HEADER_H + 4);
           colIndex = Math.floor(Math.max(0, relativeY) / ROW_H);
-          if (colIndex >= 0 && colIndex < table.columns.length) {
-            col = table.columns[colIndex];
+          const shown = visibleColumns(table.columns, visual);
+          if (colIndex >= 0 && colIndex < shown.length) {
+            col = shown[colIndex];
           } else {
             colIndex = null;
           }

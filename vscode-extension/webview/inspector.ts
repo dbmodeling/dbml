@@ -18,6 +18,7 @@ import {
   deleteRef,
   deleteTables,
   groupTables,
+  moveColumn,
   renameColumn,
   renameCustomProperty,
   renameEnum,
@@ -42,6 +43,7 @@ import {
 import {
   COLUMN_FLAG,
   COLUMN_FLAGS,
+  COLUMN_MOVE,
   COLUMN_PRESETS,
   GROUP_NEW_VALUE,
   INDEX_TYPES,
@@ -152,6 +154,8 @@ export class InspectorView {
   private schema: SceneAnalysis['schema'] | undefined;
   /** "Adicionar coluna" foi clicado: a próxima renderização seleciona a coluna nova. */
   private awaitingNewColumn: string[] | undefined;
+  /** Coluna recém-movida: devolve o foco ao botão dela depois da re-renderização. */
+  private pendingMovedColumn: { table: string; column: string; up: boolean } | undefined;
   /** Relação N:N cujo nome da tabela associativa está sendo digitado (formulário inline, sem modal). */
   private junctionDraftKey: string | undefined;
 
@@ -172,6 +176,7 @@ export class InspectorView {
     if (key !== this.lastSelectionKey) {
       this.selectedColumnName = undefined;
       this.awaitingNewColumn = undefined;
+      this.pendingMovedColumn = undefined;
       this.lastSelectionKey = key;
     }
 
@@ -270,7 +275,8 @@ export class InspectorView {
       })
     );
 
-    const columnsSection = this.renderColumnsSection(tableName, table.columns);
+    const moveButtons = new Map<string, { up: HTMLButtonElement; down: HTMLButtonElement }>();
+    const columnsSection = this.renderColumnsSection(tableName, table.columns, moveButtons);
     const indexesSection = this.renderIndexesSection(tableName, table.indexes ?? [], table.columns);
     const relationsSection = this.renderRelationsSection(tableName, schema.refs ?? []);
 
@@ -308,6 +314,23 @@ export class InspectorView {
     actionsSection.append(delTableBtn);
 
     this.element.replaceChildren(tableSection, columnsSection, indexesSection, relationsSection, propertiesSection, recordsSection, actionsSection);
+    this.focusMovedColumn(tableName, moveButtons);
+  }
+
+  /** Depois de mover uma coluna, o foco volta ao botão da mesma coluna (ou ao oposto, se chegou na ponta). */
+  private focusMovedColumn(
+    tableName: string,
+    moveButtons: ReadonlyMap<string, { up: HTMLButtonElement; down: HTMLButtonElement }>
+  ): void {
+    const moved = this.pendingMovedColumn;
+    if (!moved || moved.table !== tableName) return;
+    this.pendingMovedColumn = undefined;
+    const pair = moveButtons.get(moved.column);
+    if (!pair) return;
+    const preferred = moved.up ? pair.up : pair.down;
+    const fallback = moved.up ? pair.down : pair.up;
+    const target = !preferred.disabled ? preferred : !fallback.disabled ? fallback : undefined;
+    target?.focus();
   }
 
   private colorField(tableName: string, current: string | null, palette: readonly string[]): HTMLElement {
@@ -337,7 +360,11 @@ export class InspectorView {
     return field;
   }
 
-  private renderColumnsSection(tableName: string, columns: readonly SchemaColumn[]): HTMLElement {
+  private renderColumnsSection(
+    tableName: string,
+    columns: readonly SchemaColumn[],
+    moveButtons: Map<string, { up: HTMLButtonElement; down: HTMLButtonElement }>
+  ): HTMLElement {
     const section = createEl(this.doc, TAG.SECTION, C.SECTION);
     const header = createEl(this.doc, TAG.DIV, C.SECTION_HEADER);
     header.append(createEl(this.doc, TAG.H3, C.SECTION_TITLE, this.t.COLUMNS_SECTION));
@@ -356,13 +383,13 @@ export class InspectorView {
       this.selectedColumnName = columns[0]?.name;
     }
 
-    for (const col of columns) {
+    columns.forEach((col, idx) => {
       const active = col.name === this.selectedColumnName;
       const row = createEl(this.doc, TAG.DIV, active ? `${C.COLUMN_ROW} ${C.LIST_ITEM_ACTIVE}` : C.COLUMN_ROW);
       row.setAttribute(A.ROLE, R.LISTITEM);
       row.setAttribute(A.DATA_ITEM, col.name);
 
-      // A linha inteira é o botão de seleção (foco e Enter pelo teclado); o × de remover fica fora dele.
+      // A linha inteira é o botão de seleção (foco e Enter pelo teclado); mover e remover ficam fora dele.
       const selectBtn = createEl(this.doc, TAG.BUTTON, C.COLUMN_SELECT);
       selectBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
       selectBtn.setAttribute(A.DATA_ACTION, 'select-column');
@@ -385,6 +412,30 @@ export class InspectorView {
         if (this.lastInput) this.render(this.lastInput);
       });
 
+      const inherited = Boolean(col.origin);
+      const canUp = !inherited && idx > 0 && !columns[idx - 1].origin;
+      const canDown = !inherited && idx + 1 < columns.length && !columns[idx + 1].origin;
+      const makeMoveBtn = (up: boolean): HTMLButtonElement => {
+        const btn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, up ? this.t.UP_GLYPH : this.t.DOWN_GLYPH);
+        btn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
+        btn.setAttribute(A.ARIA_LABEL, `${up ? this.t.MOVE_UP : this.t.MOVE_DOWN} ${col.name}`);
+        btn.setAttribute(A.DATA_ACTION, up ? COLUMN_MOVE.ACT_UP : COLUMN_MOVE.ACT_DOWN);
+        btn.setAttribute(A.DATA_ITEM, col.name);
+        if (!(up ? canUp : canDown)) {
+          btn.disabled = true;
+          btn.setAttribute(A.DISABLED, '');
+        }
+        btn.addEventListener(E.CLICK, () => {
+          this.pendingMovedColumn = { table: tableName, column: col.name, up };
+          this.callbacks.onCommand(moveColumn(tableName, col.name, up ? COLUMN_MOVE.DELTA_UP : COLUMN_MOVE.DELTA_DOWN));
+        });
+        return btn;
+      };
+
+      const upBtn = makeMoveBtn(true);
+      const downBtn = makeMoveBtn(false);
+      moveButtons.set(col.name, { up: upBtn, down: downBtn });
+
       const delBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_ICON, this.t.REMOVE_GLYPH);
       delBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
       delBtn.setAttribute(A.ARIA_LABEL, `${this.t.DELETE_COLUMN} ${col.name}`);
@@ -392,9 +443,9 @@ export class InspectorView {
       delBtn.setAttribute(A.DATA_ITEM, col.name);
       delBtn.addEventListener(E.CLICK, () => this.callbacks.onCommand(deleteColumn(tableName, col.name)));
 
-      row.append(selectBtn, delBtn);
+      row.append(selectBtn, upBtn, downBtn, delBtn);
       list.append(row);
-    }
+    });
     section.append(list);
 
     const addBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_PRIMARY, this.t.ADD_COLUMN);

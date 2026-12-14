@@ -106,8 +106,32 @@ actions!(
         CheckForUpdates,
         RestartToUpdate,
         ToggleAutoUpdate,
+        CopyTables,
+        CutTables,
+        PasteTables,
+        SelectAllTables,
+        CycleDetail,
+        CycleAllDetail,
+        OpenContextMenu,
     ]
 );
+
+/// Alinha ou distribui as tabelas selecionadas.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = app, no_json)]
+pub struct ArrangeTables(pub layout::Arrange);
+
+/// Ações de alinhar/distribuir e seus rótulos, na ordem da paleta e do menu de contexto.
+pub const ARRANGE_LABELS: [(layout::Arrange, &str); 8] = [
+    (layout::Arrange::Left, "Alinhar à esquerda"),
+    (layout::Arrange::CenterX, "Centralizar na horizontal"),
+    (layout::Arrange::Right, "Alinhar à direita"),
+    (layout::Arrange::Top, "Alinhar ao topo"),
+    (layout::Arrange::CenterY, "Centralizar na vertical"),
+    (layout::Arrange::Bottom, "Alinhar à base"),
+    (layout::Arrange::DistributeX, "Distribuir na horizontal"),
+    (layout::Arrange::DistributeY, "Distribuir na vertical"),
+];
 
 /// Grupo do catálogo das ações do modal "Conectar ao banco".
 pub const GROUP_CONNECTION: &str = "Conexão";
@@ -164,6 +188,25 @@ pub fn catalog() -> Vec<Entry> {
         } else {
             CANVAS
         };
+        entry(context, key, action, group, label)
+    }
+    /// Atalho que só vale com o canvas focado, mesmo com Ctrl: no editor e nos campos de texto a
+    /// tecla continua sendo deles.
+    fn canvas<A: Action + Clone>(
+        key: &'static str,
+        action: A,
+        group: &'static str,
+        label: &'static str,
+    ) -> Entry {
+        entry(CANVAS, key, action, group, label)
+    }
+    fn entry<A: Action + Clone>(
+        context: &'static str,
+        key: &'static str,
+        action: A,
+        group: &'static str,
+        label: &'static str,
+    ) -> Entry {
         Entry {
             binding: (!key.is_empty()).then(|| KeyBinding::new(key, action.clone(), Some(context))),
             action: Box::new(action),
@@ -183,7 +226,7 @@ pub fn catalog() -> Vec<Entry> {
         label: crate::i18n::t("Mostrar/ocultar senha"),
         context: CONNECT_DB,
     };
-    vec![
+    let mut entries = vec![
         e("ctrl-n", NewFile, "Arquivo", "Novo arquivo"),
         e("ctrl-o", OpenFile, "Arquivo", "Abrir arquivo .dbml…"),
         e(
@@ -274,7 +317,34 @@ pub fn catalog() -> Vec<Entry> {
             "Excluir tabelas selecionadas",
         ),
         e("f2", RenameSelected, "Tabelas", "Renomear tabela"),
-        e("ctrl-d", DuplicateTable, "Tabelas", "Duplicar tabela"),
+        canvas("ctrl-c", CopyTables, "Tabelas", "Copiar tabelas"),
+        canvas("ctrl-x", CutTables, "Tabelas", "Recortar tabelas"),
+        canvas("ctrl-v", PasteTables, "Tabelas", "Colar tabelas"),
+        canvas(
+            "ctrl-d",
+            DuplicateTable,
+            "Tabelas",
+            "Duplicar tabelas selecionadas",
+        ),
+        canvas(
+            "ctrl-a",
+            SelectAllTables,
+            "Tabelas",
+            "Selecionar todas as tabelas",
+        ),
+        e("c", CycleDetail, "Canvas", "Alternar detalhe do cartão"),
+        e(
+            "",
+            CycleAllDetail,
+            "Canvas",
+            "Alternar detalhe de todas as tabelas",
+        ),
+        e(
+            "shift-f10",
+            OpenContextMenu,
+            "Canvas",
+            "Abrir menu de contexto",
+        ),
         e("ctrl-alt-d", RevealInDbml, "Exibir", "Ver tabela no DBML"),
         e(
             "ctrl-alt-n",
@@ -538,7 +608,13 @@ pub fn catalog() -> Vec<Entry> {
             "Adicionar predefinição de coluna: Soft Delete",
         ),
         toggle_password,
-    ]
+    ];
+    entries.extend(
+        ARRANGE_LABELS
+            .iter()
+            .map(|&(how, label)| e("", ArrangeTables(how), "Canvas", label)),
+    );
+    entries
 }
 
 #[cfg(test)]

@@ -4,7 +4,8 @@
 
 import { DBML_2026_UI, DIFF_EDGE_WIDTH, MINIMAP_GHOST_DASH, DIFF_STATUS_COLOR_VAR } from '../constants';
 import { edgeKey, qualifiedTableName, type Column, type EnumVisual, type RoutedEdge, type SceneGeometry, type TableVisual } from '../types';
-import { CARD_W, HEADER_H, ROW_H, cardH, getGlass, hexWithAlpha } from '../glass';
+import { CARD_W, HEADER_H, ROW_H, getGlass, hexWithAlpha } from '../glass';
+import { cardHeightOf, hiddenColumns, visibleColumns } from '../card-detail';
 import { MINIMAP_H, MINIMAP_PAD, MINIMAP_W, computeMinimapTransform, worldToMap } from '../minimap';
 import { t, t as translate } from '../i18n';
 import { curvedEdge, edgeDrawing } from '../edge-path';
@@ -147,16 +148,18 @@ export class WorldView extends WorkbenchPart {
     const d = this.s.drag;
     const p = this.s.positions[d.table];
     const t = this.s.schema.tables.find((x) => qualifiedTableName(x) === d.table);
-    const i = t ? t.columns.findIndex((c) => c.name === d.col) : -1;
-    if (!p || i < 0) return '';
-    const ay = p.y + HEADER_H + 4 + ROW_H * (i + 0.5);
+    const visible = t ? visibleColumns(t.columns, this.ctx.canvas.visualOf(d.table)) : [];
+    const i = visible.findIndex((c) => c.name === d.col);
+    if (!p || !t) return '';
+    // coluna escondida pelo nível de detalhe: a relação sai do cabeçalho
+    const ay = i < 0 ? p.y + HEADER_H / 2 : p.y + HEADER_H + 4 + ROW_H * (i + 0.5);
     return `<path d="M ${p.x + CARD_W} ${ay} L ${d.now.x} ${d.now.y}" stroke="${g.accent}" stroke-width="2" stroke-dasharray="6 4" fill="none"/><circle cx="${d.now.x}" cy="${d.now.y}" r="5" fill="${g.accent}"/>`;
   }
 
   /** Molduras de grupo. */
   private groupsHtml({ sc, dark, focusSub }: WorldPass): string {
     let html = '';
-    for (const gr of canvasGroups(sc.groups, this.s.schema, this.s.positions)) {
+    for (const gr of canvasGroups(sc.groups, this.s.schema, this.s.positions, sc.tables)) {
       const c = gr.color;
       const gDim = focusSub && !gr.tables.some((tb) => focusSub.tables.has(tb)) ? `opacity:${FOCUS_DIM};` : '';
       html += `<div class="group" role="group" aria-label="${esc(translate('Grupo {}', gr.name))}" style="${gDim}left:${gr.x}px;top:${gr.y}px;width:${gr.w}px;height:${gr.h}px;border-color:${hexWithAlpha(c, dark ? 0.18 : 0.22)};background:${hexWithAlpha(c, dark ? 0.06 : 0.07)}">
@@ -180,7 +183,9 @@ export class WorldView extends WorkbenchPart {
       }
     }
     const fk = new Set(tv.fk_columns);
-    const rows = t.columns.map((c) => this.columnRowHtml(qname, c, !!c.fk || fk.has(c.name), idxCols.has(c.name), tDiff)).join('');
+    const hidden = hiddenColumns(tv);
+    const hiddenCount = dv ? 0 : t.columns.filter((c) => hidden.has(c.name)).length;
+    const rows = (hiddenCount ? visibleColumns(t.columns, tv) : t.columns).map((c) => this.columnRowHtml(qname, c, !!c.fk || fk.has(c.name), idxCols.has(c.name), tDiff)).join('');
     const schemaBadge = t.schema ? `<span class="sch">${esc(t.schema)}</span>` : '';
     const tblNote = t.note?.trim();
     const tblNoteBadge = tblNote
@@ -190,10 +195,12 @@ export class WorldView extends WorkbenchPart {
       (t.record_count ?? 0) > 0
         ? `<span class="badge idx" title="${translate('Registros (Records)')}">${t.record_count} rows</span>`
         : '';
-    const cardLabel = translate(t.columns.length === 1 ? 'Tabela {}, 1 coluna' : 'Tabela {}, {} colunas', qname, t.columns.length) + (tDiff ? `, ${diffStatusLabel(tDiff.status)}` : '') + (sel.has(qname) ? `, ${translate('selecionada')}` : '');
-    return `<div class="card ${sel.has(qname) ? 'sel' : ''}${tDiff ? ` ${diffStatusClass(tDiff.status)}` : ''}" role="group" tabindex="0" aria-label="${esc(cardLabel)}" data-table="${esc(qname)}" style="${tDim}left:${p.x}px;top:${p.y}px;height:${dv ? diffCardHeight(t, dv) : cardH(t.columns.length)}px">
+    const hiddenNote = hiddenCount ? ` (${hiddenCount === 1 ? translate('+1 escondida') : translate('+{} escondidas', hiddenCount)})` : '';
+    const hiddenTitle = hiddenCount ? (hiddenCount === 1 ? translate('+1 coluna') : translate('+{} colunas', hiddenCount)) : '';
+    const cardLabel = translate(t.columns.length === 1 ? 'Tabela {}, 1 coluna' : 'Tabela {}, {} colunas', qname, t.columns.length) + hiddenNote + (tDiff ? `, ${diffStatusLabel(tDiff.status)}` : '') + (sel.has(qname) ? `, ${translate('selecionada')}` : '');
+    return `<div class="card ${sel.has(qname) ? 'sel' : ''}${tDiff ? ` ${diffStatusClass(tDiff.status)}` : ''}" role="group" tabindex="0" aria-label="${esc(cardLabel)}" data-table="${esc(qname)}" style="${tDim}left:${p.x}px;top:${p.y}px;height:${dv ? diffCardHeight(t, dv) : cardHeightOf(t, tv)}px">
         <div class="head"><span style="color:${tv.tint || g.accent};display:flex">${ICON('Table2', 14)}</span>
-        <div class="nm">${esc(t.name)}</div>${schemaBadge}${recBadge}${tblNoteBadge}<div class="cnt">${t.columns.length}</div></div>
+        <div class="nm">${esc(t.name)}</div>${schemaBadge}${recBadge}${tblNoteBadge}<div class="cnt"${hiddenTitle ? ` title="${esc(hiddenTitle)}"` : ''}>${t.columns.length}</div></div>
         <div class="rows" role="list">${rows}${tDiff ? renderGhostRows(tDiff) : ''}</div>
         <div class="plus" data-addcol="${esc(qname)}" title="${translate("Adicionar coluna")}">${ICON('Plus', 14)}</div></div>`;
   }
@@ -341,7 +348,7 @@ export class WorldView extends WorkbenchPart {
     this.s.minimapXform = xf;
     const sel = new Set(this.s.selection);
     let svg = '';
-    for (const gr of canvasGroups(this.s.scene.groups, this.s.schema, this.s.positions)) {
+    for (const gr of canvasGroups(this.s.scene.groups, this.s.schema, this.s.positions, this.s.scene.tables)) {
       const a = worldToMap(xf, gr.x, gr.y);
       const b = worldToMap(xf, gr.x + gr.w, gr.y + gr.h);
       svg += `<rect x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}" width="${Math.max(2, b.x - a.x).toFixed(1)}" height="${Math.max(2, b.y - a.y).toFixed(1)}" rx="3" fill="${hexWithAlpha(gr.color, dark ? 0.14 : 0.16)}" stroke="${hexWithAlpha(gr.color, 0.35)}" stroke-width="1"/>`;

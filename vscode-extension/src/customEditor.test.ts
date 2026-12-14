@@ -62,6 +62,30 @@ describe('DbmlCustomEditorProvider', () => {
   });
 });
 
+describe('área de transferência do sistema', () => {
+  it('clipboard_write grava o texto e confirma com result', async () => {
+    const h = await openEditor(DbmlCustomEditorProvider);
+    await h.send({ command: DIAGRAM_COMMAND.CLIPBOARD_WRITE, id: -1, text: 'Table a {}' });
+    expect(mockState.clipboardText).toBe('Table a {}');
+    expect(h.posted).toContainEqual({ type: DIAGRAM_EVENT.RESULT, id: -1 });
+  });
+
+  it('clipboard_read devolve o texto atual com o mesmo id', async () => {
+    mockState.clipboardText = 'Table b {}';
+    const h = await openEditor(DbmlCustomEditorProvider);
+    await h.send({ command: DIAGRAM_COMMAND.CLIPBOARD_READ, id: -2 });
+    expect(h.posted).toContainEqual({ type: DIAGRAM_EVENT.CLIPBOARD_TEXT, id: -2, text: 'Table b {}' });
+  });
+
+  it('clipboard_write com texto inválido é descartado e responde erro', async () => {
+    const h = await openEditor(DbmlCustomEditorProvider);
+    mockState.clipboardText = 'intacto';
+    await h.send({ command: DIAGRAM_COMMAND.CLIPBOARD_WRITE, id: -3, text: 42 });
+    expect(mockState.clipboardText).toBe('intacto');
+    expect(h.posted.find((m) => m.type === DIAGRAM_EVENT.RESULT && m.id === -3)?.error).toMatch(/invalid/i);
+  });
+});
+
 describe('versão do documento (#51)', () => {
   const patch = {
     range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },

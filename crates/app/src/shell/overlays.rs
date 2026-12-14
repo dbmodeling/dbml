@@ -1,6 +1,7 @@
 //! Sobreposições: command palette, busca rápida, atalhos e ir para tabela.
 
 use super::*;
+use crate::constants::{NUDGE_SHORTCUT_GROUP, NUDGE_SHORTCUT_KEY, NUDGE_SHORTCUT_LABEL};
 
 impl Shell {
     #[expect(
@@ -388,6 +389,7 @@ impl Shell {
                         None => groups.push((e.group, vec![(e.label, k)])),
                     }
                 }
+                push_nudge_row(&mut groups, &query);
                 // duas colunas: cada grupo vai para a coluna com menos linhas
                 let col = || div().flex_1().flex().flex_col();
                 let (mut left, mut right, mut n_left, mut n_right) = (col(), col(), 0, 0);
@@ -480,5 +482,21 @@ impl Shell {
                     )
             })
         });
+    }
+}
+
+/// Linha das setas no diálogo de atalhos: elas não passam pelo catálogo (o canvas as trata direto).
+fn push_nudge_row<'a>(groups: &mut Vec<(&'a str, Vec<(&'a str, Kbd)>)>, query: &str) {
+    let label = crate::i18n::t(NUDGE_SHORTCUT_LABEL);
+    if !label.to_lowercase().contains(query) {
+        return;
+    }
+    let Ok(key) = Keystroke::parse(NUDGE_SHORTCUT_KEY) else {
+        return;
+    };
+    let group = crate::i18n::t(NUDGE_SHORTCUT_GROUP);
+    match groups.iter_mut().find(|(name, _)| *name == group) {
+        Some((_, rows)) => rows.push((label, Kbd::new(key))),
+        None => groups.push((group, vec![(label, Kbd::new(key))])),
     }
 }

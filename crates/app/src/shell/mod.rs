@@ -6,6 +6,9 @@
 
 mod acp_markdown;
 mod agent_panel;
+mod basic_edit;
+#[cfg(test)]
+mod basic_edit_tests;
 mod collab_p2p;
 mod collab_panel;
 mod connect_dialog;
@@ -529,7 +532,15 @@ impl Render for Shell {
             .on_action(cx.listener(Self::reset_edge_curve))
             .on_action(cx.listener(Self::new_table))
             .on_action(cx.listener(Self::new_enum))
-            .on_action(cx.listener(Self::duplicate_table))
+            .on_action(cx.listener(Self::duplicate_tables))
+            .on_action(cx.listener(Self::copy_tables))
+            .on_action(cx.listener(Self::cut_tables))
+            .on_action(cx.listener(Self::paste_tables))
+            .on_action(cx.listener(Self::select_all_tables))
+            .on_action(cx.listener(Self::arrange_tables))
+            .on_action(cx.listener(Self::cycle_detail))
+            .on_action(cx.listener(Self::cycle_all_detail))
+            .on_action(cx.listener(Self::open_context_menu))
             .on_action(cx.listener(Self::reveal_in_dbml))
             .on_action(cx.listener(Self::edit_table_note))
             .on_action(cx.listener(Self::delete_selection))
@@ -695,7 +706,7 @@ mod tests {
             "Self::add_preset_soft_delete",
             "Self::show_code_view",
             "Self::filter_explorer",
-            "Self::duplicate_table",
+            "Self::duplicate_tables",
             "Self::reveal_in_dbml",
             "Self::theme_light",
             "Self::theme_dark",

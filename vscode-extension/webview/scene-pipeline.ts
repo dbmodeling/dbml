@@ -1,4 +1,4 @@
-import { readShowLineage, readSidecarPositions } from './layout-sidecar.js';
+import { readShowLineage, readSidecarDetail, readSidecarPositions } from './layout-sidecar.js';
 import { buildEdgeModels, buildLineageModels, buildSceneModel, type EdgeModel, type LineageModel, type SceneModel } from './scene-model.js';
 import type { DbmParser, LayoutMetrics, SceneAnalysis, SceneSession, TextPatch, WorldPoint } from './scene-types.js';
 
@@ -13,6 +13,8 @@ export class ScenePipeline {
   private readonly metrics: LayoutMetrics;
   private readonly palette: string[];
   private lastAnalysis: SceneAnalysis | undefined;
+  /** Detalhe já entregue à sessão (JSON), para chamar `set_detail` só quando muda. */
+  private appliedDetail = '{}';
 
   constructor(private readonly parser: DbmParser) {
     this.session = new parser.Session();
@@ -23,6 +25,7 @@ export class ScenePipeline {
   compute(source: string, layout: unknown): SceneModel {
     const analysis = this.session.analyze(source);
     this.lastAnalysis = analysis;
+    this.applyDetail(layout);
     const saved = readSidecarPositions(layout);
     const missing = analysis.schema.tables.some((t) => !(qualified(t) in saved));
 
@@ -36,6 +39,15 @@ export class ScenePipeline {
     const scene = this.session.compute_scene(source, positions);
     const model = buildSceneModel({ analysis, scene, metrics: this.metrics, palette: this.palette });
     return readShowLineage(layout) ? model : { ...model, lineage: [] };
+  }
+
+  /** Nível de detalhe dos cartões (sidecar) para a sessão: as cenas e rotas seguintes já o respeitam. */
+  private applyDetail(layout: unknown): void {
+    const detail = readSidecarDetail(layout);
+    const key = JSON.stringify(detail);
+    if (key === this.appliedDetail) return;
+    this.appliedDetail = key;
+    this.session.set_detail(detail);
   }
 
   /** Análise da última chamada a `compute` (esquema e diagnósticos). */

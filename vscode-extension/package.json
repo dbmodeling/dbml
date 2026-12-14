@@ -384,6 +384,99 @@
         "category": "DB Modeling"
       },
       {
+        "command": "dbmodeling.copyTables",
+        "title": "%command.copyTables.title%",
+        "icon": "$(copy)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.cutTables",
+        "title": "%command.cutTables.title%",
+        "icon": "$(file-symlink-file)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.pasteTables",
+        "title": "%command.pasteTables.title%",
+        "icon": "$(clippy)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.duplicateTables",
+        "title": "%command.duplicateTables.title%",
+        "icon": "$(files)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.selectAllTables",
+        "title": "%command.selectAllTables.title%",
+        "icon": "$(check-all)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.renameSelection",
+        "title": "%command.renameSelection.title%",
+        "icon": "$(edit)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.ungroupSelection",
+        "title": "%command.ungroupSelection.title%",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.alignLeft",
+        "title": "%command.alignLeft.title%",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.alignCenterX",
+        "title": "%command.alignCenterX.title%",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.alignRight",
+        "title": "%command.alignRight.title%",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.alignTop",
+        "title": "%command.alignTop.title%",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.alignCenterY",
+        "title": "%command.alignCenterY.title%",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.alignBottom",
+        "title": "%command.alignBottom.title%",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.distributeX",
+        "title": "%command.distributeX.title%",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.distributeY",
+        "title": "%command.distributeY.title%",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.toggleCardDetail",
+        "title": "%command.toggleCardDetail.title%",
+        "icon": "$(fold)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.toggleAllCardDetail",
+        "title": "%command.toggleAllCardDetail.title%",
+        "icon": "$(fold-down)",
+        "category": "DB Modeling"
+      },
+      {
         "command": "dbmodeling.filterSchema",
         "title": "%command.filterSchema.title%",
         "icon": "$(filter)",
@@ -764,6 +857,74 @@
           "when": "dbmodeling.diagramActive"
         },
         {
+          "command": "dbmodeling.copyTables",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.cutTables",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.pasteTables",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.duplicateTables",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.selectAllTables",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.renameSelection",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.ungroupSelection",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.alignLeft",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.alignCenterX",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.alignRight",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.alignTop",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.alignCenterY",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.alignBottom",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.distributeX",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.distributeY",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.toggleCardDetail",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.toggleAllCardDetail",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
           "command": "dbmodeling.filterSchema",
           "when": "dbmodeling.diagramActive"
         },
@@ -811,6 +972,140 @@
           "command": "dbmodeling.collab.acceptAnswer",
           "when": "dbmodeling.collabDirectHost"
         }
+      ],
+      "webview/context": [
+        {
+          "command": "dbmodeling.renameSelection",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingTable && dbmodelingTableCount == 1 && !dbmodelingReadOnly",
+          "group": "1_edit@1"
+        },
+        {
+          "command": "dbmodeling.copyTables",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingTable",
+          "group": "1_edit@2"
+        },
+        {
+          "command": "dbmodeling.cutTables",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingTable && !dbmodelingReadOnly",
+          "group": "1_edit@3"
+        },
+        {
+          "command": "dbmodeling.duplicateTables",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingTable && !dbmodelingReadOnly",
+          "group": "1_edit@4"
+        },
+        {
+          "command": "dbmodeling.openTextBeside",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingTable",
+          "group": "2_view@1"
+        },
+        {
+          "command": "dbmodeling.toggleCardDetail",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingTable",
+          "group": "2_view@2"
+        },
+        {
+          "submenu": "dbmodeling.arrangeMenu",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingTable && dbmodelingTableCount >= 2 && !dbmodelingReadOnly",
+          "group": "3_arrange@1"
+        },
+        {
+          "command": "dbmodeling.groupSelection",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingTable && !dbmodelingReadOnly",
+          "group": "4_group@1"
+        },
+        {
+          "command": "dbmodeling.ungroupSelection",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingTable && dbmodelingGrouped && !dbmodelingReadOnly",
+          "group": "4_group@2"
+        },
+        {
+          "command": "dbmodeling.deleteSelection",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingTable && !dbmodelingReadOnly",
+          "group": "5_delete@1"
+        },
+        {
+          "command": "dbmodeling.newTable",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingCanvas && !dbmodelingReadOnly",
+          "group": "1_create@1"
+        },
+        {
+          "command": "dbmodeling.newEnum",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingCanvas && !dbmodelingReadOnly",
+          "group": "1_create@2"
+        },
+        {
+          "command": "dbmodeling.pasteTables",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingCanvas && !dbmodelingReadOnly",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "dbmodeling.selectAllTables",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingCanvas",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "dbmodeling.relayout",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingCanvas && !dbmodelingReadOnly",
+          "group": "3_layout@1"
+        },
+        {
+          "command": "dbmodeling.zoomFit",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingCanvas",
+          "group": "3_layout@2"
+        },
+        {
+          "command": "dbmodeling.toggleAllCardDetail",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingCanvas",
+          "group": "3_layout@3"
+        },
+        {
+          "command": "dbmodeling.deleteSelection",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingOther && !dbmodelingReadOnly",
+          "group": "1_edit@1"
+        }
+      ],
+      "dbmodeling.arrangeMenu": [
+        {
+          "command": "dbmodeling.alignLeft",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "1_align@1"
+        },
+        {
+          "command": "dbmodeling.alignCenterX",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "1_align@2"
+        },
+        {
+          "command": "dbmodeling.alignRight",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "1_align@3"
+        },
+        {
+          "command": "dbmodeling.alignTop",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "1_align@4"
+        },
+        {
+          "command": "dbmodeling.alignCenterY",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "1_align@5"
+        },
+        {
+          "command": "dbmodeling.alignBottom",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "1_align@6"
+        },
+        {
+          "command": "dbmodeling.distributeX",
+          "when": "activeCustomEditorId == dbmodeling.editor && dbmodelingTableCount >= 3",
+          "group": "2_distribute@1"
+        },
+        {
+          "command": "dbmodeling.distributeY",
+          "when": "activeCustomEditorId == dbmodeling.editor && dbmodelingTableCount >= 3",
+          "group": "2_distribute@2"
+        }
       ]
     },
     "walkthroughs": [
@@ -847,6 +1142,12 @@
             }
           }
         ]
+      }
+    ],
+    "submenus": [
+      {
+        "id": "dbmodeling.arrangeMenu",
+        "label": "%submenu.arrange.label%"
       }
     ]
   },

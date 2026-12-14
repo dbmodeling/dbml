@@ -49,6 +49,15 @@ export class Session {
      */
     route_lineage_edges(positions_js: any): any;
     /**
+     * Nível de detalhe dos cartões: `{tabela: "full" | "keys" | "header"}`; tabela ausente
+     * mostra tudo. Vale para `compute_scene` e as rotas seguintes, sem reanalisar.
+     *
+     * # Errors
+     *
+     * Returns a [`JsValue`] error if `levels_js` is not such an object.
+     */
+    set_detail(levels_js: any): void;
+    /**
      * Número de análises completas feitas por esta sessão (diagnóstico/testes).
      */
     readonly analysis_count: number;
@@ -62,6 +71,18 @@ export class Session {
  * Returns a [`JsValue`] error if `command_js` cannot be deserialized or serialization fails.
  */
 export function apply_command(source: string, command_js: any): any;
+
+/**
+ * Alinha ou distribui cartões: recebe `{x, y, w, h}[]` e devolve `{x, y}[]` na mesma ordem.
+ *
+ * `how`: `left`, `center_x`, `right`, `top`, `center_y`, `bottom`, `distribute_x` ou
+ * `distribute_y`.
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if `how` is unknown or `cards_js` is not a list of rectangles.
+ */
+export function arrange_cards(cards_js: any, how: string): any;
 
 /**
  * Leva para o texto do modelo o lado do banco de `changes`, um `SchemaDiff` (ou parte dele)
@@ -90,6 +111,22 @@ export function compute_layout(source: string, _params_js: any): any;
  * Returns a [`JsValue`] error if JSON serialization fails.
  */
 export function compute_scene(source: string, positions_js: any): any;
+
+/**
+ * Deslocamento (x e y) das cópias dos cartões em `sources` (`{x, y}[]`) que não cai exatamente
+ * sobre nenhum cartão de `taken` (`{x, y}[]`): colar de novo forma uma cascata.
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if an argument is not a list of points.
+ */
+export function copy_offset(sources_js: any, taken_js: any): number;
+
+/**
+ * Texto DBML das tabelas `names` para a área de transferência, com as relações entre elas e os
+ * enums e `TablePartial`s que usam; `undefined` se nenhuma existe. Cole com `paste_tables`.
+ */
+export function copy_tables(source: string, names: string[]): string | undefined;
 
 /**
  * Compara dois textos DBML estruturalmente (base vs. head).
@@ -280,9 +317,12 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_session_free: (a: number, b: number) => void;
     readonly apply_command: (a: number, b: number, c: any) => [number, number, number];
+    readonly arrange_cards: (a: any, b: number, c: number) => [number, number, number];
     readonly bring_to_model: (a: number, b: number, c: any) => [number, number, number, number];
     readonly compute_layout: (a: number, b: number, c: any) => [number, number, number];
     readonly compute_scene: (a: number, b: number, c: any) => [number, number, number];
+    readonly copy_offset: (a: any, b: any) => [number, number, number];
+    readonly copy_tables: (a: number, b: number, c: number, d: number) => [number, number];
     readonly diff_dbml: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly drift_report: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
     readonly export_docs_html: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -306,6 +346,7 @@ export interface InitOutput {
     readonly session_new: () => number;
     readonly session_route_edges: (a: number, b: any) => [number, number, number];
     readonly session_route_lineage_edges: (a: number, b: any) => [number, number, number];
+    readonly session_set_detail: (a: number, b: any) => [number, number];
     readonly suggest_junction_name: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly swap_dbml_lines: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly table_colors: () => [number, number];

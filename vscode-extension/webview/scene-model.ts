@@ -30,8 +30,12 @@ interface NodeBase extends Rect {
 export interface TableModel extends NodeBase {
   name: string;
   color: string;
+  /** Total de colunas da tabela (o contador do cabeçalho), inclusive as que o detalhe esconde. */
   count: number;
+  /** Só as colunas visíveis no nível de detalhe atual. */
   rows: RowModel[];
+  /** Quantas colunas o nível de detalhe esconde (0 = cartão completo). */
+  hidden: number;
 }
 
 export interface EnumModel extends NodeBase {
@@ -94,7 +98,10 @@ export interface BuildSceneInput {
 export const columnsLabel = (count: number): string =>
   `${count} ${count === 1 ? LABEL.COLUMN_ONE : LABEL.COLUMN_MANY}`;
 export const valuesLabel = (count: number): string => `${count} ${count === 1 ? LABEL.VALUE_ONE : LABEL.VALUE_MANY}`;
-export const tableLabel = (name: string, columns: number): string => `${LABEL.TABLE} ${name}, ${columnsLabel(columns)}`;
+/** `+12 colunas`: quantas colunas o cartão recolhido esconde. */
+export const hiddenColumnsLabel = (hidden: number): string => `${LABEL.HIDDEN_PREFIX}${columnsLabel(hidden)}`;
+export const tableLabel = (name: string, columns: number, hidden = 0): string =>
+  `${LABEL.TABLE} ${name}, ${columnsLabel(columns)}${hidden > 0 ? `, ${hiddenColumnsLabel(hidden)}` : ''}`;
 export const enumLabel = (name: string, values: number): string => `${LABEL.ENUM} ${name}, ${valuesLabel(values)}`;
 const groupLabel = (name: string): string => `${LABEL.GROUP} ${name}`;
 const edgeKey = (e: RoutedEdge): string =>
@@ -164,7 +171,10 @@ export function buildSceneModel({ analysis, scene, metrics, palette }: BuildScen
   const tables: TableModel[] = scene.tables.map((visual, index) => {
     const columns = schemaByName.get(visual.name)?.columns ?? [];
     const fkColumns = new Set(visual.fk_columns);
-    const rows = columns.map((c) => ({ name: c.name, type: c.ty, pk: c.pk, fk: Boolean(c.fk) || fkColumns.has(c.name) }));
+    const hiddenNames = new Set(visual.hidden_columns ?? []);
+    const rows = columns
+      .filter((c) => !hiddenNames.has(c.name))
+      .map((c) => ({ name: c.name, type: c.ty, pk: c.pk, fk: Boolean(c.fk) || fkColumns.has(c.name) }));
     const color =
       visual.tint ?? (visual.group ? groupColor.get(visual.group) : undefined) ?? palette[index % Math.max(1, palette.length)] ?? '';
     return {
@@ -175,9 +185,10 @@ export function buildSceneModel({ analysis, scene, metrics, palette }: BuildScen
       w: visual.w,
       h: visual.h,
       color,
-      count: rows.length,
+      count: columns.length,
       rows,
-      label: tableLabel(visual.name, rows.length),
+      hidden: columns.length - rows.length,
+      label: tableLabel(visual.name, columns.length, columns.length - rows.length),
     };
   });
 

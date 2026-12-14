@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use layout::{CARD_W, HEADER_H, ROW_H};
 
+use super::basic_edit::slot_offset_y;
 use super::diff_mode::diff_color;
 use super::{Diagram, Drag};
 
@@ -145,12 +146,13 @@ impl Diagram {
         // relação sendo arrastada: linha provisória da coluna de origem até o cursor;
         // tracejada em aviso enquanto o alvo é inválido, acento contínuo sobre um alvo válido
         let pending = if let Some(Drag::Link { from, now }) = &self.drag
-            && let (Some(t), Some(&(x, y))) = (schema.table(&from.0), self.pos.get(&from.0))
-            && let Some(row) = t.columns.iter().position(|c| c.name == from.1)
+            && let (Some(t), Some(&(x, y))) =
+                (self.drawn_schema().table(&from.0), self.pos.get(&from.0))
+            && let Some(slot) = t.column_slot(&from.1)
         {
             let a = point(
                 px((x + CARD_W) * z + pan_x),
-                px((y + HEADER_H + 4. + ROW_H * (row as f32 + 0.5)) * z + pan_y),
+                px((y + slot_offset_y(slot)) * z + pan_y),
             );
             let b = point(px(now.0 * z + pan_x), px(now.1 * z + pan_y));
             Some((a, b, self.link_target(from, *now).is_some()))
@@ -309,41 +311,23 @@ impl Diagram {
         }
         let (z, pan_x, pan_y) = (f.z, f.pan_x, f.pan_y);
         let default_color = hex(TABLE_COLORS[1].1).unwrap_or(g.link);
-        let obstacles: Vec<layout::Rect> = self
-            .schema
-            .tables
-            .iter()
-            .filter_map(|t| {
-                let &(x, y) = self.pos.get(&t.qualified_name())?;
-                Some(layout::Rect {
-                    x,
-                    y,
-                    w: CARD_W,
-                    h: layout::card_h(t.columns.len()),
-                })
-            })
-            .collect();
+        let schema = self.drawn_schema();
+        let obstacles: Vec<layout::Rect> = self.table_rects().into_iter().map(|(_, r)| r).collect();
         let anchor_y = |t: &schema::Table, y: f32, col: Option<&str>| -> f32 {
-            if let Some(cname) = col
-                && let Some(ci) = t.columns.iter().position(|c| c.name == cname)
-            {
-                return y + HEADER_H + CARD_ROWS_TOP_PAD + ROW_H * (ci as f32 + 0.5);
-            }
-            y + HEADER_H * 0.5
+            let slot = col.and_then(|c| t.column_slot(c));
+            y + slot_offset_y(slot.unwrap_or(schema::ColumnSlot::Hidden))
         };
         let mut out = Vec::new();
         for dep in &self.schema.deps {
             let color = dep.color.as_deref().and_then(hex).unwrap_or(default_color);
             for edge in &dep.edges {
-                let Some(up_t) = self
-                    .schema
-                    .table_by(edge.upstream.schema.as_deref(), &edge.upstream.table)
+                let Some(up_t) =
+                    schema.table_by(edge.upstream.schema.as_deref(), &edge.upstream.table)
                 else {
                     continue;
                 };
-                let Some(dn_t) = self
-                    .schema
-                    .table_by(edge.downstream.schema.as_deref(), &edge.downstream.table)
+                let Some(dn_t) =
+                    schema.table_by(edge.downstream.schema.as_deref(), &edge.downstream.table)
                 else {
                     continue;
                 };

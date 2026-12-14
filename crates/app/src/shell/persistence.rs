@@ -348,6 +348,11 @@ impl Shell {
             .path
             .as_deref()
             .is_none_or(crate::session::load_show_lineage);
+        let detail = doc
+            .path
+            .as_deref()
+            .map(crate::session::load_detail)
+            .unwrap_or_default();
         let title = doc.title.clone();
         if editor.read(cx).value().as_ref() != text {
             self.suppress_history = true;
@@ -356,6 +361,7 @@ impl Shell {
         }
         let schema = dbml_analysis::analyze(text);
         diagram.update(cx, |d, cx| {
+            d.set_detail(detail);
             d.set_schema(schema);
             d.set_edges(edges);
             d.seed_positions(saved_positions);
@@ -421,6 +427,7 @@ impl Shell {
                 // arquivo novo/"salvar como": leva estilo das relações e posições para o sidecar
                 Self::save_edges(doc, false, cx);
                 Self::save_lineage(doc, false, cx);
+                Self::save_detail(doc, false, cx);
                 doc.layout_saved.clear();
                 self.save_layout(i, cx);
                 if let Some(dir) = self.project.clone() {

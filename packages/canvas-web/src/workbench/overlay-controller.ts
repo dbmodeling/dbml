@@ -4,7 +4,7 @@
 
 import { qualifiedTableName } from '../types';
 import { IconName } from '../icons';
-import { ActionId, GROUP_EXPORT_CODE, GROUP_EXPORT_IMAGE, catalog } from '../actions';
+import { ActionId, GROUP_EXPORT_CODE, GROUP_EXPORT_IMAGE, SHORTCUT_HINTS, catalog } from '../actions';
 import { t, t as translate } from '../i18n';
 import { MOTION, noMotion } from '../motion';
 import { esc, ICON, UI_STEPS, ACTION_ICON, MAIN_MENU, EXPORT_CODE_ROWS, EXPORT_IMAGE_ROWS } from './shared';
@@ -359,7 +359,11 @@ export class OverlayController extends WorkbenchPart {
     const draw = (q: string) => {
       const cols: string[][] = [[], []];
       const groups = new Map<string, string>();
-      for (const a of catalog()) {
+      const entries = [
+        ...catalog(),
+        ...SHORTCUT_HINTS.map((h) => ({ group: translate(h.group), label: translate(h.label), displayKeys: h.displayKeys })),
+      ];
+      for (const a of entries) {
         if (!a.displayKeys.length || (q && !a.label.toLowerCase().includes(q) && !a.group.toLowerCase().includes(q))) continue;
         groups.set(a.group, (groups.get(a.group) || '') +
           `<div class="sr"><span>${esc(a.label)}</span>${a.displayKeys.map((k) => `<kbd>${k}</kbd>`).join('')}</div>`);

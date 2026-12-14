@@ -6,9 +6,8 @@ use super::overlays::tool_items;
 #[cfg(target_os = "linux")]
 use super::{DatabaseSource, Diagram};
 use crate::actions::{
-    DeleteSelection, DuplicateTable, FitView, GroupSelection, NewEnum, NewTable, Relayout,
-    RenameSelected, ResetEdgeCurve, RevealInDbml, ToggleDiffMode, ToggleEdgeStraight, ToggleEditor,
-    ToggleFocusMode, ToolHand, ToolSelect, UngroupSelection,
+    ArrangeTables, DeleteSelection, GroupSelection, NewEnum, NewTable, Relayout, ToggleDiffMode,
+    ToggleEditor, ToggleFocusMode, ToolHand, ToolSelect,
 };
 use crate::constants::ID_TOOL_DIFF;
 use crate::git_base::BaseState;
@@ -494,54 +493,151 @@ fn enum_card_height_matches_v4_rows() {
     assert_eq!(ENUM_W, 220.);
 }
 
-/// Menu de contexto: itens e ações por alvo (tabela × fundo), na ordem exibida.
+/// Menu de contexto: itens e ações por alvo, na ordem exibida.
 #[::core::prelude::v1::test]
 fn context_menu_items_per_target() {
-    let check = |on: CtxOn, want: &[Option<(&str, &dyn Action, bool)>]| {
-        let got = context_menu_items(on);
-        assert_eq!(got.len(), want.len());
-        for (g, w) in got.iter().zip(want) {
-            match (g, w) {
-                (None, None) => {}
-                (Some((l, _, a, d)), Some((wl, wa, wd))) => {
-                    assert_eq!((*l, *d), (*wl, *wd));
-                    assert!(a.partial_eq(*wa), "{l}: ação errada");
-                }
-                _ => panic!("separador fora do lugar"),
-            }
-        }
+    use super::input::{CtxAction, CtxItem};
+    let names = |on: CtxOn, selected: usize| -> Vec<&str> {
+        context_menu_items(on, selected)
+            .iter()
+            .map(|item| match item {
+                CtxItem::Separator => "-",
+                CtxItem::Action((label, ..)) | CtxItem::Submenu(label, _) => *label,
+            })
+            .collect()
     };
-    check(
-        CtxOn::Table,
-        &[
-            Some(("Renomear", &RenameSelected, false)),
-            Some((crate::i18n::t("Duplicar"), &DuplicateTable, false)),
-            Some((crate::i18n::t("Ver no DBML"), &RevealInDbml, false)),
-            Some(("Agrupar tabelas selecionadas", &GroupSelection, false)),
-            Some((crate::i18n::t("Desagrupar"), &UngroupSelection, false)),
-            None,
-            Some(("Excluir tabela", &DeleteSelection, true)),
-        ],
+    let submenu = |selected: usize| -> Vec<CtxAction> {
+        context_menu_items(CtxOn::Table, selected)
+            .into_iter()
+            .find_map(|item| match item {
+                CtxItem::Submenu(_, actions) => Some(actions),
+                _ => None,
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        names(CtxOn::Table, 1),
+        [
+            "Renomear",
+            "Copiar",
+            "Recortar",
+            "Duplicar",
+            "Ver no DBML",
+            "Alternar detalhe do cartão",
+            "Agrupar tabelas selecionadas",
+            "Desagrupar",
+            "-",
+            "Excluir tabela",
+        ]
     );
-    check(
-        CtxOn::Background,
-        &[
-            Some(("Nova tabela", &NewTable, false)),
-            Some(("Novo enum", &NewEnum, false)),
-            Some(("Auto-layout", &Relayout, false)),
-            Some(("Ajustar à tela", &FitView, false)),
-            Some(("Alternar editor DBML", &ToggleEditor, false)),
-        ],
+    assert!(names(CtxOn::Table, 2).contains(&"Excluir tabelas selecionadas"));
+    assert_eq!(
+        names(CtxOn::Background, 0),
+        [
+            "Nova tabela",
+            "Novo enum",
+            "Colar",
+            "Selecionar tudo",
+            "Auto-layout",
+            "Ajustar à tela",
+            "Alternar editor DBML",
+        ]
     );
-    check(
-        CtxOn::Edge,
-        &[
-            Some(("Relação: reta/curva", &ToggleEdgeStraight, false)),
-            Some((
-                "Relação: restaurar curva automática",
-                &ResetEdgeCurve,
-                false,
-            )),
-        ],
+    assert_eq!(
+        names(CtxOn::Edge, 0),
+        ["Relação: reta/curva", "Relação: restaurar curva automática"]
     );
+    // alinhar a partir de 2 tabelas; distribuir só com 3
+    assert_eq!(submenu(1).len(), 0);
+    assert_eq!(submenu(2).len(), 6);
+    assert_eq!(submenu(3).len(), 8);
+    assert!(
+        submenu(3)[6]
+            .2
+            .partial_eq(&ArrangeTables(layout::Arrange::DistributeX))
+    );
+    let destructive: Vec<bool> = context_menu_items(CtxOn::Table, 1)
+        .iter()
+        .filter_map(|item| match item {
+            CtxItem::Action((_, _, action, true)) => Some(action.partial_eq(&DeleteSelection)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(destructive, [true]);
+}
+
+/// Nível de detalhe: altura, acerto do mouse, âncora das relações, seleção por retângulo,
+/// renomear e modo Comparar.
+#[cfg(target_os = "linux")]
+#[::core::prelude::v1::test]
+fn detail_level_changes_every_visible_measure() {
+    use schema::{DetailLevel, DetailLevels};
+    gpui_kit::platform::headless().run(|cx| {
+        gpui_kit::init(cx);
+        let diagram = cx.new(|cx| {
+            Diagram::new(
+                dbml_analysis::analyze(
+                    "Table a {\n id int [pk]\n title text\n b_id int [ref: > b.id]\n}\nTable b {\n id int [pk]\n note text\n}",
+                ),
+                cx,
+            )
+        });
+        diagram.update(cx, |d, cx| {
+            d.pos.insert("a".into(), (0., 0.));
+            d.pos.insert("b".into(), (800., 0.));
+            let height = |d: &Diagram, name: &str| {
+                d.table_rects().into_iter().find(|(n, _)| n == name).unwrap().1.h
+            };
+            let anchor = |d: &Diagram| {
+                d.validate_routes();
+                d.ref_geom(0).unwrap().4[0].y
+            };
+            assert_eq!(height(d, "a"), card_h(3));
+            let last_row = (10., HEADER_H + 4. + 2.5 * layout::ROW_H);
+            assert_eq!(d.column_at(last_row).unwrap().1, "b_id");
+            assert_eq!(anchor(d), last_row.1);
+
+            // só chaves: `title` some e `b_id` sobe uma linha
+            assert!(!d.cycle_detail(false), "sem seleção não muda nada");
+            d.select("a");
+            assert!(d.cycle_detail(false));
+            assert_eq!(height(d, "a"), card_h(2));
+            let second_row = (10., HEADER_H + 4. + 1.5 * layout::ROW_H);
+            assert_eq!(d.column_at(second_row).unwrap().1, "b_id");
+            assert_eq!(d.column_at(last_row), None);
+            assert_eq!(d.table_at(last_row), None);
+            assert_eq!(anchor(d), second_row.1);
+
+            // só cabeçalho: a relação sai do cabeçalho e o ajuste à tela usa a altura visível
+            assert!(d.cycle_detail(false));
+            assert_eq!(height(d, "a"), card_h(0));
+            assert_eq!(anchor(d), HEADER_H / 2.);
+            assert_eq!(d.content_rects(&d.pos)[0].h, card_h(0));
+            assert_eq!(d.table_at((10., 10.)).unwrap().1, "id", "a PK escondida segue valendo");
+            assert_eq!(d.selected().unwrap().columns.len(), 3, "o inspector vê tudo");
+            // o retângulo de seleção ignora a área que o cartão deixou de ocupar
+            d.deselect();
+            d.drag = Some(super::Drag::Marquee { start: (0., card_h(0) + 5.), now: (50., 400.) });
+            d.end_drag(cx);
+            assert_eq!(d.selection(), Vec::<String>::new());
+
+            // renomear leva o nível junto; o modo Comparar mostra tudo
+            let at = d.pos.get("a").copied();
+            d.set_schema(dbml_analysis::analyze("Table z {\n id int [pk]\n x int\n}"));
+            d.rename("a", "z", at);
+            assert_eq!(d.detail(), &DetailLevels::from([("z".into(), DetailLevel::Header)]));
+            assert_eq!(d.pos["z"], (0., 0.));
+            let ticket = d.begin_diff();
+            assert!(d.finish_diff(ticket, Ok(Schema::default())));
+            assert_eq!(height(d, "z"), card_h(2));
+            assert!(!d.cycle_detail(true));
+            d.exit_diff();
+            assert_eq!(height(d, "z"), card_h(0));
+
+            // todas recebem o próximo nível da primeira e `Full` não fica guardado
+            assert!(d.cycle_detail(true));
+            assert!(d.detail().is_empty() && d.detail_view.is_none());
+        });
+        cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+    });
 }

@@ -15,6 +15,11 @@ export function isFatalWasmError(e: unknown): boolean {
   const message = e instanceof Error ? e.message : '';
   return /^(unreachable|memory access out of bounds|recursive use of an object)/i.test(message);
 }
+/** `true` se `el` é um campo de texto (ou o editor DBML): os atalhos do canvas não podem roubar suas teclas. */
+export function isTextEntry(el: Element | null): boolean {
+  if (!el) return false;
+  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el as HTMLElement).isContentEditable === true;
+}
 export const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 export const ICON = (n: IconName, s = 16, c = 'currentColor'): string => iconSvg(n, s, c);
 export const IDENT = /^[\p{L}\p{N}_]+$/u;
@@ -41,7 +46,7 @@ export const ACTION_ICON: Partial<Record<ActionId, IconName>> = {
   ExportSqlOracle: 'Database', ExportMermaid: 'GitFork', ExportDocsHtml: 'FileCode', ExportDocsMarkdown: 'FileCode',
   ExportPng: 'Image', ExportJpeg: 'Image', ExportSvg: 'PenTool',
   OpenPalette: 'Command', QuickSearch: 'Search', ToggleFocusMode: 'Scan', ToggleDiff: 'GitCompare', CompareDatabase: 'Database', GenerateMigration: 'Database', CycleFocusDepth: 'Layers',
-  ShowShortcuts: 'Keyboard', ShowTour: 'Info', ShowWhatsNew: 'WandSparkles', AddPresetUuidPk: 'Fingerprint', AddPresetBigIntPk: 'KeyRound',
+  CopyTables: 'Copy', DuplicateTables: 'Copy', SelectAllTables: 'SquareDashed', ShowShortcuts: 'Keyboard', ShowTour: 'Info', ShowWhatsNew: 'WandSparkles', AddPresetUuidPk: 'Fingerprint', AddPresetBigIntPk: 'KeyRound',
   AddPresetTimestamps: 'Clock', AddPresetSoftDelete: 'Archive',
 };
 

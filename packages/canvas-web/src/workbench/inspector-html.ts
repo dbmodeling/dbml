@@ -4,7 +4,7 @@
  */
 
 import { COLUMN_PRESET_ACTIONS } from '../actions';
-import { DBML_2026_UI } from '../constants';
+import { COLUMN_MOVE_ACT, DBML_2026_UI } from '../constants';
 import { TABLE_COLORS, hexWithAlpha } from '../glass';
 import { t as translate } from '../i18n';
 import { IconName } from '../icons';
@@ -218,8 +218,17 @@ function columnBody(tq: string, c: Column, isFk: boolean): string {
             </div>`;
 }
 
+/** Botões subir/descer da coluna; desabilitados nas pontas e na fronteira de colunas de `TablePartial`. */
+function columnMoveHtml(tq: string, c: Column, canUp: boolean, canDown: boolean): string {
+  const button = (up: boolean, enabled: boolean) => {
+    const label = translate(up ? 'Mover coluna para cima' : 'Mover coluna para baixo');
+    return `<button class="ib sm" data-act="${COLUMN_MOVE_ACT}" data-table="${esc(tq)}" data-col="${esc(c.name)}" data-up="${up ? 1 : 0}" ${enabled ? '' : 'disabled'} title="${label}" aria-label="${label}">${up ? '↑' : '↓'}</button>`;
+  };
+  return `<span class="cmove">${button(true, canUp)}${button(false, canDown)}</span>`;
+}
+
 /** Cartão de coluna; aberto (`open`) mostra tipo, flags, padrão, check e nota editáveis. */
-export function columnCardHtml(tq: string, c: Column, isFk: boolean, open: boolean): string {
+export function columnCardHtml(tq: string, c: Column, isFk: boolean, open: boolean, canUp = false, canDown = false): string {
   const icName: IconName = c.pk ? 'KeyRound' : isFk ? 'Link' : 'Dot';
   const icCol = c.pk ? 'var(--accent)' : isFk ? 'var(--link)' : 'var(--faint)';
   const marks = [c.not_null && 'NN', c.unique && 'UQ'].filter(Boolean).join(' ');
@@ -228,13 +237,13 @@ export function columnCardHtml(tq: string, c: Column, isFk: boolean, open: boole
     : `<span class="cnm">${esc(c.name)}</span>`;
   const body = open ? columnBody(tq, c, isFk) : '';
   return `<div class="colcard ${open ? 'open' : ''}">
-          <div class="col-top" ${open ? 'role="group"' : 'role="button" aria-expanded="false"'} tabindex="0" data-act="toggle-col" data-col="${esc(c.name)}">
+          <div class="col-row"><div class="col-top" ${open ? 'role="group"' : 'role="button" aria-expanded="false"'} tabindex="0" data-act="toggle-col" data-col="${esc(c.name)}">
             <span style="color:var(--faint);display:flex">${ICON('GripVertical', 12)}</span>
             <span style="width:14px;display:flex;justify-content:center;color:${icCol};flex:none">${ICON(icName, 12)}</span>
             ${nameCell}
             ${marks ? `<span class="cmarks">${marks}</span>` : ''}
             <span class="cty">${esc(c.ty)}</span>
-          </div>
+          </div>${columnMoveHtml(tq, c, canUp, canDown)}</div>
           ${body}
         </div>`;
 }

@@ -147,6 +147,8 @@ export interface TextPatch {
   created_enum?: string;
   renamed_enum?: [string, string];
   should_relayout?: boolean;
+  /** `paste_tables` e `duplicate_tables`: `[origem, novo]` de cada tabela criada, na ordem do texto colado. */
+  created_tables?: [string, string][];
 }
 
 export interface TableVisual {
@@ -158,6 +160,8 @@ export interface TableVisual {
   tint?: string | null;
   group?: string | null;
   fk_columns: string[];
+  /** Colunas que o nível de detalhe do cartão esconde (ausente = todas visíveis); `h` já é a altura visível. */
+  hidden_columns?: string[];
 }
 
 export interface EnumVisual {
@@ -222,6 +226,11 @@ export interface SceneSession {
   /** Só as arestas, sem reparse: barato o bastante para rodar a cada quadro do arrasto. */
   route_edges(positions: Record<string, WorldPoint>): RoutedEdge[];
   route_lineage_edges?(positions: Record<string, WorldPoint>): RoutedLineageEdge[];
+  /**
+   * Nível de detalhe por tabela qualificada (`keys` | `header`; `full` = ausente). Vale para as próximas
+   * chamadas de `compute_scene`/`route_edges`/`route_lineage_edges` da sessão, sem reanalisar.
+   */
+  set_detail(levels: Record<string, string>): void;
   free(): void;
 }
 
@@ -232,5 +241,11 @@ export interface DbmParser {
   /** Comando semântico (`{ action, payload }`) -> patch textual mínimo. */
   apply_command(source: string, command: unknown): TextPatch;
   query_records?(source: string, table: string, offset: number, limit: number): RecordsPage | null;
+  /** DBML das tabelas `names` (com as relações entre elas) para a área de transferência; `undefined` se nenhuma existe. */
+  copy_tables(source: string, names: string[]): string | undefined;
+  /** Alinha ou distribui cartões; devolve o canto superior esquerdo de cada um, na mesma ordem. */
+  arrange_cards(cards: Rect[], how: string): WorldPoint[];
+  /** Deslocamento (x e y) das cópias dos cartões `sources` que não cai sobre nenhum cartão de `taken`. */
+  copy_offset(sources: WorldPoint[], taken: WorldPoint[]): number;
   Session: new () => SceneSession;
 }

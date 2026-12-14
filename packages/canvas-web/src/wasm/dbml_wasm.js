@@ -105,6 +105,21 @@ export class Session {
         }
         return takeFromExternrefTable0(ret[0]);
     }
+    /**
+     * Nível de detalhe dos cartões: `{tabela: "full" | "keys" | "header"}`; tabela ausente
+     * mostra tudo. Vale para `compute_scene` e as rotas seguintes, sem reanalisar.
+     *
+     * # Errors
+     *
+     * Returns a [`JsValue`] error if `levels_js` is not such an object.
+     * @param {any} levels_js
+     */
+    set_detail(levels_js) {
+        const ret = wasm.session_set_detail(this.__wbg_ptr, levels_js);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
 }
 if (Symbol.dispose) Session.prototype[Symbol.dispose] = Session.prototype.free;
 
@@ -122,6 +137,29 @@ export function apply_command(source, command_js) {
     const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.apply_command(ptr0, len0, command_js);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Alinha ou distribui cartões: recebe `{x, y, w, h}[]` e devolve `{x, y}[]` na mesma ordem.
+ *
+ * `how`: `left`, `center_x`, `right`, `top`, `center_y`, `bottom`, `distribute_x` ou
+ * `distribute_y`.
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if `how` is unknown or `cards_js` is not a list of rectangles.
+ * @param {any} cards_js
+ * @param {string} how
+ * @returns {any}
+ */
+export function arrange_cards(cards_js, how) {
+    const ptr0 = passStringToWasm0(how, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.arrange_cards(cards_js, ptr0, len0);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -198,6 +236,46 @@ export function compute_scene(source, positions_js) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Deslocamento (x e y) das cópias dos cartões em `sources` (`{x, y}[]`) que não cai exatamente
+ * sobre nenhum cartão de `taken` (`{x, y}[]`): colar de novo forma uma cascata.
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if an argument is not a list of points.
+ * @param {any} sources_js
+ * @param {any} taken_js
+ * @returns {number}
+ */
+export function copy_offset(sources_js, taken_js) {
+    const ret = wasm.copy_offset(sources_js, taken_js);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return ret[0];
+}
+
+/**
+ * Texto DBML das tabelas `names` para a área de transferência, com as relações entre elas e os
+ * enums e `TablePartial`s que usam; `undefined` se nenhuma existe. Cole com `paste_tables`.
+ * @param {string} source
+ * @param {string[]} names
+ * @returns {string | undefined}
+ */
+export function copy_tables(source, names) {
+    const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayJsValueToWasm0(names, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.copy_tables(ptr0, len0, ptr1, len1);
+    let v3;
+    if (ret[0] !== 0) {
+        v3 = getStringFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v3;
 }
 
 /**

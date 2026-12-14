@@ -273,6 +273,12 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
 .wb .colcard.open { background: var(--hover); border-color: var(--edge-soft); }
 .wb .col-top { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; cursor: pointer; }
 .wb .col-top:hover { border-radius: 8px; background: var(--hover); }
+.wb .col-row { display: flex; align-items: center; }
+.wb .col-row .col-top { flex: 1; min-width: 0; }
+.wb .col-row .cmove { display: flex; gap: 2px; padding-right: 4px; flex: none; }
+.wb .col-row .cmove .ib { width: 22px; height: 22px; }
+.wb .menu.ctx { min-width: 240px; }
+.wb .menu.ctx .mi:focus-visible { background: var(--hover); }
 .wb .colcard.open .col-top:hover { background: transparent; }
 .wb .col-top .cnm { flex: 1; min-width: 0; font: 12.5px var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; }
 .wb .col-top .nmf { flex: 1; min-width: 0; }
