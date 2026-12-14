@@ -116,6 +116,9 @@ pub struct Table {
     pub name: String,
     /// Ordered list of columns in this table (with injected `TablePartial` columns resolved).
     pub columns: Vec<Column>,
+    /// Columns hidden by the card detail level; empty outside `Schema::with_detail` views.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_columns: Vec<Column>,
     /// Optional hex header color (`[headercolor: #hex]`).
     pub color: Option<String>,
     /// Optional database schema qualifier (`schema.table`).

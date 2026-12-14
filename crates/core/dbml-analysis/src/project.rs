@@ -260,6 +260,7 @@ pub(crate) fn table(
     Some(Table {
         name,
         columns,
+        hidden_columns: Vec::new(),
         color,
         schema: schema_name,
         alias,

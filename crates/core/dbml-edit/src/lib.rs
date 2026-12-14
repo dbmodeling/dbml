@@ -4,6 +4,7 @@
 
 mod adopt;
 mod api;
+mod clipboard;
 mod command;
 mod enums;
 mod eol;
@@ -25,6 +26,7 @@ pub use api::{
     set_table_color, ungroup_table, update_index, update_record_cell, update_record_row,
     update_ref,
 };
+pub use clipboard::{PastedTables, copy_tables, duplicate_tables, paste_tables};
 pub use command::{ColumnPreset, Command, EditError, resolve_junction_name, suggest_junction_name};
 pub use enums::unique_enum_name;
 pub use eol::LineEnding;

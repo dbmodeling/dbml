@@ -6,7 +6,7 @@ use crate::types::{
     SceneGeometry, TableVisual,
 };
 use layout::{CARD_W, GROUP_PAD, HEADER_H, ROW_H, TABLE_COLORS, card_h};
-use schema::Schema;
+use schema::{ColumnSlot, Schema};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -172,6 +172,15 @@ pub fn build_rounded_svg_path(pts: &[layout::Pos]) -> String {
     d
 }
 
+/// Altura da âncora de `column` no cartão de `t` em `p`: a linha da coluna, ou o cabeçalho se o
+/// nível de detalhe a esconde. `None` se a coluna não existe.
+fn column_anchor_y(t: &schema::Table, p: NodeCoordinate, column: &str) -> Option<f32> {
+    Some(match t.column_slot(column)? {
+        ColumnSlot::Row(i) => p.y + HEADER_H + constants::ROW_TOP_OFFSET + ROW_H * (i as f32 + 0.5),
+        ColumnSlot::Hidden => p.y + HEADER_H * 0.5,
+    })
+}
+
 /// Roteia ortogonalmente todas as arestas (`Ref`) do `schema` para as `pos` dadas, desviando dos
 /// cartões das demais tabelas. Tabela sem posição em `pos` cai na origem (nunca indexa o mapa:
 /// com `panic = "abort"` um acesso inválido derrubaria o módulo Wasm).
@@ -214,18 +223,16 @@ pub fn route_edges_internal(
         let Some(tt) = schema.table(&to_q) else {
             continue;
         };
-        let Some(fc) = ft.columns.iter().position(|c| c.name == r.from.column) else {
-            continue;
-        };
-        let Some(tc) = tt.columns.iter().position(|c| c.name == r.to.column) else {
-            continue;
-        };
         let source_key = ft.qualified_name();
         let target_key = tt.qualified_name();
         let p_a = pos.get(&source_key).copied().unwrap_or(origin);
         let p_b = pos.get(&target_key).copied().unwrap_or(origin);
-        let ay = p_a.y + HEADER_H + constants::ROW_TOP_OFFSET + ROW_H * (fc as f32 + 0.5);
-        let by = p_b.y + HEADER_H + constants::ROW_TOP_OFFSET + ROW_H * (tc as f32 + 0.5);
+        let (Some(ay), Some(by)) = (
+            column_anchor_y(ft, p_a, &r.from.column),
+            column_anchor_y(tt, p_b, &r.to.column),
+        ) else {
+            continue;
+        };
 
         // Lado de saída/entrada: +1 borda direita, -1 esquerda
         let (sa, sb) = if p_a.x + CARD_W < p_b.x {
@@ -438,7 +445,12 @@ fn place_enums(
         let referenced_by = schema
             .tables
             .iter()
-            .filter(|t| t.columns.iter().any(|c| c.ty == e.name || c.ty == eq))
+            .filter(|t| {
+                t.columns
+                    .iter()
+                    .chain(&t.hidden_columns)
+                    .any(|c| c.ty == e.name || c.ty == eq)
+            })
             .map(schema::Table::qualified_name)
             .collect();
         let values: Vec<String> = e.values.iter().map(|v| v.name.clone()).collect();
@@ -497,6 +509,7 @@ fn table_visuals(schema: &Schema, pos: &HashMap<String, NodeCoordinate>) -> Vec<
             tint,
             group,
             fk_columns,
+            hidden_columns: t.hidden_columns.iter().map(|c| c.name.clone()).collect(),
         });
     }
     tables
@@ -604,12 +617,8 @@ pub fn route_lineage_edges_internal(
         .collect();
 
     let anchor_y = |t: &schema::Table, p: NodeCoordinate, col: Option<&str>| -> f32 {
-        if let Some(cname) = col
-            && let Some(ci) = t.columns.iter().position(|c| c.name == cname)
-        {
-            return p.y + HEADER_H + constants::ROW_TOP_OFFSET + ROW_H * (ci as f32 + 0.5);
-        }
-        p.y + HEADER_H * 0.5
+        col.and_then(|c| column_anchor_y(t, p, c))
+            .unwrap_or(p.y + HEADER_H * 0.5)
     };
 
     let mut out = Vec::new();

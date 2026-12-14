@@ -19,6 +19,7 @@ pub fn compute_minimal_patch(original: &str, updated: &str, line_index: &LineInd
             new_text: String::new(),
             updated_source: Some(updated.to_string()),
             created_table: None,
+            created_tables: Vec::new(),
             created_column: None,
             renamed_table: None,
             created_enum: None,
@@ -76,6 +77,7 @@ pub fn compute_minimal_patch(original: &str, updated: &str, line_index: &LineInd
         new_text,
         updated_source: Some(updated.to_string()),
         created_table: None,
+        created_tables: Vec::new(),
         created_column: None,
         renamed_table: None,
         created_enum: None,
@@ -88,6 +90,7 @@ pub fn compute_minimal_patch(original: &str, updated: &str, line_index: &LineInd
 #[derive(Default)]
 struct PatchMeta {
     created_table: Option<String>,
+    created_tables: Vec<(String, String)>,
     created_column: Option<(String, String)>,
     renamed_table: Option<(String, String)>,
     created_enum: Option<String>,
@@ -102,6 +105,7 @@ pub(crate) fn apply_command_internal(source: &str, command: Command) -> Result<T
 
     let mut patch = compute_minimal_patch(source, &new_source, &line_index);
     patch.created_table = meta.created_table;
+    patch.created_tables = meta.created_tables;
     patch.created_column = meta.created_column;
     patch.renamed_table = meta.renamed_table;
     patch.created_enum = meta.created_enum;
@@ -128,6 +132,26 @@ fn apply_table_command(
         Command::DeleteTables { names } => names.iter().fold(source.to_string(), |acc, t| {
             dbml_edit::delete_table(&acc, t)
         }),
+        Command::DuplicateTables { names } => {
+            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+            let out = dbml_edit::duplicate_tables(source, &refs)
+                .ok_or_else(|| "No table to duplicate".to_string())?;
+            meta.created_tables = out.tables;
+            out.text
+        }
+        Command::PasteTables { dbml } => {
+            let out = dbml_edit::paste_tables(source, &dbml)
+                .ok_or_else(|| "No table in the clipboard text".to_string())?;
+            meta.created_tables = out.tables;
+            out.text
+        }
+        Command::MoveColumn {
+            table,
+            column,
+            delta,
+        } => dbml_edit::move_column(source, &table, &column, delta as isize)
+            .map_err(|e| e.to_string())?
+            .apply(source),
         Command::RenameTable { old_name, new_name } => {
             if old_name != new_name {
                 meta.renamed_table = Some((old_name.clone(), new_name.clone()));

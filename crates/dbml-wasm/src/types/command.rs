@@ -20,6 +20,9 @@ pub struct TextPatch {
     /// Newly created table name, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_table: Option<String>,
+    /// `(name in the copied text, name in the document)` of each pasted or duplicated table.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub created_tables: Vec<(String, String)>,
     /// Newly created `(table, column)` pair, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_column: Option<(String, String)>,
@@ -55,6 +58,25 @@ pub enum Command {
     DeleteTables {
         /// Table names to delete.
         names: Vec<String>,
+    },
+    /// Duplicate tables; relations among them are kept between the copies.
+    DuplicateTables {
+        /// Table names to duplicate.
+        names: Vec<String>,
+    },
+    /// Paste the tables found in a DBML text, renaming those whose name is taken.
+    PasteTables {
+        /// Clipboard text.
+        dbml: String,
+    },
+    /// Move a column among the columns of its table.
+    MoveColumn {
+        /// Target table name.
+        table: String,
+        /// Column name to move.
+        column: String,
+        /// Positions to move (negative = up).
+        delta: i32,
     },
     /// Rename an existing table and cascade references.
     RenameTable {

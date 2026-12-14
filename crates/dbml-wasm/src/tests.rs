@@ -642,3 +642,43 @@ fn apply_command_sets_table_and_column_notes() {
     assert!(html.contains("Customer accounts"));
     assert!(html.contains("<svg"));
 }
+
+#[test]
+fn clipboard_commands_report_the_created_tables() {
+    let src = "Table a {\n  id int\n  n int\n}\n\nTable b {\n  a_id int [ref: > a.id]\n}\n";
+    let names = vec!["a".to_string(), "b".to_string()];
+    let clip = crate::copy_tables(src, names.clone()).unwrap();
+    for command in [
+        Command::PasteTables { dbml: clip },
+        Command::DuplicateTables { names },
+    ] {
+        let patch = apply_command_internal(src, command).unwrap();
+        assert_eq!(patch.byte_start, src.len(), "patch só acrescenta");
+        assert_eq!(
+            patch.created_tables,
+            [
+                ("a".to_string(), "a_copy".to_string()),
+                ("b".to_string(), "b_copy".to_string())
+            ]
+        );
+    }
+    assert!(apply_command_internal(src, Command::PasteTables { dbml: "x".into() }).is_err());
+}
+
+#[test]
+fn move_column_command_swaps_rows() {
+    let src = "Table a {\n  id int\n  n int\n}\n";
+    let patch = apply_command_internal(
+        src,
+        Command::MoveColumn {
+            table: "a".into(),
+            column: "n".into(),
+            delta: -1,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        patch.updated_source.as_deref(),
+        Some("Table a {\n  n int\n  id int\n}\n")
+    );
+}

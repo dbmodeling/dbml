@@ -4,6 +4,7 @@
 //! derived as a projection from the lossless DBML CST.
 
 mod dep;
+mod detail;
 pub mod diff;
 mod index;
 mod model;
@@ -14,6 +15,7 @@ mod records;
 mod refs;
 
 pub use dep::{Dep, DepEdge, DepEndpoint};
+pub use detail::{ColumnSlot, DetailLevel, DetailLevels};
 pub use diff::{
     Change, DestructiveChange, DestructiveKind, DiffSummary, EnumChange, EnumModified,
     RecordsChange, SchemaDiff, TableChange, TableModified, TableProps, TablePropsChange,

@@ -187,6 +187,62 @@ pub fn apply_command(source: &str, command_js: JsValue) -> Result<JsValue, JsVal
     to_js_json(&patch)
 }
 
+/// Texto DBML das tabelas `names` para a área de transferência, com as relações entre elas e os
+/// enums e `TablePartial`s que usam; `undefined` se nenhuma existe. Cole com `paste_tables`.
+#[wasm_bindgen]
+#[must_use]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen only accepts owned Vec<String> arguments"
+)]
+pub fn copy_tables(source: &str, names: Vec<String>) -> Option<String> {
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    dbml_edit::copy_tables(source, &names)
+}
+
+/// Alinha ou distribui cartões: recebe `{x, y, w, h}[]` e devolve `{x, y}[]` na mesma ordem.
+///
+/// `how`: `left`, `center_x`, `right`, `top`, `center_y`, `bottom`, `distribute_x` ou
+/// `distribute_y`.
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if `how` is unknown or `cards_js` is not a list of rectangles.
+#[wasm_bindgen]
+pub fn arrange_cards(cards_js: JsValue, how: &str) -> Result<JsValue, JsValue> {
+    let how = layout::Arrange::from_id(how)
+        .ok_or_else(|| JsValue::from_str(&format!("Unknown arrangement '{how}'")))?;
+    let cards: Vec<types::CardRect> = serde_wasm_bindgen::from_value(cards_js)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?;
+    let rects: Vec<layout::Rect> = cards.into_iter().map(Into::into).collect();
+    let out: Vec<NodeCoordinate> = layout::arrange(&rects, how)
+        .into_iter()
+        .map(|p| NodeCoordinate { x: p.x, y: p.y })
+        .collect();
+    to_js_json(&out)
+}
+
+/// Deslocamento (x e y) das cópias dos cartões em `sources` (`{x, y}[]`) que não cai exatamente
+/// sobre nenhum cartão de `taken` (`{x, y}[]`): colar de novo forma uma cascata.
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if an argument is not a list of points.
+#[wasm_bindgen]
+pub fn copy_offset(sources_js: JsValue, taken_js: JsValue) -> Result<f32, JsValue> {
+    let points = |v: JsValue| -> Result<Vec<layout::Pos>, JsValue> {
+        let v: Vec<NodeCoordinate> =
+            serde_wasm_bindgen::from_value(v).map_err(|e| WasmError::Deserialize(e.to_string()))?;
+        Ok(v.into_iter()
+            .map(|p| layout::Pos { x: p.x, y: p.y })
+            .collect())
+    };
+    Ok(layout::copy_offset(
+        &points(sources_js)?,
+        &points(taken_js)?,
+    ))
+}
+
 /// Move uma linha para cima ou para baixo (`Alt+Up` / `Alt+Down`) preservando terminadores CRLF/LF.
 ///
 /// # Errors

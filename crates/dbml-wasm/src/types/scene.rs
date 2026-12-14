@@ -3,6 +3,30 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Position and size of a card, in world pixels.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct CardRect {
+    /// Left edge.
+    pub x: f32,
+    /// Top edge.
+    pub y: f32,
+    /// Card width.
+    pub w: f32,
+    /// Card height.
+    pub h: f32,
+}
+
+impl From<CardRect> for layout::Rect {
+    fn from(r: CardRect) -> Self {
+        Self {
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+        }
+    }
+}
+
 /// Dimensions of a table card for auto-layout computation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TableDimension {
@@ -136,6 +160,9 @@ pub struct TableVisual {
     pub group: Option<String>,
     /// Names of foreign-key columns in this table.
     pub fk_columns: Vec<String>,
+    /// Columns hidden by the detail level of the card (empty at full detail).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_columns: Vec<String>,
 }
 
 /// Computed visual metadata for an `Enum` card.

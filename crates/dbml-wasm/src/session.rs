@@ -21,7 +21,7 @@ use crate::{
     auto_layout_schema, compute_scene_internal, convert_diagnostic, enum_names,
     route_edges_internal, to_js_json,
 };
-use schema::Schema;
+use schema::{DetailLevels, Schema};
 use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -32,6 +32,8 @@ use wasm_bindgen::prelude::*;
 pub struct AnalyzedDocument {
     source: String,
     schema: Schema,
+    /// `schema` com as colunas escondidas pelo nível de detalhe; `None` = tudo visível.
+    view: Option<Schema>,
     diagnostics: Vec<WasmDiagnostic>,
     enums: Vec<String>,
     /// Slots do auto-layout, calculados sob demanda para tabelas sem posição em `route_edges`.
@@ -52,6 +54,7 @@ impl AnalyzedDocument {
         Self {
             source: source.to_string(),
             schema,
+            view: None,
             diagnostics,
             enums,
             auto_positions: OnceCell::new(),
@@ -70,6 +73,18 @@ impl AnalyzedDocument {
         &self.schema
     }
 
+    /// Schema desenhado no canvas (colunas escondidas pelo nível de detalhe fora de `columns`).
+    #[must_use]
+    pub fn view(&self) -> &Schema {
+        self.view.as_ref().unwrap_or(&self.schema)
+    }
+
+    /// Troca o nível de detalhe dos cartões; vale para a cena e as rotas seguintes.
+    pub fn set_detail(&mut self, levels: &DetailLevels) {
+        self.view = (!levels.is_empty()).then(|| self.schema.with_detail(levels));
+        self.auto_positions = OnceCell::new();
+    }
+
     /// Mesmo resultado de `parse_and_analyze`.
     #[must_use]
     pub fn analysis(&self) -> AnalysisResult {
@@ -83,14 +98,14 @@ impl AnalyzedDocument {
     /// Mesmo resultado de `compute_scene`, sem reanalisar o texto.
     #[must_use]
     pub fn scene(&self, provided: Option<&HashMap<String, NodeCoordinate>>) -> SceneGeometry {
-        compute_scene_internal(&self.schema, provided)
+        compute_scene_internal(self.view(), provided)
     }
 
     /// Roteia só as arestas com `positions` (chamado a cada quadro do arrasto): sem reparse,
     /// sem layout, sem grupos/enums. Tabelas ausentes de `positions` usam o slot do auto-layout.
     #[must_use]
     pub fn route_edges(&self, positions: &HashMap<String, NodeCoordinate>) -> Vec<RoutedEdge> {
-        route_edges_internal(&self.schema, &self.complete_positions(positions))
+        route_edges_internal(self.view(), &self.complete_positions(positions))
     }
 
     /// Como [`Self::route_edges`], para as arestas de linhagem (`Dep`).
@@ -102,7 +117,7 @@ impl AnalyzedDocument {
         if self.schema.deps.is_empty() {
             return Vec::new();
         }
-        route_lineage_edges_internal(&self.schema, &self.complete_positions(positions))
+        route_lineage_edges_internal(self.view(), &self.complete_positions(positions))
     }
 
     fn complete_positions<'a>(
@@ -119,7 +134,7 @@ impl AnalyzedDocument {
         }
         let mut merged = self
             .auto_positions
-            .get_or_init(|| auto_layout_schema(&self.schema))
+            .get_or_init(|| auto_layout_schema(self.view()))
             .clone();
         merged.extend(positions.iter().map(|(k, v)| (k.clone(), *v)));
         Cow::Owned(merged)
@@ -130,6 +145,7 @@ impl AnalyzedDocument {
 #[derive(Debug, Default)]
 pub struct SessionCore {
     doc: Option<AnalyzedDocument>,
+    detail: DetailLevels,
     analyses: u32,
 }
 
@@ -142,7 +158,20 @@ impl SessionCore {
                 .get_or_insert_with(|| AnalyzedDocument::analyze(source));
         }
         self.analyses += 1;
-        self.doc.insert(AnalyzedDocument::analyze(source))
+        let mut doc = AnalyzedDocument::analyze(source);
+        doc.set_detail(&self.detail);
+        self.doc.insert(doc)
+    }
+
+    /// Nível de detalhe por tabela, mantido entre versões do texto. Não reanalisa.
+    pub fn set_detail(&mut self, levels: DetailLevels) {
+        if levels == self.detail {
+            return;
+        }
+        if let Some(doc) = &mut self.doc {
+            doc.set_detail(&levels);
+        }
+        self.detail = levels;
     }
 
     /// Último documento analisado, se houver.
@@ -192,6 +221,19 @@ impl Session {
     /// Returns a [`JsValue`] error if JSON serialization fails.
     pub fn analyze(&mut self, source: &str) -> Result<JsValue, JsValue> {
         to_js_json(&self.core.update(source).analysis())
+    }
+
+    /// Nível de detalhe dos cartões: `{tabela: "full" | "keys" | "header"}`; tabela ausente
+    /// mostra tudo. Vale para `compute_scene` e as rotas seguintes, sem reanalisar.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`JsValue`] error if `levels_js` is not such an object.
+    pub fn set_detail(&mut self, levels_js: JsValue) -> Result<(), JsValue> {
+        let levels = serde_wasm_bindgen::from_value(levels_js)
+            .map_err(|e| JsValue::from_str(&format!("set_detail: {e}")))?;
+        self.core.set_detail(levels);
+        Ok(())
     }
 
     /// Mesmo retorno de `compute_scene(source, positions)`, reaproveitando a análise da versão.
@@ -272,6 +314,34 @@ mod tests {
         assert_eq!(s.analysis_count(), 1, "mesmo texto reaproveita a análise");
         let _ = s.update("Table other {\n  id int\n}\n");
         assert_eq!(s.analysis_count(), 2, "texto novo reanalisa uma vez");
+    }
+
+    #[test]
+    fn detail_level_shrinks_cards_and_survives_edits_without_reanalysis() {
+        use schema::DetailLevel::{Header, Keys};
+        let mut s = SessionCore::default();
+        let positions = pos(&[("users", 0.0, 0.0), ("posts", 600.0, 0.0)]);
+        let full = s.update(SRC).scene(Some(&positions));
+        s.set_detail(DetailLevels::from([
+            ("users".into(), Keys),
+            ("posts".into(), Header),
+        ]));
+        assert_eq!(s.analysis_count(), 1);
+        let doc = s.update(SRC);
+        let scene = doc.scene(Some(&positions));
+        let posts = scene.tables.iter().find(|t| t.name == "posts").unwrap();
+        assert!((posts.h - layout::card_h(0)).abs() < f32::EPSILON);
+        assert_eq!(posts.hidden_columns, ["id", "user_id"]);
+        assert_eq!(full.edges.len(), scene.edges.len(), "relação não some");
+        assert!((scene.edges[0].ay - layout::HEADER_H / 2.0).abs() < f32::EPSILON);
+        assert_eq!(doc.route_edges(&positions)[0].ay, scene.edges[0].ay);
+        assert_eq!(doc.analysis().schema.tables[1].columns.len(), 2);
+
+        let edited = s.update(&format!("{SRC}\n")).scene(Some(&positions));
+        assert_eq!(edited.tables[1].hidden_columns.len(), 2);
+        s.set_detail(DetailLevels::new());
+        let reset = s.document().unwrap().scene(None);
+        assert_eq!(reset.tables[1].hidden_columns.len(), 0);
     }
 
     #[test]

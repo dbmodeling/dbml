@@ -11,6 +11,6 @@ pub use analysis::{
 };
 pub use command::{Command, TextPatch};
 pub use scene::{
-    EnumVisual, GroupBox, LayoutMetrics, LayoutParams, LayoutResult, NodeCoordinate, RoutedEdge,
-    RoutedLineageEdge, SceneGeometry, TableDimension, TableVisual,
+    CardRect, EnumVisual, GroupBox, LayoutMetrics, LayoutParams, LayoutResult, NodeCoordinate,
+    RoutedEdge, RoutedLineageEdge, SceneGeometry, TableDimension, TableVisual,
 };
