@@ -1,9 +1,7 @@
 //! Subcomandos que não sobem o servidor: `export`, `docs`, `diff` e `import`.
 
 use anyhow::Context as _;
-use dbml_cli::args::{
-    CliDialect, CliTlsMode, Commands, DiffFormat, DocsFormat, ExportFormat, ImportDialect,
-};
+use dbml_cli::args::{CliDialect, CliTlsMode, Commands, DocsFormat, ExportFormat, ImportDialect};
 use dbml_cli::diff;
 use std::path::Path;
 
@@ -57,7 +55,40 @@ pub(crate) async fn run(command: Commands) -> anyhow::Result<()> {
             title,
             force,
         } => run_docs(&file, format, output.as_deref(), title.as_deref(), force),
-        Commands::Diff { old, new, format } => run_diff_command(&old, &new, format),
+        Commands::Diff {
+            old,
+            new,
+            format,
+            dialect,
+            renames,
+            down,
+            against,
+            schemas,
+            password_stdin,
+            tls,
+        } => {
+            let options = diff::DiffOptions {
+                format,
+                dialect: dialect.map(CliDialect::to_sql_dialect),
+                renames,
+                down,
+            };
+            let outcome = match (against, new) {
+                (Some(url), _) => match resolve_url(&url, password_stdin, tls) {
+                    Ok(url) => Box::pin(diff::run_drift(&old, &url, &schemas, &options)).await,
+                    Err(err) => Err(err),
+                },
+                // O clap não aplica `requires = "against"` quando NEW, que conflita com ele, está presente.
+                (None, _) if password_stdin || !schemas.is_empty() || tls != CliTlsMode::Auto => {
+                    Err(anyhow::anyhow!(
+                        "--schema, --password-stdin and --tls need --against"
+                    ))
+                }
+                (None, Some(new)) => diff::run_diff(&old, &new, &options),
+                (None, None) => Err(anyhow::anyhow!("`dbml diff` needs NEW or --against")),
+            };
+            finish_diff(outcome)
+        }
         Commands::Import {
             file,
             dialect,
@@ -65,21 +96,22 @@ pub(crate) async fn run(command: Commands) -> anyhow::Result<()> {
             schemas,
             password_stdin,
             tls,
+            constraint_names,
             test,
             output,
             force,
         } => {
             if let Some(url) = url {
-                return run_import_live(
-                    &url,
-                    &schemas,
-                    password_stdin,
-                    tls,
-                    test,
-                    output.as_deref(),
-                    force,
-                )
-                .await;
+                let url = resolve_url(&url, password_stdin, tls)?;
+                if test {
+                    return run_test_url(&url).await;
+                }
+                let options = db_introspect::Options {
+                    schemas,
+                    constraint_names,
+                    ..db_introspect::Options::default()
+                };
+                return run_import_url(&url, &options, output.as_deref(), force).await;
             }
             let (Some(file), Some(dialect)) = (file, dialect) else {
                 anyhow::bail!("`dbml import` needs FILE and --dialect, or --url");
@@ -108,17 +140,8 @@ fn run_export(
     write_output(&out, output, force)
 }
 
-/// `dbml import --url`: resolve a senha (`--password-stdin`/`DBML_PASSWORD`), aplica o modo TLS e
-/// testa a conexão (`--test`) ou importa o catálogo.
-async fn run_import_live(
-    url: &str,
-    schemas: &[String],
-    password_stdin: bool,
-    tls: CliTlsMode,
-    test: bool,
-    output: Option<&Path>,
-    force: bool,
-) -> anyhow::Result<()> {
+/// Completa a URL de um banco com a senha de `--password-stdin` ou `DBML_PASSWORD` e o modo TLS.
+fn resolve_url(url: &str, password_stdin: bool, tls: CliTlsMode) -> anyhow::Result<String> {
     let password = if password_stdin {
         Some(("--password-stdin", read_password_stdin()?))
     } else {
@@ -131,18 +154,17 @@ async fn run_import_live(
     if let Some(warning) = warning {
         eprintln!("warning: {warning}");
     }
-    let url = db_introspect::with_tls_mode(&url, tls.to_tls_mode());
-    if test {
-        return run_test_url(&url).await;
-    }
-    run_import_url(&url, schemas, output, force).await
+    Ok(db_introspect::with_tls_mode(&url, tls.to_tls_mode()).into_owned())
 }
 
-/// Runs `dbml diff` and exits the process: 0 same, 1 different, 2 error.
-fn run_diff_command(old: &Path, new: &Path, format: DiffFormat) -> anyhow::Result<()> {
+/// Prints the outcome of `dbml diff` and exits the process: 0 same, 1 different, 2 error.
+fn finish_diff(outcome: anyhow::Result<diff::DiffReport>) -> anyhow::Result<()> {
     use std::io::Write as _;
-    let code = match diff::run_diff(old, new, format) {
+    let code = match outcome {
         Ok(report) => {
+            for w in &report.warnings {
+                eprintln!("warning: {w}");
+            }
             let mut stdout = std::io::stdout().lock();
             let _ = stdout.write_all(report.output.as_bytes());
             let _ = stdout.flush();
@@ -171,15 +193,11 @@ async fn run_test_url(url: &str) -> anyhow::Result<()> {
 /// Reads the catalog of a live database (read-only) and writes it as DBML.
 async fn run_import_url(
     url: &str,
-    schemas: &[String],
+    options: &db_introspect::Options,
     output: Option<&Path>,
     force: bool,
 ) -> anyhow::Result<()> {
-    let options = db_introspect::Options {
-        schemas: schemas.to_vec(),
-        ..db_introspect::Options::default()
-    };
-    let outcome = db_introspect::introspect_with(url, &options)
+    let outcome = db_introspect::introspect_with(url, options)
         .await
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     for w in &outcome.warnings {
@@ -437,18 +455,28 @@ mod tests {
         conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL);")
             .unwrap();
         drop(conn);
-        run_import_url(db.to_str().unwrap(), &[], Some(&out), false)
-            .await
-            .unwrap();
+        run_import_url(
+            db.to_str().unwrap(),
+            &db_introspect::Options::default(),
+            Some(&out),
+            false,
+        )
+        .await
+        .unwrap();
         let dbml = std::fs::read_to_string(&out).unwrap();
         assert!(
             dbml.contains("Table t {") && dbml.contains("name text [not null]"),
             "{dbml}"
         );
         assert!(
-            run_import_url(db.to_str().unwrap(), &[], Some(&out), false)
-                .await
-                .is_err()
+            run_import_url(
+                db.to_str().unwrap(),
+                &db_introspect::Options::default(),
+                Some(&out),
+                false
+            )
+            .await
+            .is_err()
         );
         let _ = std::fs::remove_file(&db);
         let _ = std::fs::remove_file(&out);

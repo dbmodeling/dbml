@@ -25,7 +25,7 @@ export class SidebarView extends WorkbenchPart {
       el.innerHTML = this.schemaHtml();
       this.bindSchemaFilter(el);
     } else if (left === DIFF_PANE_ID) {
-      el.innerHTML = renderDiffPanel(this.s.diff);
+      el.innerHTML = renderDiffPanel(this.s.diff, this.s.migration);
     } else {
       el.innerHTML = this.problemsHtml();
     }

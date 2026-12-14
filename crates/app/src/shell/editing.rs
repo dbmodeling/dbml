@@ -187,6 +187,19 @@ impl Shell {
     ) {
         // gate único: modo Comparar e Viewer são somente leitura (nenhuma ação da UI edita o DBML)
         let lock = self.announce_lock(window, cx);
+        self.edit_text_with(lock, relayout, window, cx, f);
+    }
+
+    /// [`Self::edit_text`] com a trava já consultada: "Trazer para o modelo" é a única edição
+    /// que parte do próprio modo Comparar.
+    pub(super) fn edit_text_with(
+        &mut self,
+        lock: EditLock,
+        relayout: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&str) -> Option<String>,
+    ) {
         let Some(doc) = self.docs.get_mut(self.active) else {
             return;
         };
@@ -271,9 +284,17 @@ impl Shell {
         cx.notify();
     }
 
+    /// Comparando com um banco, "Trazer para o modelo" edita o texto: desfazer tem de valer ali.
+    fn refuse_history_step(&self, window: &mut Window, cx: &mut App) -> bool {
+        if self.comparing_database(cx) && !self.collab_viewer_lock() {
+            return false;
+        }
+        self.refuse_mutation(window, cx)
+    }
+
     pub(super) fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
         // undo/redo também mutam o documento: Viewer e modo Comparar recusam
-        if self.refuse_mutation(window, cx) {
+        if self.refuse_history_step(window, cx) {
             return;
         }
         self.history_step(true, window, cx);
@@ -281,7 +302,7 @@ impl Shell {
 
     pub(super) fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
         // undo/redo também mutam o documento: Viewer e modo Comparar recusam
-        if self.refuse_mutation(window, cx) {
+        if self.refuse_history_step(window, cx) {
             return;
         }
         self.history_step(false, window, cx);

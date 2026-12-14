@@ -22,6 +22,7 @@ import { HostTransport, IntrospectRequest } from '../types';
 import { connectionHint, isTlsCertError, t, t as translate } from '../i18n';
 import {
   ConnectDbModel,
+  databaseLabel,
   DB_ENGINES,
   DbEngine,
   INTROSPECT_TIMEOUT_MS,
@@ -39,7 +40,7 @@ const FIELD_NAMES = ['host', 'port', 'database', 'user', 'password', 'path', 'sc
 type Introspect = NonNullable<HostTransport['introspect']>;
 
 /** Marcação do modal; os valores vêm do model no primeiro `syncView`. */
-function dialogHtml(model: ConnectDbModel): string {
+function dialogHtml(model: ConnectDbModel, compare: boolean): string {
   const input = (id: string, ph: string, extra = '') =>
     `<input id="db-${id}" type="text" placeholder="${esc(translate(ph))}" autocomplete="off" spellcheck="false" ${extra}>`;
   const field = (id: string, label: string, ph: string) =>
@@ -51,7 +52,7 @@ function dialogHtml(model: ConnectDbModel): string {
   ];
   return `
       <div role="dialog" aria-modal="true" aria-labelledby="db-title" style="display:flex;flex-direction:column;min-height:0;overflow:auto">
-        <div class="mhd"><div><div class="tt" id="db-title">${translate("Conectar ao banco")}</div><div class="st">${translate("Faça engenharia reversa de um esquema existente para DBML.")}</div></div><span class="grow"></span>
+        <div class="mhd"><div><div class="tt" id="db-title">${translate(compare ? "Comparar com banco de dados" : "Conectar ao banco")}</div><div class="st">${translate(compare ? "Mostra o que difere entre o modelo e o banco. Somente leitura no banco." : "Faça engenharia reversa de um esquema existente para DBML.")}</div></div><span class="grow"></span>
           <button class="ib" id="db-x" type="button" title="${t("Fechar")}" aria-label="${t("Fechar")}">${ICON('X', 15)}</button></div>
         <div class="mform" id="db-form">
           <label id="${ids.ENGINE_LABEL_ID}" data-row="${ids.ROW_ENGINE}" for="${ids.ENGINE_TRIGGER_ID}">${translate("Tipo de banco")}</label>
@@ -121,14 +122,15 @@ export class ConnectDbDialog extends WorkbenchPart {
     return null;
   }
 
-  openConnectDbModal(): void {
+  /** `compare`: em vez de importar, compara o banco com o modelo. */
+  openConnectDbModal(compare = false): void {
     if (!this.s.transport.introspect) {
       this.ctx.chrome.toast(translate("Conectar ao banco precisa do servidor `dbml run` ou da CLI dbml no PATH."));
       return;
     }
     const introspect = this.s.transport.introspect.bind(this.s.transport);
     const parseUrl = this.s.wasm?.parse_connection_url?.bind(this.s.wasm);
-    new ConnectDbSession(this.ctx, introspect, new ConnectDbModel(this.s.connectEngine, parseUrl)).open();
+    new ConnectDbSession(this.ctx, introspect, new ConnectDbModel(this.s.connectEngine, parseUrl), compare).open();
   }
 }
 
@@ -165,9 +167,10 @@ class ConnectDbSession extends WorkbenchPart {
     ctx: WorkbenchContext,
     private readonly introspect: Introspect,
     private readonly model: ConnectDbModel,
+    private readonly compare: boolean,
   ) {
     super(ctx);
-    const bg = (this.bg = this.ctx.overlays.modal(dialogHtml(model), 'w560', 'top76'));
+    const bg = (this.bg = this.ctx.overlays.modal(dialogHtml(model, compare), 'w560', 'top76'));
     const $ = <T extends HTMLElement>(sel: string) => bg.querySelector(sel) as T;
     this.statusEl = $<HTMLElement>('#db-status');
     this.errExtraEl = $<HTMLElement>(`#${ids.ERROR_EXTRA_ID}`);
@@ -279,8 +282,8 @@ class ConnectDbSession extends WorkbenchPart {
     this.connectBtn.disabled = connecting || this.cliStatus !== 'ready';
     this.connectBtn.classList.toggle('primary', !ready);
     this.testBtn.disabled = connecting || this.cliStatus !== 'ready' || !this.s.transport.testConnection;
-    this.connectBtn.textContent = connecting ? translate("Conectando…") : translate("Conectar");
-    this.insertBtn.style.display = this.replaceBtn.style.display = ready ? '' : 'none';
+    this.connectBtn.textContent = connecting ? translate("Conectando…") : translate(this.compare ? "Comparar" : "Conectar");
+    this.insertBtn.style.display = this.replaceBtn.style.display = ready && !this.compare ? '' : 'none';
     this.replaceBtn.textContent = model.confirmReplace ? translate("Confirmar substituição?") : translate("Substituir");
     this.syncStatus();
     this.syncError(connecting);
@@ -517,7 +520,19 @@ class ConnectDbSession extends WorkbenchPart {
   private connect(): Promise<void> {
     const req = this.readRequest();
     this.model.hidePassword();
-    return this.run(req.dialect, (signal) => this.introspect(req, signal), (r) => this.model.finish(r));
+    if (this.compare) req.constraint_names = true;
+    return this.run(req.dialect, (signal) => this.introspect(req, signal), (r) => {
+      this.model.finish(r);
+      if (this.compare && this.model.canApply()) this.startCompare(req);
+    });
+  }
+
+  private startCompare(req: IntrospectRequest): void {
+    const { dbml, warnings } = this.model;
+    this.model.close();
+    this.ctx.overlays.closeModal();
+    this.ctx.diffs.startDatabaseDiff(dbml, { label: databaseLabel(req), dialect: req.dialect, schemas: req.schemas });
+    if (warnings.length) this.ctx.chrome.toast(warnings.join(' '));
   }
 
   /** Durante a conexão, Cancelar/Esc/X só abortam a chamada; fora dela, fecham o modal. */

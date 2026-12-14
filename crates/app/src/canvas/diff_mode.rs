@@ -1,15 +1,17 @@
-//! Modo Comparar (#18): sessão de diff contra o `HEAD`, fantasmas e painel de resumo.
+//! Modo Comparar (#18): sessão de diff contra o `HEAD` do git ou um banco (#191), fantasmas e
+//! painel de resumo.
 
 use crate::actions::{self, *};
 use crate::constants::{
     DIFF_FOCUS_MIN_ZOOM, DIFF_GHOST_GAP, DIFF_GHOST_PER_ROW, DIFF_ITEM_H_PX, DIFF_MARK_W_PX,
-    DIFF_PANEL_MARGIN_PX, DIFF_PANEL_MAX_H_PX, DIFF_PANEL_PAD_PX, DIFF_PANEL_W_PX, ID_DIFF_EXIT,
-    ID_DIFF_ITEM_PREFIX, ID_DIFF_LIST, ID_DIFF_PANEL,
+    DIFF_PANEL_MARGIN_PX, DIFF_PANEL_MAX_H_PX, DIFF_PANEL_PAD_PX, DIFF_PANEL_W_PX,
+    ID_DIFF_BRING_PREFIX, ID_DIFF_EXIT, ID_DIFF_ITEM_PREFIX, ID_DIFF_LIST, ID_DIFF_PANEL,
+    MIGRATION_PANEL_W_PX,
 };
 use crate::diff_view::{DiffGroup, DiffStatus, DiffTarget, DiffView};
 use crate::git_base::BaseState;
 use crate::glass::{FONT_MONO, Glass, TEXT_SM, TEXT_XS, elevation};
-use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, IconName, tooltip::Tooltip};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use schema::Schema;
@@ -19,6 +21,7 @@ use std::rc::Rc;
 use layout::{CARD_W, card_h};
 
 use super::layout_routing::{ENUM_W, enum_h, enum_key};
+use super::migration_panel::{DatabaseSource, MigrationState, session_diff};
 use super::{Diagram, RefPair};
 
 /// Estado do canvas salvo ao entrar no modo Comparar; restaurado na saída.
@@ -33,10 +36,14 @@ pub(super) struct DiffSaved {
     pub(super) highlighted_column: Option<(String, String)>,
 }
 
-/// Modo Comparar (#18): canvas somente leitura com o diff contra o `HEAD` do git.
+/// Modo Comparar (#18): canvas somente leitura com o diff contra o `HEAD` do git ou um banco.
 pub(super) struct DiffSession {
     /// Esquema da base: carregando (git em segundo plano), lido, ou a chave pt-BR do erro.
     pub(super) base: BaseState<Schema>,
+    /// Presente quando a base é o catálogo de um banco.
+    pub(super) database: Option<DatabaseSource>,
+    /// Preview da migração aberto no painel.
+    pub(super) migration: Option<MigrationState>,
     pub(super) view: Rc<DiffView>,
     pub(super) ghost_tables: HashMap<String, (f32, f32)>,
     pub(super) ghost_enums: HashMap<String, (f32, f32)>,
@@ -102,7 +109,7 @@ impl Diagram {
     /// texto, posições nem histórico.
     pub fn begin_diff(&mut self) -> u64 {
         self.diff_ticket += 1;
-        self.enter_diff(BaseState::Loading(self.diff_ticket));
+        self.enter_diff(BaseState::Loading(self.diff_ticket), None);
         self.diff_ticket
     }
 
@@ -123,10 +130,13 @@ impl Diagram {
             return false;
         }
         self.refresh_diff();
+        if self.migration_pending {
+            self.open_migration();
+        }
         true
     }
 
-    pub(super) fn enter_diff(&mut self, base: BaseState<Schema>) {
+    pub(super) fn enter_diff(&mut self, base: BaseState<Schema>, database: Option<DatabaseSource>) {
         let saved = self.diff.take().map_or_else(
             || DiffSaved {
                 pan: self.pan,
@@ -144,6 +154,8 @@ impl Diagram {
         self.context_menu = None;
         self.diff = Some(DiffSession {
             base,
+            database,
+            migration: None,
             view: Rc::default(),
             ghost_tables: HashMap::new(),
             ghost_enums: HashMap::new(),
@@ -158,6 +170,7 @@ impl Diagram {
         let Some(session) = self.diff.take() else {
             return;
         };
+        self.migration_pending = false;
         let s = session.saved;
         let keep = |name: &Option<String>, ok: bool| name.clone().filter(|_| ok);
         self.selected = keep(
@@ -189,7 +202,11 @@ impl Diagram {
         let Some(base) = session.base.ready() else {
             return;
         };
-        let view = crate::diff_view::build_diff_view(&schema::diff_schemas(base, &self.schema));
+        let view = crate::diff_view::build_diff_view(&session_diff(
+            base,
+            &self.schema,
+            session.database.as_ref(),
+        ));
         let pos = self.positions();
         let mut occupied: Vec<layout::Rect> = Vec::new();
         for t in &self.schema.tables {
@@ -236,6 +253,7 @@ impl Diagram {
             session.ghost_tables = ghost_tables;
             session.ghost_enums = ghost_enums;
         }
+        self.refresh_migration();
     }
 
     /// Retângulo de mundo de um alvo do resumo (tabela/enum do head ou fantasma, relação).
@@ -334,6 +352,11 @@ impl Diagram {
     pub(super) fn diff_panel(d: &DiffSession, g: &Glass, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = crate::i18n::t;
         let summary = d.view.summary;
+        let title = t(if d.database.is_some() {
+            "Comparar com o banco"
+        } else {
+            "Comparar com HEAD"
+        });
         let counts = [
             (DiffStatus::Added, summary.added),
             (DiffStatus::Modified, summary.modified),
@@ -349,7 +372,7 @@ impl Diagram {
                     .text_size(TEXT_SM)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(g.text)
-                    .child(t("Comparar com HEAD")),
+                    .child(title),
             )
             .when(d.base.ready().is_some(), |h| {
                 h.children(counts.map(|(st, n)| {
@@ -393,9 +416,22 @@ impl Diagram {
                 message("Lendo o arquivo no HEAD do git…", g.text_muted).into_any_element()
             }
             BaseState::Failed(msg) => message(msg, g.danger).into_any_element(),
-            BaseState::Ready(_) if d.view.is_empty() => {
-                message("Sem diferenças em relação ao HEAD", g.text_muted).into_any_element()
-            }
+            BaseState::Ready(_) if d.migration.is_some() => div()
+                .children(
+                    d.migration
+                        .as_ref()
+                        .map(|m| Self::migration_body(m, d.database.is_some(), g, cx)),
+                )
+                .into_any_element(),
+            BaseState::Ready(_) if d.view.is_empty() => message(
+                if d.database.is_some() {
+                    "Banco em dia com o modelo."
+                } else {
+                    "Sem diferenças em relação ao HEAD"
+                },
+                g.text_muted,
+            )
+            .into_any_element(),
             BaseState::Ready(_) => {
                 let mut list = div()
                     .id(ID_DIFF_LIST)
@@ -475,21 +511,71 @@ impl Diagram {
                                             .text_color(g.text_faint)
                                             .child(item.detail.clone()),
                                     )
+                                })
+                                .when(d.database.is_some(), |r| {
+                                    r.child(
+                                        div()
+                                            .id((ID_DIFF_BRING_PREFIX, ix))
+                                            .role(Role::Button)
+                                            .aria_label(
+                                                t("Trazer {} para o modelo")
+                                                    .replace("{}", &item.label),
+                                            )
+                                            .focusable()
+                                            .tab_stop(true)
+                                            .flex_none()
+                                            .px(px(DIFF_PANEL_PAD_PX / 2.))
+                                            .rounded(px(DIFF_PANEL_PAD_PX / 2.))
+                                            .text_color(g.text_muted)
+                                            .hover(|s| s.bg(g.selected))
+                                            .tooltip(|window, cx| {
+                                                Tooltip::new(crate::i18n::t("Trazer para o modelo"))
+                                                    .build(window, cx)
+                                            })
+                                            .on_click(cx.listener(move |_, _, _, cx| {
+                                                cx.stop_propagation();
+                                                Self::request_bring(ix, cx);
+                                            }))
+                                            .child(
+                                                Icon::new(IconName::ArrowDown)
+                                                    .size(px(DIFF_MARK_W_PX)),
+                                            ),
+                                    )
                                 }),
                         );
                     }
                 }
-                list.into_any_element()
+                div()
+                    .children(d.database.as_ref().map(|db| {
+                        div()
+                            .pt(px(DIFF_PANEL_PAD_PX / 2.))
+                            .text_size(TEXT_XS)
+                            .text_color(g.text_faint)
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_family(FONT_MONO)
+                                    .child(db.label.clone()),
+                            )
+                            .child(t("+ só no modelo · − só no banco"))
+                    }))
+                    .child(Self::diff_actions(d, g))
+                    .child(list)
+                    .into_any_element()
             }
         };
         div()
             .id(ID_DIFF_PANEL)
             .role(Role::Region)
-            .aria_label(t("Comparar com HEAD"))
+            .aria_label(title)
             .absolute()
             .top(px(DIFF_PANEL_MARGIN_PX))
             .right(px(DIFF_PANEL_MARGIN_PX))
-            .w(px(DIFF_PANEL_W_PX))
+            .w(px(if d.migration.is_some() {
+                MIGRATION_PANEL_W_PX
+            } else {
+                DIFF_PANEL_W_PX
+            }))
             .p(px(DIFF_PANEL_PAD_PX))
             .flex()
             .flex_col()

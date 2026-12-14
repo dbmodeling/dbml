@@ -17,6 +17,7 @@ mod editing_ops;
 mod export;
 pub(crate) mod guide_ui;
 mod import_dialog;
+mod migration;
 mod overlays;
 mod panels;
 mod persistence;

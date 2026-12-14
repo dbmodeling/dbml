@@ -149,6 +149,7 @@ impl Shell {
                     });
                 }
             }
+            DiagramEvent::BringToModel(item) => self.bring_to_model(*item, window, cx),
             DiagramEvent::EdgesChanged(old_edges) => {
                 if let Some(doc) = self.docs.iter_mut().find(|d| &d.diagram == diag_entity) {
                     let mut before = Self::snapshot_of(doc, cx);
@@ -222,6 +223,8 @@ impl Shell {
         let marks = marks.unwrap_or_default();
         let diags = editor.update(cx, crate::ide::refresh_diagnostics);
         *marks.borrow_mut() = crate::ide::diag_marks(&diags);
+        let has_errors = has_dbml_errors(&diags);
+        diagram.update(cx, |d, _| d.set_has_errors(has_errors));
         let table_hl = editor.update(cx, |e, cx| {
             e.create_range_decorations_collection(Vec::new(), cx)
         });
@@ -305,12 +308,19 @@ impl Shell {
                 }
                 *doc.marks.borrow_mut() = crate::ide::diag_marks(&diags);
                 doc.diags = diags;
-                if apply_schema {
-                    doc.diagram.update(cx, |d, cx| {
+                let has_errors = has_dbml_errors(&doc.diags);
+                doc.diagram.update(cx, |d, cx| {
+                    // O preview da migração nunca pode ver um esquema incompleto como válido:
+                    // descartaria as renomeações já declaradas.
+                    if has_errors {
+                        d.set_has_errors(true);
+                    }
+                    if apply_schema {
                         d.set_schema(schema);
                         cx.notify();
-                    });
-                }
+                    }
+                    d.set_has_errors(has_errors);
+                });
                 editor.update(cx, |_, cx| cx.notify());
                 cx.notify();
             })
@@ -571,6 +581,13 @@ impl Shell {
         })
         .detach();
     }
+}
+
+/// `true` quando o texto tem erros de DBML: o esquema lido dele está incompleto.
+pub(super) fn has_dbml_errors(diags: &[dbml_analysis::Diagnostic]) -> bool {
+    diags
+        .iter()
+        .any(|d| d.severity == dbml_analysis::Severity::Error)
 }
 
 #[cfg(test)]

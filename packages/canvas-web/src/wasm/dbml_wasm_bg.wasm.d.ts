@@ -3,9 +3,11 @@
 export const memory: WebAssembly.Memory;
 export const __wbg_session_free: (a: number, b: number) => void;
 export const apply_command: (a: number, b: number, c: any) => [number, number, number];
+export const bring_to_model: (a: number, b: number, c: any) => [number, number, number, number];
 export const compute_layout: (a: number, b: number, c: any) => [number, number, number];
 export const compute_scene: (a: number, b: number, c: any) => [number, number, number];
 export const diff_dbml: (a: number, b: number, c: number, d: number) => [number, number, number];
+export const drift_report: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
 export const export_docs_html: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
 export const export_docs_markdown: (a: number, b: number, c: number, d: number) => [number, number];
 export const export_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number, number];
@@ -15,6 +17,7 @@ export const import_conflicts: (a: number, b: number, c: number, d: number) => [
 export const import_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number];
 export const install_panic_hook: () => void;
 export const layout_metrics: () => [number, number, number];
+export const migration_sql: (a: any) => [number, number, number];
 export const parse_and_analyze: (a: number, b: number) => [number, number, number];
 export const parse_connection_url: (a: number, b: number) => [number, number, number];
 export const query_records: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];

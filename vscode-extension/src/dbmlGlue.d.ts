@@ -11,4 +11,7 @@ declare module 'dbml-wasm-glue' {
   export function parse_and_analyze(source: string): unknown;
   export function export_docs_markdown(source: string, title: string): string;
   export function import_conflicts(existing: string, incoming: string): string[];
+  export function migration_sql(request: unknown): unknown;
+  export function drift_report(model: string, database: string, dialect: string, schemas: string[]): unknown;
+  export function bring_to_model(model: string, changes: unknown): string;
 }

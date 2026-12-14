@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Compare with Database** (`DB Modeling: Compare with Database...`): lists where the database and the active diagram differ. Pick the differences to bring to the model in a single undoable edit, or generate the migration that updates the database. Read-only on the database. Needs a `dbml` CLI newer than 0.7.1.
+- **Generate SQL Migration** (`DB Modeling: Generate SQL Migration...`): up and down scripts from another `.dbml` file to the active diagram, for PostgreSQL, MySQL, SQLite, SQL Server and Oracle, with warnings for changes that lose data. Nothing is executed.
+
+### Changed
+- Constraint and index names in exported SQL are now stable and different from previous versions. If a database was created with SQL from an earlier version, generate its migration from the database, not from two files.
+
 ## 0.7.1 — 2026-12-09
 
 ### Added

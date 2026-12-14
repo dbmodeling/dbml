@@ -129,6 +129,38 @@ export function apply_command(source, command_js) {
 }
 
 /**
+ * Leva para o texto do modelo o lado do banco de `changes`, um `SchemaDiff` (ou parte dele)
+ * devolvido por [`drift_report`]. Devolve o texto novo, com edições mínimas.
+ *
+ * # Errors
+ *
+ * Retorna erro se `changes` não for um `SchemaDiff` ou se o modelo tiver erros de DBML.
+ * @param {string} model
+ * @param {any} changes
+ * @returns {string}
+ */
+export function bring_to_model(model, changes) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(model, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.bring_to_model(ptr0, len0, changes);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * Executa o algoritmo de auto-layout oficial (`auto_layout_schema`: `layout::layered` ou `layout::clustered`).
  *
  * # Errors
@@ -189,6 +221,37 @@ export function diff_dbml(base_source, head_source) {
     const ptr1 = passStringToWasm0(head_source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len1 = WASM_VECTOR_LEN;
     const ret = wasm.diff_dbml(ptr0, len0, ptr1, len1);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Compara o modelo com o catálogo de um banco (`dbml import --url ... --constraint-names`).
+ *
+ * Mesmo formato de [`diff_dbml`], do banco (base) para o modelo (head): `added` só existe no
+ * modelo, e `removed`, só no banco. Sem `schemas`, valem os schemas que o modelo usa.
+ *
+ * # Errors
+ *
+ * Retorna erro com prefixo `base` (banco) ou `head` (modelo) se o texto tiver erros.
+ * @param {string} model
+ * @param {string} database
+ * @param {string} dialect
+ * @param {string[]} schemas
+ * @returns {any}
+ */
+export function drift_report(model, database, dialect, schemas) {
+    const ptr0 = passStringToWasm0(model, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(database, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(dialect, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ptr3 = passArrayJsValueToWasm0(schemas, wasm.__wbindgen_malloc);
+    const len3 = WASM_VECTOR_LEN;
+    const ret = wasm.drift_report(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -397,6 +460,26 @@ export function install_panic_hook() {
  */
 export function layout_metrics() {
     const ret = wasm.layout_metrics();
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Gera o script SQL (up e down) que leva `base` a `head`, com os avisos à parte.
+ *
+ * Recebe um `MigrationRequest` e devolve um `MigrationResult`.
+ *
+ * # Errors
+ *
+ * Lança uma string se um dos lados tiver erros, se o dialeto ou uma dica de renomeação forem
+ * inválidos, ou se a serialização falhar.
+ * @param {any} request
+ * @returns {any}
+ */
+export function migration_sql(request) {
+    const ret = wasm.migration_sql(request);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -944,6 +1027,16 @@ function handleError(f, args) {
 
 function isLikeNone(x) {
     return x === undefined || x === null;
+}
+
+function passArrayJsValueToWasm0(array, malloc) {
+    const ptr = malloc(array.length * 4, 4) >>> 0;
+    for (let i = 0; i < array.length; i++) {
+        const add = addToExternrefTable0(array[i]);
+        getDataViewMemory0().setUint32(ptr + 4 * i, add, true);
+    }
+    WASM_VECTOR_LEN = array.length;
+    return ptr;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {

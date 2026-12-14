@@ -1965,6 +1965,7 @@ name = "db-introspect"
 version = "0.7.1"
 dependencies = [
  "dbml-analysis",
+ "dbml-edit",
  "percent-encoding",
  "rusqlite",
  "schema",

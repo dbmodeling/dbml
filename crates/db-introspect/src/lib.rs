@@ -11,6 +11,7 @@
 
 mod constants;
 mod dbml;
+mod drift;
 mod model;
 #[cfg(feature = "drivers")]
 mod mysql;
@@ -25,14 +26,15 @@ mod tls;
 mod url;
 
 pub use constants::PASSWORD_MASK;
-pub use dbml::to_dbml;
+pub use dbml::{to_dbml, to_dbml_named};
+pub use drift::Drift;
 pub use model::{Column, EnumType, ForeignKey, Index, Introspected, Table};
 pub use params::{ConnectionParams, ParseUrlError, ParsedUrl, UrlErrorCode};
 pub use tls::{
     TlsMode, apply_default as with_default_tls, apply_mode as with_tls_mode, is_loopback_host,
     weak_tls_warning,
 };
-pub use url::{Dialect, detect_dialect, mask_url, with_password};
+pub use url::{Dialect, detect_dialect, mask_url, target_label, with_password};
 
 /// Error raised while connecting to or reading a database. Messages never contain the password.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -75,6 +77,8 @@ impl Error {
 pub struct Options {
     /// Only read these schemas; empty means every user schema.
     pub schemas: Vec<String>,
+    /// Write the real constraint names to the DBML ([`to_dbml_named`]), for comparisons.
+    pub constraint_names: bool,
     /// Seconds to wait for the connection and for each query.
     pub timeout_secs: u64,
 }
@@ -83,6 +87,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             schemas: Vec::new(),
+            constraint_names: false,
             timeout_secs: 10,
         }
     }
@@ -130,7 +135,11 @@ pub async fn introspect(target: &str) -> Result<Outcome, Error> {
 pub async fn introspect_with(target: &str, options: &Options) -> Result<Outcome, Error> {
     let db = read_catalog_with(target, options).await?;
     Ok(Outcome {
-        dbml: to_dbml(&db),
+        dbml: if options.constraint_names {
+            to_dbml_named(&db)
+        } else {
+            to_dbml(&db)
+        },
         warnings: db.warnings.clone(),
     })
 }

@@ -135,3 +135,45 @@ pub struct ConnectionUrlError {
     /// Stable English message, without secrets.
     pub message: String,
 }
+
+/// Request of `migration_sql`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MigrationRequest {
+    /// DBML of the starting state (a document, or the catalog of a database).
+    pub base: String,
+    /// DBML of the desired state.
+    pub head: String,
+    /// Target SQL dialect.
+    pub dialect: String,
+    /// Declared renames (`old=new`).
+    pub renames: Vec<String>,
+    /// `base` came from a live database, with its real constraint names.
+    pub database: bool,
+    /// With `database`: the schemas that were compared; empty means the ones `head` uses.
+    pub schemas: Vec<String>,
+}
+
+/// Warning of a migration script.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MigrationWarningDto {
+    /// Stable reason code.
+    pub code: dbml_analysis::migration::WarningCode,
+    /// Affected object, or the `old=new` hint of a possible rename.
+    pub target: String,
+    /// The operation may lose data or fail on a table with rows.
+    pub destructive: bool,
+}
+
+/// Output of `migration_sql`. The scripts are empty when nothing changes in a database.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MigrationResult {
+    /// Script from `base` to `head`.
+    pub up: String,
+    /// Script back from `head` to `base`.
+    pub down: String,
+    /// Warnings of `up`.
+    pub warnings: Vec<MigrationWarningDto>,
+    /// Warnings of `down`.
+    pub down_warnings: Vec<MigrationWarningDto>,
+}

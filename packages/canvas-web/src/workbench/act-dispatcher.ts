@@ -7,8 +7,9 @@ import { DBML_2026_UI, DIFF_ACT, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../c
 import { CARD_W, Mode } from '../glass';
 import { ActionId } from '../actions';
 import { Language, setLanguage, t } from '../i18n';
+import type { MigrationDirection } from '../diff/migration';
 import { actSelector } from '../motion';
-import { qualifiedEndpointTable, qualifiedTableName, type IndexDef, type IndexType, type RefAction, type RefKind } from '../types';
+import { qualifiedEndpointTable, qualifiedTableName, type IndexDef, type IndexType, type RefAction, type RefKind, type SqlDialectId } from '../types';
 import { WorkbenchPart } from './part';
 import { propertyOwner } from './inspector-view';
 
@@ -99,7 +100,15 @@ export class ActDispatcher extends WorkbenchPart {
     switch (act) {
       case 'open-file': this.openFile(d.path!); return true;
       case DIFF_ACT.FOCUS: this.ctx.diffs.focusDiffItem(d.diffId!); return true;
-      case DIFF_ACT.RETRY: this.ctx.diffs.startDiff(); return true;
+      case DIFF_ACT.RETRY: this.ctx.diffs.retryDiff(); return true;
+      case DIFF_ACT.BRING: this.ctx.diffs.bringToModel(d.diffId); return true;
+      case DIFF_ACT.BRING_ALL: this.ctx.diffs.bringToModel(); return true;
+      case DIFF_ACT.MIGRATION_CLOSE: this.ctx.diffs.closeMigration(); return true;
+      case DIFF_ACT.DIALECT: this.ctx.diffs.updateMigration({ dialect: d.choice as SqlDialectId }); return true;
+      case DIFF_ACT.DIRECTION: this.ctx.diffs.updateMigration({ direction: d.choice as MigrationDirection }); return true;
+      case DIFF_ACT.RENAME: this.ctx.diffs.toggleRename(d.rename!); return true;
+      case DIFF_ACT.COPY_SQL: void this.ctx.diffs.copyMigration(); return true;
+      case DIFF_ACT.SAVE_SQL: void this.ctx.diffs.saveMigration(); return true;
       case 'focus-table': this.s.selectedEnum = null; this.ctx.canvas.focusTable(d.table!); return true;
       case 'focus-enum': this.focusEnumCard(d.enum!); return true;
       case 'goto-diag': this.gotoDiagnostic(parseInt(d.i!, 10)); return true;

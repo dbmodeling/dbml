@@ -10,7 +10,7 @@ use crate::format as formatting;
 use crate::model::RefUpdate;
 use crate::{ColumnPreset, enums, groups, indexes, model, props, records};
 use props::PropertyTarget;
-use schema::IndexDef;
+use schema::{IndexDef, Schema, SchemaDiff};
 
 eol_fn! {
     /// Formats a DBML document with consistent indentation while preserving comments.
@@ -88,6 +88,15 @@ eol_fn! {
 eol_fn! {
     /// Removes the `index_idx`-th entry of the `indexes { }` block of `table`.
     delete_index(table: &str, index_idx: usize) -> Option<String> => indexes::delete_index
+}
+
+eol_fn! {
+    /// Applies the changes of `diff` (from the text to another schema) as minimal edits.
+    ///
+    /// `model` is the analyzed schema of `text`, and `diff` compares physical projections
+    /// (`schema::physical`). Pass a subset of a diff to bring only some changes. A change that
+    /// cannot be written, such as a ref to a missing table, is left out.
+    apply_diff(model: &Schema, diff: &SchemaDiff) -> String => crate::adopt::apply_diff
 }
 
 eol_fn! {

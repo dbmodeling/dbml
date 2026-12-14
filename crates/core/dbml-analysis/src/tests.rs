@@ -173,6 +173,17 @@ Ref: public.orders.(org_id, user_id) > u.(org_id, id) [delete: cascade]
 }
 
 #[test]
+fn check_expressions_keep_their_own_quotes() {
+    let s = analyze("Table t {\n a int [check: `\"a\" > 0`]\n b text [check: `b <> 'x'`]\n}\n");
+    let checks: Vec<_> = s.tables[0]
+        .columns
+        .iter()
+        .map(|c| c.check.as_deref())
+        .collect();
+    assert_eq!(checks, [Some("\"a\" > 0"), Some("b <> 'x'")]);
+}
+
+#[test]
 fn parses_column_check_and_default_without_lint_errors() {
     let src = "\
 Table products {

@@ -1,4 +1,5 @@
 use super::CtxOn;
+use super::DatabaseSource;
 #[cfg(target_os = "linux")]
 use super::Diagram;
 use super::diff_mode::{DiffSaved, DiffSession};
@@ -65,6 +66,7 @@ fn headless_motion_preserves_targets_and_direct_manipulation() {
             };
             draw(cx);
             draw(cx);
+            let mut restore = None;
             diagram.update(cx, |d, cx| {
                 assert!(!d.needs_fit);
                 assert!(d.viewport_motion.is_none());
@@ -148,6 +150,60 @@ fn headless_motion_preserves_targets_and_direct_manipulation() {
                 d.exit_diff();
                 assert!(!d.finish_diff(ticket, Ok(Schema::default())));
                 assert!(!d.diff_active());
+                // comparar com banco: a base já vem lida, e a migração leva o banco ao modelo
+                restore = Some(d.schema.clone());
+                d.set_schema(dbml_analysis::analyze(
+                    "Table a {\n id int\n full_name varchar\n}",
+                ));
+                let pending = d.begin_diff();
+                d.start_database_diff(
+                    dbml_analysis::analyze(
+                        "Table a {\n id int\n name varchar\n}\nTable old {\n id int\n}",
+                    ),
+                    DatabaseSource {
+                        label: "postgres://h/db".into(),
+                        dialect: dbml_analysis::SqlDialect::Postgres,
+                        schemas: Vec::new(),
+                    },
+                );
+                assert!(!d.finish_diff(pending, Ok(Schema::default())));
+                let view = d.diff.as_ref().unwrap().view.clone();
+                let item = view.items.iter().position(|i| i.label == "a.name").unwrap();
+                let one = d.changes_to_bring(Some(item)).unwrap();
+                assert_eq!((one.summary().added, one.summary().removed), (1, 0));
+                let all = d.changes_to_bring(None).unwrap();
+                assert_eq!((all.summary().added, all.summary().removed), (2, 1));
+                d.open_migration();
+                let (up, file) = d.migration_script().unwrap();
+                assert!(up.contains("DROP COLUMN") && file.ends_with("postgres.up.sql"), "{up}");
+                d.toggle_rename(&"a.name=a.full_name".parse().unwrap());
+                let (up, _) = d.migration_script().unwrap();
+                assert!(up.contains("RENAME COLUMN") && !up.contains("DROP COLUMN"), "{up}");
+                // a renomeação deixa de valer quando o modelo muda
+                d.set_schema(dbml_analysis::analyze("Table a {\n id int\n}"));
+                let (up, _) = d.migration_script().unwrap();
+                assert!(!up.contains("RENAME"), "{up}");
+                // com erros no texto o esquema está incompleto: nada de DROP por engano
+                d.set_has_errors(true);
+                assert!(d.migration_script().is_none());
+                d.set_has_errors(false);
+                assert!(d.migration_script().is_some());
+                assert!(d.close_migration() && !d.close_migration());
+                cx.notify();
+            });
+            // desenha o resumo e o preview (com aviso, renomeação sugerida e script)
+            draw(cx);
+            diagram.update(cx, |d, cx| {
+                d.set_schema(dbml_analysis::analyze(
+                    "Table a {\n id int\n full_name varchar\n}",
+                ));
+                d.open_migration();
+                cx.notify();
+            });
+            draw(cx);
+            diagram.update(cx, |d, cx| {
+                d.exit_diff();
+                d.set_schema(restore.take().unwrap());
                 cx.notify();
             });
             draw(cx);
@@ -369,6 +425,8 @@ fn diff_session(base: &str, head: &Schema) -> DiffSession {
     let base = dbml_analysis::analyze(base);
     let view = crate::diff_view::build_diff_view(&schema::diff_schemas(&base, head));
     DiffSession {
+        database: None,
+        migration: None,
         base: BaseState::Ready(base),
         view: Rc::new(view),
         ghost_tables: HashMap::from([("old".to_string(), (0., 900.))]),

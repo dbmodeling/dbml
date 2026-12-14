@@ -187,7 +187,7 @@ pub(crate) fn line_of(text: &str, r: Range<usize>) -> Range<usize> {
     start..end
 }
 
-fn append_block(text: &str, block: &str) -> String {
+pub(crate) fn append_block(text: &str, block: &str) -> String {
     let mut out = text.trim_end_matches('\n').to_string();
     if !out.is_empty() {
         out.push_str("\n\n");

@@ -3,6 +3,7 @@
 mod dialect;
 mod emit;
 mod graph;
+pub mod migration;
 mod types;
 
 #[cfg(test)]
@@ -13,13 +14,14 @@ pub use dialect::{SqlDialect, SqlExportError};
 use crate::analyze;
 use crate::records::{base_type, is_bool_type, is_numeric_type, is_temporal_type, record_bool};
 use emit::{
-    emit_schemas, emit_table_comments, write_alter_fk, write_create_index, write_create_table,
+    emit_schemas, emit_table_comments, write_alter_fk, write_create_enum, write_create_index,
+    write_create_table,
 };
-use graph::{fk_child_endpoint, topological_order};
-use schema::{EnumDef, Ref, RefKind};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use graph::topological_order;
+use schema::{Ref, RefKind, naming};
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
-use types::{write_qualified_ident, write_sql_string};
+use types::{EnumLookup, write_qualified_ident, write_sql_string};
 
 /// Generates DDL only when the source passes DBML validation.
 ///
@@ -81,10 +83,6 @@ pub fn export_sql_ddl_with_records(
     export_schema_sql_ddl(source, dialect, &analyze(source), include_records)
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "Single linear SQL DDL + optional INSERT emitter pipeline"
-)]
 fn export_schema_sql_ddl(
     source: &str,
     dialect: SqlDialect,
@@ -105,22 +103,12 @@ fn export_schema_sql_ddl(
 
     emit_schemas(&mut out, schema, dialect);
 
-    let enum_map: BTreeMap<&str, &EnumDef> =
-        schema.enums.iter().map(|e| (e.name.as_str(), e)).collect();
+    let enums = EnumLookup::new(schema);
 
     if dialect == SqlDialect::Postgres && !schema.enums.is_empty() {
         out.push('\n');
         for e in &schema.enums {
-            out.push_str("CREATE TYPE ");
-            write_qualified_ident(&mut out, e.schema.as_deref(), &e.name, dialect);
-            out.push_str(" AS ENUM (");
-            for (idx, v) in e.values.iter().enumerate() {
-                if idx > 0 {
-                    out.push_str(", ");
-                }
-                write_sql_string(&mut out, &v.name, dialect);
-            }
-            out.push_str(");\n");
+            write_create_enum(&mut out, e, dialect);
         }
     }
 
@@ -134,7 +122,7 @@ fn export_schema_sql_ddl(
             if r.kind == RefKind::ManyToMany {
                 m2m_notes.push(r);
             } else {
-                let child = fk_child_endpoint(r);
+                let child = r.child_parent().0;
                 inline_refs_by_table
                     .entry((child.schema.as_deref(), child.table.as_str()))
                     .or_default()
@@ -157,7 +145,7 @@ fn export_schema_sql_ddl(
             if r.kind == RefKind::ManyToMany {
                 m2m_notes.push(r);
             } else if !deferred_ptrs.contains(&(std::ptr::from_ref(r) as usize)) {
-                let child = fk_child_endpoint(r);
+                let child = r.child_parent().0;
                 inline_refs_by_table
                     .entry((child.schema.as_deref(), child.table.as_str()))
                     .or_default()
@@ -171,7 +159,7 @@ fn export_schema_sql_ddl(
         write_create_table(
             &mut out,
             table,
-            &enum_map,
+            &enums,
             inline_refs_by_table
                 .get(&(table.schema.as_deref(), table.name.as_str()))
                 .map_or(&[][..], Vec::as_slice),
@@ -182,16 +170,14 @@ fn export_schema_sql_ddl(
 
     if !cycle_refs.is_empty() {
         out.push('\n');
-        for (idx, r) in cycle_refs.iter().enumerate() {
-            write_alter_fk(&mut out, r, idx + 1, dialect);
+        for r in &cycle_refs {
+            write_alter_fk(&mut out, r, dialect);
         }
     }
 
     let mut wrote_index_header = false;
-    let mut global_idx = 0usize;
     for table in &ordered_tables {
-        for ix in &table.indexes {
-            global_idx += 1;
+        for (ix, name) in table.indexes.iter().zip(naming::index_names(table)) {
             if ix.pk {
                 continue;
             }
@@ -199,7 +185,7 @@ fn export_schema_sql_ddl(
                 out.push('\n');
                 wrote_index_header = true;
             }
-            write_create_index(&mut out, table, ix, global_idx, dialect);
+            write_create_index(&mut out, table, ix, &name, dialect);
         }
     }
 

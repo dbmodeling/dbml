@@ -64,6 +64,16 @@ export class Session {
 export function apply_command(source: string, command_js: any): any;
 
 /**
+ * Leva para o texto do modelo o lado do banco de `changes`, um `SchemaDiff` (ou parte dele)
+ * devolvido por [`drift_report`]. Devolve o texto novo, com edições mínimas.
+ *
+ * # Errors
+ *
+ * Retorna erro se `changes` não for um `SchemaDiff` ou se o modelo tiver erros de DBML.
+ */
+export function bring_to_model(model: string, changes: any): string;
+
+/**
  * Executa o algoritmo de auto-layout oficial (`auto_layout_schema`: `layout::layered` ou `layout::clustered`).
  *
  * # Errors
@@ -94,6 +104,18 @@ export function compute_scene(source: string, positions_js: any): any;
  * severidade erro, ou se a serialização falhar.
  */
 export function diff_dbml(base_source: string, head_source: string): any;
+
+/**
+ * Compara o modelo com o catálogo de um banco (`dbml import --url ... --constraint-names`).
+ *
+ * Mesmo formato de [`diff_dbml`], do banco (base) para o modelo (head): `added` só existe no
+ * modelo, e `removed`, só no banco. Sem `schemas`, valem os schemas que o modelo usa.
+ *
+ * # Errors
+ *
+ * Retorna erro com prefixo `base` (banco) ou `head` (modelo) se o texto tiver erros.
+ */
+export function drift_report(model: string, database: string, dialect: string, schemas: string[]): any;
 
 /**
  * Exports DBML `source` to a self-contained static HTML documentation page.
@@ -165,6 +187,18 @@ export function install_panic_hook(): void;
  * Returns a [`JsValue`] error if JSON serialization fails.
  */
 export function layout_metrics(): any;
+
+/**
+ * Gera o script SQL (up e down) que leva `base` a `head`, com os avisos à parte.
+ *
+ * Recebe um `MigrationRequest` e devolve um `MigrationResult`.
+ *
+ * # Errors
+ *
+ * Lança uma string se um dos lados tiver erros, se o dialeto ou uma dica de renomeação forem
+ * inválidos, ou se a serialização falhar.
+ */
+export function migration_sql(request: any): any;
 
 /**
  * Analisa o código-fonte DBML e devolve a projeção semântica (`Schema`), diagnósticos e `Enum`s.
@@ -246,9 +280,11 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_session_free: (a: number, b: number) => void;
     readonly apply_command: (a: number, b: number, c: any) => [number, number, number];
+    readonly bring_to_model: (a: number, b: number, c: any) => [number, number, number, number];
     readonly compute_layout: (a: number, b: number, c: any) => [number, number, number];
     readonly compute_scene: (a: number, b: number, c: any) => [number, number, number];
     readonly diff_dbml: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly drift_report: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
     readonly export_docs_html: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly export_docs_markdown: (a: number, b: number, c: number, d: number) => [number, number];
     readonly export_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number, number];
@@ -258,6 +294,7 @@ export interface InitOutput {
     readonly import_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly install_panic_hook: () => void;
     readonly layout_metrics: () => [number, number, number];
+    readonly migration_sql: (a: any) => [number, number, number];
     readonly parse_and_analyze: (a: number, b: number) => [number, number, number];
     readonly parse_connection_url: (a: number, b: number) => [number, number, number];
     readonly query_records: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];

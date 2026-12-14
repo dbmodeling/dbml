@@ -1,32 +1,72 @@
-//! `dbml diff <old.dbml> <new.dbml>`: diff estrutural entre dois arquivos DBML.
+//! `dbml diff`: compara dois arquivos DBML, ou um arquivo com um banco ao vivo (`--against`).
 //!
-//! O cálculo vive em [`schema::diff_schemas`]; este módulo só carrega os arquivos, valida a
-//! sintaxe e formata o resultado (texto legível ou JSON). A formatação é pura e testável.
+//! O cálculo vive em [`schema::diff_schemas`], [`dbml_analysis::migration`] e
+//! [`db_introspect::Drift`]; este módulo carrega as entradas, decide o código de saída e formata o
+//! resultado (texto, JSON ou SQL).
+//!
+//! Código de saída, para todos os formatos: [`EXIT_ERROR`] em qualquer erro; senão
+//! [`EXIT_DIFFERENT`] quando algo muda no banco (em SQL, quando o up não é vazio) e [`EXIT_SAME`]
+//! quando não. Notas, cores e aliases aparecem em texto e JSON, mas não contam.
 
 use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::Context as _;
+use db_introspect::Drift;
+use dbml_analysis::SqlDialect;
+use dbml_analysis::migration::{MigrationScript, RenameHint, migrate};
 use schema::{
     Change, Column, Endpoint, EnumChange, EnumValue, IndexDef, Nullability, Ref, Schema,
-    SchemaDiff, Table, TableChange, TableProps, diff_schemas,
+    SchemaDiff, Table, TableChange, TableProps, diff_schemas, physical,
 };
 
 use crate::args::DiffFormat;
 
-/// Código de saída quando os arquivos são estruturalmente iguais.
+/// Código de saída quando nada muda no banco.
 pub const EXIT_SAME: i32 = 0;
-/// Código de saída quando há diferenças (como `diff`).
+/// Código de saída quando algo muda no banco (como `diff`).
 pub const EXIT_DIFFERENT: i32 = 1;
-/// Código de saída para erros de leitura ou sintaxe.
+/// Código de saída para erros de leitura, sintaxe, conexão ou banco sem suporte.
 pub const EXIT_ERROR: i32 = 2;
 
-/// Resultado de [`run_diff`]: texto pronto para stdout e se houve diferenças.
+/// Como formatar a comparação.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DiffOptions {
+    /// Formato da saída.
+    pub format: DiffFormat,
+    /// Dialeto do script SQL entre dois arquivos.
+    pub dialect: Option<SqlDialect>,
+    /// Renomeações declaradas.
+    pub renames: Vec<RenameHint>,
+    /// Imprime o script que desfaz a migração.
+    pub down: bool,
+}
+
+impl DiffOptions {
+    /// Recusa opções que só valem para SQL em outro formato, em vez de ignorá-las em silêncio.
+    fn validate(&self) -> anyhow::Result<()> {
+        if self.format == DiffFormat::Sql {
+            return Ok(());
+        }
+        for (used, flag) in [
+            (self.dialect.is_some(), "--dialect"),
+            (!self.renames.is_empty(), "--rename"),
+            (self.down, "--down"),
+        ] {
+            anyhow::ensure!(!used, "{flag} needs --format sql");
+        }
+        Ok(())
+    }
+}
+
+/// Resultado de uma comparação.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiffReport {
-    /// Saída formatada (texto ou JSON), terminada em quebra de linha.
+    /// Saída formatada, para o stdout.
     pub output: String,
-    /// `true` quando existe ao menos uma diferença.
+    /// Avisos, para o stderr.
+    pub warnings: Vec<String>,
+    /// `true` quando algo muda no banco.
     pub differs: bool,
 }
 
@@ -81,24 +121,128 @@ fn line_col(src: &str, offset: usize) -> (usize, usize) {
 ///
 /// # Errors
 ///
-/// Falha se algum arquivo não puder ser lido ou tiver erro de sintaxe.
-pub fn run_diff(old: &Path, new: &Path, format: DiffFormat) -> anyhow::Result<DiffReport> {
+/// Falha se algum arquivo não puder ser lido ou tiver erro de sintaxe, ou se as opções não
+/// servirem para estes arquivos (dialeto ausente, dica de renomeação inválida).
+pub fn run_diff(old: &Path, new: &Path, options: &DiffOptions) -> anyhow::Result<DiffReport> {
+    options.validate()?;
     let base = load_schema(old)?;
     let head = load_schema(new)?;
+    if options.format == DiffFormat::Sql {
+        let dialect = options.dialect.context("--format sql needs --dialect")?;
+        let script = migrate(&base, &head, dialect, &options.renames)?;
+        return Ok(sql_report(&script, options.down));
+    }
     let diff = diff_schemas(&base, &head);
-    let output = match format {
-        DiffFormat::Text => format_text(&diff),
-        DiffFormat::Json => {
-            let mut json =
-                serde_json::to_string_pretty(&diff).context("failed to serialize the diff")?;
-            json.push('\n');
-            json
+    let differs = !diff_schemas(&physical(&base), &physical(&head)).is_empty();
+    let output = if options.format == DiffFormat::Json {
+        to_json(&diff)?
+    } else {
+        let mut text = format_text(&diff);
+        if !differs && !diff.is_empty() {
+            text.push_str("Nothing changes in a database.\n");
         }
+        text
     };
     Ok(DiffReport {
         output,
-        differs: !diff.is_empty(),
+        warnings: Vec::new(),
+        differs,
     })
+}
+
+/// Compara o modelo de `file` com o banco em `url`.
+///
+/// # Errors
+///
+/// Falha se o arquivo for inválido, se a conexão ou a leitura do catálogo falharem, se o banco não
+/// tiver introspecção ou se uma dica de renomeação for inválida. As mensagens não têm a senha.
+pub async fn run_drift(
+    file: &Path,
+    url: &str,
+    schemas: &[String],
+    options: &DiffOptions,
+) -> anyhow::Result<DiffReport> {
+    options.validate()?;
+    let model = load_schema(file)?;
+    let dialect = db_introspect::detect_dialect(url)?;
+    if dialect == db_introspect::Dialect::Oracle {
+        anyhow::bail!("comparing with a live Oracle database is not supported yet");
+    }
+    let catalog = db_introspect::read_catalog_with(
+        url,
+        &db_introspect::Options {
+            schemas: schemas.to_vec(),
+            ..db_introspect::Options::default()
+        },
+    )
+    .await?;
+    let drift = Drift::compare(&model, &catalog, dialect.into(), schemas);
+    let mut report = if options.format == DiffFormat::Sql {
+        sql_report(&drift.migration(&options.renames)?, options.down)
+    } else {
+        let source = db_introspect::target_label(url);
+        DiffReport {
+            output: if options.format == DiffFormat::Json {
+                to_json(&DriftJson {
+                    source: &source,
+                    dialect: drift.dialect.as_str(),
+                    summary: drift.diff.summary(),
+                    diff: &drift.diff,
+                })?
+            } else {
+                format_drift(&drift, &source)
+            },
+            warnings: Vec::new(),
+            differs: !drift.is_empty(),
+        }
+    };
+    report
+        .warnings
+        .splice(0..0, catalog.warnings.iter().cloned());
+    Ok(report)
+}
+
+/// Relatório de drift em JSON. `added` só existe no banco; `removed`, só no modelo.
+#[derive(serde::Serialize)]
+struct DriftJson<'a> {
+    source: &'a str,
+    dialect: &'static str,
+    summary: schema::DiffSummary,
+    diff: &'a SchemaDiff,
+}
+
+fn to_json(value: &impl serde::Serialize) -> anyhow::Result<String> {
+    let mut json = serde_json::to_string_pretty(value).context("failed to serialize the diff")?;
+    json.push('\n');
+    Ok(json)
+}
+
+fn sql_report(script: &MigrationScript, down: bool) -> DiffReport {
+    let (output, warnings) = if down {
+        (script.render_down(), &script.down_warnings)
+    } else {
+        (script.render_up(), &script.warnings)
+    };
+    let mut warnings: Vec<String> = warnings.iter().map(ToString::to_string).collect();
+    if script.is_empty() {
+        warnings.push("no changes".to_owned());
+    }
+    DiffReport {
+        output,
+        warnings,
+        differs: !script.is_empty(),
+    }
+}
+
+/// Relatório de drift em texto, com a legenda de quem tem o quê.
+fn format_drift(drift: &Drift, source: &str) -> String {
+    if drift.is_empty() {
+        return format!("{source}: the database matches the model.\n");
+    }
+    format!(
+        "{source}: + only in the database, - only in the model, ~ different (model -> database)\n{}",
+        format_text(&drift.diff)
+    )
 }
 
 /// Formata o diff como texto legível, agrupado em tabelas, enums e refs.
@@ -395,9 +539,14 @@ fn ref_actions(r: &Ref) -> String {
     }
 }
 
-/// Operador e ações, ex.: `> [delete: cascade]`.
+/// Nome, operador e ações, ex.: `fk_dono > [delete: cascade]`.
 fn ref_sig(r: &Ref) -> String {
-    format!("{}{}", r.kind.as_dbml_op(), ref_actions(r))
+    let name = r
+        .name
+        .as_deref()
+        .map(|n| format!("{n} "))
+        .unwrap_or_default();
+    format!("{name}{}{}", r.kind.as_dbml_op(), ref_actions(r))
 }
 
 /// Ref completa, ex.: `orders.user_id > users.id [delete: cascade]`.
@@ -419,6 +568,13 @@ mod tests {
 
     fn diff_of(old: &str, new: &str) -> SchemaDiff {
         diff_schemas(&dbml_analysis::analyze(old), &dbml_analysis::analyze(new))
+    }
+
+    fn format(format: DiffFormat) -> DiffOptions {
+        DiffOptions {
+            format,
+            ..DiffOptions::default()
+        }
     }
 
     #[test]
@@ -466,7 +622,7 @@ Summary: 4 added, 3 removed, 1 modified
                    Ref: a.y > b.id";
         let new = "Table a [headercolor: #222222] { x int\n y int\n indexes { (x, y) [unique] } }\n\
                    Table b { id int }\n\
-                   Ref: a.y < b.id [delete: cascade]";
+                   Ref: a.y - b.id [delete: cascade]";
         let text = format_text(&diff_of(old, new));
         assert!(
             text.contains("~ properties: [color: #111111] -> [color: #222222]"),
@@ -475,7 +631,7 @@ Summary: 4 added, 3 removed, 1 modified
         assert!(text.contains("- index (x)\n"), "{text}");
         assert!(text.contains("+ index (x, y) [unique]\n"), "{text}");
         assert!(
-            text.contains("~ ref a.y to b.id: > -> < [delete: cascade]"),
+            text.contains("~ ref a.y to b.id: > -> - [delete: cascade]"),
             "{text}"
         );
     }
@@ -488,7 +644,7 @@ Summary: 4 added, 3 removed, 1 modified
             "Table a { id int }",
             "Table a { id int }\nTable b { id int }",
         );
-        let report = run_diff(&old, &new, DiffFormat::Json).unwrap();
+        let report = run_diff(&old, &new, &format(DiffFormat::Json)).unwrap();
         assert!(report.differs);
         let v: serde_json::Value = serde_json::from_str(&report.output).unwrap();
         assert_eq!(v["tables"][0]["kind"], "added");
@@ -501,12 +657,12 @@ Summary: 4 added, 3 removed, 1 modified
     fn run_diff_exit_codes_follow_differences() {
         let dir = temp_dir("exit");
         let (old, new) = write_pair(&dir, "Table a { id int }", "Table a { id int }");
-        let same = run_diff(&old, &new, DiffFormat::Text).unwrap();
+        let same = run_diff(&old, &new, &format(DiffFormat::Text)).unwrap();
         assert!(!same.differs);
         assert_eq!(same.exit_code(), EXIT_SAME);
 
         std::fs::write(&new, "Table a { id bigint }").unwrap();
-        let diff = run_diff(&old, &new, DiffFormat::Text).unwrap();
+        let diff = run_diff(&old, &new, &format(DiffFormat::Text)).unwrap();
         assert_eq!(diff.exit_code(), EXIT_DIFFERENT);
         assert!(
             diff.output.contains("~ column id: int -> bigint"),
@@ -517,16 +673,49 @@ Summary: 4 added, 3 removed, 1 modified
     }
 
     #[test]
+    fn metadata_is_shown_but_does_not_count_as_a_difference() {
+        let dir = temp_dir("meta");
+        let (old, new) = write_pair(
+            &dir,
+            "Table a { id int }",
+            "Table a [headercolor: #ff0000] { id int [note: 'n'] }",
+        );
+        let text = run_diff(&old, &new, &format(DiffFormat::Text)).unwrap();
+        assert_eq!(text.exit_code(), EXIT_SAME);
+        assert!(text.output.contains("#ff0000"), "{}", text.output);
+        let json = run_diff(&old, &new, &format(DiffFormat::Json)).unwrap();
+        assert_eq!(json.exit_code(), EXIT_SAME);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sql_options_are_refused_in_other_formats() {
+        let dir = temp_dir("opts");
+        let (old, new) = write_pair(&dir, "Table a { id int }", "Table a { id int }");
+        let options = DiffOptions {
+            down: true,
+            ..DiffOptions::default()
+        };
+        let err = run_diff(&old, &new, &options).unwrap_err().to_string();
+        assert!(err.contains("--down"), "{err}");
+        let err = run_diff(&old, &new, &format(DiffFormat::Sql))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("--dialect"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn syntax_error_names_the_offending_file() {
         let dir = temp_dir("syntax");
         let (old, new) = write_pair(&dir, "Table a { id int }", "Table a { id int");
-        let err = run_diff(&old, &new, DiffFormat::Text)
+        let err = run_diff(&old, &new, &format(DiffFormat::Text))
             .unwrap_err()
             .to_string();
         assert!(err.contains(&new.display().to_string()), "{err}");
         assert!(!err.contains(&old.display().to_string()), "{err}");
 
-        let err = run_diff(&new, &old, DiffFormat::Text)
+        let err = run_diff(&new, &old, &format(DiffFormat::Text))
             .unwrap_err()
             .to_string();
         assert!(err.contains(&new.display().to_string()), "{err}");
@@ -538,7 +727,10 @@ Summary: 4 added, 3 removed, 1 modified
         let dir = temp_dir("missing");
         let (old, _) = write_pair(&dir, "Table a { id int }", "");
         let gone = dir.join("nope.dbml");
-        let err = format!("{:#}", run_diff(&old, &gone, DiffFormat::Text).unwrap_err());
+        let err = format!(
+            "{:#}",
+            run_diff(&old, &gone, &format(DiffFormat::Text)).unwrap_err()
+        );
         assert!(err.contains("nope.dbml"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }

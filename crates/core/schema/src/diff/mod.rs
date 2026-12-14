@@ -7,7 +7,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Column, Endpoint, EnumDef, EnumValue, IndexColumn, IndexDef, Ref, Schema, Table};
+use crate::{
+    Column, Endpoint, EnumDef, EnumValue, IndexColumn, IndexDef, Ref, RefKind, Schema, Table,
+};
+
+mod destructive;
+
+pub use destructive::{DestructiveChange, DestructiveKind, destructive_changes};
 
 /// Mudança em um item identificado por chave (coluna, índice, valor de enum, ref).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +185,65 @@ impl SchemaDiff {
         self.tables.is_empty() && self.enums.is_empty() && self.refs.is_empty()
     }
 
+    /// O mesmo diff no sentido contrário, de head para base.
+    #[must_use]
+    pub fn inverted(self) -> Self {
+        fn flip<T>(changes: Vec<Change<T>>) -> Vec<Change<T>> {
+            changes
+                .into_iter()
+                .map(|c| match c {
+                    Change::Added(v) => Change::Removed(v),
+                    Change::Removed(v) => Change::Added(v),
+                    Change::Modified { before, after } => Change::Modified {
+                        before: after,
+                        after: before,
+                    },
+                })
+                .collect()
+        }
+        Self {
+            tables: self
+                .tables
+                .into_iter()
+                .map(|t| match t {
+                    TableChange::Added(t) => TableChange::Removed(t),
+                    TableChange::Removed(t) => TableChange::Added(t),
+                    TableChange::Modified(m) => TableChange::Modified(TableModified {
+                        props: m.props.map(|p| TablePropsChange {
+                            before: p.after,
+                            after: p.before,
+                        }),
+                        columns: flip(m.columns),
+                        indexes: flip(m.indexes),
+                        ..m
+                    }),
+                })
+                .collect(),
+            enums: self
+                .enums
+                .into_iter()
+                .map(|e| match e {
+                    EnumChange::Added(e) => EnumChange::Removed(e),
+                    EnumChange::Removed(e) => EnumChange::Added(e),
+                    EnumChange::Modified(m) => EnumChange::Modified(EnumModified {
+                        values: flip(m.values),
+                        ..m
+                    }),
+                })
+                .collect(),
+            refs: flip(self.refs),
+            records: self
+                .records
+                .into_iter()
+                .map(|r| RecordsChange {
+                    before_rows: r.after_rows,
+                    after_rows: r.before_rows,
+                    ..r
+                })
+                .collect(),
+        }
+    }
+
     /// Conta mudanças atômicas (ver [`DiffSummary`]).
     #[must_use]
     pub fn summary(&self) -> DiffSummary {
@@ -280,8 +345,12 @@ fn column_differs(base: &Column, head: &Column) -> bool {
     normalized != *head
 }
 
-/// Identidade de índice: nome explícito (não vazio) ou, na falta, a lista de colunas/expressões.
+/// Identidade de índice: a PK é única na tabela; os demais usam o nome explícito (não vazio) ou, na
+/// falta, a lista de colunas/expressões.
 fn index_key(index: &IndexDef) -> String {
+    if index.pk {
+        return "pk".to_owned();
+    }
     if let Some(name) = index
         .name
         .as_deref()
@@ -304,14 +373,34 @@ fn endpoint_key(e: &Endpoint) -> EndpointKey {
     )
 }
 
+/// Identidade de ref: `(filho, pai)`, para que `users.id < posts.user_id` e
+/// `posts.user_id > users.id` sejam a mesma. N:N não tem filho, então a ordem não importa.
 fn ref_key(r: &Ref) -> (EndpointKey, EndpointKey) {
-    (endpoint_key(&r.from), endpoint_key(&r.to))
+    let (child, parent) = r.child_parent();
+    let (a, b) = (endpoint_key(child), endpoint_key(parent));
+    if r.kind == RefKind::ManyToMany && b < a {
+        (b, a)
+    } else {
+        (a, b)
+    }
+}
+
+/// `<` e `>` são a mesma cardinalidade vista de lados opostos.
+fn cardinality(kind: RefKind) -> RefKind {
+    if kind == RefKind::OneToMany {
+        RefKind::ManyToOne
+    } else {
+        kind
+    }
 }
 
 /// Endpoints já fazem parte da chave (comparados por `cols()`, imune à forma legada de
-/// `Endpoint`); só cardinalidade e ações referenciais contam como modificação.
+/// `Endpoint`); só nome, cardinalidade e ações referenciais contam como modificação.
 fn ref_differs(base: &Ref, head: &Ref) -> bool {
-    base.kind != head.kind || base.on_delete != head.on_delete || base.on_update != head.on_update
+    base.name != head.name
+        || cardinality(base.kind) != cardinality(head.kind)
+        || base.on_delete != head.on_delete
+        || base.on_update != head.on_update
 }
 
 fn diff_table(base: &Table, head: &Table) -> Option<TableModified> {

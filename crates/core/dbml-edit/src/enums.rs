@@ -16,9 +16,25 @@ fn enum_name_tok(node: &SyntaxNode) -> Option<SyntaxToken> {
 }
 
 fn find_enum(root: &SyntaxNode, name: &str) -> Option<SyntaxNode> {
-    root.children().find(|n| {
-        n.kind() == SyntaxKind::Enum && enum_name_tok(n).is_some_and(|t| unquote(t.text()) == name)
-    })
+    let enums = || root.children().filter(|n| n.kind() == SyntaxKind::Enum);
+    enums()
+        .find(|n| crate::model::table_qualified_name(n).as_deref() == Some(name))
+        .or_else(|| enums().find(|n| enum_name_tok(n).is_some_and(|t| unquote(t.text()) == name)))
+}
+
+/// Nome qualificado e valores de cada enum do texto, na ordem.
+pub(crate) fn enum_values(root: &SyntaxNode) -> Vec<(String, Vec<String>)> {
+    root.children()
+        .filter(|n| n.kind() == SyntaxKind::Enum)
+        .filter_map(|n| {
+            let values = n
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::Column)
+                .filter_map(|c| Some(unquote(value_tok(&c)?.text()).to_owned()))
+                .collect();
+            Some((crate::model::table_qualified_name(&n)?, values))
+        })
+        .collect()
 }
 
 fn whole_line(text: &str, range: TextRange) -> std::ops::Range<usize> {

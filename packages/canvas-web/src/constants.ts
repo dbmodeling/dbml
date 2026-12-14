@@ -320,6 +320,8 @@ export const DIFF_ERROR = {
   BASE_INVALID: 'base_invalid',
   HEAD_INVALID: 'head_invalid',
   UNSUPPORTED: 'unsupported',
+  DATABASE_INVALID: 'database_invalid',
+  DATABASE_FAILED: 'database_failed',
 } as const;
 
 /** Modo Comparar: textos que não são traduzidos (símbolos, ids de DOM e atributos). */
@@ -328,7 +330,40 @@ export const DIFF_ACT = {
   FOCUS: 'diff-focus',
   RETRY: 'diff-retry',
   EXIT: 'ToggleDiff',
+  /** Traz um item do banco para o modelo. */
+  BRING: 'diff-bring',
+  BRING_ALL: 'diff-bring-all',
+  MIGRATE: 'GenerateMigration',
+  MIGRATION_CLOSE: 'diff-migration-close',
+  DIALECT: 'diff-migration-dialect',
+  DIRECTION: 'diff-migration-direction',
+  RENAME: 'diff-migration-rename',
+  COPY_SQL: 'diff-migration-copy',
+  SAVE_SQL: 'diff-migration-save',
 } as const;
+/** Dialetos da migração, com os ids de `SqlDialect` (crates/core/dbml-analysis). */
+export const MIGRATION_DIALECTS = [
+  { id: 'postgres', label: 'PostgreSQL' },
+  { id: 'mysql', label: 'MySQL' },
+  { id: 'sqlite', label: 'SQLite' },
+  { id: 'sqlserver', label: 'SQL Server' },
+  { id: 'oracle', label: 'Oracle' },
+] as const;
+export const MIGRATION_DIRECTION = { UP: 'up', DOWN: 'down' } as const;
+/** Códigos de aviso, iguais a `WarningCode` (crates/core/dbml-analysis). */
+export const MIGRATION_WARNING = {
+  TABLE_DROPPED: 'table_dropped',
+  COLUMN_DROPPED: 'column_dropped',
+  TYPE_NARROWED: 'type_narrowed',
+  NOT_NULL_WITHOUT_DEFAULT: 'not_null_without_default',
+  ENUM_VALUE_REMOVED: 'enum_value_removed',
+  POSSIBLE_RENAME: 'possible_rename',
+  UNSUPPORTED: 'unsupported',
+  TABLE_REBUILT: 'table_rebuilt',
+  NEEDS_EMPTY_COLUMN: 'needs_empty_column',
+  CHECK_BLOCKS_RENAME: 'check_blocks_rename',
+} as const;
+export const MIGRATION_FILE = { PREFIX: 'migration', EXTENSION: 'sql' } as const;
 /** Cor (variável CSS do tema) por status: verde = adicionado, âmbar = modificado, vermelho = removido. */
 export const DIFF_STATUS_COLOR_VAR = {
   added: 'var(--ok)',

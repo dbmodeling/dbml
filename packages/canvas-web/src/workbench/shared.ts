@@ -40,7 +40,7 @@ export const ACTION_ICON: Partial<Record<ActionId, IconName>> = {
   ExportSqlPostgres: 'Database', ExportSqlMysql: 'Database', ExportSqlSqlite: 'Database', ExportSqlSqlServer: 'Database',
   ExportSqlOracle: 'Database', ExportMermaid: 'GitFork', ExportDocsHtml: 'FileCode', ExportDocsMarkdown: 'FileCode',
   ExportPng: 'Image', ExportJpeg: 'Image', ExportSvg: 'PenTool',
-  OpenPalette: 'Command', QuickSearch: 'Search', ToggleFocusMode: 'Scan', ToggleDiff: 'GitCompare', CycleFocusDepth: 'Layers',
+  OpenPalette: 'Command', QuickSearch: 'Search', ToggleFocusMode: 'Scan', ToggleDiff: 'GitCompare', CompareDatabase: 'Database', GenerateMigration: 'Database', CycleFocusDepth: 'Layers',
   ShowShortcuts: 'Keyboard', ShowTour: 'Info', ShowWhatsNew: 'WandSparkles', AddPresetUuidPk: 'Fingerprint', AddPresetBigIntPk: 'KeyRound',
   AddPresetTimestamps: 'Clock', AddPresetSoftDelete: 'Archive',
 };
@@ -49,7 +49,7 @@ export const ACTION_ICON: Partial<Record<ActionId, IconName>> = {
 export const MAIN_MENU: ReadonlyArray<readonly [string, IconName, ActionId[]]> = [
   ['Arquivo', 'File', ['NewFile', 'SaveFile', 'ExportDbml', 'ImportSqlDdl', 'ConnectDatabase']],
   ['Editar', 'Pencil', ['Undo', 'Redo', 'FormatDocument']],
-  ['Exibir', 'PanelsTopLeft', ['ShowFiles', 'ShowSchema', 'ShowProblems', 'ToggleDiff', 'ToggleTheme', 'ToggleEditor', 'ToggleSidebar', 'ToggleInspector', 'ToggleAgentPanel', 'ToggleLegend']],
+  ['Exibir', 'PanelsTopLeft', ['ShowFiles', 'ShowSchema', 'ShowProblems', 'ToggleDiff', 'CompareDatabase', 'GenerateMigration', 'ToggleTheme', 'ToggleEditor', 'ToggleSidebar', 'ToggleInspector', 'ToggleAgentPanel', 'ToggleLegend']],
   ['Canvas', 'Frame', ['ToolSelect', 'ToolHand', 'FitView', 'Relayout', 'ZoomIn', 'ZoomOut', 'ToggleLineage', 'Deselect']],
   ['Tabelas', 'Table2', ['NewTable', 'NewEnum', 'DeleteSelection', 'RenameSelected', 'GroupSelection', 'UngroupSelection']],
 ];

@@ -275,13 +275,13 @@ fn sqlite_file_round_trip_generates_dbml() {
         .display()
         .to_string();
     let _ = std::io::stdout().flush();
-    let err = introspect_blocking(&f, vec![]).unwrap_err();
+    let err = introspect_blocking(&f, vec![], false).unwrap_err();
     assert!(err.contains("could not connect"), "{err}");
 }
 
 #[test]
 fn missing_user_is_reported_before_any_network_call() {
     let p = ConnectionParams::new(Dialect::Postgres);
-    let err = introspect_blocking(&p, vec![]).unwrap_err();
+    let err = introspect_blocking(&p, vec![], false).unwrap_err();
     assert!(err.contains("user is required"), "{err}");
 }

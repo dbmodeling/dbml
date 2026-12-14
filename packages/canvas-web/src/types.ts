@@ -3,6 +3,8 @@
  * Espelha fielmente os modelos semânticos das crates `schema` e `dbml-wasm`.
  */
 
+import type { MIGRATION_DIALECTS, MIGRATION_WARNING } from './constants';
+
 export type RefKind = 'ManyToOne' | 'OneToMany' | 'OneToOne' | 'ManyToMany';
 
 export type RefAction = 'no_action' | 'restrict' | 'cascade' | 'set_null' | 'set_default';
@@ -348,6 +350,8 @@ export interface IntrospectRequest {
   trust_server_certificate: boolean;
   tls?: TlsMode;
   schemas: string[];
+  /** Mantém no DBML os nomes reais das constraints, para comparar com o modelo. */
+  constraint_names?: boolean;
 }
 
 /** Códigos estáveis de falha de `parse_connection_url` (Wasm); a UI traduz por chave. */
@@ -556,6 +560,35 @@ export interface DiffSummary {
   modified: number;
 }
 
+export type SqlDialectId = (typeof MIGRATION_DIALECTS)[number]['id'];
+export type MigrationWarningCode = (typeof MIGRATION_WARNING)[keyof typeof MIGRATION_WARNING];
+
+/** Pedido de `migration_sql`. */
+export interface MigrationRequest {
+  base: string;
+  head: string;
+  dialect: SqlDialectId;
+  renames: string[];
+  /** `base` veio de um banco, com os nomes reais das constraints. */
+  database: boolean;
+  schemas: string[];
+}
+
+export interface MigrationWarning {
+  code: MigrationWarningCode;
+  /** Objeto atingido ou, numa possível renomeação, a dica `antigo=novo`. */
+  target: string;
+  destructive: boolean;
+}
+
+/** Retorno de `migration_sql`; os scripts ficam vazios quando nada muda no banco. */
+export interface MigrationResult {
+  up: string;
+  down: string;
+  warnings: MigrationWarning[];
+  down_warnings: MigrationWarning[];
+}
+
 /** Retorno de `diff_dbml`. */
 export interface DiffResult {
   diff: SchemaDiff;
@@ -586,6 +619,12 @@ export interface WasmApi {
   parse_connection_url?(url: string): ParsedConnectionUrl;
   /** Diff estrutural base vs. head; lança string `base|head has DBML errors: ...` se um lado for inválido. */
   diff_dbml?(base_source: string, head_source: string): DiffResult;
+  /** Script SQL up/down de `base` para `head`; lança string se a entrada for inválida. */
+  migration_sql?(request: MigrationRequest): MigrationResult;
+  /** Diff do catálogo de um banco (base) para o modelo (head), tolerante a sinônimos do dialeto. */
+  drift_report?(model: string, database: string, dialect: string, schemas: string[]): DiffResult;
+  /** Leva o lado do banco de `changes` (parte de um `drift_report`) para o texto do modelo. */
+  bring_to_model?(model: string, changes: SchemaDiff): string;
   /** Sugere nome único de tabela associativa para um relacionamento N:N. */
   suggest_junction_name?(source: string, leftTable: string, rightTable: string): string;
 }

@@ -7,17 +7,21 @@ mod dep;
 pub mod diff;
 mod index;
 mod model;
+pub mod naming;
+mod physical;
 mod props;
 mod records;
 mod refs;
 
 pub use dep::{Dep, DepEdge, DepEndpoint};
 pub use diff::{
-    Change, DiffSummary, EnumChange, EnumModified, RecordsChange, SchemaDiff, TableChange,
-    TableModified, TableProps, TablePropsChange, diff_schemas,
+    Change, DestructiveChange, DestructiveKind, DiffSummary, EnumChange, EnumModified,
+    RecordsChange, SchemaDiff, TableChange, TableModified, TableProps, TablePropsChange,
+    destructive_changes, diff_schemas,
 };
 pub use index::{IndexColumn, IndexDef, IndexType};
 pub use model::{Column, EnumDef, EnumValue, Group, Nullability, Table, TablePartialDef};
+pub use physical::physical;
 pub use props::{
     COLUMN_NATIVE_KEYS, CustomProperty, CustomPropertyKind, GROUP_NATIVE_KEYS, TABLE_NATIVE_KEYS,
 };

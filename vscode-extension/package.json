@@ -408,6 +408,18 @@
         "category": "DB Modeling"
       },
       {
+        "command": "dbmodeling.compareDatabase",
+        "title": "%command.compareDatabase.title%",
+        "icon": "$(git-compare)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.generateMigration",
+        "title": "%command.generateMigration.title%",
+        "icon": "$(database)",
+        "category": "DB Modeling"
+      },
+      {
         "command": "dbmodeling.export",
         "title": "%command.export.title%",
         "icon": "$(export)",
@@ -658,6 +670,16 @@
           "command": "dbmodeling.connectDatabase",
           "when": "activeCustomEditorId == dbmodeling.editor",
           "group": "3_dbmodeling_io@2"
+        },
+        {
+          "command": "dbmodeling.compareDatabase",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "3_dbmodeling_io@3"
+        },
+        {
+          "command": "dbmodeling.generateMigration",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "3_dbmodeling_io@4"
         },
         {
           "command": "dbmodeling.showShortcuts",

@@ -8,8 +8,8 @@
 use std::collections::HashMap;
 
 use schema::{
-    Change, Column, DiffSummary, EnumChange, EnumDef, EnumValue, Ref, SchemaDiff, Table,
-    TableChange,
+    Change, Column, DiffSummary, EnumChange, EnumDef, EnumModified, EnumValue, Ref, SchemaDiff,
+    Table, TableChange, TableModified,
 };
 
 mod format;
@@ -89,6 +89,8 @@ pub struct DiffItem {
     /// Descrição curta da alteração (tipo, flags, cardinalidade); vazia quando não há.
     pub detail: String,
     pub target: DiffTarget,
+    /// A mudança deste item, como um diff só dela.
+    pub change: SchemaDiff,
 }
 
 /// Tabela presente no head com mudanças (adicionada ou modificada).
@@ -173,6 +175,7 @@ fn push_diff_item(
     label: String,
     detail: String,
     target: DiffTarget,
+    change: SchemaDiff,
 ) {
     by_group.entry(group).or_default().push(DiffItem {
         group,
@@ -180,7 +183,22 @@ fn push_diff_item(
         label,
         detail,
         target,
+        change,
     });
+}
+
+fn only_table(change: TableChange) -> SchemaDiff {
+    SchemaDiff {
+        tables: vec![change],
+        ..SchemaDiff::default()
+    }
+}
+
+fn only_enum(change: EnumChange) -> SchemaDiff {
+    SchemaDiff {
+        enums: vec![change],
+        ..SchemaDiff::default()
+    }
 }
 
 fn collect_table_diffs(
@@ -220,6 +238,7 @@ fn collect_table_diffs(
                         name: qname,
                         removed,
                     },
+                    only_table(change.clone()),
                 );
             }
             TableChange::Modified(m) => {
@@ -238,6 +257,14 @@ fn collect_table_diffs(
                     columns: HashMap::new(),
                     ghost_columns: Vec::new(),
                 };
+                // a tabela sem mudança nenhuma, para receber só a do item
+                let bare = TableModified {
+                    props: None,
+                    columns: Vec::new(),
+                    indexes: Vec::new(),
+                    ..m.clone()
+                };
+                let part = |m: TableModified| only_table(TableChange::Modified(m));
                 if let Some(props) = &m.props {
                     push_diff_item(
                         by_group,
@@ -246,6 +273,10 @@ fn collect_table_diffs(
                         qname.clone(),
                         table_props_detail(props),
                         target.clone(),
+                        part(TableModified {
+                            props: m.props.clone(),
+                            ..bare.clone()
+                        }),
                     );
                 }
                 for c in &m.columns {
@@ -266,6 +297,10 @@ fn collect_table_diffs(
                         format!("{qname}.{}", col.name),
                         detail,
                         target.clone(),
+                        part(TableModified {
+                            columns: vec![c.clone()],
+                            ..bare.clone()
+                        }),
                     );
                 }
                 for ix in &m.indexes {
@@ -281,6 +316,10 @@ fn collect_table_diffs(
                         format!("{qname} · {}", index_label(def)),
                         flags.join(" "),
                         target.clone(),
+                        part(TableModified {
+                            indexes: vec![ix.clone()],
+                            ..bare.clone()
+                        }),
                     );
                 }
                 view.tables.insert(qname, table);
@@ -325,6 +364,7 @@ fn collect_enum_diffs(
                         name: e.name.clone(),
                         removed,
                     },
+                    only_enum(change.clone()),
                 );
             }
             EnumChange::Modified(m) => {
@@ -350,6 +390,10 @@ fn collect_enum_diffs(
                             name: m.name.clone(),
                             removed: false,
                         },
+                        only_enum(EnumChange::Modified(EnumModified {
+                            values: vec![v.clone()],
+                            ..m.clone()
+                        })),
                     );
                 }
                 view.enums.insert(m.name.clone(), en);
@@ -381,6 +425,10 @@ fn collect_ref_diffs(
                 key: key.clone(),
                 removed: status == DiffStatus::Removed,
             },
+            SchemaDiff {
+                refs: vec![change.clone()],
+                ..SchemaDiff::default()
+            },
         );
         view.refs.insert(
             key,
@@ -409,6 +457,10 @@ fn collect_record_diffs(diff: &SchemaDiff, by_group: &mut HashMap<DiffGroup, Vec
             DiffTarget::Table {
                 name,
                 removed: false,
+            },
+            SchemaDiff {
+                records: vec![change.clone()],
+                ..SchemaDiff::default()
             },
         );
     }
@@ -439,6 +491,23 @@ mod tests {
 
     fn parse(src: &str) -> schema::Schema {
         dbml_analysis::analyze(src)
+    }
+
+    #[test]
+    fn each_item_carries_only_its_own_change() {
+        let diff = diff_schemas(
+            &parse("Table a {\n id int\n x int\n}\nTable gone {\n id int\n}\nEnum e {\n k\n}\n"),
+            &parse(
+                "Table a {\n id bigint\n y int\n indexes {\n  y [unique]\n }\n}\nEnum e {\n k\n z\n}\n",
+            ),
+        );
+        let items = build_diff_view(&diff).items;
+        assert_eq!(items.len(), diff.summary().total());
+        for item in &items {
+            let own = build_diff_view(&item.change).items;
+            assert_eq!(own.len(), 1, "{}", item.label);
+            assert_eq!(own[0].label, item.label);
+        }
     }
 
     fn view(base: &str, head: &str) -> DiffView {

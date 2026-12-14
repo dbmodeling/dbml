@@ -60,6 +60,40 @@ pub fn mask_url(target: &str) -> String {
     format!("{scheme}://{user}:{PASSWORD_MASK}@{host}{sep}{tail}")
 }
 
+/// Connection parameters that carry a secret.
+const SECRET_PARAMS: [&str; 2] = ["password=", "pwd="];
+
+/// Short description of a target for reports: `postgres://host:port/db`, without user, password or
+/// query parameters, or the file name of an SQLite database.
+#[must_use]
+pub fn target_label(target: &str) -> String {
+    let target = target.trim();
+    let file_name = |path: &str| {
+        path.rsplit(['/', '\\'])
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    match target.split_once("://") {
+        Some((scheme, rest)) if !scheme.eq_ignore_ascii_case("sqlite") => {
+            // O usuário vai até o último `@` da autoridade; senhas cruas podem ter `/` ou `?`.
+            let (secret, host) = rest.rsplit_once('@').unwrap_or(("", rest));
+            // Esse `@` pode ser de uma senha nos parâmetros: aí não dá para saber onde ela acaba.
+            let secret = secret.to_ascii_lowercase();
+            if SECRET_PARAMS.iter().any(|p| secret.contains(p)) {
+                return format!("{scheme}://");
+            }
+            let host = host.split(['?', '#', ';']).next().unwrap_or_default();
+            format!("{scheme}://{host}")
+        }
+        Some((_, path)) => file_name(path.split('?').next().unwrap_or_default()),
+        None => {
+            let path = target.split('?').next().unwrap_or_default();
+            file_name(path.strip_prefix("sqlite:").unwrap_or(path))
+        }
+    }
+}
+
 /// Adds `password` to a URL that has a user but no password (`scheme://user@host/db`), so the
 /// secret can come from stdin or the environment instead of the shell history. URLs that already
 /// carry a password, or have no user, are returned unchanged.
@@ -135,5 +169,27 @@ mod tests {
             mask_url("postgres://localhost/app"),
             "postgres://localhost/app"
         );
+    }
+
+    #[test]
+    fn target_label_shows_host_and_database_only() {
+        for (target, label) in [
+            (
+                "postgres://ci:s3cret@db:5432/app?sslmode=require",
+                "postgres://db:5432/app",
+            ),
+            ("postgres://ci@db/app", "postgres://db/app"),
+            ("mysql://u:p/a@ss?w@db/app", "mysql://db/app"),
+            (
+                "sqlserver://sa:x@h:1433/dbi;password=y",
+                "sqlserver://h:1433/dbi",
+            ),
+            ("postgres://h/db?password=a@b", "postgres://"),
+            ("/home/ana/dados/app.db", "app.db"),
+            ("sqlite:/home/ana/app.db?mode=ro", "app.db"),
+            ("sqlite:///home/ana/app.db", "app.db"),
+        ] {
+            assert_eq!(target_label(target), label);
+        }
     }
 }
