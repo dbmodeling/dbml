@@ -32,9 +32,7 @@ pub use panel_vm::{
 };
 pub use queue::{OpEvent, OpQueue, SecretAction, WakeCallback, sha256_bytes};
 pub use state::{ConflictNotice, DocumentOrigin, OriginStatus, SavedConnectionsState};
-pub use weak_tls::{
-    WeakTlsAckTracker, is_remote_connection, is_weak_tls, needs_weak_tls_warning,
-};
+pub use weak_tls::{WeakTlsAckTracker, is_remote_connection, is_weak_tls, needs_weak_tls_warning};
 
 /// Error returned by [`SavedConnectionsController::wait_for_generation`] when the worker does not
 /// reach the requested generation within the timeout budget.
@@ -56,7 +54,10 @@ impl fmt::Display for WaitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Timeout { target } => {
-                write!(f, "timed out waiting for saved connections generation {target}")
+                write!(
+                    f,
+                    "timed out waiting for saved connections generation {target}"
+                )
             }
             Self::Disconnected { target } => {
                 write!(
@@ -219,7 +220,8 @@ impl SavedConnectionsController {
         let secret_action = if let Some(pw) = new_password {
             SecretAction::Save { password: pw }
         } else if plan.clear_saved_secret
-            || (previous.password_saved && matches!(&plan.op, Op::UpdateConnection { connection, .. } if !connection.password_saved))
+            || (previous.password_saved
+                && matches!(&plan.op, Op::UpdateConnection { connection, .. } if !connection.password_saved))
         {
             SecretAction::ClearAfterCommit {
                 id: previous.id.clone(),
@@ -297,12 +299,7 @@ impl SavedConnectionsController {
     }
 
     /// Enqueues renaming a connection group at `expected_rev`.
-    pub fn rename_group(
-        &mut self,
-        id: GroupId,
-        name: impl Into<String>,
-        expected_rev: u64,
-    ) -> u64 {
+    pub fn rename_group(&mut self, id: GroupId, name: impl Into<String>, expected_rev: u64) -> u64 {
         self.queue.enqueue_op(
             Op::RenameGroup {
                 id,

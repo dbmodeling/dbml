@@ -275,12 +275,7 @@ impl Worker {
         }
     }
 
-    fn handle_apply(
-        &mut self,
-        generation: u64,
-        op: &Op,
-        secret_action: SecretAction,
-    ) -> OpEvent {
+    fn handle_apply(&mut self, generation: u64, op: &Op, secret_action: SecretAction) -> OpEvent {
         match secret_action {
             SecretAction::Save { password } => {
                 self.handle_apply_with_save(generation, op, &password)
@@ -358,8 +353,10 @@ impl Worker {
         match store::commit(&self.path, op) {
             Ok((next, Applied::Applied { inverse })) => {
                 self.record_self_write(&next);
-                let restore_secret =
-                    extract_previous_password(&inverse, prev_raw_secret.as_deref().map(String::as_str));
+                let restore_secret = extract_previous_password(
+                    &inverse,
+                    prev_raw_secret.as_deref().map(String::as_str),
+                );
                 self.push_undo(UndoEntry {
                     inverse: *inverse,
                     restore_secret,
@@ -397,18 +394,15 @@ impl Worker {
         }
     }
 
-    fn handle_apply_with_clear(
-        &mut self,
-        generation: u64,
-        op: &Op,
-        id: &ConnectionId,
-    ) -> OpEvent {
+    fn handle_apply_with_clear(&mut self, generation: u64, op: &Op, id: &ConnectionId) -> OpEvent {
         // Ticket 22: commit FIRST, then delete from secret store.
         match store::commit(&self.path, op) {
             Ok((next, Applied::Applied { inverse })) => {
                 self.record_self_write(&next);
                 let restore_secret = match &*inverse {
-                    Op::UpdateConnection { connection: prev, .. } if prev.password_saved => {
+                    Op::UpdateConnection {
+                        connection: prev, ..
+                    } if prev.password_saved => {
                         let bind = target_bind_hash(prev);
                         get_bound(&*self.secret_store, id.as_str(), &bind)
                             .ok()
@@ -593,10 +587,7 @@ fn op_target_connection(op: &Op) -> Option<&db_introspect::saved::SavedConnectio
 
 /// Extracts the previous plaintext password from a previously stored bound JSON envelope when
 /// undoing an `UpdateConnection` that replaced an existing password.
-fn extract_previous_password(
-    inverse: &Op,
-    prev_raw: Option<&str>,
-) -> Option<Zeroizing<String>> {
+fn extract_previous_password(inverse: &Op, prev_raw: Option<&str>) -> Option<Zeroizing<String>> {
     let Op::UpdateConnection {
         connection: prev, ..
     } = inverse

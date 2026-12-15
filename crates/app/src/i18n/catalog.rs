@@ -1477,7 +1477,10 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "Remote connection without TLS certificate verification",
     ),
     ("Conectar mesmo assim?", "Connect anyway?"),
-    ("Reimportar da conexão salva", "Reimport from saved connection"),
+    (
+        "Reimportar da conexão salva",
+        "Reimport from saved connection",
+    ),
     (
         "Comparar drift com conexão salva",
         "Compare drift with saved connection",
@@ -1496,5 +1499,8 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ),
     ("Salvar conexão", "Save connection"),
     ("Conectar no diálogo", "Connect in dialog"),
-    ("Senha do cofre invalidada porque o destino mudou. Informe a senha novamente.", "Saved password cleared because the target changed. Enter the password again."),
+    (
+        "Senha do cofre invalidada porque o destino mudou. Informe a senha novamente.",
+        "Saved password cleared because the target changed. Enter the password again.",
+    ),
 ];

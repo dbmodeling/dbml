@@ -490,8 +490,8 @@ mod tests {
 
         // Corrupt connections.json so commit fails.
         atomic_write::atomic_write_strict(&path, b"not json").unwrap();
-        let err = delete_connection_with_secret(&path, &vault, &ConnectionId::new("c1"), 1)
-            .unwrap_err();
+        let err =
+            delete_connection_with_secret(&path, &vault, &ConnectionId::new("c1"), 1).unwrap_err();
         assert!(matches!(err, VaultOpError::Store(_)));
         assert_eq!(vault.delete_calls.load(Ordering::Acquire), 0);
         assert_eq!(

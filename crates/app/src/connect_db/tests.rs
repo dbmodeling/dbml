@@ -114,7 +114,10 @@ fn pasting_a_full_string_fills_the_fields_engine_and_tls() {
     assert_eq!(m.dialect, Dialect::Postgres);
     assert_eq!(m.fields, fields("h", "5433", "db", "u"));
     assert_eq!(m.tls, TlsMode::Require);
-    assert_eq!(applied.password.as_ref().map(db_introspect::Secret::expose), Some("p@ss"));
+    assert_eq!(
+        applied.password.as_ref().map(db_introspect::Secret::expose),
+        Some("p@ss")
+    );
     assert_eq!(m.origin, EditOrigin::String);
     assert_eq!(m.url_error, None);
     assert_eq!(m.url, "postgres://u:***@h:5433/db?sslmode=require");
@@ -168,7 +171,10 @@ fn masked_marker_keeps_the_password_and_a_real_one_replaces_it() {
     assert_eq!(m.fields.database, "other");
     assert!(m.url.contains(":***@"));
     let typed = m.edit_string("postgres://u:n3w@h:5432/other").unwrap();
-    assert_eq!(typed.password.as_ref().map(db_introspect::Secret::expose), Some("n3w"));
+    assert_eq!(
+        typed.password.as_ref().map(db_introspect::Secret::expose),
+        Some("n3w")
+    );
     assert!(!m.url.contains("n3w"));
 }
 
@@ -183,7 +189,10 @@ fn round_trip_keeps_every_field() {
     assert_eq!(m.fields, original);
     assert_eq!(m.dialect, Dialect::SqlServer);
     assert_eq!(m.tls, TlsMode::Verify);
-    assert_eq!(applied.password.as_ref().map(db_introspect::Secret::expose), Some("p@ss/:%"));
+    assert_eq!(
+        applied.password.as_ref().map(db_introspect::Secret::expose),
+        Some("p@ss/:%")
+    );
 }
 
 #[test]
@@ -315,12 +324,18 @@ fn connect_model_saved_flows_duplicate_name_clash_and_weak_tls() {
     // After marking saved (edit mode), own id is excluded from duplicate/name clash
     m.mark_saved(id, 1, "Sem grupo");
     assert!(m.is_edit_mode());
-    assert!(m.saved_notice.as_deref().is_some_and(|s| s.contains("Sem grupo")));
+    assert!(
+        m.saved_notice
+            .as_deref()
+            .is_some_and(|s| s.contains("Sem grupo"))
+    );
     assert!(m.duplicate_in(&store).is_none());
     assert!(!m.has_name_clash_in(&store));
     assert!(m.dialog_title().contains(&saved_conn.name));
 
     // Auth rejection detection
-    assert!(ConnectModel::is_auth_rejection("FATAL: password authentication failed"));
+    assert!(ConnectModel::is_auth_rejection(
+        "FATAL: password authentication failed"
+    ));
     assert!(!ConnectModel::is_auth_rejection("connection refused"));
 }

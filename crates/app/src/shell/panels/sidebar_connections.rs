@@ -213,9 +213,8 @@ impl Shell {
             cx.notify();
             return;
         }
-        let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(crate::i18n::t("Buscar conexões"))
-        });
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("Buscar conexões")));
         let handle = input.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
         let sub = cx.subscribe_in(
@@ -258,9 +257,8 @@ impl Shell {
         self.pane = Pane::Connections;
         self.sidebar_open = true;
         self.editor_open = false;
-        let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(crate::i18n::t("Nome do grupo"))
-        });
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(crate::i18n::t("Nome do grupo")));
         let handle = input.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
         let sub = cx.subscribe_in(
@@ -503,7 +501,8 @@ impl Shell {
             return;
         }
         if confirmed_weak_tls {
-            ctrl.state_mut().acknowledge_weak_tls(conn.id.clone(), conn.rev);
+            ctrl.state_mut()
+                .acknowledge_weak_tls(conn.id.clone(), conn.rev);
             self.connections.weak_tls_pending = None;
         }
 
@@ -683,10 +682,7 @@ impl Shell {
                 self.connect_to_saved_connection(connection_id, compare, false, window, cx);
             }
             OriginStatus::Missing { .. } => {
-                window.push_notification(
-                    crate::i18n::t("A conexão de origem foi removida."),
-                    cx,
-                );
+                window.push_notification(crate::i18n::t("A conexão de origem foi removida."), cx);
                 self.open_connect_dialog(compare, window, cx);
             }
             OriginStatus::None => {
@@ -731,53 +727,51 @@ impl Shell {
                         let badge = dialect_short(conn.dialect);
                         let has_pw = conn.password_saved;
                         ids.push(conn.id.clone());
-                        items.push(
-                            CommandItem::new()
-                                .label(format!("{name} {detail}"))
-                                .child(move |_, _| {
-                                    div()
-                                        .flex_1()
-                                        .h(px(20.))
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap(SP_SM)
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .gap(px(8.))
-                                                .child(
-                                                    div()
-                                                        .font_family(FONT_MONO)
-                                                        .text_size(px(10.))
-                                                        .text_color(g.text_faint)
-                                                        .child(badge),
+                        items.push(CommandItem::new().label(format!("{name} {detail}")).child(
+                            move |_, _| {
+                                div()
+                                    .flex_1()
+                                    .h(px(20.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(SP_SM)
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(
+                                                div()
+                                                    .font_family(FONT_MONO)
+                                                    .text_size(px(10.))
+                                                    .text_color(g.text_faint)
+                                                    .child(badge),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(TEXT_SM)
+                                                    .text_color(g.text)
+                                                    .child(name.clone()),
+                                            )
+                                            .when(has_pw, |d| {
+                                                d.child(
+                                                    Icon::new(IconName::KeyRound)
+                                                        .size(px(11.))
+                                                        .text_color(g.text_faint),
                                                 )
-                                                .child(
-                                                    div()
-                                                        .text_size(TEXT_SM)
-                                                        .text_color(g.text)
-                                                        .child(name.clone()),
-                                                )
-                                                .when(has_pw, |d| {
-                                                    d.child(
-                                                        Icon::new(IconName::KeyRound)
-                                                            .size(px(11.))
-                                                            .text_color(g.text_faint),
-                                                    )
-                                                }),
-                                        )
-                                        .child(
-                                            div()
-                                                .font_family(FONT_MONO)
-                                                .text_size(px(11.))
-                                                .text_color(g.text_faint)
-                                                .truncate()
-                                                .child(detail.clone()),
-                                        )
-                                }),
-                        );
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(FONT_MONO)
+                                            .text_size(px(11.))
+                                            .text_color(g.text_faint)
+                                            .truncate()
+                                            .child(detail.clone()),
+                                    )
+                            },
+                        ));
                     }
                     let shell_confirm = shell.clone();
                     let cmd = Command::new(&state_cmd)
@@ -838,12 +832,7 @@ impl Shell {
                         t.paused = *hovered;
                     }
                 }))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(g.text)
-                        .child(msg),
-                )
+                .child(div().text_size(px(12.)).text_color(g.text).child(msg))
                 .child(
                     div()
                         .id(k::ID_CONNECTIONS_TOAST_ACTION)
@@ -907,33 +896,27 @@ impl Shell {
             .text_color(g.text)
             .child(crate::i18n::t("Conexões"))
             .child(div().flex_1())
-            .child(
-                Self::pane_icon_btn(
-                    g,
-                    k::ID_CONNECTIONS_SEARCH_BTN,
-                    IconName::Search,
-                    crate::i18n::t("Buscar conexões"),
-                    Box::new(FocusConnectionsSearch),
-                ),
-            )
-            .child(
-                Self::pane_icon_btn(
-                    g,
-                    k::ID_CONNECTIONS_NEW_GROUP_BTN,
-                    IconName::Folder,
-                    crate::i18n::t("Novo grupo…"),
-                    Box::new(NewConnectionGroup),
-                ),
-            )
-            .child(
-                Self::pane_icon_btn(
-                    g,
-                    k::ID_CONNECTIONS_NEW_BTN,
-                    IconName::Plus,
-                    crate::i18n::t("Nova conexão"),
-                    Box::new(ConnectDatabase),
-                ),
-            )
+            .child(Self::pane_icon_btn(
+                g,
+                k::ID_CONNECTIONS_SEARCH_BTN,
+                IconName::Search,
+                crate::i18n::t("Buscar conexões"),
+                Box::new(FocusConnectionsSearch),
+            ))
+            .child(Self::pane_icon_btn(
+                g,
+                k::ID_CONNECTIONS_NEW_GROUP_BTN,
+                IconName::Folder,
+                crate::i18n::t("Novo grupo…"),
+                Box::new(NewConnectionGroup),
+            ))
+            .child(Self::pane_icon_btn(
+                g,
+                k::ID_CONNECTIONS_NEW_BTN,
+                IconName::Plus,
+                crate::i18n::t("Nova conexão"),
+                Box::new(ConnectDatabase),
+            ))
             .child(Self::pane_icon_btn(
                 g,
                 k::ID_CONNECTIONS_CLOSE_BTN,
@@ -977,30 +960,27 @@ impl Shell {
         });
 
         let new_group_bar = self.connections.new_group_input.as_ref().map(|(inp, _)| {
-            div()
-                .px(px(10.))
-                .pb(px(6.))
-                .child(
-                    div()
-                        .id(k::ID_CONNECTIONS_NEW_GROUP_INPUT)
-                        .h(px(26.))
-                        .px(px(8.))
-                        .rounded(px(6.))
-                        .bg(g.input_solid)
-                        .border_1()
-                        .border_color(g.accent)
-                        .flex()
-                        .items_center()
-                        .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                            if ev.keystroke.key == "escape" {
-                                this.connections.new_group_input = None;
-                                window.focus(&this.connections.focus, cx);
-                                cx.notify();
-                                cx.stop_propagation();
-                            }
-                        }))
-                        .child(Input::new(inp).small().appearance(false)),
-                )
+            div().px(px(10.)).pb(px(6.)).child(
+                div()
+                    .id(k::ID_CONNECTIONS_NEW_GROUP_INPUT)
+                    .h(px(26.))
+                    .px(px(8.))
+                    .rounded(px(6.))
+                    .bg(g.input_solid)
+                    .border_1()
+                    .border_color(g.accent)
+                    .flex()
+                    .items_center()
+                    .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                        if ev.keystroke.key == "escape" {
+                            this.connections.new_group_input = None;
+                            window.focus(&this.connections.focus, cx);
+                            cx.notify();
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(Input::new(inp).small().appearance(false)),
+            )
         });
 
         let body = if let Some(ctrl) = &self.connections.controller {
@@ -1099,12 +1079,7 @@ impl Shell {
                                     grp.rev,
                                     section.collapsed,
                                 ),
-                                None => (
-                                    None,
-                                    crate::i18n::t("Sem grupo").to_owned(),
-                                    0,
-                                    false,
-                                ),
+                                None => (None, crate::i18n::t("Sem grupo").to_owned(), 0, false),
                             };
                             let count = section.connections.len();
                             let drop_group_id = group_id_opt.clone();
@@ -1127,22 +1102,21 @@ impl Shell {
                                     let h = g.hover;
                                     move |s| s.bg(h)
                                 })
-                                .on_drop(cx.listener(
-                                    move |this, drag: &ConnectionDrag, _, cx| {
-                                        if let Some(ctrl) = this.connections.controller.as_mut() {
-                                            let _ = ctrl.move_to_group(
-                                                drag.id.clone(),
-                                                drop_group_id.clone(),
-                                                drag.rev,
-                                            );
-                                        }
-                                        cx.notify();
-                                    },
-                                ))
+                                .on_drop(cx.listener(move |this, drag: &ConnectionDrag, _, cx| {
+                                    if let Some(ctrl) = this.connections.controller.as_mut() {
+                                        let _ = ctrl.move_to_group(
+                                            drag.id.clone(),
+                                            drop_group_id.clone(),
+                                            drag.rev,
+                                        );
+                                    }
+                                    cx.notify();
+                                }))
                                 .when_some(group_id_opt.clone(), |d, gid| {
                                     d.on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(ctrl) = this.connections.controller.as_mut() {
-                                            let _ = ctrl.set_collapsed(gid.clone(), !collapsed, rev);
+                                            let _ =
+                                                ctrl.set_collapsed(gid.clone(), !collapsed, rev);
                                         }
                                         cx.notify();
                                     }))
@@ -1189,42 +1163,39 @@ impl Shell {
                                 .when_some(group_id_opt, |d, gid| {
                                     let shell_e = cx.entity();
                                     let grp_name = title.clone();
-                                    d.child(
-                                        motion::dropdown(
-                                            ("conn-grp-menu", sidx),
-                                            Button::new(("conn-grp-menu-btn", sidx))
-                                                .ghost()
-                                                .xsmall()
-                                                .icon(IconName::Ellipsis),
-                                            Anchor::TopRight,
-                                            self.connections.focus.clone(),
-                                            move |menu, _, _| {
-                                                let s1 = shell_e.clone();
-                                                let s2 = shell_e.clone();
-                                                let gid1 = gid.clone();
-                                                let gid2 = gid.clone();
-                                                let n1 = grp_name.clone();
-                                                let n2 = grp_name.clone();
-                                                menu.item(
-                                                    PopupMenuItem::new(crate::i18n::t(
-                                                        "Renomear grupo",
-                                                    ))
-                                                    .on_click(move |_, window, cx| {
-                                                        s1.update(cx, |s, cx| {
-                                                            s.begin_rename_group(
-                                                                gid1.clone(),
-                                                                rev,
-                                                                n1.clone(),
-                                                                window,
-                                                                cx,
-                                                            );
-                                                        });
-                                                    }),
-                                                )
-                                                .item(
-                                                    PopupMenuItem::new(crate::i18n::t(
-                                                        "Apagar grupo",
-                                                    ))
+                                    d.child(motion::dropdown(
+                                        ("conn-grp-menu", sidx),
+                                        Button::new(("conn-grp-menu-btn", sidx))
+                                            .ghost()
+                                            .xsmall()
+                                            .icon(IconName::Ellipsis),
+                                        Anchor::TopRight,
+                                        self.connections.focus.clone(),
+                                        move |menu, _, _| {
+                                            let s1 = shell_e.clone();
+                                            let s2 = shell_e.clone();
+                                            let gid1 = gid.clone();
+                                            let gid2 = gid.clone();
+                                            let n1 = grp_name.clone();
+                                            let n2 = grp_name.clone();
+                                            menu.item(
+                                                PopupMenuItem::new(crate::i18n::t(
+                                                    "Renomear grupo",
+                                                ))
+                                                .on_click(move |_, window, cx| {
+                                                    s1.update(cx, |s, cx| {
+                                                        s.begin_rename_group(
+                                                            gid1.clone(),
+                                                            rev,
+                                                            n1.clone(),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    });
+                                                }),
+                                            )
+                                            .item(
+                                                PopupMenuItem::new(crate::i18n::t("Apagar grupo"))
                                                     .on_click(move |_, _, cx| {
                                                         s2.update(cx, |s, cx| {
                                                             s.delete_saved_group(
@@ -1236,10 +1207,9 @@ impl Shell {
                                                             );
                                                         });
                                                     }),
-                                                )
-                                            },
-                                        ),
-                                    )
+                                            )
+                                        },
+                                    ))
                                 });
 
                             list = list.child(header_row);
@@ -1326,10 +1296,7 @@ impl Shell {
         let st = ctrl.state();
         let selected = st.selected_id.as_ref() == Some(&conn.id);
         let in_use = st.is_connection_in_use(&conn.id);
-        let is_renaming = st
-            .renaming
-            .as_ref()
-            .is_some_and(|(rid, _)| *rid == conn.id);
+        let is_renaming = st.renaming.as_ref().is_some_and(|(rid, _)| *rid == conn.id);
         let weak_tls = needs_weak_tls_warning(conn);
         let weak_pending = self
             .connections
@@ -1494,7 +1461,13 @@ impl Shell {
                             let id = c.id.clone();
                             move |_, window, cx| {
                                 s.update(cx, |s, cx| {
-                                    s.connect_to_saved_connection(id.clone(), false, false, window, cx);
+                                    s.connect_to_saved_connection(
+                                        id.clone(),
+                                        false,
+                                        false,
+                                        window,
+                                        cx,
+                                    );
                                 });
                             }
                         }))
@@ -1503,7 +1476,13 @@ impl Shell {
                             let id = c.id.clone();
                             move |_, window, cx| {
                                 s.update(cx, |s, cx| {
-                                    s.connect_to_saved_connection(id.clone(), true, false, window, cx);
+                                    s.connect_to_saved_connection(
+                                        id.clone(),
+                                        true,
+                                        false,
+                                        window,
+                                        cx,
+                                    );
                                 });
                             }
                         }))
@@ -1549,16 +1528,20 @@ impl Shell {
                             }
                         }))
                         .item(
-                            PopupMenuItem::new(crate::i18n::t("Copiar string mascarada")).on_click({
-                                let masked = masked_connection_url(&c);
-                                move |_, window, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(masked.clone()));
-                                    window.push_notification(
-                                        crate::i18n::t("String mascarada copiada"),
-                                        cx,
-                                    );
-                                }
-                            }),
+                            PopupMenuItem::new(crate::i18n::t("Copiar string mascarada")).on_click(
+                                {
+                                    let masked = masked_connection_url(&c);
+                                    move |_, window, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            masked.clone(),
+                                        ));
+                                        window.push_notification(
+                                            crate::i18n::t("String mascarada copiada"),
+                                            cx,
+                                        );
+                                    }
+                                },
+                            ),
                         );
                     // Mover para grupo…
                     if !groups.is_empty() {
@@ -1588,22 +1571,20 @@ impl Shell {
                             let id = c.id.clone();
                             let gid = grp.id.clone();
                             let rev = c.rev;
-                            m = m.item(
-                                PopupMenuItem::new(format!("→ {}", grp.name)).on_click(
-                                    move |_, _, cx| {
-                                        s.update(cx, |s, cx| {
-                                            if let Some(ctrl) = s.connections.controller.as_mut() {
-                                                let _ = ctrl.move_to_group(
-                                                    id.clone(),
-                                                    Some(gid.clone()),
-                                                    rev,
-                                                );
-                                            }
-                                            cx.notify();
-                                        });
-                                    },
-                                ),
-                            );
+                            m = m.item(PopupMenuItem::new(format!("→ {}", grp.name)).on_click(
+                                move |_, _, cx| {
+                                    s.update(cx, |s, cx| {
+                                        if let Some(ctrl) = s.connections.controller.as_mut() {
+                                            let _ = ctrl.move_to_group(
+                                                id.clone(),
+                                                Some(gid.clone()),
+                                                rev,
+                                            );
+                                        }
+                                        cx.notify();
+                                    });
+                                },
+                            ));
                         }
                     }
                     m.separator()

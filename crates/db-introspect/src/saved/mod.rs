@@ -9,11 +9,11 @@ mod ops;
 mod query;
 #[cfg(feature = "store")]
 pub mod store;
+#[cfg(test)]
+mod tests;
 #[cfg(feature = "store")]
 pub mod vault_ops;
 mod weak_tls;
-#[cfg(test)]
-mod tests;
 
 use std::fmt::{self, Write as _};
 
@@ -34,9 +34,7 @@ pub use ops::{Applied, ConnectionUpdatePlan, GroupMemberRef, Op, apply};
 pub use query::{
     SortedGroup, SortedView, find_duplicate, has_name_clash, search, sorted_view, suggest_name,
 };
-pub use weak_tls::{
-    WeakTlsAckTracker, is_remote_connection, is_weak_tls, needs_weak_tls_warning,
-};
+pub use weak_tls::{WeakTlsAckTracker, is_remote_connection, is_weak_tls, needs_weak_tls_warning};
 
 /// Field separator used when building the canonical target binding preimage for [`target_bind_hash`].
 const BIND_FIELD_SEPARATOR: &str = "|";

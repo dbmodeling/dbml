@@ -1,8 +1,8 @@
 //! DTOs de análise: diagnósticos, diff estrutural, import SQL e URL de conexão.
 
 use crate::line_index::Range;
-use schema::Schema;
 use db_introspect::Secret;
+use schema::Schema;
 use serde::{Deserialize, Serialize, Serializer};
 
 /// Severity of a diagnostic emitted to the editor or webview.

@@ -126,7 +126,11 @@ impl SavedConnectionsState {
         self.connections = next;
 
         if let Some(selected) = &self.selected_id
-            && !self.connections.connections.iter().any(|c| c.id == *selected)
+            && !self
+                .connections
+                .connections
+                .iter()
+                .any(|c| c.id == *selected)
         {
             self.selected_id = None;
         }

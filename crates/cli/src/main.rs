@@ -48,9 +48,7 @@ async fn run_server(config: RunConfig) -> anyhow::Result<()> {
     // Inicia o observador de arquivos no disco se não desativado
     if !config.no_watch {
         watcher::start_file_watcher(state.clone())?;
-        if connections_enabled
-            && let Err(err) = watcher::start_connections_watcher(state.clone())
-        {
+        if connections_enabled && let Err(err) = watcher::start_connections_watcher(state.clone()) {
             tracing::warn!("Failed to start connections.json watcher: {err:#}");
         }
     }

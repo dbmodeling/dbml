@@ -670,9 +670,8 @@ pub fn migrate_legacy_connection(
     id: &str,
     name: Option<String>,
 ) -> Result<JsValue, JsValue> {
-    let result =
-        migrate_legacy_connection_impl(dialect, connection_string, id, name.as_deref())
-            .map_err(|e| saved_err_to_js(&e))?;
+    let result = migrate_legacy_connection_impl(dialect, connection_string, id, name.as_deref())
+        .map_err(|e| saved_err_to_js(&e))?;
     to_js_saved(&result)
 }
 

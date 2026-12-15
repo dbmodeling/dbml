@@ -483,7 +483,8 @@ fn bundle_inexistente_recusa_antes_de_montar() {
 fn rsync_com_permission_denied_vira_erro_de_permissao_e_desmonta() {
     let mut host = Fake::new();
     host.rsync_ok = false;
-    host.rsync_stderr = "rsync: mkstemp \"/Applications/DB Modeling.app/.x\": Permission denied (13)".into();
+    host.rsync_stderr =
+        "rsync: mkstemp \"/Applications/DB Modeling.app/.x\": Permission denied (13)".into();
     let error = run_install(&host, &plan(None)).expect_err("permissao negada");
     assert!(
         matches!(error, MacosInstallError::PermissionDenied(_)),

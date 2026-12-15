@@ -286,9 +286,7 @@ pub const CONN_MSG_INVALID_IF_MATCH: &str = "invalid If-Match revision header";
 pub const CONN_MSG_CONFLICTING_FIELDS: &str =
     "connection_id cannot be combined with explicit connection fields";
 pub const CONN_MSG_RATE_LIMITED: &str = "too many connection introspection requests";
-pub const CONN_MSG_TARGET_CHANGED: &str =
-    "connection target changed since the password was saved";
+pub const CONN_MSG_TARGET_CHANGED: &str = "connection target changed since the password was saved";
 pub const CONN_MSG_PASSWORD_MISSING: &str = "saved password not found in system keychain";
-pub const CONN_MSG_TOCTOU_CHANGED: &str =
-    "connection changed while reading credentials; retry";
+pub const CONN_MSG_TOCTOU_CHANGED: &str = "connection changed while reading credentials; retry";
 pub const CONN_MSG_UNEXPECTED_BODY: &str = "restore does not accept connection fields in body";

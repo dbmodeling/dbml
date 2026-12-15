@@ -19,9 +19,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use db_introspect::saved::store;
-use db_introspect::saved::{
-    Op, SecretStoreError, get_bound, target_bind_hash,
-};
+use db_introspect::saved::{Op, SecretStoreError, get_bound, target_bind_hash};
 use db_introspect::{ConnectionParams, Dialect, Options, Secret, TlsMode};
 use serde::{Deserialize, Serialize};
 
@@ -111,14 +109,21 @@ impl IntrospectError {
     }
 
     fn uniform_not_found() -> Self {
-        Self::coded(StatusCode::NOT_FOUND, CONN_ERR_NOT_FOUND, CONN_MSG_NOT_FOUND)
+        Self::coded(
+            StatusCode::NOT_FOUND,
+            CONN_ERR_NOT_FOUND,
+            CONN_MSG_NOT_FOUND,
+        )
     }
 
     fn into_response(self) -> Response {
         let mut body = serde_json::Map::new();
         body.insert("error".to_owned(), serde_json::Value::String(self.message));
         if let Some(code) = self.code {
-            body.insert("code".to_owned(), serde_json::Value::String(code.to_owned()));
+            body.insert(
+                "code".to_owned(),
+                serde_json::Value::String(code.to_owned()),
+            );
         }
         if let Some(conn_id) = self.connection_id {
             body.insert(
@@ -375,9 +380,7 @@ async fn resolve_request_target(
         ));
     };
 
-    let has_connection_id = obj
-        .get("connection_id")
-        .is_some_and(|v| !v.is_null());
+    let has_connection_id = obj.get("connection_id").is_some_and(|v| !v.is_null());
 
     if !has_connection_id {
         let req: IntrospectRequest = serde_json::from_value(raw)

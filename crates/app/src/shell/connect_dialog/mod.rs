@@ -190,7 +190,12 @@ impl ConnectWidgets {
         shell_entity.update(cx, |s, cx| {
             if let Some(ctrl) = s.connections.controller.as_mut() {
                 if let Some(gid) = &conn.group
-                    && let Some(g) = ctrl.state().connections.groups.iter().find(|g| g.id == *gid)
+                    && let Some(g) = ctrl
+                        .state()
+                        .connections
+                        .groups
+                        .iter()
+                        .find(|g| g.id == *gid)
                 {
                     group_label.clone_from(&g.name);
                 }
@@ -424,7 +429,8 @@ impl Shell {
     ) {
         let keychain_available = self.connections.keychain_available;
         let schemas = unsaved.schemas;
-        let model = cx.new(|_| ConnectModel::from_unsaved_params(&unsaved.params, keychain_available));
+        let model =
+            cx.new(|_| ConnectModel::from_unsaved_params(&unsaved.params, keychain_available));
         self.open_connect_dialog_with_model(&model, Some(schemas), true, false, window, cx);
     }
 

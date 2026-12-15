@@ -800,7 +800,10 @@ fn target_bind_hash_is_deterministic_and_sensitive_to_every_target_field() {
 
     let h0 = target_bind_hash(&base);
     assert_eq!(h0.len(), 64);
-    assert!(h0.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+    assert!(
+        h0.chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    );
     assert_eq!(h0, target_bind_hash(&base));
 
     // Non-target metadata (name, group, schemas, password_saved, rev) must NOT change the hash.
@@ -880,8 +883,12 @@ fn tampered_host_in_json_causes_get_bound_to_return_target_changed() {
     set_bound(&store, conn.id.as_str(), password, &target_bind_hash(&conn)).unwrap();
 
     // Legitimate read succeeds.
-    let loaded = get_bound(&store, conn.id.as_str(), &target_bind_hash(&state.connections[0]))
-        .unwrap();
+    let loaded = get_bound(
+        &store,
+        conn.id.as_str(),
+        &target_bind_hash(&state.connections[0]),
+    )
+    .unwrap();
     assert_eq!(loaded.as_deref().map(String::as_str), Some(password));
 
     // Attacker tampers with `host` in connections.json.

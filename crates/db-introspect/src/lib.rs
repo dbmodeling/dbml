@@ -249,6 +249,9 @@ mod error_tests {
         // Short passwords (< MIN_SANITIZE_PASSWORD_LEN) are not replaced verbatim to avoid
         // mangling unrelated error text.
         let short_target = "postgres://app:ab@db:5432/shop";
-        assert_eq!(sanitize("table unavailable", short_target), "table unavailable");
+        assert_eq!(
+            sanitize("table unavailable", short_target),
+            "table unavailable"
+        );
     }
 }

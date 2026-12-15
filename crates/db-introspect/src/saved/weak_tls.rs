@@ -44,11 +44,7 @@ pub fn is_remote_connection(dialect: Dialect, host: &str) -> bool {
 /// - [`TlsMode::Auto`] (including PostgreSQL `Auto`, which enforces verified TLS on remote hosts)
 ///   and [`TlsMode::Verify`] are not weak unless SQL Server `trust_server_certificate` is enabled.
 #[must_use]
-pub const fn is_weak_tls(
-    dialect: Dialect,
-    tls: TlsMode,
-    trust_server_certificate: bool,
-) -> bool {
+pub const fn is_weak_tls(dialect: Dialect, tls: TlsMode, trust_server_certificate: bool) -> bool {
     if matches!(dialect, Dialect::Sqlite) {
         return false;
     }
@@ -167,10 +163,7 @@ mod tests {
             Dialect::Postgres,
             "/var/run/postgresql"
         ));
-        assert!(!is_remote_connection(
-            Dialect::Mysql,
-            "  /tmp/mysql.sock  "
-        ));
+        assert!(!is_remote_connection(Dialect::Mysql, "  /tmp/mysql.sock  "));
         assert!(!is_remote_connection(Dialect::Postgres, ""));
         assert!(!is_remote_connection(Dialect::Postgres, "localhost"));
         assert!(!is_remote_connection(Dialect::Postgres, "LOCALHOST"));

@@ -6,11 +6,11 @@
 
 use std::path::PathBuf;
 
+use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use db_introspect::saved::store::{self, StoreError};
 use db_introspect::saved::vault_ops::{
     self, VaultOpError, delete_connection_with_secret, save_connection_with_secret,
@@ -717,13 +717,7 @@ pub async fn restore_connection(
             .iter()
             .find(|c| c.id == conn_id)
             .cloned()
-            .ok_or_else(|| {
-                api_err(
-                    StatusCode::CONFLICT,
-                    CONN_ERR_CONFLICT,
-                    CONN_MSG_CONFLICT,
-                )
-            })?;
+            .ok_or_else(|| api_err(StatusCode::CONFLICT, CONN_ERR_CONFLICT, CONN_MSG_CONFLICT))?;
         Ok((restored, out.state, keychain_available))
     })
     .await;
@@ -767,8 +761,7 @@ pub async fn create_group(
     let connections_rt = state.connections.clone();
     let secrets = connections_rt.secrets();
     let outcome = spawn_detached_blocking(move || {
-        let (saved, _) =
-            store::commit(&path, &Op::add_group(group)).map_err(map_store_error)?;
+        let (saved, _) = store::commit(&path, &Op::add_group(group)).map_err(map_store_error)?;
         connections_rt.record_written_hash_from_path(&path);
         let keychain_available = secrets.available();
         let created = saved
@@ -816,13 +809,17 @@ fn commit_group_op(
             CONN_MSG_CONFLICT,
         )),
         Applied::Noop => {
-            let group = saved.groups.iter().find(|g| g.id == *group_id).ok_or_else(|| {
-                api_err(
-                    StatusCode::NOT_FOUND,
-                    CONN_ERR_NOT_FOUND,
-                    CONN_MSG_GROUP_NOT_FOUND,
-                )
-            })?;
+            let group = saved
+                .groups
+                .iter()
+                .find(|g| g.id == *group_id)
+                .ok_or_else(|| {
+                    api_err(
+                        StatusCode::NOT_FOUND,
+                        CONN_ERR_NOT_FOUND,
+                        CONN_MSG_GROUP_NOT_FOUND,
+                    )
+                })?;
             let rev = group.rev;
             Ok((saved, rev))
         }

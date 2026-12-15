@@ -150,7 +150,9 @@ pub(crate) fn extract_passwords(target: &str) -> Vec<String> {
         push_secret(pw);
     }
     if matches!(sep, Some('?' | ';')) {
-        let params = after_params.split_once('#').map_or(after_params, |(p, _)| p);
+        let params = after_params
+            .split_once('#')
+            .map_or(after_params, |(p, _)| p);
         for pair in params.split(['&', ';']) {
             if let Some((key, value)) = pair.split_once('=')
                 && SECRET_PARAM_KEYS

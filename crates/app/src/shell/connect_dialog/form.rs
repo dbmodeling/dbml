@@ -318,21 +318,24 @@ fn save_password_row(w: &ConnectWidgets, st: &ConnectModel, g: &Glass, connectin
                     )
                 }),
         )
-        .when(st.password_rejected && st.is_edit_mode() && st.keychain_available, |d| {
-            d.child(
-                Checkbox::new(k::ID_DB_UPDATE_PW)
-                    .label(crate::i18n::t("Atualizar senha salva"))
-                    .checked(st.update_saved_password)
-                    .disabled(connecting)
-                    .on_click(move |checked, _, cx| {
-                        let checked = *checked;
-                        w_upd.model.update(cx, |m, cx| {
-                            m.update_saved_password = checked;
-                            cx.notify();
-                        });
-                    }),
-            )
-        })
+        .when(
+            st.password_rejected && st.is_edit_mode() && st.keychain_available,
+            |d| {
+                d.child(
+                    Checkbox::new(k::ID_DB_UPDATE_PW)
+                        .label(crate::i18n::t("Atualizar senha salva"))
+                        .checked(st.update_saved_password)
+                        .disabled(connecting)
+                        .on_click(move |checked, _, cx| {
+                            let checked = *checked;
+                            w_upd.model.update(cx, |m, cx| {
+                                m.update_saved_password = checked;
+                                cx.notify();
+                            });
+                        }),
+                )
+            },
+        )
 }
 
 /// Banco: dropdown com o mesmo menu do kit da barra de título (teclado, Esc).

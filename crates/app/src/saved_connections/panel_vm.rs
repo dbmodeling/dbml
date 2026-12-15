@@ -51,10 +51,7 @@ pub fn format_secondary_line(conn: &SavedConnection) -> String {
     } else {
         conn.host.as_str()
     };
-    let port_part = conn
-        .port
-        .map(|p| format!(":{p}"))
-        .unwrap_or_default();
+    let port_part = conn.port.map(|p| format!(":{p}")).unwrap_or_default();
     if conn.database.is_empty() {
         format!("{host}{port_part}")
     } else {
@@ -258,10 +255,7 @@ pub enum ResolvedSecret {
 
 /// Loads and verifies the saved password for `conn` from `store` (ticket 12 + D5).
 #[must_use]
-pub fn resolve_saved_password(
-    conn: &SavedConnection,
-    store: &dyn SecretStore,
-) -> ResolvedSecret {
+pub fn resolve_saved_password(conn: &SavedConnection, store: &dyn SecretStore) -> ResolvedSecret {
     if !conn.password_saved || conn.dialect == Dialect::Sqlite {
         return ResolvedSecret::NoneNeeded;
     }

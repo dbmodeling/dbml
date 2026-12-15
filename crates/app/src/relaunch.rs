@@ -95,7 +95,10 @@ impl std::fmt::Display for RelaunchError {
             Self::Io(error) => write!(f, "relançamento: {error}"),
             #[cfg(any(unix, test))]
             Self::HelperExited(Some(code)) => {
-                write!(f, "relançamento: processo auxiliar encerrou com código {code}")
+                write!(
+                    f,
+                    "relançamento: processo auxiliar encerrou com código {code}"
+                )
             }
             #[cfg(any(unix, test))]
             Self::HelperExited(None) => {

@@ -34,14 +34,23 @@ fn create_and_immediate_rename_executes_in_fifo_order() {
     let mut ctrl = SavedConnectionsController::new(path.clone(), secrets).unwrap();
 
     let id = ConnectionId::new("conn_x");
-    let _g1 = ctrl.add_connection(make_conn("conn_x", "Initial", "127.0.0.1", TlsMode::Auto), None);
+    let _g1 = ctrl.add_connection(
+        make_conn("conn_x", "Initial", "127.0.0.1", TlsMode::Auto),
+        None,
+    );
     // Immediately enqueue rename right after create, before waiting for create to finish.
     let g2 = ctrl.rename_connection(id.clone(), "Renamed X", 1);
 
     let events = ctrl.wait_for_generation(g2, TEST_WAIT_TIMEOUT).unwrap();
     assert_eq!(events.len(), 2);
-    assert!(matches!(events[0], OpEvent::StateUpdated { generation: 1, .. }));
-    assert!(matches!(events[1], OpEvent::StateUpdated { generation: 2, .. }));
+    assert!(matches!(
+        events[0],
+        OpEvent::StateUpdated { generation: 1, .. }
+    ));
+    assert!(matches!(
+        events[1],
+        OpEvent::StateUpdated { generation: 2, .. }
+    ));
 
     let conn = ctrl.state().connection(&id).unwrap();
     assert_eq!(conn.name, "Renamed X");
@@ -58,7 +67,9 @@ fn delete_with_saved_password_and_immediate_undo_restores_connection_and_bound_s
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("connections.json");
     let secrets = Arc::new(MemoryStore::new());
-    let mut ctrl = SavedConnectionsController::new(path, Arc::clone(&secrets) as Arc<dyn SecretStore>).unwrap();
+    let mut ctrl =
+        SavedConnectionsController::new(path, Arc::clone(&secrets) as Arc<dyn SecretStore>)
+            .unwrap();
 
     let id = ConnectionId::new("conn_secret");
     let g_add = ctrl.add_connection(
@@ -71,7 +82,10 @@ fn delete_with_saved_password_and_immediate_undo_restores_connection_and_bound_s
     assert!(added.password_saved);
     let bind = target_bind_hash(&added);
     assert_eq!(
-        get_bound(&*secrets, id.as_str(), &bind).unwrap().as_deref().map(String::as_str),
+        get_bound(&*secrets, id.as_str(), &bind)
+            .unwrap()
+            .as_deref()
+            .map(String::as_str),
         Some("s3cr3t-pw")
     );
 
@@ -99,11 +113,18 @@ fn delete_removes_secret_from_store_after_commit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("connections.json");
     let secrets = Arc::new(MemoryStore::new());
-    let mut ctrl = SavedConnectionsController::new(path, Arc::clone(&secrets) as Arc<dyn SecretStore>).unwrap();
+    let mut ctrl =
+        SavedConnectionsController::new(path, Arc::clone(&secrets) as Arc<dyn SecretStore>)
+            .unwrap();
 
     let id = ConnectionId::new("conn_del");
     let g_add = ctrl.add_connection(
-        make_conn("conn_del", "Staging", "db.staging.internal", TlsMode::Verify),
+        make_conn(
+            "conn_del",
+            "Staging",
+            "db.staging.internal",
+            TlsMode::Verify,
+        ),
         Some(Zeroizing::new("top-secret".to_owned())),
     );
     ctrl.wait_for_generation(g_add, TEST_WAIT_TIMEOUT).unwrap();
@@ -124,7 +145,10 @@ fn reload_during_active_inline_rename_preserves_draft_selection_and_search() {
     let mut ctrl = SavedConnectionsController::new(path.clone(), secrets).unwrap();
 
     let id_a = ConnectionId::new("conn_a");
-    let g1 = ctrl.add_connection(make_conn("conn_a", "Alpha", "127.0.0.1", TlsMode::Auto), None);
+    let g1 = ctrl.add_connection(
+        make_conn("conn_a", "Alpha", "127.0.0.1", TlsMode::Auto),
+        None,
+    );
     ctrl.wait_for_generation(g1, TEST_WAIT_TIMEOUT).unwrap();
 
     // User selects conn_a, types a search filter, and starts inline renaming conn_a.
@@ -142,7 +166,9 @@ fn reload_during_active_inline_rename_preserves_draft_selection_and_search() {
     .unwrap();
 
     let g_reload = ctrl.reload();
-    let events = ctrl.wait_for_generation(g_reload, TEST_WAIT_TIMEOUT).unwrap();
+    let events = ctrl
+        .wait_for_generation(g_reload, TEST_WAIT_TIMEOUT)
+        .unwrap();
     assert!(matches!(
         events.last(),
         Some(OpEvent::StateUpdated {
@@ -227,13 +253,21 @@ fn stale_rev_conflict_surfaces_conflict_without_overwriting_newer_state() {
 
     // Local process attempts to rename using the stale rev.
     let g_stale = ctrl.rename_connection(id.clone(), "Stale Local Name", stale_rev);
-    let events = ctrl.wait_for_generation(g_stale, TEST_WAIT_TIMEOUT).unwrap();
+    let events = ctrl
+        .wait_for_generation(g_stale, TEST_WAIT_TIMEOUT)
+        .unwrap();
     assert!(matches!(events.last(), Some(OpEvent::Conflict { .. })));
 
     // Conflict notice is surfaced and the newer external name is adopted (not overwritten).
     assert!(ctrl.state_mut().take_conflict().is_some());
-    assert_eq!(ctrl.state().connection(&id).unwrap().name, "Updated Elsewhere");
-    assert_eq!(store::load(&path).unwrap().connections[0].name, "Updated Elsewhere");
+    assert_eq!(
+        ctrl.state().connection(&id).unwrap().name,
+        "Updated Elsewhere"
+    );
+    assert_eq!(
+        store::load(&path).unwrap().connections[0].name,
+        "Updated Elsewhere"
+    );
 }
 
 #[test]
@@ -244,7 +278,10 @@ fn document_origin_detects_current_stale_and_missing_revisions() {
     let mut ctrl = SavedConnectionsController::new(path, secrets).unwrap();
 
     let id = ConnectionId::new("c_origin");
-    let g_add = ctrl.add_connection(make_conn("c_origin", "Analytics", "127.0.0.1", TlsMode::Auto), None);
+    let g_add = ctrl.add_connection(
+        make_conn("c_origin", "Analytics", "127.0.0.1", TlsMode::Auto),
+        None,
+    );
     ctrl.wait_for_generation(g_add, TEST_WAIT_TIMEOUT).unwrap();
 
     let initial_rev = ctrl.state().connection(&id).unwrap().rev;
@@ -263,7 +300,8 @@ fn document_origin_detects_current_stale_and_missing_revisions() {
 
     // Editing the connection bumps rev -> origin becomes Stale.
     let g_rename = ctrl.rename_connection(id.clone(), "Analytics Prod", initial_rev);
-    ctrl.wait_for_generation(g_rename, TEST_WAIT_TIMEOUT).unwrap();
+    ctrl.wait_for_generation(g_rename, TEST_WAIT_TIMEOUT)
+        .unwrap();
     let new_rev = ctrl.state().connection(&id).unwrap().rev;
     assert_eq!(
         ctrl.state().origin_status(),
@@ -292,7 +330,12 @@ fn weak_tls_ack_is_remembered_per_id_and_rev_and_invalidated_on_rev_bump() {
 
     let id = ConnectionId::new("c_remote_weak");
     let g_add = ctrl.add_connection(
-        make_conn("c_remote_weak", "Remote Weak", "db.example.com", TlsMode::Require),
+        make_conn(
+            "c_remote_weak",
+            "Remote Weak",
+            "db.example.com",
+            TlsMode::Require,
+        ),
         None,
     );
     ctrl.wait_for_generation(g_add, TEST_WAIT_TIMEOUT).unwrap();
@@ -303,7 +346,8 @@ fn weak_tls_ack_is_remembered_per_id_and_rev_and_invalidated_on_rev_bump() {
     assert!(ctrl.state().needs_weak_tls_confirmation(&id));
 
     // User confirms at rev 1.
-    ctrl.state_mut().acknowledge_weak_tls(id.clone(), conn_v1.rev);
+    ctrl.state_mut()
+        .acknowledge_weak_tls(id.clone(), conn_v1.rev);
     assert!(!ctrl.state().needs_weak_tls_confirmation(&id));
 
     // External addition of another connection does NOT invalidate c_remote_weak's ack (same rev).
@@ -315,7 +359,8 @@ fn weak_tls_ack_is_remembered_per_id_and_rev_and_invalidated_on_rev_bump() {
     )
     .unwrap();
     let g_reload = ctrl.reload();
-    ctrl.wait_for_generation(g_reload, TEST_WAIT_TIMEOUT).unwrap();
+    ctrl.wait_for_generation(g_reload, TEST_WAIT_TIMEOUT)
+        .unwrap();
     assert!(!ctrl.state().needs_weak_tls_confirmation(&id));
 
     // Updating the connection (e.g., changing host or TLS) bumps rev -> ack is invalidated!
@@ -357,10 +402,16 @@ fn undo_stack_is_capped_at_saved_connections_undo_limit() {
 
     let mut last_gen = 0;
     for i in 0..(SAVED_CONNECTIONS_UNDO_LIMIT + 5) {
-        let conn = make_conn(&format!("c_{i}"), &format!("Conn {i}"), "127.0.0.1", TlsMode::Auto);
+        let conn = make_conn(
+            &format!("c_{i}"),
+            &format!("Conn {i}"),
+            "127.0.0.1",
+            TlsMode::Auto,
+        );
         last_gen = ctrl.add_connection(conn, None);
     }
-    ctrl.wait_for_generation(last_gen, TEST_WAIT_TIMEOUT).unwrap();
+    ctrl.wait_for_generation(last_gen, TEST_WAIT_TIMEOUT)
+        .unwrap();
     assert_eq!(ctrl.state().undo_len, SAVED_CONNECTIONS_UNDO_LIMIT);
 }
 
@@ -369,7 +420,9 @@ fn conflict_while_saving_new_password_rolls_back_secret_without_orphan() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("connections.json");
     let secrets = Arc::new(MemoryStore::new());
-    let mut ctrl = SavedConnectionsController::new(path.clone(), Arc::clone(&secrets) as Arc<dyn SecretStore>).unwrap();
+    let mut ctrl =
+        SavedConnectionsController::new(path.clone(), Arc::clone(&secrets) as Arc<dyn SecretStore>)
+            .unwrap();
 
     let id = ConnectionId::new("c_rollback");
     let g_add = ctrl.add_connection(
@@ -410,8 +463,12 @@ fn panel_listing_is_flat_without_groups_and_expands_groups_on_search() {
     use db_introspect::saved::ConnectionGroup;
 
     let mut state = SavedConnections::default();
-    state.connections.push(make_conn("b", "Beta", "db.beta.local", TlsMode::Auto));
-    state.connections.push(make_conn("a", "Alpha", "db.alpha.local", TlsMode::Auto));
+    state
+        .connections
+        .push(make_conn("b", "Beta", "db.beta.local", TlsMode::Auto));
+    state
+        .connections
+        .push(make_conn("a", "Alpha", "db.alpha.local", TlsMode::Auto));
 
     // Sem grupos: lista plana ordenada alfabeticamente
     match build_panel_listing(&state, "") {
@@ -474,7 +531,8 @@ fn focus_decides_undo_routing_and_toasts_pause_on_hover() {
     let masked = masked_connection_url(&conn);
     assert!(masked.contains("db.local"));
 
-    let (prog, args) = reveal_file_command(std::path::Path::new("/tmp/db-modeling/connections.json"));
+    let (prog, args) =
+        reveal_file_command(std::path::Path::new("/tmp/db-modeling/connections.json"));
     assert_ne!(prog, "");
     assert_ne!(args.len(), 0);
 }

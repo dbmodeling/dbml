@@ -249,11 +249,7 @@ impl ConnectModel {
 
     /// Initializes a dialog model in edit mode from a [`SavedConnection`].
     #[must_use]
-    pub fn from_saved(
-        conn: &SavedConnection,
-        compare: bool,
-        keychain_available: bool,
-    ) -> Self {
+    pub fn from_saved(conn: &SavedConnection, compare: bool, keychain_available: bool) -> Self {
         let mut m = Self::new(conn.dialect);
         m.compare = compare;
         m.editing_id = Some(conn.id.clone());
@@ -278,10 +274,7 @@ impl ConnectModel {
     /// Initializes a dialog model prefilled from an unsaved [`ConnectionParams`] (e.g. post-connect
     /// toast or "Salvar conexão atual").
     #[must_use]
-    pub fn from_unsaved_params(
-        params: &ConnectionParams,
-        keychain_available: bool,
-    ) -> Self {
+    pub fn from_unsaved_params(params: &ConnectionParams, keychain_available: bool) -> Self {
         let mut m = Self::new(params.dialect);
         m.keychain_available = keychain_available;
         m.trust_cert = params.trust_server_certificate;
@@ -391,11 +384,9 @@ impl ConnectModel {
     /// Returns `true` when the current form points to a remote host with weak TLS (ticket 14).
     #[must_use]
     pub fn needs_weak_tls_warning(&self) -> bool {
-        let Ok(candidate) = self.to_saved_connection(
-            ConnectionId::new("preview"),
-            Vec::new(),
-            self.save_password,
-        ) else {
+        let Ok(candidate) =
+            self.to_saved_connection(ConnectionId::new("preview"), Vec::new(), self.save_password)
+        else {
             return false;
         };
         needs_weak_tls_warning(&candidate)

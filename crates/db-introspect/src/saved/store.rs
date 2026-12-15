@@ -571,9 +571,7 @@ mod tests {
         });
         assert_eq!(
             with_appdata,
-            Some(PathBuf::from(
-                "C:\\Users\\Alice\\AppData\\Roaming"
-            ).join(APP_CONFIG_DIR_NAME))
+            Some(PathBuf::from("C:\\Users\\Alice\\AppData\\Roaming").join(APP_CONFIG_DIR_NAME))
         );
 
         let with_xdg = resolve_config_dir_with(|key| match key {
@@ -715,7 +713,8 @@ mod tests {
             readers.push(thread::spawn(move || {
                 let mut reads = 0usize;
                 while !s.load(std::sync::atomic::Ordering::Acquire) {
-                    let state = load(&p).expect("reader must never observe partial or invalid JSON");
+                    let state =
+                        load(&p).expect("reader must never observe partial or invalid JSON");
                     assert!(!state.connections.is_empty());
                     reads += 1;
                 }
@@ -768,7 +767,10 @@ mod tests {
         atomic_write::atomic_write_strict(&future_path, future_bytes).unwrap();
         assert!(matches!(
             load(&future_path),
-            Err(StoreError::Saved(SavedError::FutureVersion { found: 999, .. }))
+            Err(StoreError::Saved(SavedError::FutureVersion {
+                found: 999,
+                ..
+            }))
         ));
         let err = commit(
             &future_path,
@@ -789,9 +791,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(CONNECTIONS_FILE_NAME);
         let lock_path = lock_path_for(&path);
-        let _held = acquire_lock(&lock_path, LockKind::Exclusive, Duration::from_secs(1), true)
-            .unwrap()
-            .unwrap();
+        let _held = acquire_lock(
+            &lock_path,
+            LockKind::Exclusive,
+            Duration::from_secs(1),
+            true,
+        )
+        .unwrap()
+        .unwrap();
 
         let timeout = Duration::from_millis(60);
         let err = commit_with_timeout(
@@ -863,8 +870,11 @@ mod tests {
         .unwrap();
 
         let data_mode = fs::metadata(&path).unwrap().permissions().mode() & UNIX_MODE_MASK;
-        let lock_mode =
-            fs::metadata(lock_path_for(&path)).unwrap().permissions().mode() & UNIX_MODE_MASK;
+        let lock_mode = fs::metadata(lock_path_for(&path))
+            .unwrap()
+            .permissions()
+            .mode()
+            & UNIX_MODE_MASK;
         assert_eq!(data_mode, PRIVATE_FILE_MODE);
         assert_eq!(lock_mode, PRIVATE_FILE_MODE);
 
@@ -894,8 +904,11 @@ mod tests {
         // Symlink on connections.json is rejected on both load and commit.
         let real = dir.path().join("real.json");
         let link = dir.path().join("link.json");
-        atomic_write::atomic_write_strict(&real, b"{\"version\":1,\"groups\":[],\"connections\":[]}")
-            .unwrap();
+        atomic_write::atomic_write_strict(
+            &real,
+            b"{\"version\":1,\"groups\":[],\"connections\":[]}",
+        )
+        .unwrap();
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert!(matches!(load(&link), Err(StoreError::Symlink { .. })));
         assert!(matches!(

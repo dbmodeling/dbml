@@ -171,7 +171,8 @@ mod tests {
         assert!(!redacted.contains("super-secret-pw"), "{redacted}");
         assert!(redacted.contains("db.example.com"), "{redacted}");
 
-        let query_msg = "failed sqlserver://sa@db.example.com:1433/app?pwd=query-secret&encrypt=true";
+        let query_msg =
+            "failed sqlserver://sa@db.example.com:1433/app?pwd=query-secret&encrypt=true";
         let redacted_q = redact_sensitive(query_msg);
         assert!(!redacted_q.contains("query-secret"), "{redacted_q}");
     }

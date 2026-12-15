@@ -818,17 +818,25 @@ fn apply_saved_op_impl_applies_undoes_reports_noop_conflict_and_rejects_oracle()
     let mut oracle_conn = conn;
     oracle_conn.id = ConnectionId::new("oracle_1");
     oracle_conn.dialect = Dialect::Oracle;
-    let err = apply_saved_op_impl(&empty_json, &Op::AddConnection { connection: oracle_conn })
-        .unwrap_err();
+    let err = apply_saved_op_impl(
+        &empty_json,
+        &Op::AddConnection {
+            connection: oracle_conn,
+        },
+    )
+    .unwrap_err();
     assert_eq!(err.code, constants::SAVED_ERR_UNSUPPORTED_DIALECT);
 
     // Malformed / future state rejected.
     assert_eq!(
-        apply_saved_op_impl("{bad", &Op::Duplicate {
-            id: ConnectionId::new("c1"),
-            new_id: ConnectionId::new("c2"),
-            new_name: None,
-        })
+        apply_saved_op_impl(
+            "{bad",
+            &Op::Duplicate {
+                id: ConnectionId::new("c1"),
+                new_id: ConnectionId::new("c2"),
+                new_name: None,
+            }
+        )
         .unwrap_err()
         .code,
         constants::SAVED_ERR_MALFORMED_JSON
@@ -882,7 +890,9 @@ fn suggest_connection_name_impl_formats_network_and_sqlite_and_ignores_password(
 fn search_sorted_view_duplicate_and_name_clash_impl_match_core_rules() {
     use crate::types::ConnectionCandidate;
     use db_introspect::Dialect;
-    use db_introspect::saved::{ConnectionGroup, ConnectionId, GroupId, SavedConnection, SavedConnections};
+    use db_introspect::saved::{
+        ConnectionGroup, ConnectionId, GroupId, SavedConnection, SavedConnections,
+    };
 
     let state = SavedConnections {
         version: 1,
@@ -944,8 +954,18 @@ fn search_sorted_view_duplicate_and_name_clash_impl_match_core_rules() {
 
     // Search
     assert_eq!(search_saved_connections_impl(&state, "SHARD 2").len(), 2);
-    assert_eq!(search_saved_connections_impl(&state, "local.db")[0].id.as_str(), "c_none");
-    assert_eq!(search_saved_connections_impl(&state, "mysql.internal")[0].id.as_str(), "c2");
+    assert_eq!(
+        search_saved_connections_impl(&state, "local.db")[0]
+            .id
+            .as_str(),
+        "c_none"
+    );
+    assert_eq!(
+        search_saved_connections_impl(&state, "mysql.internal")[0]
+            .id
+            .as_str(),
+        "c2"
+    );
     assert!(search_saved_connections_impl(&state, "missing").is_empty());
 
     // Sorted view
@@ -971,8 +991,7 @@ fn search_sorted_view_duplicate_and_name_clash_impl_match_core_rules() {
     }))
     .unwrap();
     assert_eq!(
-        find_duplicate_connection_impl(&state, &dup_query)
-            .map(|c| c.id.as_str().to_owned()),
+        find_duplicate_connection_impl(&state, &dup_query).map(|c| c.id.as_str().to_owned()),
         Some("c10".to_owned())
     );
 
@@ -999,7 +1018,12 @@ fn search_sorted_view_duplicate_and_name_clash_impl_match_core_rules() {
     assert!(find_duplicate_connection_impl(&state, &dup_self_id).is_none());
 
     // Name clash
-    assert!(has_connection_name_clash_impl(&state, " DB-2 ", Some("g2"), None));
+    assert!(has_connection_name_clash_impl(
+        &state,
+        " DB-2 ",
+        Some("g2"),
+        None
+    ));
     assert!(!has_connection_name_clash_impl(
         &state,
         "DB-2",
@@ -1100,16 +1124,14 @@ fn migrate_legacy_connection_impl_separates_password_and_never_leaks_secrets() {
             format!("oracle://user:{leak_secret}@host:1521/xe"),
             constants::SAVED_ERR_UNSUPPORTED_DIALECT,
         ),
-        (
-            "postgres",
-            String::new(),
-            "empty",
-        ),
+        ("postgres", String::new(), "empty"),
     ] {
-        let err = migrate_legacy_connection_impl(dialect, &bad_url, "legacy-id", None)
-            .unwrap_err();
+        let err = migrate_legacy_connection_impl(dialect, &bad_url, "legacy-id", None).unwrap_err();
         assert_eq!(err.code, expected_code, "url={bad_url}");
-        assert!(!err.message.contains(leak_secret), "leaked secret in {err:?}");
+        assert!(
+            !err.message.contains(leak_secret),
+            "leaked secret in {err:?}"
+        );
         assert!(
             !err.to_string().contains(leak_secret),
             "leaked secret in {err}"

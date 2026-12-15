@@ -125,7 +125,11 @@ async fn http_req(
         "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: {}\r\n",
         body.len()
     );
-    if !body.is_empty() && !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type")) {
+    if !body.is_empty()
+        && !headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+    {
         raw.push_str("Content-Type: application/json\r\n");
     }
     for (k, v) in headers {
@@ -194,7 +198,10 @@ async fn crud_connections_and_groups_with_if_match_and_target_bound_password() {
         srv.addr,
         "PATCH",
         &format!("/api/connections/groups/{group_id}"),
-        &[("X-DBML-Token", tok.as_str()), ("If-Match", rev_str.as_str())],
+        &[
+            ("X-DBML-Token", tok.as_str()),
+            ("If-Match", rev_str.as_str()),
+        ],
         r#"{"name":"Prod","collapsed":true}"#,
     )
     .await;
@@ -219,9 +226,15 @@ async fn crud_connections_and_groups_with_if_match_and_target_bound_password() {
     .to_string();
     let (status, body) = http_req(srv.addr, "POST", "/api/connections", &auth, &create_body).await;
     assert_eq!(status, 201, "{body}");
-    assert!(!body.contains(secret_pw), "password leaked in POST response");
+    assert!(
+        !body.contains(secret_pw),
+        "password leaked in POST response"
+    );
     let on_disk = std::fs::read_to_string(&srv.connections_path).unwrap();
-    assert!(!on_disk.contains(secret_pw), "password leaked in connections.json");
+    assert!(
+        !on_disk.contains(secret_pw),
+        "password leaked in connections.json"
+    );
 
     let cjson: serde_json::Value = serde_json::from_str(&body).unwrap();
     let conn_id = cjson["connection"]["id"].as_str().unwrap().to_owned();
@@ -263,7 +276,10 @@ async fn crud_connections_and_groups_with_if_match_and_target_bound_password() {
         srv.addr,
         "PATCH",
         &format!("/api/connections/{conn_id}"),
-        &[("X-DBML-Token", tok.as_str()), ("If-Match", rev_str.as_str())],
+        &[
+            ("X-DBML-Token", tok.as_str()),
+            ("If-Match", rev_str.as_str()),
+        ],
         r#"{"host":"db2.internal"}"#,
     )
     .await;
@@ -281,7 +297,10 @@ async fn crud_connections_and_groups_with_if_match_and_target_bound_password() {
         srv.addr,
         "PATCH",
         &format!("/api/connections/{conn_id}"),
-        &[("X-DBML-Token", tok.as_str()), ("If-Match", rev_str2.as_str())],
+        &[
+            ("X-DBML-Token", tok.as_str()),
+            ("If-Match", rev_str2.as_str()),
+        ],
         &serde_json::json!({ "host": "db3.internal", "password": new_pw }).to_string(),
     )
     .await;
@@ -292,10 +311,14 @@ async fn crud_connections_and_groups_with_if_match_and_target_bound_password() {
     let saved_conn2: SavedConnection =
         serde_json::from_value(patched2["connection"].clone()).unwrap();
     assert_eq!(
-        get_bound(srv.secrets.as_ref(), &conn_id, &target_bind_hash(&saved_conn2))
-            .unwrap()
-            .as_deref()
-            .map(String::as_str),
+        get_bound(
+            srv.secrets.as_ref(),
+            &conn_id,
+            &target_bind_hash(&saved_conn2)
+        )
+        .unwrap()
+        .as_deref()
+        .map(String::as_str),
         Some(new_pw)
     );
 
@@ -305,7 +328,10 @@ async fn crud_connections_and_groups_with_if_match_and_target_bound_password() {
         srv.addr,
         "DELETE",
         &format!("/api/connections/groups/{group_id}"),
-        &[("X-DBML-Token", tok.as_str()), ("If-Match", g_rev_str.as_str())],
+        &[
+            ("X-DBML-Token", tok.as_str()),
+            ("If-Match", g_rev_str.as_str()),
+        ],
         "",
     )
     .await;
@@ -867,7 +893,11 @@ async fn external_connections_file_change_emits_ws_event() {
     p.path = "/tmp/external.db".to_owned();
     let conn =
         SavedConnection::from_params(&p, ConnectionId::new("ext-1"), "External", None).unwrap();
-    store::commit(&srv.connections_path, &Op::AddConnection { connection: conn }).unwrap();
+    store::commit(
+        &srv.connections_path,
+        &Op::AddConnection { connection: conn },
+    )
+    .unwrap();
 
     // Expect `connections_changed` over WebSocket.
     let notified = tokio::time::timeout(Duration::from_secs(3), async {

@@ -33,9 +33,7 @@ impl SavedWasmError {
 impl From<SavedError> for SavedWasmError {
     fn from(err: SavedError) -> Self {
         match &err {
-            SavedError::Malformed(message) => {
-                Self::new(SAVED_ERR_MALFORMED_JSON, message.as_str())
-            }
+            SavedError::Malformed(message) => Self::new(SAVED_ERR_MALFORMED_JSON, message.as_str()),
             SavedError::FutureVersion { .. } => {
                 Self::new(SAVED_ERR_FUTURE_VERSION, err.to_string())
             }
