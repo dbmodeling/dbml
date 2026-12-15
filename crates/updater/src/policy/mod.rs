@@ -10,9 +10,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::constants::{
     APP_TRANSLOCATION_MARKER, ENV_PROGRAM_FILES, ENV_UPDATE_EXPLANATION, MACOS_BUNDLE_EXE_DEPTH,
-    MACOS_BUNDLE_EXTENSION, NORMALIZED_PATH_SEPARATOR, VERBATIM_PATH_PREFIX,
+    MACOS_BUNDLE_EXTENSION, MACOS_PKG_BUNDLE_PATH, MACOS_PKG_ID, NORMALIZED_PATH_SEPARATOR,
+    PKGUTIL_KEY_PKGID, PKGUTIL_KEY_VALUE_SEPARATOR, ROOT_UID, VERBATIM_PATH_PREFIX,
     WINDOWS_PATH_SEPARATOR, WRITE_PROBE_PREFIX,
 };
+#[cfg(target_os = "macos")]
+use crate::constants::{PKGUTIL_BIN, PKGUTIL_FILE_INFO_ARG};
 use crate::platform::TargetOs;
 
 /// Por que o auto-update está desativado, na ordem de precedência de [`disabled_reason`].
@@ -60,6 +63,30 @@ pub trait PolicyEnv {
     /// Se `path` pertence ao usuário efetivo do processo. Só classifica a mensagem quando
     /// [`PolicyEnv::tree_updatable`] falha; onde não há noção de dono, responde `true`.
     fn owned_by_current_user(&self, path: &Path) -> bool;
+    /// macOS: `bundle` é a instalação do `.pkg` do app, isto é, o caminho canônico é exatamente
+    /// `/Applications/DB Modeling.app`, o bundle **em disco** pertence ao `root` (`stat`) **e** o
+    /// recibo `com.dbmodeling.app` existe para esse caminho (`pkgutil --file-info`). O `uid` que o
+    /// `pkgutil` mostra vem do BOM do recibo, não do disco, então o dono real vem do `stat`.
+    /// Recibo esquecido (`pkgutil --forget`), recibo órfão (o bundle virou do usuário, por
+    /// `.dmg` arrastado por cima ou `chown -R`) e cópias fora de `/Applications` dão `false`.
+    ///
+    /// O padrão é `false` (falha fechada), para ambientes que não são o macOS e para
+    /// implementações antigas da trait.
+    fn macos_pkg_owns(&self, bundle: &Path) -> bool {
+        let _ = bundle;
+        false
+    }
+}
+
+/// Como o app em execução no macOS é atualizado, decidido uma única vez pela política
+/// ([`install_kind`]); o instalador do app só consome a resposta, sem detectar de novo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MacosInstallKind {
+    /// Bundle do usuário, atualizado no lugar (`.dmg` + `rsync`).
+    Bundle,
+    /// Instalação do `.pkg` em `/Applications` (dono `root`): atualizada pelo `installer`, com
+    /// elevação (senha de administrador).
+    Package,
 }
 
 /// Ambiente real do sistema.
@@ -301,6 +328,96 @@ impl PolicyEnv for SystemEnv {
             true
         }
     }
+
+    fn macos_pkg_owns(&self, bundle: &Path) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::fs::MetadataExt;
+
+            fs::canonicalize(bundle).is_ok_and(|canonical| {
+                bundle_owned_by_package(
+                    &canonical,
+                    || fs::metadata(&canonical).ok().map(|meta| meta.uid()),
+                    pkgutil_file_info,
+                )
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            // Só o macOS tem recibo de `.pkg`.
+            let _ = bundle;
+            false
+        }
+    }
+}
+
+/// Saída de `pkgutil --file-info /Applications/DB Modeling.app`, lida **uma vez por processo** e
+/// guardada: o caminho é sempre o mesmo (a consulta só acontece para ele, ver
+/// [`bundle_owned_by_package`]) e a política é chamada em vários pontos (UI, worker, instalador).
+/// `None` se o `pkgutil` não executou ou saiu com erro (caminho sem recibo).
+#[cfg(target_os = "macos")]
+fn pkgutil_file_info() -> Option<String> {
+    use std::process::{Command, Stdio};
+    use std::sync::OnceLock;
+
+    static OUTPUT: OnceLock<Option<String>> = OnceLock::new();
+    OUTPUT
+        .get_or_init(|| {
+            // Ambiente limpo: o `pkgutil` não depende de variáveis herdadas do app/Terminal.
+            let output = Command::new(PKGUTIL_BIN)
+                .arg(PKGUTIL_FILE_INFO_ARG)
+                .arg(MACOS_PKG_BUNDLE_PATH)
+                .env_clear()
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .output()
+                .ok()?;
+            output
+                .status
+                .success()
+                .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+        })
+        .clone()
+}
+
+/// `canonical` é exatamente `/Applications/DB Modeling.app`, o dono **no disco** é o `root`
+/// (`disk_owner_uid`, o `stat` do bundle) **e** a saída de `pkgutil --file-info` (`query`) mostra o
+/// recibo do app. O `uid` do recibo é ignorado: vem do BOM e não acompanha o disco. Pura: `stat` e
+/// `pkgutil` entram por parâmetro e só são chamados se as condições anteriores valem (o `pkgutil`
+/// nunca roda para um bundle que não é do `root`).
+#[cfg_attr(
+    not(any(target_os = "macos", test)),
+    allow(
+        dead_code,
+        reason = "só o macOS consulta o recibo; os testes cobrem a lógica"
+    )
+)]
+pub(crate) fn bundle_owned_by_package(
+    canonical: &Path,
+    disk_owner_uid: impl FnOnce() -> Option<u32>,
+    query: impl FnOnce() -> Option<String>,
+) -> bool {
+    canonical == Path::new(MACOS_PKG_BUNDLE_PATH)
+        && disk_owner_uid() == Some(ROOT_UID)
+        && query().is_some_and(|output| pkgutil_file_info_has_receipt(&output, MACOS_PKG_ID))
+}
+
+/// Interpreta a saída de `pkgutil --file-info <caminho>`: blocos `chave: valor` separados por
+/// linha em branco (o primeiro traz `volume`/`path`; cada recibo traz `pkgid`, `uid`, ...).
+/// Verdadeiro se **algum** bloco tem `pkgid` igual a `wanted_id`. O `uid`/`mode` do bloco **não**
+/// é usado: vêm do BOM do recibo e não refletem o disco.
+#[cfg_attr(
+    not(any(target_os = "macos", test)),
+    allow(
+        dead_code,
+        reason = "só o macOS consulta o recibo; os testes cobrem a lógica"
+    )
+)]
+pub(crate) fn pkgutil_file_info_has_receipt(output: &str, wanted_id: &str) -> bool {
+    output
+        .lines()
+        .filter_map(|line| line.split_once(PKGUTIL_KEY_VALUE_SEPARATOR))
+        .any(|(key, value)| key.trim() == PKGUTIL_KEY_PKGID && value.trim() == wanted_id)
 }
 
 /// Texto não vazio (após `trim`), senão `None`.
@@ -354,53 +471,77 @@ fn is_app_translocated(env: &dyn PolicyEnv, app_dir: &Path) -> bool {
             .is_some_and(|resolved| normalize(&resolved.to_string_lossy()).contains(&marker))
 }
 
-/// Razão de desativação, na ordem de precedência:
+/// Classifica a instalação e decide se ela pode se atualizar. **Fonte única** da elegibilidade:
+/// [`disabled_reason`] é só `install_kind(env).err()` e o instalador do macOS consome o tipo daqui.
+///
+/// Ordem de precedência:
 /// 1. variável `DBM_UPDATE_EXPLANATION` (opt-out manual; os pacotes `.deb`/`.rpm` não instalam
 ///    mais arquivo de explicação, eles se atualizam como as demais instalações);
 /// 2. SO desconhecido, ou local do app indeterminado (Windows/macOS): falha fechada;
 /// 3. Windows com o app sob `%ProgramFiles%` ou sem escrita;
-/// 4. macOS com o bundle em App Translocation, sem escrita no diretório pai do bundle ou com
-///    algum item do bundle que o `rsync` não consegue atualizar (diretório sem escrita ou de
-///    outro dono, flag imutável): `SystemManaged` se a raiz do bundle é de outro dono, como na
-///    instalação pelo `.pkg`; `NotWritable` se é do usuário.
+/// 4. macOS com o bundle em App Translocation;
+/// 5. macOS com o bundle da instalação do `.pkg` (`/Applications/DB Modeling.app`, recibo
+///    `com.dbmodeling.app`, dono `root`): elegível como [`MacosInstallKind::Package`], **antes**
+///    da sonda de escrita, porque um usuário padrão não escreve em `/Applications` e mesmo assim
+///    pode atualizar pedindo a senha de um administrador;
+/// 6. macOS sem escrita no diretório pai do bundle ou com algum item que o `rsync` não consegue
+///    atualizar (diretório sem escrita ou de outro dono, flag imutável): `SystemManaged` se a
+///    raiz do bundle é de outro dono (cópia do `root` sem recibo ou fora de `/Applications`);
+///    `NotWritable` se é do usuário. Fora isso, [`MacosInstallKind::Bundle`].
 ///
-/// `None` significa que o ambiente permite atualizar.
-#[must_use]
-pub fn disabled_reason(env: &dyn PolicyEnv) -> Option<DisabledReason> {
+/// `Ok(None)`: pode atualizar, e o tipo só existe no macOS (Windows e Linux seguem o próprio
+/// instalador).
+///
+/// # Errors
+/// A [`DisabledReason`] que desativa a atualização.
+pub fn install_kind(env: &dyn PolicyEnv) -> Result<Option<MacosInstallKind>, DisabledReason> {
     if let Some(text) = env.var(ENV_UPDATE_EXPLANATION).and_then(|t| non_blank(&t)) {
-        return Some(DisabledReason::Env(text));
+        return Err(DisabledReason::Env(text));
     }
     let Some(os) = env.target_os() else {
-        return Some(DisabledReason::UnsupportedPlatform);
+        return Err(DisabledReason::UnsupportedPlatform);
     };
     if os == TargetOs::Linux {
-        return None;
+        return Ok(None);
     }
     let Some(app_dir) = env.app_dir() else {
-        return Some(DisabledReason::UnknownAppLocation);
+        return Err(DisabledReason::UnknownAppLocation);
     };
     if os == TargetOs::Windows && under_program_files(env, &app_dir) {
-        return Some(DisabledReason::ProgramFiles);
+        return Err(DisabledReason::ProgramFiles);
     }
     if os == TargetOs::MacOs && is_app_translocated(env, &app_dir) {
-        return Some(DisabledReason::AppTranslocation);
+        return Err(DisabledReason::AppTranslocation);
+    }
+    if os == TargetOs::MacOs && env.macos_pkg_owns(&app_dir) {
+        return Ok(Some(MacosInstallKind::Package));
     }
     let Some(probe) = write_probe_dir(os, &app_dir) else {
-        return Some(DisabledReason::UnknownAppLocation);
+        return Err(DisabledReason::UnknownAppLocation);
     };
     if !env.is_writable(&probe) {
-        return Some(DisabledReason::NotWritable);
+        return Err(DisabledReason::NotWritable);
     }
     // O `rsync` do instalador do macOS grava dentro do bundle: poder escrever na pasta pai não
-    // basta quando o bundle é de outro dono (`.pkg` como `root:wheel`).
-    if os == TargetOs::MacOs && !env.tree_updatable(&app_dir) {
-        return Some(if env.owned_by_current_user(&app_dir) {
-            DisabledReason::NotWritable
-        } else {
-            DisabledReason::SystemManaged
-        });
+    // basta quando o bundle é de outro dono (`.pkg` como `root:wheel` sem recibo).
+    if os == TargetOs::MacOs {
+        if !env.tree_updatable(&app_dir) {
+            return Err(if env.owned_by_current_user(&app_dir) {
+                DisabledReason::NotWritable
+            } else {
+                DisabledReason::SystemManaged
+            });
+        }
+        return Ok(Some(MacosInstallKind::Bundle));
     }
-    None
+    Ok(None)
+}
+
+/// Razão de desativação (ver [`install_kind`] para a ordem de precedência). `None` significa que
+/// o ambiente permite atualizar, inclusive pelo pacote (`Package`).
+#[must_use]
+pub fn disabled_reason(env: &dyn PolicyEnv) -> Option<DisabledReason> {
+    install_kind(env).err()
 }
 
 /// Pode haver checagem **automática** (polling)? Exige `auto_update` ligado e nenhuma razão.

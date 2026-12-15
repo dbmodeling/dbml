@@ -331,6 +331,7 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         ToggleAutoCollapseInspector => toggle_auto_collapse_inspector,
         CheckForUpdates => check_for_updates,
         RestartToUpdate => restart_to_update,
+        InstallReadyUpdate => install_ready_update,
         ToggleAutoUpdate => toggle_auto_update,
         CollabHostP2pRoom => collab_host_p2p_room,
         CollabToggleP2p => collab_toggle_p2p,

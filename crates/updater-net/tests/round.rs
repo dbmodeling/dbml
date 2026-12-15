@@ -786,6 +786,241 @@ fn atualizacao_pronta_segura_a_trava_ate_ser_descartada() {
     );
 }
 
+// --- Instalador que pede confirmação (macOS `.pkg`) -------------------------------------------
+
+fn to_confirm(outcome: RoundOutcome) -> updater_net::round::CachedUpdate {
+    match outcome {
+        RoundOutcome::ReadyToConfirm(cached) => cached,
+        other => panic!("esperava ReadyToConfirm, veio {other:?}"),
+    }
+}
+
+#[test]
+fn rodada_com_confirmacao_deixa_o_estado_em_ready_e_solta_a_trava() {
+    let h = Harness::new();
+    h.publish_update();
+
+    let cached = to_confirm(h.run_confirming(Trigger::Automatic, true));
+
+    assert!(matches!(h.status(), UpdateStatus::ReadyToInstall(v) if v.to_string() == "0.4.0"));
+    assert_eq!(cached.version().to_string(), "0.4.0");
+    assert_eq!(cached.sha256(), sha256_hex(ASSET_BODY));
+    assert!(cached.path().starts_with(h.updates_dir().join("0.4.0")));
+    assert!(
+        UpdateLock::try_acquire(h.cache.path())
+            .expect("io")
+            .is_some(),
+        "esperando o clique, nenhuma trava fica presa"
+    );
+}
+
+#[test]
+fn reacquire_reconstroi_a_atualizacao_segurando_a_trava_e_confere_o_hash() {
+    let h = Harness::new();
+    h.publish_update();
+    let cached = to_confirm(h.run_confirming(Trigger::Automatic, true));
+
+    let update = cached.reacquire().expect("io").expect("trava livre");
+    assert_eq!(update.version(), cached.version());
+    assert_eq!(update.path(), cached.path());
+    assert_eq!(update.sha256(), cached.sha256());
+    update.recheck().expect("hash confere");
+    assert!(
+        UpdateLock::try_acquire(h.cache.path())
+            .expect("io")
+            .is_none(),
+        "instalando: a trava volta a ser retida"
+    );
+    assert!(cached.reacquire().expect("io").is_none(), "outra já detém");
+
+    fs::write(update.path(), b"trocado").expect("escrever");
+    assert!(update.recheck().is_err(), "arquivo trocado é recusado");
+}
+
+#[test]
+fn segunda_rodada_com_a_mesma_versao_mantem_ready_sem_baixar_de_novo() {
+    let h = Harness::new();
+    h.publish_update();
+    drop(to_confirm(h.run_confirming(Trigger::Automatic, true)));
+    let downloads = h.server.requests_for(ASSET_PATH).len();
+
+    let cached = to_confirm(h.run_confirming(Trigger::Automatic, true));
+
+    assert!(matches!(h.status(), UpdateStatus::ReadyToInstall(v) if v.to_string() == "0.4.0"));
+    assert_eq!(
+        h.server.requests_for(ASSET_PATH).len(),
+        downloads,
+        "o arquivo do cache vale: nada é baixado de novo"
+    );
+    cached
+        .reacquire()
+        .expect("io")
+        .expect("livre")
+        .recheck()
+        .expect("hash");
+}
+
+#[test]
+fn ready_sem_o_arquivo_no_cache_baixa_de_novo_sem_sair_de_ready() {
+    let h = Harness::new();
+    h.publish_update();
+    let first = to_confirm(h.run_confirming(Trigger::Automatic, true));
+    fs::remove_file(first.path()).expect("apagar (limpeza de órfãos)");
+    let downloads = h.server.requests_for(ASSET_PATH).len();
+
+    let again = to_confirm(h.run_confirming(Trigger::Automatic, true));
+
+    assert!(matches!(h.status(), UpdateStatus::ReadyToInstall(_)));
+    assert_eq!(h.server.requests_for(ASSET_PATH).len(), downloads + 1);
+    assert!(again.path().is_file());
+}
+
+/// Versão pronta; depois o arquivo some do cache e o servidor passa a falhar no download.
+fn ready_with_broken_download(h: &Harness) {
+    h.publish_update();
+    let cached = to_confirm(h.run_confirming(Trigger::Automatic, true));
+    fs::remove_file(cached.path()).expect("apagar (limpeza de órfãos)");
+    h.server.route(ASSET_PATH, |_| Response::status(500));
+}
+
+#[test]
+fn download_que_falha_com_a_mesma_versao_pronta_vira_erro_visivel_na_checagem_manual() {
+    let h = Harness::new();
+    ready_with_broken_download(&h);
+
+    let error = failed(h.run_confirming(Trigger::Manual, true));
+
+    assert!(matches!(error, RoundError::Fetch(_)), "{error}");
+    assert_eq!(
+        h.status(),
+        UpdateStatus::Errored,
+        "a checagem manual tem retorno"
+    );
+    assert_eq!(
+        h.state.lock().expect("state").ready(),
+        None,
+        "a \"pronta\" não aponta mais para um arquivo inexistente"
+    );
+}
+
+#[test]
+fn download_que_falha_com_a_mesma_versao_pronta_na_automatica_limpa_a_pronta_em_silencio() {
+    let h = Harness::new();
+    ready_with_broken_download(&h);
+
+    let _ = failed(h.run_confirming(Trigger::Automatic, true));
+
+    assert_eq!(h.status(), UpdateStatus::Idle);
+    assert_eq!(h.state.lock().expect("state").ready(), None);
+}
+
+#[test]
+fn hash_adulterado_no_cache_com_a_mesma_versao_pronta_tambem_limpa_a_pronta() {
+    let h = Harness::new();
+    h.publish_update();
+    let cached = to_confirm(h.run_confirming(Trigger::Automatic, true));
+    fs::write(cached.path(), b"adulterado").expect("escrever");
+    h.server.route(ASSET_PATH, |_| Response::ok(CHECKSUM_OTHER));
+
+    let _ = failed(h.run_confirming(Trigger::Manual, true));
+
+    assert_eq!(h.status(), UpdateStatus::Errored);
+    assert_eq!(h.state.lock().expect("state").ready(), None);
+}
+
+#[test]
+fn falha_ao_baixar_versao_maior_continua_mantendo_a_pronta_antiga() {
+    let h = Harness::new();
+    h.publish_update();
+    drop(to_confirm(h.run_confirming(Trigger::Automatic, true)));
+    h.publish(&manifest_json(
+        "0.5.0",
+        &ASSET_URL.replace("0.4.0", "0.5.0"),
+        &sha256_hex(ASSET_BODY),
+    ));
+    h.server.route(&ASSET_PATH.replace("0.4.0", "0.5.0"), |_| {
+        Response::status(500)
+    });
+
+    let _ = failed(h.run_confirming(Trigger::Automatic, true));
+
+    assert!(matches!(h.status(), UpdateStatus::ReadyToInstall(v) if v.to_string() == "0.4.0"));
+}
+
+#[test]
+fn rodada_com_confirmacao_nunca_vai_a_installing() {
+    let h = Harness::new();
+    h.publish_update();
+    let _cached = to_confirm(h.run_confirming(Trigger::Manual, true));
+    assert!(!matches!(h.status(), UpdateStatus::Installing(_)));
+    assert!(!h.state.lock().expect("state").is_busy());
+}
+
+/// Pasta da versão (`<updates>/<versão>`) com o mtime de 48 h atrás (como se a versão pronta
+/// esperasse o clique há dois dias).
+fn age_version_dir(cached_path: &std::path::Path) -> std::path::PathBuf {
+    let dir = cached_path.parent().expect("pasta da versão").to_path_buf();
+    let old = SystemTime::now() - Duration::from_hours(48);
+    fs::File::open(&dir)
+        .expect("abrir a pasta")
+        .set_modified(old)
+        .expect("mtime");
+    dir
+}
+
+fn dir_age(dir: &std::path::Path) -> Duration {
+    SystemTime::now()
+        .duration_since(fs::metadata(dir).expect("stat").modified().expect("mtime"))
+        .unwrap_or_default()
+}
+
+const FRESH: Duration = Duration::from_secs(60);
+
+#[test]
+fn entrar_em_ready_renova_a_idade_da_pasta_para_o_sweep_nao_apaga_la() {
+    let h = Harness::new();
+    h.publish_update();
+    let update = ready(h.run_auto()); // rodada sem confirmação: só para ter um VerifiedUpdate
+    let dir = age_version_dir(update.path());
+
+    let cached = update.release();
+
+    assert!(dir_age(&dir) < FRESH, "release renova o mtime da pasta");
+    let lock = UpdateLock::try_acquire(h.cache.path())
+        .expect("io")
+        .expect("livre");
+    updater::schedule::sweep_orphans(&lock, SystemTime::now()).expect("sweep");
+    assert!(
+        cached.path().is_file(),
+        "a versão pronta sobrevive ao sweep"
+    );
+}
+
+#[test]
+fn reacquire_renova_a_idade_da_pasta() {
+    let h = Harness::new();
+    h.publish_update();
+    let cached = to_confirm(h.run_confirming(Trigger::Automatic, true));
+    let dir = age_version_dir(cached.path());
+
+    let update = cached.reacquire().expect("io").expect("livre");
+
+    assert!(dir_age(&dir) < FRESH);
+    drop(update);
+}
+
+#[test]
+fn touch_explicito_protege_a_versao_pronta_que_espera_o_clique_por_dias() {
+    let h = Harness::new();
+    h.publish_update();
+    let cached = to_confirm(h.run_confirming(Trigger::Automatic, true));
+    let dir = age_version_dir(cached.path());
+
+    cached.touch();
+
+    assert!(dir_age(&dir) < FRESH);
+}
+
 // --- Limites -----------------------------------------------------------------------------------
 
 #[test]

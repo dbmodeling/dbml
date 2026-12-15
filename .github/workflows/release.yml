@@ -361,6 +361,10 @@ jobs:
           cp dist/db-modeling-windows-setup.exe "dist/db-modeling-v${VERSION}-windows-setup.exe"
           cp dist/db-modeling-windows-setup.exe "dist/db-modeling-windows-x86_64.exe"
 
+      - name: Empacotar MSIX para Microsoft Store
+        shell: pwsh
+        run: pwsh -File scripts/windows/build-msix.ps1 -Version "$env:VERSION"
+
       - name: Upload dos artefatos Windows
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -450,14 +454,25 @@ jobs:
             echo "MACOS_INSTALLER_IDENTITY=" >> "$GITHUB_ENV"
           fi
 
+      # O build-macos.sh gera o component plist não relocável (--component-plist) e falha o job se
+      # o `PackageInfo` do .pkg tiver `<relocate>` com conteúdo (scripts/lib/macos-pkg.sh).
       - name: Gerar instaladores .pkg e .dmg
         run: ./scripts/build-macos.sh arm64
+
+      # Reconferência independente do pacote publicado (e dos testes das funções), no runner real.
+      - name: Conferir que o .pkg não é relocável
+        run: |
+          ./scripts/tests/macos_pkg_test.sh
+          source scripts/lib/macos-pkg.sh
+          macos_pkg_assert_not_relocatable dist/db-modeling-macos-setup.pkg
 
       - name: Criar aliases com nomes canônicos
         run: |
           cd dist
           cp $(ls db-modeling-*-arm64.dmg | head -n 1) db-modeling-macos-arm64.dmg
           cp $(ls db-modeling-*-arm64.pkg | head -n 1) db-modeling-macos-setup.pkg
+          # Alias do .pkg arm64 que o manifesto de auto-update referencia (plataforma macos-aarch64-pkg)
+          cp db-modeling-macos-setup.pkg db-modeling-macos-arm64.pkg
 
       - name: Upload dos artefatos macOS
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

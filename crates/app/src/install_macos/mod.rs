@@ -22,26 +22,47 @@
 //! rollback: a recuperação é reinstalar pelo `.dmg`/`.pkg`. Depois de copiar, em build assinado, o
 //! bundle instalado é verificado de novo com `codesign --verify`.
 //!
-//! A lógica (linhas de comando, plist, Team ID, fluxo e desmontagem) é independente de plataforma e
-//! testada no Linux com um [`Host`] falso; só a execução de processos ([`SystemHost`],
-//! [`MacosInstaller`]) existe sob `cfg(target_os = "macos")`. **NÃO VERIFICADO no macOS.**
+//! # Instalação pelo `.pkg` (tipo `Package`)
+//!
+//! `updater::policy::install_kind` (**fonte única**, sem detectar de novo aqui) separa o bundle do
+//! usuário (`Bundle`, fluxo acima) da instalação do `.pkg` em `/Applications` (`Package`, dono
+//! `root`). No `Package` o app não toca no bundle: roda `/usr/bin/osascript` com uma fonte
+//! `AppleScript` fixa que executa, com a senha do administrador, um script shell fixo (cópia privada
+//! do `.pkg`, conferência do SHA-256 e do Team ID, `installer -pkg`). Nenhum dado do app é
+//! executado como comando: caminho, SHA-256, Team ID e prompt chegam em `argv`. A saída é um
+//! número (protocolo em [`parse_elevated_exit`]) e, com `0`, o app **confere** a versão instalada
+//! (`Info.plist`, recibo do pacote e, em build assinado, `codesign`) antes de oferecer "Reiniciar".
+//! Só roda por clique do usuário (ver `Installer::requires_confirmation`).
+//!
+//! A lógica (linhas de comando, plist, Team ID, fluxo, protocolo e desmontagem) é independente de
+//! plataforma e testada com um [`Host`] falso; só a execução de processos ([`SystemHost`]) e a
+//! detecção do bundle em execução existem sob `cfg(target_os = "macos")`.
 
+mod abort;
 mod parse;
 
 use parse::*;
 
+pub use abort::AbortHandle;
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_pkg;
 
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use updater::policy::DisabledReason;
+use updater::constants::{MACOS_PKG_BUNDLE_PATH, MACOS_PKG_ID, PKGUTIL_BIN};
+use updater::platform::PlatformKey;
+use updater::policy::{DisabledReason, MacosInstallKind};
 
 use crate::constants::macos_update::{
-    BUNDLE_NAME, CODESIGN_BIN, HDIUTIL_BIN, RSYNC_BIN, TEAM_ID_NOT_SET, VOLUME_NAME,
+    BUNDLE_NAME, CODESIGN_BIN, HDIUTIL_BIN, INFO_PLIST_RELATIVE, OPEN_BIN, OSASCRIPT_BIN,
+    PLUTIL_BIN, RSYNC_BIN, TEAM_ID_NOT_SET, VOLUME_NAME,
 };
+use crate::update_install::InstallError;
 
 /// Por que a instalação no macOS falhou (só para o log; a UI mostra "Falha ao atualizar").
 #[derive(Debug)]
@@ -74,6 +95,21 @@ pub enum MacosInstallError {
     PermissionDenied(String),
     /// `rsync` saiu com erro: o bundle pode estar inconsistente (ver "Risco conhecido").
     Rsync(String),
+    /// O usuário cancelou o diálogo de senha (ou o app está fechando): nada foi instalado.
+    Cancelled,
+    /// A instalação elevada falhou (ver [`ElevatedExit`]; nunca é `Installed` nem `Cancelled`).
+    Elevated(ElevatedExit),
+    /// O instalador terminou com sucesso, mas o app (ou o recibo) não está na versão do manifesto.
+    VersionNotUpdated {
+        /// O que foi conferido (`Info.plist` ou recibo do pacote).
+        what: &'static str,
+        expected: String,
+        found: Option<String>,
+    },
+    /// O artefato verificado não é o do tipo de instalação em uso (`.dmg` x `.pkg`).
+    WrongPlatform,
+    /// `open -a Installer` saiu com erro (fallback do `.pkg`).
+    OpenInstaller(String),
 }
 
 impl std::fmt::Display for MacosInstallError {
@@ -102,23 +138,69 @@ impl std::fmt::Display for MacosInstallError {
                 f,
                 "rsync falhou, o bundle pode estar inconsistente (reinstale pelo .dmg): {detail}"
             ),
+            Self::Cancelled => f.write_str("instalação cancelada (diálogo de senha)"),
+            Self::Elevated(exit) => write!(f, "instalação elevada falhou: {}", describe_exit(exit)),
+            Self::VersionNotUpdated {
+                what,
+                expected,
+                found,
+            } => write!(
+                f,
+                "o instalador terminou, mas a versão não mudou ({what}: esperado {expected}, achado {})",
+                found.as_deref().unwrap_or(TEAM_ID_NOT_SET)
+            ),
+            Self::WrongPlatform => {
+                f.write_str("o artefato verificado não é o do tipo de instalação em uso")
+            }
+            Self::OpenInstaller(detail) => write!(f, "abrir o pacote no Installer: {detail}"),
         }
     }
 }
 
-/// Converte [`MacosInstallError`] em [`crate::update_install::InstallError`]: bloqueios de
-/// política ou de permissão viram `InstallError::Disabled` (aviso com link para baixar o
-/// instalador em vez de tentar novamente em loop).
+/// Converte [`MacosInstallError`] em [`InstallError`]: bloqueios de política ou de permissão viram
+/// `Disabled` (aviso com link para baixar o instalador em vez de tentar de novo em loop);
+/// cancelamento e falhas do `.pkg` têm variantes próprias, que a UI trata de forma diferente.
 #[must_use]
-pub fn map_install_error(error: MacosInstallError) -> crate::update_install::InstallError {
+pub fn map_install_error(error: MacosInstallError) -> InstallError {
     match error {
-        MacosInstallError::NotUpdatable(reason) => {
-            crate::update_install::InstallError::Disabled(reason)
-        }
+        MacosInstallError::NotUpdatable(reason) => InstallError::Disabled(reason),
         MacosInstallError::PermissionDenied(_) => {
-            crate::update_install::InstallError::Disabled(DisabledReason::NotWritable)
+            InstallError::Disabled(DisabledReason::NotWritable)
         }
-        other => crate::update_install::InstallError::Failed(other.to_string()),
+        MacosInstallError::Cancelled => InstallError::Cancelled,
+        // integridade (SHA-256 ou Team ID divergente): nada foi instalado, e abrir o pacote no
+        // Installer seria contornar a conferência, então não há fallback
+        MacosInstallError::Elevated(
+            ElevatedExit::ChecksumMismatch | ElevatedExit::TeamMismatch,
+        ) => InstallError::Refused(error.to_string()),
+        // o `installer` rodou e falhou: pode ter tocado no disco (fallback, mas com `fail()`)
+        MacosInstallError::Elevated(ElevatedExit::InstallerFailed) => {
+            InstallError::InstallerFailed(error.to_string())
+        }
+        // autorização negada, MDM, `-600xx` ou script que nem chegou ao `installer`: nada tocado
+        MacosInstallError::Elevated(_) => InstallError::ElevationFailed(error.to_string()),
+        MacosInstallError::Spawn { program, .. } if program == OSASCRIPT_BIN => {
+            InstallError::ElevationFailed(error.to_string())
+        }
+        MacosInstallError::VersionNotUpdated { .. } => {
+            InstallError::VersionUnchanged(error.to_string())
+        }
+        other => InstallError::Failed(other.to_string()),
+    }
+}
+
+fn describe_exit(exit: &ElevatedExit) -> String {
+    match exit {
+        ElevatedExit::Installed => "concluída".to_owned(),
+        ElevatedExit::Cancelled => "cancelada".to_owned(),
+        ElevatedExit::ChecksumMismatch => {
+            "SHA-256 do pacote diverge do manifesto; nada foi instalado".to_owned()
+        }
+        ElevatedExit::TeamMismatch => {
+            "Team ID do pacote diverge do manifesto; nada foi instalado".to_owned()
+        }
+        ElevatedExit::InstallerFailed => "o `installer` do sistema falhou".to_owned(),
+        ElevatedExit::Other(detail) => format!("código/saída inesperada: {detail}"),
     }
 }
 
@@ -135,6 +217,18 @@ pub struct CmdOutput {
 pub trait Host {
     /// Executa `program` com `args` (sem shell). `Err` só se o processo não pôde iniciar.
     fn run(&self, program: &str, args: &[OsString]) -> io::Result<CmdOutput>;
+    /// Como [`Host::run`], mas o filho fica registrado em `abort` enquanto roda, para o app poder
+    /// encerrá-lo se fechar (diálogo de senha aberto). `Err(Interrupted)` se foi encerrado. O
+    /// padrão não registra nada (hosts falsos).
+    fn run_abortable(
+        &self,
+        program: &str,
+        args: &[OsString],
+        abort: &AbortHandle,
+    ) -> io::Result<CmdOutput> {
+        let _ = abort;
+        self.run(program, args)
+    }
     /// `path` é um diretório existente?
     fn is_dir(&self, path: &Path) -> bool;
     /// Cria `path` (modo `0700`) se ainda não existir.
@@ -325,13 +419,307 @@ fn attach_and_install(host: &dyn Host, plan: &InstallPlan<'_>) -> Result<(), Mac
 }
 
 // ---------------------------------------------------------------------------------------------
+// Instalação elevada do `.pkg` (tipo `Package`)
+// ---------------------------------------------------------------------------------------------
+
+/// Chave do artefato no manifesto para cada tipo de instalação.
+#[must_use]
+pub fn platform_for(kind: MacosInstallKind) -> PlatformKey {
+    match kind {
+        MacosInstallKind::Bundle => PlatformKey::MacosAarch64,
+        MacosInstallKind::Package => PlatformKey::MacosAarch64Pkg,
+    }
+}
+
+/// Recusa aplicar o artefato de um tipo na instalação do outro (`.dmg` sobre o bundle do root, ou
+/// `.pkg` sobre o bundle do usuário).
+///
+/// # Errors
+/// [`MacosInstallError::WrongPlatform`].
+pub fn check_platform(
+    kind: MacosInstallKind,
+    artifact: PlatformKey,
+) -> Result<(), MacosInstallError> {
+    if artifact == platform_for(kind) {
+        Ok(())
+    } else {
+        Err(MacosInstallError::WrongPlatform)
+    }
+}
+
+/// O que instalar pelo `installer` e como conferir depois.
+#[derive(Debug, Clone, Copy)]
+pub struct PackagePlan<'a> {
+    /// `.pkg` baixado e já conferido (`recheck`), no cache do usuário.
+    pub pkg: &'a Path,
+    /// SHA-256 do manifesto assinado; o script elevado o confere na cópia privada.
+    pub sha256: &'a str,
+    /// `team_id` do manifesto; `None` = build sem assinatura (sem `pkgutil --check-signature`).
+    pub team_id: Option<&'a str>,
+    /// Versão do manifesto: a que o `Info.plist` e o recibo precisam mostrar depois.
+    pub version: &'a str,
+    /// Bundle instalado (`/Applications/DB Modeling.app`).
+    pub bundle: &'a Path,
+    /// Texto do diálogo de senha (já traduzido, com a versão).
+    pub prompt: &'a str,
+}
+
+/// Roda a instalação elevada e confere o resultado. **Nunca repete o pedido de senha.**
+///
+/// # Errors
+/// [`MacosInstallError::Cancelled`] se o usuário cancelou (ou o app está fechando);
+/// [`MacosInstallError::Elevated`]/[`MacosInstallError::Spawn`] se a elevação falhou;
+/// [`MacosInstallError::VersionNotUpdated`] (e as de assinatura) se o `installer` saiu com `0`, mas
+/// o app instalado não está na versão esperada.
+pub fn run_package_install(
+    host: &dyn Host,
+    plan: &PackagePlan<'_>,
+    abort: &AbortHandle,
+) -> Result<(), MacosInstallError> {
+    if abort.is_aborted() {
+        return Err(MacosInstallError::Cancelled);
+    }
+    let args = osascript_args(plan.pkg, plan.sha256, plan.team_id, plan.prompt);
+    let output = host
+        .run_abortable(OSASCRIPT_BIN, &args, abort)
+        .map_err(|source| {
+            if abort.is_aborted() {
+                MacosInstallError::Cancelled
+            } else {
+                MacosInstallError::Spawn {
+                    program: OSASCRIPT_BIN,
+                    source,
+                }
+            }
+        })?;
+    match parse_elevated_exit(&output.stdout) {
+        ElevatedExit::Installed => {}
+        ElevatedExit::Cancelled => return Err(MacosInstallError::Cancelled),
+        // sem número em stdout: o `osascript` nem chegou a rodar o AppleScript (stderr explica)
+        ElevatedExit::Other(detail) if detail.is_empty() => {
+            return Err(MacosInstallError::Elevated(ElevatedExit::Other(describe(
+                &output,
+            ))));
+        }
+        failure => return Err(MacosInstallError::Elevated(failure)),
+    }
+    verify_installed(host, plan)
+}
+
+/// Conferência pós-instalação (D4): o `installer` pode sair com `0` sem trocar o bundle (por
+/// exemplo, `BundleIsVersionChecked`), então só a versão lida do disco vale.
+fn verify_installed(host: &dyn Host, plan: &PackagePlan<'_>) -> Result<(), MacosInstallError> {
+    let not_updated =
+        |what: &'static str, found: Option<String>| MacosInstallError::VersionNotUpdated {
+            what,
+            expected: plan.version.to_owned(),
+            found,
+        };
+
+    let info_plist = plan.bundle.join(INFO_PLIST_RELATIVE);
+    let output = run_program(host, PLUTIL_BIN, &bundle_version_args(&info_plist))?;
+    let found = output
+        .success
+        .then(|| output.stdout.trim().to_owned())
+        .filter(|version| !version.is_empty());
+    if found.as_deref() != Some(plan.version) {
+        return Err(not_updated("Info.plist", found));
+    }
+
+    let output = run_program(host, PKGUTIL_BIN, &pkg_info_args(MACOS_PKG_ID))?;
+    let found = output
+        .success
+        .then(|| parse_pkg_info_version(&output.stdout))
+        .flatten();
+    if found.as_deref() != Some(plan.version) {
+        return Err(not_updated("recibo do pacote", found));
+    }
+
+    // build assinado: o mesmo `codesign` + Team ID do caminho do `.dmg`
+    verify_mounted_app(host, plan.bundle, plan.team_id)
+}
+
+/// Fallback: abre o `.pkg` no Installer.app (o sistema pede a senha por conta própria).
+///
+/// # Errors
+/// [`MacosInstallError::Spawn`] se o `open` não executa; [`MacosInstallError::OpenInstaller`] se
+/// ele sai com erro.
+pub fn open_in_system_installer(host: &dyn Host, pkg: &Path) -> Result<(), MacosInstallError> {
+    let output = run_program(host, OPEN_BIN, &open_in_installer_args(pkg))?;
+    if output.success {
+        Ok(())
+    } else {
+        Err(MacosInstallError::OpenInstaller(describe(&output)))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Instalador (`Installer`)
+// ---------------------------------------------------------------------------------------------
+
+/// Instalador do macOS Apple Silicon. Genérico no [`Host`] para ser testado sem o sistema; em
+/// produção é [`MacosInstaller::system`].
+#[derive(Debug)]
+pub struct MacosInstaller<H> {
+    /// Resposta de `updater::policy::install_kind` (fonte única; nada é detectado de novo aqui).
+    kind: Result<Option<MacosInstallKind>, DisabledReason>,
+    /// Bundle em execução (tipo `Bundle`).
+    bundle: Option<PathBuf>,
+    host: H,
+    abort: AbortHandle,
+}
+
+impl<H> MacosInstaller<H> {
+    /// Instalador para um `kind` já decidido pela política.
+    #[must_use]
+    pub fn new(
+        kind: Result<Option<MacosInstallKind>, DisabledReason>,
+        bundle: Option<PathBuf>,
+        host: H,
+    ) -> Self {
+        Self {
+            kind,
+            bundle,
+            host,
+            abort: AbortHandle::default(),
+        }
+    }
+
+    fn package(&self) -> bool {
+        matches!(self.kind, Ok(Some(MacosInstallKind::Package)))
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl MacosInstaller<SystemHost> {
+    /// O instalador real: tipo vindo de `install_kind(&SystemEnv)` e bundle do executável atual.
+    #[must_use]
+    pub fn system() -> Self {
+        let bundle = std::env::current_exe()
+            .ok()
+            .and_then(|exe| updater::policy::macos_bundle_from_exe(&exe));
+        Self::new(
+            updater::policy::install_kind(&updater::policy::SystemEnv),
+            bundle,
+            SystemHost,
+        )
+    }
+}
+
+impl<H: Host + Send + Sync> crate::update_install::Installer for MacosInstaller<H> {
+    fn is_supported(&self) -> bool {
+        // Intel segue com download manual (fora do escopo).
+        cfg!(target_arch = "aarch64")
+    }
+
+    fn platform(&self) -> Option<PlatformKey> {
+        match &self.kind {
+            Ok(Some(kind)) => Some(platform_for(*kind)),
+            _ => PlatformKey::current(),
+        }
+    }
+
+    fn requires_confirmation(&self) -> bool {
+        self.package()
+    }
+
+    fn install(&self, update: &updater_net::round::VerifiedUpdate) -> Result<(), InstallError> {
+        let result = self.install_update(update);
+        if let Err(error) = &result {
+            tracing::warn!("instalação no macOS: {error}");
+        }
+        result.map_err(map_install_error)
+    }
+
+    fn abort_install(&self) {
+        self.abort.abort();
+    }
+
+    fn open_in_system_installer(&self, pkg: &Path) -> Result<(), InstallError> {
+        if !self.package() {
+            return Err(InstallError::Unsupported);
+        }
+        open_in_system_installer(&self.host, pkg).map_err(|error| {
+            tracing::warn!("abrir o pacote no Installer: {error}");
+            InstallError::Failed(error.to_string())
+        })
+    }
+}
+
+impl<H: Host> MacosInstaller<H> {
+    fn install_update(
+        &self,
+        update: &updater_net::round::VerifiedUpdate,
+    ) -> Result<(), MacosInstallError> {
+        ensure_updatable(self.kind.as_ref().err().cloned())?;
+        let Ok(Some(kind)) = self.kind else {
+            return Err(MacosInstallError::NotUpdatable(
+                DisabledReason::UnsupportedPlatform,
+            ));
+        };
+        check_platform(kind, update.platform())?;
+        match kind {
+            MacosInstallKind::Bundle => {
+                let bundle = self
+                    .bundle
+                    .as_deref()
+                    .ok_or(MacosInstallError::NotUpdatable(
+                        DisabledReason::UnknownAppLocation,
+                    ))?;
+                let mount_root = mount_root_in(update.updates_dir(), std::process::id());
+                run_install(
+                    &self.host,
+                    &InstallPlan {
+                        dmg: update.path(),
+                        bundle,
+                        team_id: update.team_id(),
+                        mount_root: &mount_root,
+                    },
+                )
+            }
+            MacosInstallKind::Package => {
+                let version = update.version().to_string();
+                let prompt =
+                    crate::i18n::t(crate::updater_ui::KEY_INSTALL_PROMPT).replace("{}", &version);
+                run_package_install(
+                    &self.host,
+                    &PackagePlan {
+                        pkg: update.path(),
+                        sha256: update.sha256(),
+                        team_id: update.team_id(),
+                        version: &version,
+                        bundle: Path::new(MACOS_PKG_BUNDLE_PATH),
+                        prompt: &prompt,
+                    },
+                    &self.abort,
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Execução real (só no macOS)
 // ---------------------------------------------------------------------------------------------
 
-/// Processos e diretórios reais. **NÃO VERIFICADO no macOS.**
+/// Processos e diretórios reais. **NÃO VERIFICADO no macOS** (o fluxo elevado só é exercitado à
+/// mão; ver `docs/auto-update.md`).
 #[cfg(target_os = "macos")]
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemHost;
+
+#[cfg(target_os = "macos")]
+fn read_limited(pipe: Option<impl io::Read>) -> String {
+    use io::Read;
+
+    let mut bytes = Vec::new();
+    if let Some(pipe) = pipe {
+        let _ = pipe
+            .take(crate::constants::macos_update::ELEVATED_OUTPUT_MAX_BYTES)
+            .read_to_end(&mut bytes);
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
 
 #[cfg(target_os = "macos")]
 impl Host for SystemHost {
@@ -342,6 +730,37 @@ impl Host for SystemHost {
             code: output.status.code(),
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
+    }
+
+    fn run_abortable(
+        &self,
+        program: &str,
+        args: &[OsString],
+        abort: &AbortHandle,
+    ) -> io::Result<CmdOutput> {
+        use std::process::{Command, Stdio};
+
+        let mut child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+        abort.adopt(child)?;
+        // stderr em outra thread: um dos canos cheio não pode travar o outro
+        let (out, err) = std::thread::scope(|scope| {
+            let err = scope.spawn(move || read_limited(stderr));
+            let out = read_limited(stdout);
+            (out, err.join().unwrap_or_default())
+        });
+        let status = abort.finish()?;
+        Ok(CmdOutput {
+            success: status.success(),
+            code: status.code(),
+            stdout: out,
+            stderr: err,
         })
     }
 
@@ -356,47 +775,4 @@ impl Host for SystemHost {
     fn remove_dir(&self, path: &Path) {
         let _ = std::fs::remove_dir(path);
     }
-}
-
-/// Instalador do macOS Apple Silicon (ticket 06). **NÃO VERIFICADO no macOS.**
-#[cfg(target_os = "macos")]
-#[derive(Debug, Default, Clone, Copy)]
-pub struct MacosInstaller;
-
-#[cfg(target_os = "macos")]
-impl crate::update_install::Installer for MacosInstaller {
-    fn is_supported(&self) -> bool {
-        // Intel segue com download manual (fora do escopo).
-        cfg!(target_arch = "aarch64")
-    }
-
-    fn install(
-        &self,
-        update: &updater_net::round::VerifiedUpdate,
-    ) -> Result<(), crate::update_install::InstallError> {
-        install_update(update).map_err(map_install_error)
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn install_update(update: &updater_net::round::VerifiedUpdate) -> Result<(), MacosInstallError> {
-    ensure_updatable(updater::policy::disabled_reason(
-        &updater::policy::SystemEnv,
-    ))?;
-    let bundle = std::env::current_exe()
-        .ok()
-        .and_then(|exe| updater::policy::macos_bundle_from_exe(&exe))
-        .ok_or(MacosInstallError::NotUpdatable(
-            DisabledReason::UnknownAppLocation,
-        ))?;
-    let mount_root = mount_root_in(update.updates_dir(), std::process::id());
-    run_install(
-        &SystemHost,
-        &InstallPlan {
-            dmg: update.path(),
-            bundle: &bundle,
-            team_id: update.team_id(),
-            mount_root: &mount_root,
-        },
-    )
 }

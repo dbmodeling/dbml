@@ -397,6 +397,68 @@ pub mod macos_update {
     /// não previsto ou TCC "App Management" no macOS 13+).
     pub const RSYNC_PERMISSION_PATTERNS: [&str; 2] =
         ["permission denied", "operation not permitted"];
+
+    // ---- Instalação elevada do `.pkg` (tipo `Package`; design D2/D4 da change
+    // `auto-update-macos-pkg-com-senha`) ----
+
+    /// `osascript` por caminho absoluto: `osascript -e <fonte> <script> <pkg> <sha> <team> <prompt>`.
+    pub const OSASCRIPT_BIN: &str = "/usr/bin/osascript";
+    pub const OSASCRIPT_ARG_EXPRESSION: &str = "-e";
+    /// Fonte `AppleScript` fixa. Nenhum dado do app entra no texto: tudo chega em `argv` (`1` script
+    /// shell, `2` caminho do `.pkg`, `3` SHA-256, `4` Team ID ou vazio, `5` texto do prompt) e passa
+    /// por `quoted form of`, então nada é executado como comando. `env -i` + `PATH` fixo cortam o
+    /// ambiente herdado do app (que pode vir do Terminal: `PATH`, `PERL5OPT`, `DYLD_*`).
+    /// A saída é sempre um número em stdout: `0` ok, `-128` cancelado, outro = falha.
+    pub const APPLESCRIPT_ELEVATED_INSTALL: &str = r#"on run argv
+  try
+    do shell script "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c " & quoted form of item 1 of argv & " dbm " & quoted form of item 2 of argv & " " & quoted form of item 3 of argv & " " & quoted form of item 4 of argv with prompt (item 5 of argv) with administrator privileges without altering line endings
+    return "0"
+  on error m number n
+    return (n as text)
+  end try
+end run"#;
+    /// Script shell executado como `root` (`$1` pacote, `$2` SHA-256 do manifesto, `$3` Team ID ou
+    /// vazio). Copia o `.pkg` para uma pasta `0700` do root **antes** de conferir, para que o
+    /// usuário não troque o arquivo entre a conferência e o `installer` (TOCTOU). Só programas do
+    /// sistema, por caminho absoluto. Saídas: `10` SHA-256 divergente, `11` Team ID divergente,
+    /// `12` falha do `installer`.
+    pub const SHELL_ELEVATED_INSTALL: &str = r#"set -eu
+d=$(/usr/bin/mktemp -d /private/var/tmp/dbm-update.XXXXXX)
+trap '/bin/rm -rf "$d"' EXIT
+/bin/cp "$1" "$d/u.pkg"
+[ "$(/usr/bin/shasum -a 256 "$d/u.pkg" | /usr/bin/cut -d' ' -f1)" = "$2" ] || exit 10
+if [ -n "$3" ]; then
+  out=$(/usr/sbin/pkgutil --check-signature "$d/u.pkg") || exit 11
+  case "$out" in
+    *"Developer ID Installer: "*"($3)"*) ;;
+    *) exit 11 ;;
+  esac
+fi
+/usr/sbin/installer -pkg "$d/u.pkg" -target / || exit 12
+"#;
+    /// Saídas do protocolo (stdout do `osascript`, já sem espaços nas pontas).
+    pub const ELEVATED_EXIT_OK: &str = "0";
+    pub const ELEVATED_EXIT_CANCELLED: &str = "-128";
+    pub const ELEVATED_EXIT_SHA_MISMATCH: &str = "10";
+    pub const ELEVATED_EXIT_TEAM_MISMATCH: &str = "11";
+    pub const ELEVATED_EXIT_INSTALLER_FAILED: &str = "12";
+    /// Argumento vazio no lugar do Team ID (build sem assinatura: o script pula `pkgutil`).
+    pub const NO_TEAM_ID_ARG: &str = "";
+    /// `open -a Installer <pkg>`: fallback quando a elevação falha (abre o instalador do sistema).
+    pub const OPEN_BIN: &str = "/usr/bin/open";
+    pub const OPEN_ARG_APP: &str = "-a";
+    pub const SYSTEM_INSTALLER_APP: &str = "Installer";
+    /// Versão do app instalado: `plutil -extract CFBundleShortVersionString raw -o - <Info.plist>`.
+    pub const PLUTIL_BIN: &str = "/usr/bin/plutil";
+    pub const PLUTIL_EXTRACT_ARGS: [&str; 5] =
+        ["-extract", "CFBundleShortVersionString", "raw", "-o", "-"];
+    /// `Info.plist` relativo ao bundle.
+    pub const INFO_PLIST_RELATIVE: &str = "Contents/Info.plist";
+    /// `pkgutil --pkg-info <id>` e a linha `version: <v>` da saída.
+    pub const PKGUTIL_PKG_INFO_ARG: &str = "--pkg-info";
+    pub const PKG_INFO_VERSION_PREFIX: &str = "version:";
+    /// Tamanho máximo (bytes) lido de cada saída do `osascript`: o protocolo só imprime um número.
+    pub const ELEVATED_OUTPUT_MAX_BYTES: u64 = 4096;
 }
 /// Uso correto do argumento interno (mensagem de `--relaunch-after` sem PID válido).
 pub const RELAUNCH_USAGE: &str = "Uso interno: db-modeling --relaunch-after <pid>";

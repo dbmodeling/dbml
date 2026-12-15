@@ -1,12 +1,14 @@
 //! Lógica pura do controlador (máquina de estados de decisão): sem threads nem rede.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use updater::lock::UpdateLock;
 use updater::platform::TargetOs;
 use updater::policy::DisabledReason;
+use updater::schedule::sweep_orphans;
 use updater::state::{Trigger, UpdateState};
 use updater_net::round::SkipReason;
 
@@ -59,6 +61,10 @@ impl Availability {
 pub struct StepInput {
     /// O controlador está sendo encerrado.
     pub shutdown: bool,
+    /// O usuário pediu para abrir o pacote baixado no instalador do sistema (fallback).
+    pub open_installer_pending: bool,
+    /// O usuário pediu para instalar a atualização pronta (clique ou command palette).
+    pub install_pending: bool,
     /// Há um pedido de checagem manual.
     pub manual_pending: bool,
     /// Checagens automáticas permitidas (`auto_update` ligado **e** ambiente habilitado).
@@ -72,17 +78,26 @@ pub struct StepInput {
 pub enum Step {
     /// Encerrar a thread.
     Stop,
+    /// Conferir o SHA-256 do pacote baixado e abri-lo no instalador do sistema (fallback).
+    OpenInstaller,
+    /// Instalar a atualização que está em `ReadyToInstall` (abre o diálogo de senha do sistema).
+    Install,
     /// Rodar uma rodada.
     Run(Trigger),
     /// Dormir até o evento (`None`: sem prazo, só um evento acorda; sem polling).
     Wait(Option<Duration>),
 }
 
-/// Decide o próximo passo. Manual tem prioridade; automático só quando vence o intervalo.
+/// Decide o próximo passo. Instalar e abrir o pacote no instalador do sistema (pedidos explícitos
+/// do usuário) vêm antes da checagem manual, que vem antes da automática, que só roda quando vence o intervalo.
 #[must_use]
 pub fn next_step(input: StepInput) -> Step {
     if input.shutdown {
         Step::Stop
+    } else if input.install_pending {
+        Step::Install
+    } else if input.open_installer_pending {
+        Step::OpenInstaller
     } else if input.manual_pending {
         Step::Run(Trigger::Manual)
     } else if !input.auto_enabled {
@@ -101,16 +116,45 @@ pub fn detect_suspend(wall: Duration, monotonic: Duration, threshold: Duration) 
     wall.saturating_sub(monotonic) >= threshold
 }
 
-/// Fecha a instalação na máquina de estados: `Ok` → `installed()`; `Err` → `fail()`. Devolve
-/// `true` se instalou.
+/// Fecha a instalação na máquina de estados: `Ok` → `installed()`; `Err(Cancelled)` →
+/// `cancel_install()` (volta a `ReadyToInstall`, sem apagar a pendência de reinício); `Err` de
+/// instalação recusada antes de tocar no disco ([`InstallError::left_disk_untouched`]) →
+/// `abort_install()` (também preserva a pendência, sem restaurar a pronta); demais `Err` →
+/// `fail()` (o instalador pode ter tocado no disco, então a pendência é invalidada). Devolve `true` se instalou.
 pub fn settle_install(state: &Mutex<UpdateState>, outcome: &Result<(), InstallError>) -> bool {
     let mut state = lock(state);
-    if outcome.is_ok() {
-        state.installed().is_ok()
-    } else {
-        let _ = state.fail();
-        false
+    match outcome {
+        Ok(()) => state.installed().is_ok(),
+        Err(InstallError::Cancelled) => {
+            let _ = state.cancel_install();
+            false
+        }
+        // recusada antes de o instalador do sistema tocar no disco: a pendência de reinício segue
+        // valendo (a UI mostra a falha por um aviso)
+        Err(error) if error.left_disk_untouched() => {
+            let _ = state.abort_install();
+            false
+        }
+        Err(_) => {
+            let _ = state.fail();
+            false
+        }
     }
+}
+
+/// Cache do updater **sem rodada prevista** (nenhuma checagem automática vai rodar): limpa as
+/// versões antigas, mas só se esta instância pegar a trava de atualização sem esperar; se outra
+/// instância a detém (baixando), não remove nada. Devolve quantos itens foram removidos.
+pub fn sweep_idle_cache(cache_dir: &Path, now: SystemTime) -> Option<usize> {
+    let lock = UpdateLock::try_acquire(cache_dir).ok().flatten()?;
+    sweep_orphans(&lock, now).ok()
+}
+
+/// Nenhuma checagem automática vai rodar neste processo (razão de desativação, `auto_update`
+/// desligado ou instalador não suportado)? Então a limpeza do cache acontece na abertura.
+#[must_use]
+pub fn no_round_planned(availability: &Availability, auto_update: bool) -> bool {
+    !auto_update || *availability != Availability::Enabled
 }
 
 /// Cache do usuário (`<cache>/db-modeling/updates/` fica dentro dele): `%LOCALAPPDATA%` no

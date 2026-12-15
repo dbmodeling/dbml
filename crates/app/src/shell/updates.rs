@@ -81,6 +81,18 @@ impl Shell {
         }
     }
 
+    /// Instala a atualização pronta: abre o diálogo de senha do sistema (sem modal do app). Só
+    /// por ação explícita (clique no controle ou command palette); sem versão pronta, não faz nada.
+    pub(super) fn install_ready_update(
+        &mut self,
+        _: &InstallReadyUpdate,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.updates.install_ready();
+        cx.notify();
+    }
+
     pub(super) fn toggle_auto_update(
         &mut self,
         _: &ToggleAutoUpdate,
@@ -141,6 +153,8 @@ impl Shell {
     fn activate_update_control(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.updates.view().action() {
             ViewAction::Restart => window.dispatch_action(Box::new(RestartToUpdate), cx),
+            ViewAction::InstallReady => window.dispatch_action(Box::new(InstallReadyUpdate), cx),
+            ViewAction::OpenInstaller => self.updates.open_package_in_installer(),
             ViewAction::Retry => window.dispatch_action(Box::new(CheckForUpdates), cx),
             ViewAction::OpenReleases => {
                 cx.open_url(RELEASES_URL);
@@ -165,15 +179,19 @@ impl Shell {
         let action = view.action();
         let (icon, tint) = match &view {
             UpdateView::Hidden => return None,
-            UpdateView::Checking | UpdateView::Downloading | UpdateView::Installing => {
-                (IconName::RefreshCw, g.text_muted)
-            }
-            UpdateView::AnotherInstance => (IconName::RefreshCw, g.text_muted),
+            UpdateView::Checking
+            | UpdateView::Downloading
+            | UpdateView::Installing
+            | UpdateView::AwaitingPassword
+            | UpdateView::AnotherInstance => (IconName::RefreshCw, g.text_muted),
+            UpdateView::ReadyToInstall(_) => (IconName::ArrowDown, g.accent),
+            UpdateView::Cancelled(_) => (IconName::ArrowDown, g.text_muted),
             UpdateView::UpToDate => (IconName::CircleCheck, g.ok),
             UpdateView::Restart(_) => (IconName::RotateCw, g.accent),
-            UpdateView::Failed | UpdateView::RestartFailed | UpdateView::Disabled(_) => {
-                (IconName::TriangleAlert, g.warning)
-            }
+            UpdateView::Failed
+            | UpdateView::InstallFailed(_)
+            | UpdateView::RestartFailed
+            | UpdateView::Disabled(_) => (IconName::TriangleAlert, g.warning),
         };
         let actionable = action != ViewAction::None;
         let (hover, text, accent) = (g.hover, g.text, g.accent);

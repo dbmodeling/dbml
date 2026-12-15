@@ -115,6 +115,7 @@ actions!(
         TogglePasswordVisibility,
         CheckForUpdates,
         RestartToUpdate,
+        InstallReadyUpdate,
         ToggleAutoUpdate,
         CopyTables,
         CutTables,
@@ -240,12 +241,25 @@ pub const CONNECT_DB: &str = "ConnectDb";
 /// Contexto do painel Conexões: busca local e atalhos específicos do painel.
 pub const CONNECTIONS_PANEL: &str = crate::constants::CTX_CONNECTIONS_PANEL;
 
+/// O que o auto-update oferece agora, para a paleta listar só o que dá para fazer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UpdateOffers {
+    /// Há versão instalada aguardando o reinício ("Reiniciar para atualizar").
+    pub restart: bool,
+    /// Há versão baixada e verificada esperando o clique ("Instalar atualização").
+    pub install: bool,
+}
+
 /// A paleta lista a ação? As do modal de conexão só enquanto ele está aberto; "Reiniciar para
-/// atualizar" só quando há versão instalada aguardando o reinício.
+/// atualizar" só quando há versão instalada aguardando o reinício; "Instalar atualização" só com
+/// uma versão pronta para instalar.
 #[must_use]
-pub fn palette_lists(entry: &Entry, connect_dialog_open: bool, restart_ready: bool) -> bool {
+pub fn palette_lists(entry: &Entry, connect_dialog_open: bool, offers: UpdateOffers) -> bool {
     if entry.action.partial_eq(&RestartToUpdate) {
-        return restart_ready;
+        return offers.restart;
+    }
+    if entry.action.partial_eq(&InstallReadyUpdate) {
+        return offers.install;
     }
     entry.context != CONNECT_DB || connect_dialog_open
 }
@@ -567,6 +581,12 @@ pub fn catalog() -> Vec<Entry> {
         e("", RestartToUpdate, "Ajuda", crate::updater_ui::KEY_RESTART),
         e(
             "",
+            InstallReadyUpdate,
+            "Ajuda",
+            crate::updater_ui::KEY_INSTALL_READY_COMMAND,
+        ),
+        e(
+            "",
             ToggleAutoUpdate,
             "Ajuda",
             "Alternar atualização automática",
@@ -792,8 +812,18 @@ pub fn catalog() -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CONNECT_DB, CheckForUpdates, ConnectDatabase, GROUP_CONNECTION, RestartToUpdate,
-        ToggleAutoUpdate, TogglePasswordVisibility, catalog, palette_lists,
+        CONNECT_DB, CheckForUpdates, ConnectDatabase, GROUP_CONNECTION, InstallReadyUpdate,
+        RestartToUpdate, ToggleAutoUpdate, TogglePasswordVisibility, UpdateOffers, catalog,
+        palette_lists,
+    };
+
+    const NOTHING: UpdateOffers = UpdateOffers {
+        restart: false,
+        install: false,
+    };
+    const EVERYTHING: UpdateOffers = UpdateOffers {
+        restart: true,
+        install: true,
     };
 
     #[test]
@@ -809,7 +839,7 @@ mod tests {
         for entry in &bars {
             assert_eq!(entry.group, crate::constants::GROUP_VIEW);
             assert!(entry.binding.is_none());
-            assert!(palette_lists(entry, false, false));
+            assert!(palette_lists(entry, false, NOTHING));
         }
         let has = |a: &dyn gpui_kit::Action| bars.iter().any(|e| e.action.partial_eq(a));
         assert!(has(&MoveRail(RailSide::Right)));
@@ -833,13 +863,13 @@ mod tests {
         assert_eq!(entry.context, CONNECT_DB);
         assert_eq!(entry.group, GROUP_CONNECTION);
         assert!(entry.binding.is_some());
-        assert!(!palette_lists(&entry, false, false));
-        assert!(palette_lists(&entry, true, false));
+        assert!(!palette_lists(&entry, false, NOTHING));
+        assert!(palette_lists(&entry, true, NOTHING));
         let other = catalog()
             .into_iter()
             .find(|e| e.action.partial_eq(&ConnectDatabase))
             .unwrap();
-        assert!(palette_lists(&other, false, false));
+        assert!(palette_lists(&other, false, NOTHING));
     }
 
     #[test]
@@ -847,10 +877,11 @@ mod tests {
         for entry in catalog().into_iter().filter(|e| {
             e.action.partial_eq(&CheckForUpdates)
                 || e.action.partial_eq(&RestartToUpdate)
+                || e.action.partial_eq(&InstallReadyUpdate)
                 || e.action.partial_eq(&ToggleAutoUpdate)
         }) {
             assert_ne!(entry.label, "");
-            assert!(palette_lists(&entry, false, true));
+            assert!(palette_lists(&entry, false, EVERYTHING));
         }
         let check = catalog()
             .into_iter()
@@ -862,8 +893,51 @@ mod tests {
             .into_iter()
             .find(|e| e.action.partial_eq(&RestartToUpdate))
             .expect("RestartToUpdate no catálogo");
-        assert!(!palette_lists(&restart, false, false));
-        assert!(palette_lists(&restart, false, true));
+        assert!(!palette_lists(&restart, false, NOTHING));
+        assert!(palette_lists(&restart, false, EVERYTHING));
+    }
+
+    #[test]
+    fn install_ready_update_is_a_palette_command_only_with_a_ready_update() {
+        let install = catalog()
+            .into_iter()
+            .find(|e| e.action.partial_eq(&InstallReadyUpdate))
+            .expect("InstallReadyUpdate no catálogo");
+        assert_eq!(install.label, "Instalar atualização (pede a senha)");
+        assert_eq!(install.group, "Ajuda");
+        // sem atalho (como as demais ações de atualização), mas alcançável só pelo teclado: a
+        // paleta (Ctrl+K) lista e despacha a ação sem modal próprio
+        assert!(install.binding.is_none());
+        assert!(!palette_lists(&install, false, NOTHING));
+        assert!(!palette_lists(
+            &install,
+            false,
+            UpdateOffers {
+                restart: true,
+                install: false
+            }
+        ));
+        assert!(palette_lists(
+            &install,
+            false,
+            UpdateOffers {
+                restart: false,
+                install: true
+            }
+        ));
+        // o "Reiniciar" não depende da instalação pronta
+        let restart = catalog()
+            .into_iter()
+            .find(|e| e.action.partial_eq(&RestartToUpdate))
+            .expect("RestartToUpdate no catálogo");
+        assert!(palette_lists(
+            &restart,
+            false,
+            UpdateOffers {
+                restart: true,
+                install: false
+            }
+        ));
     }
 
     #[test]
@@ -903,7 +977,7 @@ mod tests {
                 entry.binding.is_none(),
                 "{label} não deve ter atalho próprio"
             );
-            assert!(palette_lists(&entry, false, false));
+            assert!(palette_lists(&entry, false, NOTHING));
         }
     }
 }

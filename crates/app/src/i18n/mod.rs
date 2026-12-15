@@ -217,6 +217,16 @@ mod tests {
             crate::updater_ui::KEY_FAILED,
             crate::updater_ui::KEY_NOT_WRITABLE,
             crate::updater_ui::KEY_SYSTEM_MANAGED,
+            crate::updater_ui::KEY_READY_TO_INSTALL,
+            crate::updater_ui::KEY_READY_TO_INSTALL_ARIA,
+            crate::updater_ui::KEY_AWAITING_PASSWORD,
+            crate::updater_ui::KEY_CANCELLED,
+            crate::updater_ui::KEY_CANCELLED_ARIA,
+            crate::updater_ui::KEY_VERSION_UNCHANGED,
+            crate::updater_ui::KEY_FAILED_OPEN_INSTALLER,
+            crate::updater_ui::KEY_FAILED_OPEN_INSTALLER_ARIA,
+            crate::updater_ui::KEY_INSTALL_PROMPT,
+            crate::updater_ui::KEY_INSTALL_READY_COMMAND,
         ] {
             assert_ne!(translate(Lang::En, key), key);
             assert_eq!(translate(Lang::PtBr, key), key);
