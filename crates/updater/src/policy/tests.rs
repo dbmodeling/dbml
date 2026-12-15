@@ -983,6 +983,7 @@ fn bundle_do_root_sem_recibo_no_disco_nao_e_package() {
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn sistema_fora_de_applications_nunca_tem_recibo() {
     // O caminho canônico de um bundle temporário não é `/Applications/DB Modeling.app`.

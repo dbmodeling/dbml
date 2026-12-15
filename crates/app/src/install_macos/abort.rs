@@ -8,6 +8,7 @@
 //! (a conferência pós-instalação, nesse caso, não acontece). O `Child` fica guardado aqui, e não
 //! só o pid, para o `kill` nunca atingir um pid reaproveitado.
 
+#[cfg(any(target_os = "macos", all(test, unix)))]
 use std::io;
 use std::process::Child;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -40,6 +41,7 @@ impl AbortHandle {
     ///
     /// # Errors
     /// [`io::ErrorKind::Interrupted`] se o encerramento já foi pedido.
+    #[cfg(any(target_os = "macos", all(test, unix)))]
     pub fn adopt(&self, mut child: Child) -> io::Result<()> {
         let mut state = self.state();
         if state.aborted {
@@ -55,6 +57,7 @@ impl AbortHandle {
     ///
     /// # Errors
     /// [`io::ErrorKind::Interrupted`] se o filho foi morto por [`AbortHandle::abort`].
+    #[cfg(any(target_os = "macos", all(test, unix)))]
     pub fn finish(&self) -> io::Result<std::process::ExitStatus> {
         // Sem segurar a trava durante o `wait`: o filho já fechou os canos, então termina logo,
         // e um `abort` concorrente só precisa achar o `Child` ainda guardado.

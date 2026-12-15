@@ -54,7 +54,9 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use updater::constants::{MACOS_PKG_BUNDLE_PATH, MACOS_PKG_ID, PKGUTIL_BIN};
+#[cfg(target_os = "macos")]
+use updater::constants::MACOS_PKG_BUNDLE_PATH;
+use updater::constants::{MACOS_PKG_ID, PKGUTIL_BIN};
 use updater::platform::PlatformKey;
 use updater::policy::{DisabledReason, MacosInstallKind};
 
@@ -559,6 +561,7 @@ pub fn open_in_system_installer(host: &dyn Host, pkg: &Path) -> Result<(), Macos
 
 /// Instalador do macOS Apple Silicon. Genérico no [`Host`] para ser testado sem o sistema; em
 /// produção é [`MacosInstaller::system`].
+#[cfg(target_os = "macos")]
 #[derive(Debug)]
 pub struct MacosInstaller<H> {
     /// Resposta de `updater::policy::install_kind` (fonte única; nada é detectado de novo aqui).
@@ -569,6 +572,7 @@ pub struct MacosInstaller<H> {
     abort: AbortHandle,
 }
 
+#[cfg(target_os = "macos")]
 impl<H> MacosInstaller<H> {
     /// Instalador para um `kind` já decidido pela política.
     #[must_use]
@@ -606,6 +610,7 @@ impl MacosInstaller<SystemHost> {
     }
 }
 
+#[cfg(target_os = "macos")]
 impl<H: Host + Send + Sync> crate::update_install::Installer for MacosInstaller<H> {
     fn is_supported(&self) -> bool {
         // Intel segue com download manual (fora do escopo).
@@ -646,6 +651,7 @@ impl<H: Host + Send + Sync> crate::update_install::Installer for MacosInstaller<
     }
 }
 
+#[cfg(target_os = "macos")]
 impl<H: Host> MacosInstaller<H> {
     fn install_update(
         &self,
