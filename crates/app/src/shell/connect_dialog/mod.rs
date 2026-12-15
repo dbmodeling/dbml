@@ -577,9 +577,7 @@ impl Shell {
         let menu_focus = cx.focus_handle();
 
         let shell_entity = cx.entity();
-        let has_existing = self
-            .doc()
-            .is_some_and(|d| !d.editor.read(cx).value().trim().is_empty());
+        let has_existing = self.has_doc_content(cx);
         let g = Glass::of_scaled(self.mode, self.translucent, self.ui_scale);
         let focus_target = if focus_password {
             Some(w.password.clone())

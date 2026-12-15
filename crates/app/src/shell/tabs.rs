@@ -147,6 +147,12 @@ impl Shell {
             self.stop_or_leave_collab_room(cx);
         }
         self.docs.remove(i);
+        if self.docs.is_empty()
+            && let Some(ctrl) = self.connections.controller.as_mut()
+        {
+            // sem documento aberto, nenhuma conexão salva está "em uso"
+            ctrl.state_mut().set_document_origin(None);
+        }
         self.publish_recovery(cx);
         if self.active >= self.docs.len() {
             self.active = self.docs.len().saturating_sub(1);

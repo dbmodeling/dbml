@@ -31,6 +31,28 @@ fn changing_engine_clears_the_previous_result() {
 }
 
 #[test]
+fn editing_target_fields_after_connect_clears_the_result() {
+    let mut m = ConnectModel::new(Dialect::Postgres);
+    m.finish(Ok(Generated {
+        dbml: "Table b {\n  id int\n}\n".into(),
+        warnings: vec![],
+        tables: 1,
+    }));
+    let same = m.fields.clone();
+    m.edit_fields(same.clone(), "");
+    assert!(m.can_apply(), "refresh sem mudança mantém o resultado");
+    m.edit_fields(
+        FormFields {
+            host: "outro".into(),
+            ..same
+        },
+        "",
+    );
+    assert_eq!(m.status, Status::Idle);
+    assert!(!m.can_apply());
+}
+
+#[test]
 fn test_result_never_enables_apply() {
     let mut m = ConnectModel::new(Dialect::Postgres);
     m.finish_test(Ok("Conectado a X.".into()));

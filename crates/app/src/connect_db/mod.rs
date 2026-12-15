@@ -473,6 +473,10 @@ impl ConnectModel {
 
     /// A field changed: keep its values and return the string to show.
     pub fn edit_fields(&mut self, fields: FormFields, password: &str) -> String {
+        // alvo mudou depois de conectar: o DBML lido não vale mais (volta o botão Conectar)
+        if fields != self.fields && self.status == Status::Ready {
+            self.reset_result();
+        }
         self.fields = fields;
         self.refresh_url(password)
     }

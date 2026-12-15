@@ -193,6 +193,26 @@ pub(super) fn trigger_connect(
                         if !warnings.is_empty() {
                             window.push_notification(warnings, cx);
                         }
+                    } else if can_apply && !shell_entity.read(cx).has_doc_content(cx) {
+                        // nada a substituir (sem documento ou documento vazio): aplica direto
+                        let current = w.model.read(cx).clone();
+                        shell_entity.update(cx, |s, cx| {
+                            s.ensure_doc_for_import(window, cx);
+                            s.edit_text(true, window, cx, move |existing| {
+                                Some(current.build_merged_source(existing, true))
+                            });
+                            if let Some(doc) = s.doc() {
+                                doc.diagram.update(cx, |d, cx| {
+                                    d.fit();
+                                    cx.notify();
+                                });
+                            }
+                        });
+                        w.model.update(cx, |m, _| m.close());
+                        window.close_dialog(cx);
+                        if !warnings.is_empty() {
+                            window.push_notification(warnings, cx);
+                        }
                     }
                 })
                 .ok();
@@ -287,6 +307,7 @@ impl ApplyButtons<'_> {
             }
             let current = model.read(cx).clone();
             shell_entity.update(cx, |s, cx| {
+                s.ensure_doc_for_import(window, cx);
                 s.edit_text(replace, window, cx, move |existing| {
                     Some(current.build_merged_source(existing, replace))
                 });
@@ -507,7 +528,8 @@ pub(super) fn footer(
         })
         .child(save_btn)
         .children(save_as_new_btn)
-        .child(connect_btn)
+        // após conectar, Substituir/Inserir assumem o lugar de Conectar (cabem no rodapé)
+        .when(!apply.can_apply, |d| d.child(connect_btn))
         .when(apply.can_apply, |d| {
             d.child(apply.button(k::ID_DB_REPLACE, replace_label, true, false))
                 .child(apply.button(
