@@ -1,27 +1,57 @@
-//! `POST /api/introspect`: lets the web UI read the catalog of a database through this local
-//! server (browsers cannot open TCP sockets). Read-only; credentials only travel in the request
-//! body and are never logged or echoed back.
+//! `POST /api/introspect` and `POST /api/introspect/test`: lets the web UI read the catalog of a
+//! database through this local server (browsers cannot open TCP sockets). Read-only; credentials
+//! only travel in the request body (or are resolved server-side via `connection_id`) and are never
+//! logged or echoed back.
 
-use crate::constants::{TLS_MODE_AUTO, TLS_MODE_DISABLE, TLS_MODE_REQUIRE, TLS_MODE_VERIFY};
+use crate::constants::{
+    CONN_ERR_CONFLICTING_FIELDS, CONN_ERR_KEYCHAIN_UNAVAILABLE, CONN_ERR_NOT_FOUND,
+    CONN_ERR_PASSWORD_MISSING, CONN_ERR_RATE_LIMITED, CONN_ERR_STORE_CORRUPT,
+    CONN_ERR_TARGET_CHANGED, CONN_ERR_TOCTOU_CHANGED, CONN_MSG_CONFLICTING_FIELDS,
+    CONN_MSG_NOT_FOUND, CONN_MSG_PASSWORD_MISSING, CONN_MSG_RATE_LIMITED, CONN_MSG_TARGET_CHANGED,
+    CONN_MSG_TOCTOU_CHANGED, INTROSPECT_TOCTOU_MAX_RETRIES, TLS_MODE_AUTO, TLS_MODE_DISABLE,
+    TLS_MODE_REQUIRE, TLS_MODE_VERIFY,
+};
+use crate::state::AppState;
 use axum::{
     Json,
+    extract::State,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use db_introspect::{ConnectionParams, Dialect, Options, TlsMode};
+use db_introspect::saved::store;
+use db_introspect::saved::{
+    Op, SecretStoreError, get_bound, target_bind_hash,
+};
+use db_introspect::{ConnectionParams, Dialect, Options, Secret, TlsMode};
 use serde::{Deserialize, Serialize};
+
+/// JSON field names forbidden whenever `connection_id` is supplied (prevents credential redirection
+/// such as `{"connection_id": "...", "host": "evil.example"}`).
+const CONNECTION_FIELD_KEYS: [&str; 9] = [
+    "dialect",
+    "host",
+    "port",
+    "database",
+    "user",
+    "password",
+    "path",
+    "tls",
+    "trust_server_certificate",
+];
 
 /// Form fields sent by the "Connect to Database" modal.
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct IntrospectRequest {
+    /// Optional saved connection identifier (mutually exclusive with explicit connection fields).
+    pub connection_id: Option<String>,
     /// `postgres`, `mysql`, `sqlserver` or `sqlite`.
     pub dialect: String,
     pub host: String,
     pub port: Option<u16>,
     pub database: String,
     pub user: String,
-    pub password: String,
+    pub password: Secret,
     /// SQLite file path on the machine running `dbml run`.
     pub path: String,
     pub trust_server_certificate: bool,
@@ -33,11 +63,71 @@ pub struct IntrospectRequest {
     pub constraint_names: bool,
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ConnectionIdIntrospectRequest {
+    connection_id: String,
+    schemas: Vec<String>,
+    constraint_names: bool,
+}
+
 #[derive(Serialize)]
 pub struct IntrospectResponse {
     pub dbml: String,
     pub warnings: Vec<String>,
     pub tables: usize,
+}
+
+#[derive(Serialize)]
+pub struct TestResponse {
+    pub server: String,
+    pub schemas: Vec<String>,
+}
+
+struct IntrospectError {
+    status: StatusCode,
+    message: String,
+    code: Option<&'static str>,
+    connection_id: Option<String>,
+}
+
+impl IntrospectError {
+    fn plain(status: StatusCode, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+            code: None,
+            connection_id: None,
+        }
+    }
+
+    fn coded(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+            code: Some(code),
+            connection_id: None,
+        }
+    }
+
+    fn uniform_not_found() -> Self {
+        Self::coded(StatusCode::NOT_FOUND, CONN_ERR_NOT_FOUND, CONN_MSG_NOT_FOUND)
+    }
+
+    fn into_response(self) -> Response {
+        let mut body = serde_json::Map::new();
+        body.insert("error".to_owned(), serde_json::Value::String(self.message));
+        if let Some(code) = self.code {
+            body.insert("code".to_owned(), serde_json::Value::String(code.to_owned()));
+        }
+        if let Some(conn_id) = self.connection_id {
+            body.insert(
+                "connection_id".to_owned(),
+                serde_json::Value::String(conn_id),
+            );
+        }
+        (self.status, Json(serde_json::Value::Object(body))).into_response()
+    }
 }
 
 fn parse_dialect(s: &str) -> Option<Dialect> {
@@ -48,12 +138,6 @@ fn parse_dialect(s: &str) -> Option<Dialect> {
         "sqlite" => Some(Dialect::Sqlite),
         _ => None,
     }
-}
-
-#[derive(Serialize)]
-pub struct TestResponse {
-    pub server: String,
-    pub schemas: Vec<String>,
 }
 
 fn parse_tls(s: Option<&str>) -> Result<TlsMode, (StatusCode, String)> {
@@ -102,7 +186,11 @@ fn target(req: IntrospectRequest) -> Result<(String, Options), (StatusCode, Stri
 /// Returns an HTTP status and a message that never contains the password.
 pub async fn run_test(req: IntrospectRequest) -> Result<TestResponse, (StatusCode, String)> {
     let (url, options) = target(req)?;
-    let out = db_introspect::test_connection(&url, &options)
+    run_test_url(&url, &options).await
+}
+
+async fn run_test_url(url: &str, options: &Options) -> Result<TestResponse, (StatusCode, String)> {
+    let out = db_introspect::test_connection(url, options)
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
     Ok(TestResponse {
@@ -118,7 +206,11 @@ pub async fn run_test(req: IntrospectRequest) -> Result<TestResponse, (StatusCod
 /// Returns an HTTP status and a message that never contains the password.
 pub async fn run(req: IntrospectRequest) -> Result<IntrospectResponse, (StatusCode, String)> {
     let (url, options) = target(req)?;
-    let outcome = Box::pin(db_introspect::introspect_with(&url, &options))
+    run_url(&url, &options).await
+}
+
+async fn run_url(url: &str, options: &Options) -> Result<IntrospectResponse, (StatusCode, String)> {
+    let outcome = Box::pin(db_introspect::introspect_with(url, options))
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
     let tables = dbml_analysis::analyze(&outcome.dbml).tables.len();
@@ -129,8 +221,235 @@ pub async fn run(req: IntrospectRequest) -> Result<IntrospectResponse, (StatusCo
     })
 }
 
-pub async fn test_handler(Json(req): Json<IntrospectRequest>) -> Response {
-    match run_test(req).await {
+fn resolve_saved_connection_blocking(
+    connections_rt: &crate::connections::ConnectionsRuntime,
+    path: &std::path::Path,
+    conn_id: &str,
+    req_schemas: Vec<String>,
+    constraint_names: bool,
+) -> Result<(String, Options), IntrospectError> {
+    let secrets = connections_rt.secrets();
+    for attempt in 0..=INTROSPECT_TOCTOU_MAX_RETRIES {
+        let saved = store::load(path).map_err(|e| {
+            IntrospectError::coded(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                CONN_ERR_STORE_CORRUPT,
+                e.to_string(),
+            )
+        })?;
+        let Some(conn) = saved
+            .connections
+            .iter()
+            .find(|c| c.id.as_str() == conn_id)
+            .cloned()
+        else {
+            return Err(IntrospectError::uniform_not_found());
+        };
+
+        // Uniform 404 for missing connection AND network connection with no saved password
+        // (Ticket 15: no oracle distinguishing "not found" vs "no password").
+        if conn.dialect != Dialect::Sqlite && !conn.password_saved {
+            return Err(IntrospectError::uniform_not_found());
+        }
+
+        let expected_rev = conn.rev;
+        let expected_bind = target_bind_hash(&conn);
+
+        let password = if conn.password_saved {
+            match get_bound(secrets.as_ref(), conn.id.as_str(), &expected_bind) {
+                Ok(Some(pw)) => {
+                    // C7 / Ticket 12 TOCTOU re-check: verify `rev` and `bind` did not change
+                    // while reading from the vault.
+                    let latest = store::load(path).map_err(|e| {
+                        IntrospectError::coded(
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            CONN_ERR_STORE_CORRUPT,
+                            e.to_string(),
+                        )
+                    })?;
+                    let still_valid = latest
+                        .connections
+                        .iter()
+                        .find(|c| c.id.as_str() == conn_id)
+                        .is_some_and(|c| {
+                            c.rev == expected_rev && target_bind_hash(c) == expected_bind
+                        });
+                    if !still_valid {
+                        drop(pw);
+                        if attempt < INTROSPECT_TOCTOU_MAX_RETRIES {
+                            continue;
+                        }
+                        return Err(IntrospectError::coded(
+                            StatusCode::CONFLICT,
+                            CONN_ERR_TOCTOU_CHANGED,
+                            CONN_MSG_TOCTOU_CHANGED,
+                        ));
+                    }
+                    Secret::from(pw.as_str())
+                }
+                Ok(None) => {
+                    // D5: password_saved was true, but secret is absent from vault.
+                    // Clear password_saved in connections.json and instruct front to open dialog.
+                    let mut cleared = conn.clone();
+                    cleared.password_saved = false;
+                    if store::commit(
+                        path,
+                        &Op::UpdateConnection {
+                            connection: cleared,
+                            expected_rev,
+                        },
+                    )
+                    .is_ok()
+                    {
+                        connections_rt.record_written_hash_from_path(path);
+                    }
+                    let mut err = IntrospectError::coded(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        CONN_ERR_PASSWORD_MISSING,
+                        CONN_MSG_PASSWORD_MISSING,
+                    );
+                    err.connection_id = Some(conn_id.to_owned());
+                    return Err(err);
+                }
+                Err(SecretStoreError::TargetChanged) => {
+                    return Err(IntrospectError::coded(
+                        StatusCode::CONFLICT,
+                        CONN_ERR_TARGET_CHANGED,
+                        CONN_MSG_TARGET_CHANGED,
+                    ));
+                }
+                Err(SecretStoreError::Unavailable(msg)) => {
+                    return Err(IntrospectError::coded(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        CONN_ERR_KEYCHAIN_UNAVAILABLE,
+                        msg,
+                    ));
+                }
+                Err(err) => {
+                    return Err(IntrospectError::coded(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        CONN_ERR_KEYCHAIN_UNAVAILABLE,
+                        err.to_string(),
+                    ));
+                }
+            }
+        } else {
+            Secret::default()
+        };
+
+        let params = conn.to_params(password);
+        let url = params
+            .to_url()
+            .map_err(|e| IntrospectError::plain(StatusCode::BAD_REQUEST, e.to_string()))?;
+        let schemas = if req_schemas.is_empty() {
+            conn.schemas
+        } else {
+            req_schemas
+        };
+        let options = Options {
+            schemas,
+            constraint_names,
+            ..Options::default()
+        };
+        return Ok((url, options));
+    }
+
+    Err(IntrospectError::coded(
+        StatusCode::CONFLICT,
+        CONN_ERR_TOCTOU_CHANGED,
+        CONN_MSG_TOCTOU_CHANGED,
+    ))
+}
+
+/// Resolves a raw JSON request body into `(url, options)` either from explicit form fields or
+/// from a saved `connection_id` (enforcing mutual exclusion, rate limit, target-bound secret
+/// verification, missing-password D5 handling, and C7 TOCTOU re-check).
+async fn resolve_request_target(
+    state: &AppState,
+    raw: serde_json::Value,
+) -> Result<(String, Options), IntrospectError> {
+    let Some(obj) = raw.as_object() else {
+        return Err(IntrospectError::plain(
+            StatusCode::BAD_REQUEST,
+            "request body must be a JSON object",
+        ));
+    };
+
+    let has_connection_id = obj
+        .get("connection_id")
+        .is_some_and(|v| !v.is_null());
+
+    if !has_connection_id {
+        let req: IntrospectRequest = serde_json::from_value(raw)
+            .map_err(|e| IntrospectError::plain(StatusCode::BAD_REQUEST, e.to_string()))?;
+        return target(req).map_err(|(status, msg)| IntrospectError::plain(status, msg));
+    }
+
+    // 1. Reject ANY explicit connection field alongside `connection_id` BEFORE touching the vault.
+    if CONNECTION_FIELD_KEYS.iter().any(|k| obj.contains_key(*k)) {
+        return Err(IntrospectError::coded(
+            StatusCode::BAD_REQUEST,
+            CONN_ERR_CONFLICTING_FIELDS,
+            CONN_MSG_CONFLICTING_FIELDS,
+        ));
+    }
+
+    // 2. Saved connections cannot be used when the connections API is disabled (demo / non-loopback).
+    if !state.connections.api_enabled() || state.public_demo {
+        return Err(IntrospectError::uniform_not_found());
+    }
+
+    // 3. Rate limit on `connection_id` requests.
+    if !state.connections.allow_introspect_by_id() {
+        return Err(IntrospectError::coded(
+            StatusCode::TOO_MANY_REQUESTS,
+            CONN_ERR_RATE_LIMITED,
+            CONN_MSG_RATE_LIMITED,
+        ));
+    }
+
+    let req: ConnectionIdIntrospectRequest = serde_json::from_value(raw)
+        .map_err(|e| IntrospectError::plain(StatusCode::BAD_REQUEST, e.to_string()))?;
+    if req.connection_id.trim().is_empty() {
+        return Err(IntrospectError::uniform_not_found());
+    }
+
+    let path = state.connections.resolve_path().ok_or_else(|| {
+        IntrospectError::coded(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            CONN_ERR_STORE_CORRUPT,
+            "could not determine configuration directory for connections.json",
+        )
+    })?;
+    let connections_rt = state.connections.clone();
+
+    tokio::task::spawn_blocking(move || {
+        resolve_saved_connection_blocking(
+            &connections_rt,
+            &path,
+            &req.connection_id,
+            req.schemas,
+            req.constraint_names,
+        )
+    })
+    .await
+    .map_err(|err| {
+        IntrospectError::plain(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("credential resolution task failed: {err}"),
+        )
+    })?
+}
+
+pub async fn test_handler(
+    State(state): State<AppState>,
+    Json(raw): Json<serde_json::Value>,
+) -> Response {
+    let (url, options) = match resolve_request_target(&state, raw).await {
+        Ok(pair) => pair,
+        Err(err) => return err.into_response(),
+    };
+    match run_test_url(&url, &options).await {
         Ok(ok) => Json(ok).into_response(),
         Err((status, error)) => {
             (status, Json(serde_json::json!({ "error": error }))).into_response()
@@ -138,8 +457,15 @@ pub async fn test_handler(Json(req): Json<IntrospectRequest>) -> Response {
     }
 }
 
-pub async fn handler(Json(req): Json<IntrospectRequest>) -> Response {
-    match run(req).await {
+pub async fn handler(
+    State(state): State<AppState>,
+    Json(raw): Json<serde_json::Value>,
+) -> Response {
+    let (url, options) = match resolve_request_target(&state, raw).await {
+        Ok(pair) => pair,
+        Err(err) => return err.into_response(),
+    };
+    match run_url(&url, &options).await {
         Ok(ok) => Json(ok).into_response(),
         Err((status, error)) => {
             (status, Json(serde_json::json!({ "error": error }))).into_response()

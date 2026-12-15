@@ -131,6 +131,20 @@ pub const ROUTE_API_RELAY_ROOM: &str = "/api/relay/rooms/{room_id}";
 pub const ROUTE_WS_CLASSIC: &str = "/ws";
 /// Prefixo do esquema `Bearer` no cabeçalho `Authorization`.
 pub const AUTH_BEARER_PREFIX: &str = "Bearer ";
+/// Cabeçalho HTTP alternativo para enviar o token de sessão da CLI em rotas `/api/*`.
+pub const HEADER_X_DBML_TOKEN: &str = "x-dbml-token";
+/// Corpo HTTP `401` quando o token de sessão está ausente ou inválido.
+pub const AUTH_MISSING_OR_INVALID_MSG: &str = "missing or invalid session token";
+/// Corpo HTTP `403` quando `Host` ou `Origin` não pertencem à allowlist.
+pub const AUTH_FORBIDDEN_HOST_OR_ORIGIN_MSG: &str = "forbidden host or origin";
+/// Tipo da mensagem inicial de autenticação enviada pelo cliente no `/ws`.
+pub const WS_MSG_AUTH: &str = "auth";
+/// Tempo máximo, em ms, para o cliente enviar a primeira mensagem `auth` válida no `/ws`.
+pub const WS_AUTH_TIMEOUT_MS: u64 = 5_000;
+/// Código de fechamento WebSocket para autenticação ausente, inválida ou expirada no `/ws`.
+pub const WS_CLOSE_UNAUTHORIZED: u16 = 4401;
+/// Motivo de fechamento WebSocket para autenticação ausente, inválida ou expirada no `/ws`.
+pub const WS_REASON_UNAUTHORIZED: &str = "Unauthorized";
 /// Motivo enviado aos peers quando o Host encerra a sala no relay.
 pub const RELAY_ROOM_CLOSED_BY_HOST_REASON: &str = "Host closed the room";
 /// Resposta `401` quando o token do Host não confere no encerramento da sala.
@@ -210,3 +224,71 @@ pub const RTC_EDGE_REASON_USED: &str = "session already used";
 /// Multiplicador dos orçamentos de taxa de um convidado do Host-ponte (`1` = orçamento de um
 /// convidado comum do hub).
 pub const PEER_LIMITS_SCALE: u32 = 1;
+
+// ---- Conexões salvas (`/api/connections`, `/api/introspect` com `connection_id`) ----
+
+/// Prefixo de caminhos de API (sem barra inicial) que nunca devem cair no fallback SPA `index.html`.
+pub const API_PATH_PREFIX: &str = "api/";
+/// Caminho exato `api` (sem barra inicial) que também retorna `404` no fallback estático.
+pub const API_PATH_ROOT: &str = "api";
+
+/// Rota HTTP para listar e criar conexões salvas.
+pub const ROUTE_API_CONNECTIONS: &str = "/api/connections";
+/// Rota HTTP para atualizar ou apagar uma conexão salva pelo `id`.
+pub const ROUTE_API_CONNECTION: &str = "/api/connections/{id}";
+/// Rota HTTP para restaurar uma conexão recém-apagada a partir da lixeira em RAM.
+pub const ROUTE_API_CONNECTION_RESTORE: &str = "/api/connections/{id}/restore";
+/// Rota HTTP para criar grupos de conexões.
+pub const ROUTE_API_CONNECTION_GROUPS: &str = "/api/connections/groups";
+/// Rota HTTP para atualizar ou apagar um grupo de conexões pelo `id`.
+pub const ROUTE_API_CONNECTION_GROUP: &str = "/api/connections/groups/{id}";
+/// Rota HTTP de introspecção completa do catálogo de banco de dados.
+pub const ROUTE_API_INTROSPECT: &str = "/api/introspect";
+/// Rota HTTP de teste de credenciais e listagem de schemas do banco de dados.
+pub const ROUTE_API_INTROSPECT_TEST: &str = "/api/introspect/test";
+
+/// Evento WebSocket emitido quando `connections.json` muda externamente no disco.
+pub const WS_MSG_CONNECTIONS_CHANGED: &str = "connections_changed";
+
+/// Tempo de vida em segundos da lixeira em RAM para desfazer exclusão de conexão (alinhado ao toast).
+pub const UNDO_TOAST_TTL_SECS: u64 = 8;
+/// Janela de debounce em ms do watcher de `connections.json`.
+pub const CONNECTIONS_WATCHER_DEBOUNCE_MS: u64 = 80;
+/// Máximo de requisições de introspecção/teste por `connection_id` dentro de uma janela.
+pub const INTROSPECT_CONN_RATE_LIMIT_MAX: usize = 20;
+/// Duração da janela de rate limit para introspecção por `connection_id`, em segundos.
+pub const INTROSPECT_CONN_RATE_LIMIT_WINDOW_SECS: u64 = 60;
+/// Número máximo de novas tentativas quando o check TOCTOU detecta mudança entre ler metadado e segredo.
+pub const INTROSPECT_TOCTOU_MAX_RETRIES: usize = 1;
+
+/// Códigos de erro estáveis da API de conexões e introspecção por `connection_id`.
+pub const CONN_ERR_NOT_FOUND: &str = "not_found";
+pub const CONN_ERR_CONFLICT: &str = "conflict";
+pub const CONN_ERR_MISSING_IF_MATCH: &str = "missing_if_match";
+pub const CONN_ERR_INVALID_IF_MATCH: &str = "invalid_if_match";
+pub const CONN_ERR_CONFLICTING_FIELDS: &str = "conflicting_fields";
+pub const CONN_ERR_RATE_LIMITED: &str = "rate_limited";
+pub const CONN_ERR_TARGET_CHANGED: &str = "target_changed";
+pub const CONN_ERR_PASSWORD_MISSING: &str = "password_missing";
+pub const CONN_ERR_TOCTOU_CHANGED: &str = "connection_changed";
+pub const CONN_ERR_KEYCHAIN_UNAVAILABLE: &str = "keychain_unavailable";
+pub const CONN_ERR_STORE_CORRUPT: &str = "store_corrupt";
+pub const CONN_ERR_UNSUPPORTED_DIALECT: &str = "unsupported_dialect";
+pub const CONN_ERR_UNEXPECTED_BODY: &str = "unexpected_body";
+pub const CONN_ERR_INVALID_INPUT: &str = "invalid_input";
+
+/// Mensagens uniformes e seguras (nunca incluem senhas nem distinguem inexistente de sem senha).
+pub const CONN_MSG_NOT_FOUND: &str = "connection not found";
+pub const CONN_MSG_GROUP_NOT_FOUND: &str = "group not found";
+pub const CONN_MSG_CONFLICT: &str = "revision conflict; reload and retry";
+pub const CONN_MSG_MISSING_IF_MATCH: &str = "missing If-Match header with expected revision";
+pub const CONN_MSG_INVALID_IF_MATCH: &str = "invalid If-Match revision header";
+pub const CONN_MSG_CONFLICTING_FIELDS: &str =
+    "connection_id cannot be combined with explicit connection fields";
+pub const CONN_MSG_RATE_LIMITED: &str = "too many connection introspection requests";
+pub const CONN_MSG_TARGET_CHANGED: &str =
+    "connection target changed since the password was saved";
+pub const CONN_MSG_PASSWORD_MISSING: &str = "saved password not found in system keychain";
+pub const CONN_MSG_TOCTOU_CHANGED: &str =
+    "connection changed while reading credentials; retry";
+pub const CONN_MSG_UNEXPECTED_BODY: &str = "restore does not accept connection fields in body";

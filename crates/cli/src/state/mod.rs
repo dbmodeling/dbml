@@ -76,6 +76,8 @@ pub struct AppState {
     pub lifecycle: Arc<crate::lifecycle::Lifecycle>,
     /// Registry of active Live Collaborative Rooms.
     pub rooms: crate::room::RoomHub,
+    /// Saved connections runtime state (path override, secret store, RAM undo trash, rate limit).
+    pub connections: crate::connections::ConnectionsRuntime,
 }
 
 impl AppState {
@@ -164,13 +166,15 @@ impl AppState {
             tx,
             lifecycle: Arc::default(),
             rooms: crate::room::RoomHub::default(),
+            connections: crate::connections::ConnectionsRuntime::new(),
         })
     }
 
-    /// Encerra o servidor: sinaliza sockets e watcher, espera as tasks rastreadas (até `grace`) e
-    /// grava as edições ainda pendentes (o que também aguarda gravações em andamento, pois elas
-    /// seguram o lock do documento).
+    /// Encerra o servidor: sinaliza sockets e watcher, espera as tasks rastreadas (até `grace`),
+    /// esvazia a lixeira de senhas em RAM e grava as edições ainda pendentes (o que também aguarda
+    /// gravações em andamento, pois elas seguram o lock do documento).
     pub async fn shutdown(&self, grace: std::time::Duration) {
+        self.connections.clear_trash();
         self.lifecycle.shutdown(grace).await;
         if let Err(err) = self.flush().await {
             tracing::error!("Failed to save pending changes on shutdown: {err:#}");
@@ -238,9 +242,55 @@ impl AppState {
     }
 
     /// Liga o modo demo pública: nenhuma rota exige token. O `Host`/`Origin` continua validado.
+    /// Desativa também a API de conexões salvas.
     #[must_use]
-    pub const fn with_public_demo(mut self, public_demo: bool) -> Self {
+    pub fn with_public_demo(mut self, public_demo: bool) -> Self {
         self.public_demo = public_demo;
+        if public_demo {
+            self.connections = self.connections.with_api_enabled(false);
+        }
+        self
+    }
+
+    /// Habilita ou desabilita a API de conexões salvas (`/api/connections*` e `connection_id`).
+    #[must_use]
+    pub fn with_connections_api_enabled(mut self, enabled: bool) -> Self {
+        self.connections = self.connections.with_api_enabled(enabled);
+        self
+    }
+
+    /// Substitui o caminho de `connections.json` (usado em testes isolados).
+    #[must_use]
+    pub fn with_connections_path(mut self, path: PathBuf) -> Self {
+        self.connections = self.connections.with_path(path);
+        self
+    }
+
+    /// Substitui o [`db_introspect::saved::SecretStore`] (ex.: `MemoryStore` em testes).
+    #[must_use]
+    pub fn with_secret_store(
+        mut self,
+        secrets: Arc<dyn db_introspect::saved::SecretStore>,
+    ) -> Self {
+        self.connections = self.connections.with_secret_store(secrets);
+        self
+    }
+
+    /// Substitui o TTL da lixeira de desfazer conexões (usado em testes).
+    #[must_use]
+    pub fn with_connections_trash_ttl(mut self, ttl: std::time::Duration) -> Self {
+        self.connections = self.connections.with_trash_ttl(ttl);
+        self
+    }
+
+    /// Substitui a janela e o limite do rate limiter de introspecção por `connection_id` (testes).
+    #[must_use]
+    pub fn with_introspect_rate_limit(
+        mut self,
+        max_requests: usize,
+        window: std::time::Duration,
+    ) -> Self {
+        self.connections = self.connections.with_rate_limit(max_requests, window);
         self
     }
 

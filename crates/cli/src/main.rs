@@ -33,15 +33,27 @@ async fn run_server(config: RunConfig) -> anyhow::Result<()> {
         state = state.with_max_ws_connections(max);
     }
 
-    // Inicia o observador de arquivos no disco se não desativado
-    if !config.no_watch {
-        watcher::start_file_watcher(state.clone())?;
-    }
-
     // Resolve o host (nome ou IP) e tenta a porta pedida, subindo se estiver ocupada
     let listener = net::bind_with_retry(&config.host, config.port).await?;
     let local_addr = listener.local_addr()?;
     let url = net::browser_url(local_addr, state.token());
+
+    let connections_enabled = server::connections_api_allowed(
+        local_addr.ip(),
+        &config.exposure.allowed_hosts,
+        config.exposure.public_demo,
+    );
+    state = state.with_connections_api_enabled(connections_enabled);
+
+    // Inicia o observador de arquivos no disco se não desativado
+    if !config.no_watch {
+        watcher::start_file_watcher(state.clone())?;
+        if connections_enabled
+            && let Err(err) = watcher::start_connections_watcher(state.clone())
+        {
+            tracing::warn!("Failed to start connections.json watcher: {err:#}");
+        }
+    }
 
     if config.share.share {
         let base_origin = format!("http://{local_addr}");

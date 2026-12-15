@@ -1,9 +1,10 @@
 use crate::constants::{
-    WATCHER_DEBOUNCE_MS, WATCHER_ROOM_RETRY_DELAY_MS, WATCHER_ROOM_SEND_TIMEOUT_MS,
-    WS_MSG_EXTERNAL_CHANGE,
+    CONNECTIONS_WATCHER_DEBOUNCE_MS, WATCHER_DEBOUNCE_MS, WATCHER_ROOM_RETRY_DELAY_MS,
+    WATCHER_ROOM_SEND_TIMEOUT_MS, WS_MSG_CONNECTIONS_CHANGED, WS_MSG_EXTERNAL_CHANGE,
 };
 use crate::room::same_file;
 use crate::state::{AppState, DocState, compute_hash, is_atomic_write_leftover};
+use db_introspect::saved::store::CONNECTIONS_FILE_NAME;
 use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
 use std::time::Duration;
 
@@ -118,6 +119,94 @@ pub fn start_file_watcher(state: AppState) -> anyhow::Result<()> {
             retry_at = reconcile(&state).await.then(|| {
                 tokio::time::Instant::now() + Duration::from_millis(WATCHER_ROOM_RETRY_DELAY_MS)
             });
+        }
+    });
+
+    Ok(())
+}
+
+/// Returns `true` when `event` may have modified `connections.json` inside the config directory.
+pub(crate) fn is_connections_event_relevant(event: &notify::Event) -> bool {
+    if event.paths.is_empty() {
+        return true;
+    }
+    event.paths.iter().any(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| name == CONNECTIONS_FILE_NAME && !is_atomic_write_leftover(name))
+    })
+}
+
+/// Starts a non-recursive filesystem watcher on the configuration directory containing
+/// `connections.json`. External changes (after debounce and hash-based echo suppression) emit a
+/// `connections_changed` WebSocket event to authenticated `/ws` clients.
+///
+/// # Errors
+///
+/// Returns an error if the config directory cannot be resolved/created or the OS watcher fails.
+pub fn start_connections_watcher(state: AppState) -> anyhow::Result<()> {
+    let Some(connections_path) = state.connections.resolve_path() else {
+        return Ok(());
+    };
+    let Some(config_dir) = connections_path.parent().map(std::path::Path::to_path_buf) else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(&config_dir)?;
+
+    // Seed the last observed hash with whatever is currently on disk so we only notify on changes.
+    if let Ok(initial) = std::fs::read_to_string(&connections_path) {
+        state
+            .connections
+            .set_last_observed_hash(compute_hash(&initial));
+    }
+
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut watcher = RecommendedWatcher::new(
+        move |event| {
+            let _ = tx.send(event);
+        },
+        Config::default(),
+    )?;
+    watcher.watch(&config_dir, RecursiveMode::NonRecursive)?;
+
+    let lifecycle = std::sync::Arc::clone(&state.lifecycle);
+    let mut shutdown = lifecycle.subscribe();
+    lifecycle.spawn(async move {
+        let _watcher = watcher;
+        loop {
+            let event = tokio::select! {
+                ev = rx.recv() => ev,
+                _ = shutdown.changed() => break,
+            };
+            match event {
+                None => break,
+                Some(Err(error)) => {
+                    eprintln!("Connections watcher error: {error}");
+                }
+                Some(Ok(event)) => {
+                    if !is_connections_event_relevant(&event) {
+                        continue;
+                    }
+                    tokio::time::sleep(Duration::from_millis(CONNECTIONS_WATCHER_DEBOUNCE_MS))
+                        .await;
+                    while rx.try_recv().is_ok() {}
+
+                    let content = match tokio::fs::read_to_string(&connections_path).await {
+                        Ok(text) => text,
+                        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+                        Err(_) => continue,
+                    };
+                    let hash = compute_hash(&content);
+                    if hash == state.connections.last_written_hash() {
+                        continue;
+                    }
+                    state.connections.set_last_observed_hash(hash);
+                    let msg = serde_json::json!({
+                        "type": WS_MSG_CONNECTIONS_CHANGED,
+                    });
+                    let _ = state.tx.send(msg.to_string().into());
+                }
+            }
         }
     });
 
@@ -320,6 +409,7 @@ mod tests {
                 tx,
                 lifecycle: Arc::default(),
                 rooms: crate::room::RoomHub::default(),
+                connections: crate::connections::ConnectionsRuntime::new(),
             };
             runtime.block_on(async { start_file_watcher(state).unwrap() });
             drop(runtime);

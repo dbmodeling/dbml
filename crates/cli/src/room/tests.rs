@@ -638,6 +638,7 @@ async fn watcher_syncs_host_self_write_to_classic_clients_and_forwards_external_
         tx: changes_tx,
         lifecycle: Arc::default(),
         rooms: hub.clone(),
+        connections: crate::connections::ConnectionsRuntime::new(),
     };
     let mut changes = state.tx.subscribe();
     crate::watcher::start_file_watcher(state.clone()).expect("watcher");

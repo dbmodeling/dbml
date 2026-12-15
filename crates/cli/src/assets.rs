@@ -1,7 +1,8 @@
 use crate::constants::{
-    CACHE_CONTROL_IMMUTABLE, CACHE_CONTROL_NO_CACHE, CONTENT_TYPE_HTML, CSP_PREFIX, CSP_SUFFIX,
-    ETAG_HEADER_CAPACITY, HEAD_OPEN_TAG, HEADER_FRAME_DENY, HEADER_NOSNIFF,
-    HEADER_REFERRER_NO_REFERRER, IMMUTABLE_ASSETS_PREFIX, INDEX_HTML_PATH,
+    API_PATH_PREFIX, API_PATH_ROOT, CACHE_CONTROL_IMMUTABLE, CACHE_CONTROL_NO_CACHE,
+    CONTENT_TYPE_HTML, CSP_PREFIX, CSP_SUFFIX, ETAG_HEADER_CAPACITY, HEAD_OPEN_TAG,
+    HEADER_FRAME_DENY, HEADER_NOSNIFF, HEADER_REFERRER_NO_REFERRER, IMMUTABLE_ASSETS_PREFIX,
+    INDEX_HTML_PATH,
 };
 use axum::{
     body::Body,
@@ -15,12 +16,12 @@ use std::fmt::Write as _;
 #[folder = "web/"]
 pub struct WebAssets;
 
-/// Script injetado no `index.html`: lê `?token=` da URL aberta pelo terminal, guarda em
-/// `sessionStorage` e anexa o token ao `WebSocket` (`/ws?token=`) e ao `fetch` (`X-DBML-Token`)
-/// dirigidos a este servidor. O token nunca é embutido no HTML: quem não recebeu a URL do
-/// terminal não o obtém. Pode ser removido quando o front passar a enviar o token por conta
-/// própria (ver `docs/09-cli-token.md`).
-const TOKEN_SHIM_BODY: &str = r#"(function(){try{var k="dbml-token",q=new URLSearchParams(location.search),t=q.get("token");if(t){sessionStorage.setItem(k,t);q.delete("token");var s=q.toString();history.replaceState(null,"",location.pathname+(s?"?"+s:"")+location.hash)}t=sessionStorage.getItem(k);if(!t)return;var W=window.WebSocket;window.WebSocket=function(u,p){var a=new URL(u,location.href);if(a.host===location.host){a.searchParams.set("token",t)}return p===undefined?new W(a.href):new W(a.href,p)};window.WebSocket.prototype=W.prototype;["CONNECTING","OPEN","CLOSING","CLOSED"].forEach(function(n){window.WebSocket[n]=W[n]});var F=window.fetch;window.fetch=function(i,o){var u=new URL(typeof i==="string"?i:i.url||String(i),location.href);if(u.host===location.host&&u.pathname.indexOf("/api/")===0){o=Object.assign({},o);var h=new Headers(o.headers||(typeof i==="object"&&i.headers)||undefined);h.set("X-DBML-Token",t);o.headers=h}return F.call(this,i,o)}}catch(e){}})();"#;
+/// Script injetado no `index.html`: lê `?token=` da URL aberta pelo terminal uma única vez,
+/// guarda em `sessionStorage` e em memória (`window.__DBML_TOKEN__`), remove o parâmetro com
+/// `history.replaceState` e anexa `X-DBML-Token` apenas nos cabeçalhos de `fetch('/api/...')`.
+/// Nunca recoloca o token em query strings nem em URLs de `WebSocket` (o `/ws` autentica na
+/// primeira mensagem JSON em `WebSocketTransport`).
+const TOKEN_SHIM_BODY: &str = r#"(function(){try{var k="dbml-token",g="__DBML_TOKEN__",q=new URLSearchParams(location.search),t=q.get("token");if(t){try{sessionStorage.setItem(k,t)}catch(_){}q.delete("token");var s=q.toString();history.replaceState(null,"",location.pathname+(s?"?"+s:"")+location.hash)}if(!t){try{t=sessionStorage.getItem(k)}catch(_){}}if(!t)return;window[g]=t;var F=window.fetch;window.fetch=function(i,o){var u=new URL(typeof i==="string"?i:i.url||String(i),location.href);if(u.host===location.host&&u.pathname.indexOf("/api/")===0){o=Object.assign({},o);var h=new Headers(o.headers||(typeof i==="object"&&i.headers)||undefined);h.set("X-DBML-Token",t);o.headers=h}return F.call(this,i,o)}}catch(e){}})();"#;
 
 /// Insere o shim com `nonce` logo após `<head>`; devolve o HTML intacto se não houver `<head>`.
 fn inject_token_shim(html: &[u8], nonce: &str) -> Vec<u8> {
@@ -114,6 +115,9 @@ pub async fn static_handler(uri: axum::http::Uri, headers: HeaderMap) -> Respons
                 .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
         }
         None => {
+            if path.starts_with(API_PATH_PREFIX) || path == API_PATH_ROOT {
+                return StatusCode::NOT_FOUND.into_response();
+            }
             // Fallback para index.html (SPA routing)
             if let Some(content) = WebAssets::get(INDEX_HTML_PATH) {
                 html_response(&content.data)
@@ -152,6 +156,16 @@ mod tests {
         assert!(csp.contains("script-src 'self' 'nonce-"), "{csp}");
         assert!(csp.contains("'wasm-unsafe-eval'"), "{csp}");
         assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+    }
+
+    #[test]
+    fn token_shim_never_puts_token_in_websocket_or_query() {
+        assert!(TOKEN_SHIM_BODY.contains("history.replaceState"));
+        assert!(TOKEN_SHIM_BODY.contains("sessionStorage"));
+        assert!(TOKEN_SHIM_BODY.contains("__DBML_TOKEN__"));
+        assert!(TOKEN_SHIM_BODY.contains("X-DBML-Token"));
+        assert!(!TOKEN_SHIM_BODY.contains("WebSocket"));
+        assert!(!TOKEN_SHIM_BODY.contains("searchParams.set"));
     }
 
     #[tokio::test]

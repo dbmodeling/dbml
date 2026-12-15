@@ -33,7 +33,8 @@ dbml-analysis.workspace = true
 dbml-edit.workspace = true
 atomic-write.workspace = true
 sql-import.workspace = true
-db-introspect.workspace = true
+db-introspect = { workspace = true, features = ["store", "keychain"] }
+zeroize.workspace = true
 acp-client.workspace = true
 collab.workspace = true
 collab-rtc.workspace = true
