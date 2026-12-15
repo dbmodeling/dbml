@@ -2,7 +2,8 @@
 
 use crate::line_index::Range;
 use schema::Schema;
-use serde::{Deserialize, Serialize};
+use db_introspect::Secret;
+use serde::{Deserialize, Serialize, Serializer};
 
 /// Severity of a diagnostic emitted to the editor or webview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +100,13 @@ pub enum ConnectionTls {
     Disable,
 }
 
+fn serialize_wasm_password<S: Serializer>(
+    secret: &Secret,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(secret.expose())
+}
+
 /// Result of `parse_connection_url`: the fields of `IntrospectRequest` plus `password_masked`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ParsedConnectionUrl {
@@ -113,7 +121,8 @@ pub struct ParsedConnectionUrl {
     /// User name.
     pub user: String,
     /// Decoded password; empty when `password_masked` is set.
-    pub password: String,
+    #[serde(serialize_with = "serialize_wasm_password")]
+    pub password: Secret,
     /// SQLite database file.
     pub path: String,
     /// SQL Server: accept a self-signed certificate.

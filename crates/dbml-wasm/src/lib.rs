@@ -13,14 +13,19 @@ mod commands;
 pub mod constants;
 mod interop;
 pub mod line_index;
+mod saved;
 mod scene;
 pub mod session;
 pub mod types;
 
+use db_introspect::saved::{Op, SavedConnections};
 use line_index::LineIndex;
-use serde::Serialize;
+use serde::{Serialize, de::DeserializeOwned};
 use std::collections::HashMap;
-use types::{AnalysisResult, Command, LayoutResult, NodeCoordinate, WasmDiagnostic};
+use types::{
+    AnalysisResult, Command, ConnectionCandidate, LayoutResult, NodeCoordinate, SavedWasmError,
+    WasmDiagnostic,
+};
 use wasm_bindgen::prelude::*;
 
 pub use layout::{CARD_W, GROUP_PAD, HEADER_H, ROW_H, TABLE_COLORS, card_h};
@@ -33,6 +38,11 @@ pub use interop::{
 };
 pub(crate) use interop::{
     convert_diagnostic, enum_names, export_sql_ddl_str, import_sql_ddl_inner,
+};
+pub use saved::{
+    apply_saved_op_impl, find_duplicate_connection_impl, has_connection_name_clash_impl,
+    migrate_legacy_connection_impl, parse_saved_connections_impl, search_saved_connections_impl,
+    sorted_saved_connections_view_impl, suggest_connection_name_impl,
 };
 pub use scene::{
     auto_layout_schema, build_rounded_svg_path, compute_scene_internal, group_color,
@@ -103,6 +113,31 @@ fn to_js_json<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
     value
         .serialize(&serializer)
         .map_err(|e| WasmError::Serialize(e.to_string()).into())
+}
+
+fn saved_err_to_js(err: &SavedWasmError) -> JsValue {
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    err.serialize(&serializer)
+        .unwrap_or_else(|_| JsValue::from_str(&err.to_string()))
+}
+
+fn from_js_saved<T: DeserializeOwned>(val: JsValue) -> Result<T, JsValue> {
+    serde_wasm_bindgen::from_value(val).map_err(|err| {
+        saved_err_to_js(&SavedWasmError::new(
+            constants::SAVED_ERR_DESERIALIZE,
+            err.to_string(),
+        ))
+    })
+}
+
+fn to_js_saved<T: Serialize>(val: &T) -> Result<JsValue, JsValue> {
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    val.serialize(&serializer).map_err(|err| {
+        saved_err_to_js(&SavedWasmError::new(
+            constants::SAVED_ERR_SERIALIZE,
+            err.to_string(),
+        ))
+    })
 }
 
 /// Analisa o código-fonte DBML e devolve a projeção semântica (`Schema`), diagnósticos e `Enum`s.
@@ -517,6 +552,128 @@ pub fn import_sql_ddl(sql: &str, dialect: &str) -> Result<JsValue, JsValue> {
     let result =
         import_sql_ddl_inner(sql, dialect).map_err(|e| JsValue::from_str(&e.to_string()))?;
     to_js_json(&result)
+}
+
+/// Parses a `connections.json` payload into a [`SavedConnections`] object.
+///
+/// # Errors
+///
+/// Throws `{ code, message }` (`malformed_json`, `future_version`, or `serialize_error`).
+#[wasm_bindgen]
+pub fn parse_saved_connections(json: &str) -> Result<JsValue, JsValue> {
+    let parsed = parse_saved_connections_impl(json).map_err(|e| saved_err_to_js(&e))?;
+    to_js_saved(&parsed)
+}
+
+/// Applies an [`Op`] to `state_json` and returns `{ state, applied }`.
+///
+/// # Errors
+///
+/// Throws `{ code, message }` if `state_json` or `op_val` is invalid, if `state_json` has a
+/// future version, or if `op_val` attempts to save an unsupported dialect.
+#[wasm_bindgen]
+pub fn apply_saved_op(state_json: &str, op_val: JsValue) -> Result<JsValue, JsValue> {
+    let op: Op = from_js_saved(op_val)?;
+    let result = apply_saved_op_impl(state_json, &op).map_err(|e| saved_err_to_js(&e))?;
+    to_js_saved(&result)
+}
+
+/// Suggests a default display name (`user@host/db` or SQLite file name) for a connection candidate.
+///
+/// # Errors
+///
+/// Throws `{ code, message }` (`deserialize_error`) if `conn_val` is not a valid candidate object.
+#[wasm_bindgen]
+pub fn suggest_connection_name(conn_val: JsValue) -> Result<String, JsValue> {
+    let candidate: ConnectionCandidate = from_js_saved(conn_val)?;
+    Ok(suggest_connection_name_impl(&candidate))
+}
+
+/// Searches saved connections by name, host, database, SQLite path, or group name (case-insensitive).
+///
+/// # Errors
+///
+/// Throws `{ code, message }` if `state_val` cannot be deserialized or serialization fails.
+#[wasm_bindgen]
+pub fn search_saved_connections(state_val: JsValue, query: &str) -> Result<JsValue, JsValue> {
+    let state: SavedConnections = from_js_saved(state_val)?;
+    to_js_saved(&search_saved_connections_impl(&state, query))
+}
+
+/// Returns groups and ungrouped connections sorted in natural alphabetical order (ungrouped last).
+///
+/// # Errors
+///
+/// Throws `{ code, message }` if `state_val` cannot be deserialized or serialization fails.
+#[wasm_bindgen]
+pub fn sorted_saved_connections_view(state_val: JsValue) -> Result<JsValue, JsValue> {
+    let state: SavedConnections = from_js_saved(state_val)?;
+    to_js_saved(&sorted_saved_connections_view_impl(&state))
+}
+
+/// Finds an existing saved connection matching `candidate_val`, or `null` if none matches.
+///
+/// # Errors
+///
+/// Throws `{ code, message }` if `state_val` or `candidate_val` cannot be deserialized, or if
+/// serialization fails.
+#[wasm_bindgen]
+pub fn find_duplicate_connection(
+    state_val: JsValue,
+    candidate_val: JsValue,
+) -> Result<JsValue, JsValue> {
+    let state: SavedConnections = from_js_saved(state_val)?;
+    let candidate: ConnectionCandidate = from_js_saved(candidate_val)?;
+    to_js_saved(&find_duplicate_connection_impl(&state, &candidate))
+}
+
+/// Returns `true` when another connection in `group_id` already uses `name` (case-insensitive, trimmed).
+///
+/// # Errors
+///
+/// Throws `{ code, message }` (`deserialize_error`) if `state_val` cannot be deserialized.
+#[wasm_bindgen]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen requires owned Option<String> arguments"
+)]
+pub fn has_connection_name_clash(
+    state_val: JsValue,
+    name: &str,
+    group_id: Option<String>,
+    exclude_id: Option<String>,
+) -> Result<bool, JsValue> {
+    let state: SavedConnections = from_js_saved(state_val)?;
+    Ok(has_connection_name_clash_impl(
+        &state,
+        name,
+        group_id.as_deref(),
+        exclude_id.as_deref(),
+    ))
+}
+
+/// Migrates a legacy VS Code connection string into `{ connection, password }` without storing any
+/// password inside `connection`.
+///
+/// # Errors
+///
+/// Throws `{ code, message }` (`unsupported_dialect`, `invalid_id`, `dialect_mismatch`, or a URL
+/// error code). Error messages never contain any password.
+#[wasm_bindgen]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen requires owned Option<String> arguments"
+)]
+pub fn migrate_legacy_connection(
+    dialect: &str,
+    connection_string: &str,
+    id: &str,
+    name: Option<String>,
+) -> Result<JsValue, JsValue> {
+    let result =
+        migrate_legacy_connection_impl(dialect, connection_string, id, name.as_deref())
+            .map_err(|e| saved_err_to_js(&e))?;
+    to_js_saved(&result)
 }
 
 #[cfg(test)]

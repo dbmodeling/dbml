@@ -7,7 +7,7 @@ use crate::constants::{
     URL_ERR_INVALID_PORT, URL_ERR_MALFORMED, URL_ERR_MISSING_HOST, URL_ERR_UNKNOWN_SCHEME,
     URL_ERR_UNSUPPORTED_ENGINE,
 };
-use crate::{Dialect, Error, TlsMode, detect_dialect, is_loopback_host};
+use crate::{Dialect, Error, Secret, TlsMode, detect_dialect, is_loopback_host};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use std::borrow::Cow;
 use std::num::NonZeroU16;
@@ -111,7 +111,7 @@ pub struct ConnectionParams {
     /// User name (ignored for SQLite).
     pub user: String,
     /// Password (ignored for SQLite). Never stored by this crate.
-    pub password: String,
+    pub password: Secret,
     /// SQLite database file.
     pub path: String,
     /// SQL Server only: accept a self-signed server certificate (same as [`TlsMode::Require`]).
@@ -124,14 +124,14 @@ pub struct ConnectionParams {
 impl ConnectionParams {
     /// Empty form for `dialect`.
     #[must_use]
-    pub const fn new(dialect: Dialect) -> Self {
+    pub fn new(dialect: Dialect) -> Self {
         Self {
             dialect,
             host: String::new(),
             port: None,
             database: String::new(),
             user: String::new(),
-            password: String::new(),
+            password: Secret::empty(),
             path: String::new(),
             trust_server_certificate: false,
             tls: TlsMode::Auto,
@@ -214,7 +214,7 @@ impl ConnectionParams {
         let mut url = format!("{scheme}://{}", utf8_percent_encode(user, ENCODE));
         if !self.password.is_empty() {
             url.push(':');
-            url.push_str(&utf8_percent_encode(&self.password, ENCODE).to_string());
+            url.push_str(&utf8_percent_encode(self.password.expose(), ENCODE).to_string());
         }
         url.push('@');
         url.push_str(&host);
@@ -339,7 +339,7 @@ fn network_from_target(dialect: Dialect, target: &str) -> Result<ParsedUrl, Pars
     let mut params = ConnectionParams::new(dialect);
     params.user = decode(raw_user)?;
     if let (Some(password), false) = (raw_password, password_masked) {
-        params.password = decode(password)?;
+        params.password = Secret::new(decode(password)?);
     }
     host.clone_into(&mut params.host);
     params.port = port;

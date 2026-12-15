@@ -164,6 +164,13 @@ jobs:
       - name: Check formatting (cargo fmt)
         run: cargo fmt --all -- --check
 
+      - name: Reject raw password fields outside Secret
+        run: |
+          if grep -rnE '\bpassword\s*:\s*String\b' crates/; then
+            echo "::error::Use db_introspect::Secret instead of raw password: String"
+            exit 1
+          fi
+
   # ------------------------------------------------------------------ heavy jobs
   # Full suite on all 3 OSes: "pure" crates also break per OS (CRLF on the Windows checkout,
   # path separators, case-insensitive macOS filesystem).

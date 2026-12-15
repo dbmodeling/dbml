@@ -12,6 +12,12 @@ description = "Read-only database introspection (catalog to DBML). Network and d
 # (URL, parâmetros, TLS, DBML) e compila para `wasm32-unknown-unknown`.
 default = ["drivers"]
 drivers = ["dep:sqlx", "dep:tokio", "dep:tiberius", "dep:tokio-util", "dep:rusqlite"]
+# `keychain` habilita o cofre nativo do SO (`KeyringStore`). Fica fora de `default` para que o
+# alvo `wasm32-unknown-unknown` (`dbml-wasm`) continue compilando sem dependências de sistema.
+keychain = ["dep:keyring"]
+# `store` habilita a persistência compartilhada de `connections.json` (`saved::store`) com trava
+# de arquivo (`fs4`) e gravação estritamente atômica (`atomic-write`). Nunca ligar em `dbml-wasm`.
+store = ["dep:fs4", "dep:atomic-write"]
 
 [dependencies]
 sql-import.workspace = true
@@ -26,11 +32,28 @@ tiberius = { optional = true, version = "=0.13.0", default-features = false, fea
 tokio-util = { optional = true, version = "0.7", features = ["compat"] }
 url = "2"
 percent-encoding = "2"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
+zeroize.workspace = true
+keyring = { workspace = true, optional = true }
+fs4 = { workspace = true, optional = true }
+atomic-write = { workspace = true, optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
+keyring = { workspace = true, optional = true, features = ["sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { workspace = true, optional = true, features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { workspace = true, optional = true, features = ["windows-native"] }
 
 [dev-dependencies]
 dbml-edit.workspace = true
 sqlx = { version = "=0.9.0", default-features = false, features = ["runtime-tokio", "postgres", "mysql"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true

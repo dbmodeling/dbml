@@ -50,6 +50,14 @@ pub const AUTH_ERROR_MARKERS: [&str; 6] = [
 /// as "keep the password already typed in the form".
 pub const PASSWORD_MASK: &str = "***";
 
+/// Minimum password length (in bytes) replaced verbatim by `sanitize` in driver error messages.
+/// Shorter strings risk mangling normal error text.
+#[cfg(any(feature = "drivers", test))]
+pub const MIN_SANITIZE_PASSWORD_LEN: usize = 4;
+
+/// Query/connection-string parameter keys (lowercase) that carry a secret password.
+pub const SECRET_PARAM_KEYS: [&str; 2] = ["password", "pwd"];
+
 /// Stable error keys of `ParseUrlError`, shared with the front ends (translated by key).
 pub const URL_ERR_EMPTY: &str = "empty";
 /// The scheme is not one of the supported engines.
@@ -62,6 +70,19 @@ pub const URL_ERR_MALFORMED: &str = "malformed";
 pub const URL_ERR_MISSING_HOST: &str = "missing_host";
 /// The port is not a number in `1..=65535`.
 pub const URL_ERR_INVALID_PORT: &str = "invalid_port";
+
+/// Current schema version of the saved connections JSON document (`connections.json`).
+pub const SAVED_CONNECTIONS_VERSION: u32 = 1;
+/// Initial revision assigned to newly committed saved connections and groups.
+pub const SAVED_INITIAL_REV: u64 = 1;
+/// Recommended prefix for generated [`crate::saved::ConnectionId`] identifiers.
+pub const CONNECTION_ID_PREFIX: &str = "conn_";
+/// Recommended prefix for generated [`crate::saved::GroupId`] identifiers.
+pub const GROUP_ID_PREFIX: &str = "grp_";
+/// Default host used when a network connection has an empty host field.
+pub const DEFAULT_HOST: &str = "localhost";
+/// Fallback suggested name for an SQLite connection with an empty file path.
+pub const SUGGEST_SQLITE_FALLBACK: &str = "sqlite";
 
 /// Tables that migration tools create to track their own state. They are not part of the model.
 pub const MIGRATION_CONTROL_TABLES: [&str; 11] = [

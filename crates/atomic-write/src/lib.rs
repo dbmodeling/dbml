@@ -12,11 +12,43 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Máximo de saltos ao seguir uma cadeia de links simbólicos.
 const MAX_SYMLINK_HOPS: usize = 40;
+
+/// Quantidade padrão de novas tentativas de `rename` em [`atomic_write_strict`].
+pub const DEFAULT_STRICT_RENAME_RETRIES: usize = 5;
+
+/// Intervalo padrão entre novas tentativas de `rename` em [`atomic_write_strict`].
+pub const DEFAULT_STRICT_RENAME_BACKOFF: Duration = Duration::from_millis(25);
+
+/// Permissão Unix privada (`0600`, leitura e escrita só para o dono) aplicada em [`atomic_write_strict`].
+pub const PRIVATE_UNIX_MODE: u32 = 0o600;
+
+/// Opções para [`atomic_write_strict_with`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StrictWriteOptions {
+    /// Número de novas tentativas de `rename` após a primeira falha (`1 + rename_retries` tentativas
+    /// no total).
+    pub rename_retries: usize,
+    /// Espera entre tentativas consecutivas de `rename`.
+    pub rename_backoff: Duration,
+    /// Modo Unix imposto ao arquivo temporário e ao destino (ignorado fora de Unix).
+    pub unix_mode: u32,
+}
+
+impl Default for StrictWriteOptions {
+    fn default() -> Self {
+        Self {
+            rename_retries: DEFAULT_STRICT_RENAME_RETRIES,
+            rename_backoff: DEFAULT_STRICT_RENAME_BACKOFF,
+            unix_mode: PRIVATE_UNIX_MODE,
+        }
+    }
+}
 
 /// Grava `bytes` em `path` de forma atômica, criando diretórios ausentes.
 ///
@@ -44,6 +76,107 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         Err(err) if existing.is_some() => write_in_place(&target, bytes).map_err(|_| err),
         Err(err) => Err(err),
     }
+}
+
+/// Grava `bytes` em `path` de forma estritamente atômica, sem fallback in-place.
+///
+/// Usa [`StrictWriteOptions::default`]: recusa links simbólicos em `path`, impõe modo `0600` no
+/// Unix, tenta o `rename` novamente em caso de falha transitória (p. ex. antivírus ou indexador no
+/// Windows) e, se todas as tentativas falharem, remove o temporário e devolve erro sem tocar no
+/// arquivo original.
+///
+/// # Errors
+///
+/// Devolve `PermissionDenied` se `path` for um link simbólico, ou o erro de E/S da criação do
+/// diretório/temporário, sincronização ou `rename` após esgotar as tentativas.
+pub fn atomic_write_strict(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    atomic_write_strict_with(path, bytes, &StrictWriteOptions::default())
+}
+
+/// Como [`atomic_write_strict`], com parâmetros configuráveis via [`StrictWriteOptions`].
+///
+/// # Errors
+///
+/// Mesmo contrato de [`atomic_write_strict`].
+pub fn atomic_write_strict_with(
+    path: &Path,
+    bytes: &[u8],
+    options: &StrictWriteOptions,
+) -> io::Result<()> {
+    atomic_write_strict_with_renamer(path, bytes, options, |from, to| fs::rename(from, to))
+}
+
+fn atomic_write_strict_with_renamer<F>(
+    path: &Path,
+    bytes: &[u8],
+    options: &StrictWriteOptions,
+    mut rename_fn: F,
+) -> io::Result<()>
+where
+    F: FnMut(&Path, &Path) -> io::Result<()>,
+{
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "refusing to follow symbolic link",
+        ));
+    }
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    fs::create_dir_all(&parent)?;
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let (tmp_path, mut file) = loop {
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = parent.join(format!(".{file_name}.tmp-{}-{seq}", std::process::id()));
+        let mut open = OpenOptions::new();
+        open.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            open.mode(options.unix_mode);
+        }
+        match open.open(&tmp) {
+            Ok(file) => break (tmp, file),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(err),
+        }
+    };
+    let result = (|| {
+        file.write_all(bytes)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(options.unix_mode))?;
+        }
+        file.sync_all()?;
+        drop(file);
+        let mut attempt = 0;
+        loop {
+            match rename_fn(&tmp_path, path) {
+                Ok(()) => break Ok(()),
+                Err(_) if attempt < options.rename_retries => {
+                    attempt += 1;
+                    if !options.rename_backoff.is_zero() {
+                        std::thread::sleep(options.rename_backoff);
+                    }
+                }
+                Err(err) => break Err(err),
+            }
+        }
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    result?;
+    #[cfg(unix)]
+    if let Ok(dir) = File::open(&parent) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
 }
 
 /// Segue links simbólicos até o arquivo final; link pendente resolve para o alvo ainda inexistente.
@@ -242,5 +375,115 @@ mod tests {
             std::os::unix::fs::symlink(&a, &b).unwrap();
             assert!(atomic_write(&a, b"x").is_err());
         }
+    }
+
+    #[test]
+    fn strict_write_retries_failing_rename_and_preserves_original_bytes() {
+        let s = Scratch::new("strict_fail_rename");
+        let target = s.0.join("connections.json");
+        let original = b"{\"version\":1,\"connections\":[]}";
+        fs::write(&target, original).unwrap();
+
+        let opts = StrictWriteOptions {
+            rename_retries: 3,
+            rename_backoff: Duration::from_millis(1),
+            unix_mode: PRIVATE_UNIX_MODE,
+        };
+        let mut calls = 0usize;
+        let err = atomic_write_strict_with_renamer(&target, b"corrupted?", &opts, |_, _| {
+            calls += 1;
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "simulated locked destination",
+            ))
+        })
+        .unwrap_err();
+
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(calls, 1 + opts.rename_retries);
+        assert_eq!(fs::read(&target).unwrap(), original);
+        assert_eq!(leftovers(&s.0), Vec::<String>::new());
+    }
+
+    #[test]
+    fn strict_write_succeeds_after_transient_rename_failures() {
+        let s = Scratch::new("strict_transient_rename");
+        let target = s.0.join("connections.json");
+        fs::write(&target, b"old").unwrap();
+
+        let opts = StrictWriteOptions {
+            rename_retries: 3,
+            rename_backoff: Duration::from_millis(1),
+            unix_mode: PRIVATE_UNIX_MODE,
+        };
+        let mut calls = 0usize;
+        atomic_write_strict_with_renamer(&target, b"new-content", &opts, |from, to| {
+            calls += 1;
+            if calls < 3 {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "transient lock",
+                ));
+            }
+            fs::rename(from, to)
+        })
+        .unwrap();
+
+        assert_eq!(calls, 3);
+        assert_eq!(fs::read(&target).unwrap(), b"new-content");
+        assert_eq!(leftovers(&s.0), Vec::<String>::new());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strict_write_creates_and_replaces_with_0600_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let s = Scratch::new("strict_mode");
+        let target = s.0.join("connections.json");
+        atomic_write_strict(&target, b"first").unwrap();
+        let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, PRIVATE_UNIX_MODE);
+
+        // Even if the file was loosened to 0644, strict write enforces 0600 on replacement.
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
+        atomic_write_strict(&target, b"second").unwrap();
+        let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, PRIVATE_UNIX_MODE);
+        assert_eq!(fs::read(&target).unwrap(), b"second");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strict_write_rejects_symlinks_without_modifying_target() {
+        let s = Scratch::new("strict_symlink");
+        let real = s.0.join("real.json");
+        let link = s.0.join("link.json");
+        fs::write(&real, b"original").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        let err = atomic_write_strict(&link, b"overwritten").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(&real).unwrap(), b"original");
+
+        // Dangling symlink is also rejected.
+        let dangling = s.0.join("dangling.json");
+        std::os::unix::fs::symlink(s.0.join("missing.json"), &dangling).unwrap();
+        let err = atomic_write_strict(&dangling, b"x").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert!(!s.0.join("missing.json").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strict_write_never_falls_back_to_in_place_in_readonly_dir() {
+        use std::os::unix::fs::PermissionsExt;
+        let s = Scratch::new("strict_readonly_dir");
+        let target = s.0.join("connections.json");
+        fs::write(&target, b"original").unwrap();
+        fs::set_permissions(&s.0, fs::Permissions::from_mode(0o555)).unwrap();
+
+        let err = atomic_write_strict(&target, b"modified").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(&target).unwrap(), b"original");
     }
 }

@@ -788,3 +788,382 @@ fn presence_channel_accepts_routed_awareness_and_rejects_routed_sync() {
         None
     );
 }
+
+// ---- Ticket 16 (M9): isolamento de conexões salvas e origem no collab-rtc ----
+
+const FORBIDDEN_RTC_TOKENS: &[&str] = &[
+    "connection_id",
+    "password_saved",
+    "target_bind",
+    "saved_connections",
+    "doc_origin",
+    "source_connection",
+    "connection_string",
+    "trust_server_certificate",
+    "password_bind",
+    "keychain_available",
+    "db_host",
+    "db_user",
+    "db_password",
+    "\"host\"",
+    "\"user\"",
+    "\"username\"",
+    "\"password\"",
+    "\"origin\"",
+    "\"database\"",
+    "\"dialect\"",
+    "\"tls\"",
+    "\"schemas\"",
+];
+
+fn assert_no_forbidden_rtc_tokens(bytes: &[u8], ctx: &str) {
+    let text = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+    for token in FORBIDDEN_RTC_TOKENS {
+        assert!(
+            !text.contains(token),
+            "{ctx}: forbidden saved-connection/origin token `{token}` found in RTC payload"
+        );
+    }
+}
+
+fn pump_direct_pair(
+    host: &mut crate::direct::DirectHostCore,
+    guest: &mut crate::direct::DirectGuestCore,
+    host_addr: SocketAddr,
+    guest_addr: SocketAddr,
+    now: &mut Instant,
+    steps: usize,
+) -> (
+    Vec<crate::direct::DirectEvent>,
+    Vec<crate::direct::DirectEvent>,
+) {
+    let mut host_events = Vec::new();
+    let mut guest_events = Vec::new();
+    for _ in 0..steps {
+        for tx in host.drain_transmits() {
+            let _ = guest.receive(*now, host_addr, guest_addr, &tx.contents);
+        }
+        for tx in guest.drain_transmits() {
+            let _ = host.receive(*now, guest_addr, host_addr, &tx.contents);
+        }
+        host.handle_timeout(*now);
+        guest.handle_timeout(*now);
+        host_events.extend(host.drain_events());
+        guest_events.extend(guest.drain_events());
+        *now += Duration::from_millis(10);
+    }
+    (host_events, guest_events)
+}
+
+struct DirectIsolationFixture {
+    room_id: &'static str,
+    key: RoomKey,
+    host: crate::direct::DirectHostCore,
+    guest: crate::direct::DirectGuestCore,
+    host_addr: SocketAddr,
+    guest_addr: SocketAddr,
+    link_id: String,
+    now: Instant,
+}
+
+fn setup_direct_isolation_pair() -> DirectIsolationFixture {
+    use crate::direct::{
+        DirectEvent, DirectGuestCore, DirectHostConfig, DirectHostCore, LocalCandidates,
+    };
+    use collab::InviteLink;
+    use collab::compact_sdp::{DirectAnswer, DirectOffer, SdpKind};
+
+    let room_id = "room-rtc-isolation";
+    let key = RoomKey::from_bytes([0x55; 32]);
+    let identity = HostIdentity::from_bytes(&[0x66; 32]).expect("identity");
+    let host_pub = identity.public_key();
+    let mut now = Instant::now();
+    let mut host =
+        DirectHostCore::new(DirectHostConfig::new(room_id, key.clone(), identity)).expect("host");
+    let host_addr: SocketAddr = "127.0.0.1:42001".parse().expect("host addr");
+    let guest_addr: SocketAddr = "127.0.0.1:42002".parse().expect("guest addr");
+
+    let invite = host
+        .create_invite(
+            &LocalCandidates {
+                host: vec![host_addr],
+                srflx: Vec::new(),
+            },
+            now,
+        )
+        .expect("create invite");
+    let invite_link = InviteLink {
+        base_url: String::new(),
+        room_id: room_id.to_string(),
+        token: "tok-editor".to_string(),
+        key: Some(key.to_base64url()),
+        relay: None,
+        host_key: Some(host_pub.to_base64url()),
+        offer: Some(invite.offer_b64.clone()),
+        offer_sig: Some(invite.offer_sig_b64.clone()),
+    };
+    let mut guest = DirectGuestCore::new(&invite_link).expect("guest");
+    assert_no_forbidden_rtc_tokens(invite_link.to_url().as_bytes(), "Direct InviteLink");
+    assert_no_forbidden_rtc_tokens(invite.offer_b64.as_bytes(), "DirectInvite::offer_b64");
+
+    let (_, offer_compact) = DirectOffer::open_verified(
+        &invite.offer_b64,
+        &invite.offer_sig_b64,
+        room_id,
+        &key,
+        &host_pub,
+    )
+    .expect("open verified offer");
+    assert_no_forbidden_rtc_tokens(
+        &offer_compact.to_postcard().expect("offer postcard"),
+        "DirectOffer CompactSdp postcard",
+    );
+    assert_no_forbidden_rtc_tokens(
+        offer_compact
+            .to_sdp(SdpKind::Offer)
+            .expect("offer sdp")
+            .as_bytes(),
+        "DirectOffer SDP",
+    );
+
+    let answer = guest
+        .accept_invite(
+            &LocalCandidates {
+                host: vec![guest_addr],
+                srflx: Vec::new(),
+            },
+            now,
+        )
+        .expect("accept invite");
+    assert_no_forbidden_rtc_tokens(answer.code.as_bytes(), "DirectGuestAnswer::code");
+    let opened_answer = DirectAnswer::open_code(&answer.code, room_id, &key).expect("open answer");
+    assert_no_forbidden_rtc_tokens(
+        &opened_answer.sdp.to_postcard().expect("answer postcard"),
+        "DirectAnswer CompactSdp postcard",
+    );
+    assert_no_forbidden_rtc_tokens(
+        opened_answer
+            .sdp
+            .to_sdp(SdpKind::Answer)
+            .expect("answer sdp")
+            .as_bytes(),
+        "DirectAnswer SDP",
+    );
+
+    let link_id = host
+        .accept_answer(&answer.code, now)
+        .expect("accept answer");
+    let (h_ev, g_ev) =
+        pump_direct_pair(&mut host, &mut guest, host_addr, guest_addr, &mut now, 100);
+    assert!(
+        h_ev.iter()
+            .any(|e| matches!(e, DirectEvent::LinkOpen { .. }))
+            && g_ev
+                .iter()
+                .any(|e| matches!(e, DirectEvent::LinkOpen { .. })),
+        "direct RTC link should open"
+    );
+    DirectIsolationFixture {
+        room_id,
+        key,
+        host,
+        guest,
+        host_addr,
+        guest_addr,
+        link_id,
+        now,
+    }
+}
+
+fn assert_decoded_rtc_frame_isolated(raw: &[u8], room_id: &str, key: &RoomKey) {
+    use collab::{DecodedFrame, decode_frame, decode_routed_frame};
+
+    assert_no_forbidden_rtc_tokens(raw, "RTC DirectEvent::Frame raw");
+    let inner = if raw.first().copied() == Some(collab::constants::FRAME_ROUTED) {
+        decode_routed_frame(raw).expect("routed").1
+    } else {
+        raw
+    };
+    match decode_frame(inner, room_id, Some(key)).expect("decode RTC frame") {
+        DecodedFrame::Control(ctrl) => {
+            assert_no_forbidden_rtc_tokens(format!("{ctrl:?}").as_bytes(), "RTC Control");
+        }
+        DecodedFrame::Awareness(aw) => {
+            assert_no_forbidden_rtc_tokens(format!("{aw:?}").as_bytes(), "RTC Awareness");
+        }
+        DecodedFrame::SyncStep1(bytes) | DecodedFrame::SyncUpdate(bytes) => {
+            assert_no_forbidden_rtc_tokens(&bytes, "RTC Sync");
+        }
+        DecodedFrame::Signal(sig) => {
+            assert_no_forbidden_rtc_tokens(format!("{sig:?}").as_bytes(), "RTC Signal");
+        }
+    }
+}
+
+#[test]
+fn direct_room_invite_answer_and_channel_frames_never_contain_connection_metadata() {
+    use crate::direct::DirectEvent;
+    use collab::constants::PROTOCOL_VERSION;
+    use collab::{
+        CollabDoc, ControlMessage, PeerAwareness, PeerCursor, PeerViewport, SidecarLayoutSnapshot,
+        TablePos, encode_awareness_frame, encode_control_frame,
+    };
+    use std::collections::BTreeMap;
+
+    let mut fx = setup_direct_isolation_pair();
+    let nonces = NonceGenerator::from_parts([0x77; 8], 1);
+    let host_doc = CollabDoc::from_initial(
+        "Table users {\n  id int [pk]\n}\n",
+        &SidecarLayoutSnapshot {
+            tables: BTreeMap::from([("users".to_string(), TablePos { x: 10.0, y: 20.0 })]),
+            colors: BTreeMap::new(),
+            groups: BTreeMap::new(),
+        },
+    )
+    .expect("host doc");
+    let guest_doc = CollabDoc::with_client_id(10);
+
+    let hello = encode_control_frame(&ControlMessage::ClientHello {
+        protocol_version: PROTOCOL_VERSION,
+        token: "tok-editor".to_string(),
+        display_name: "Ed".to_string(),
+        capabilities: Vec::new(),
+    })
+    .expect("hello");
+    let step1 = encode_data_frame(
+        FRAME_SYNC_STEP1,
+        fx.room_id,
+        &guest_doc.encode_sync_step1(),
+        Some(&fx.key),
+        &nonces,
+    )
+    .expect("step1");
+    let step2 = encode_data_frame(
+        FRAME_SYNC_UPDATE,
+        fx.room_id,
+        &host_doc
+            .handle_sync_step1(&guest_doc.encode_sync_step1())
+            .expect("step2 payload"),
+        Some(&fx.key),
+        &nonces,
+    )
+    .expect("step2");
+    let awareness = encode_awareness_frame(
+        &PeerAwareness {
+            peer_id: "peer-1".to_string(),
+            display_name: "Ed".to_string(),
+            color: "#f97316".to_string(),
+            role: PeerRole::Editor,
+            seq: 1,
+            cursor: Some(PeerCursor { x: 5.0, y: 6.0 }),
+            selected_table: Some("users".to_string()),
+            dragging_table: None,
+            viewport: Some(PeerViewport {
+                pan_x: 0.0,
+                pan_y: 0.0,
+                zoom: 1.0,
+            }),
+        },
+        fx.room_id,
+        Some(&fx.key),
+        &nonces,
+    )
+    .expect("awareness");
+    let routed_awareness = encode_routed_frame("host", &awareness).expect("routed awareness");
+
+    fx.guest
+        .send_frame(&hello, FrameReliability::Reliable, fx.now)
+        .expect("send hello");
+    fx.guest
+        .send_frame(&step1, FrameReliability::Reliable, fx.now)
+        .expect("send step1");
+    fx.host
+        .send_frame(&fx.link_id, &step2, FrameReliability::Reliable, fx.now)
+        .expect("send step2");
+    fx.host
+        .send_frame(
+            &fx.link_id,
+            &routed_awareness,
+            FrameReliability::Unreliable,
+            fx.now,
+        )
+        .expect("send awareness");
+
+    let (h_ev, g_ev) = pump_direct_pair(
+        &mut fx.host,
+        &mut fx.guest,
+        fx.host_addr,
+        fx.guest_addr,
+        &mut fx.now,
+        100,
+    );
+    let extract = |evs: Vec<DirectEvent>| -> Vec<Vec<u8>> {
+        evs.into_iter()
+            .filter_map(|e| match e {
+                DirectEvent::Frame { bytes, .. } => Some(bytes),
+                _ => None,
+            })
+            .collect()
+    };
+    let received_by_host = extract(h_ev);
+    let received_by_guest = extract(g_ev);
+    assert!(received_by_host.len() >= 2, "host receives hello + step1");
+    assert!(
+        received_by_guest.len() >= 2,
+        "guest receives step2 + awareness"
+    );
+
+    for raw in received_by_host.iter().chain(received_by_guest.iter()) {
+        assert_decoded_rtc_frame_isolated(raw, fx.room_id, &fx.key);
+    }
+}
+
+#[test]
+fn in_memory_data_channel_pipe_frames_never_leak_connection_metadata() {
+    use collab::{CollabDoc, decode_frame};
+    use std::fmt::Write as _;
+
+    let mut now = Instant::now();
+    let (mut guest, mut host, _host_id) = connect_in_memory_pair(&mut now);
+    let key = RoomKey::from_bytes([0x88; 32]);
+    let nonces = NonceGenerator::from_parts([0x99; 8], 1);
+
+    let doc = CollabDoc::with_client_id(1);
+    let mut big_dbml = String::from("Table events {\n  id int [pk]\n");
+    for i in 0..2000 {
+        let _ = writeln!(big_dbml, "  col_{i} varchar");
+    }
+    big_dbml.push_str("}\n");
+    let big_update = doc.apply_text_patch(0, 0, &big_dbml, "local");
+    let big_frame = encode_data_frame(
+        FRAME_SYNC_UPDATE,
+        "room-mem",
+        &big_update,
+        Some(&key),
+        &nonces,
+    )
+    .expect("big frame");
+    assert!(big_frame.len() > RTC_CHUNK_MAX_FRAME_BYTES);
+
+    host.pipe
+        .send_frame(&mut host.rtc, &big_frame, FrameReliability::Reliable)
+        .expect("send chunked update");
+    host.drain();
+
+    for _ in 0..200 {
+        if !guest.inbox.is_empty() {
+            break;
+        }
+        now += Duration::from_millis(10);
+        step_pair(&mut guest, &mut host, now, false);
+    }
+
+    assert_eq!(guest.inbox.len(), 1);
+    assert_no_forbidden_rtc_tokens(&guest.inbox[0], "chunked RTC frame");
+    let collab::DecodedFrame::SyncUpdate(sync_bytes) =
+        decode_frame(&guest.inbox[0], "room-mem", Some(&key)).expect("decode chunked sync")
+    else {
+        panic!("expected SyncUpdate");
+    };
+    assert_no_forbidden_rtc_tokens(&sync_bytes, "chunked RTC SyncUpdate payload");
+}

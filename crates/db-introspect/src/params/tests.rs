@@ -171,13 +171,13 @@ fn from_url_reads_each_part() {
     assert_eq!(r.params.host, "db.example.com");
     assert_eq!(r.params.port, Some(6543));
     assert_eq!(r.params.user, "app");
-    assert_eq!(r.params.password, "p@ss");
+    assert_eq!(r.params.password.expose(), "p@ss");
     assert_eq!(r.params.database, "shop");
     assert_eq!(r.params.tls, TlsMode::Require);
     let r = parse("postgresql://app@[::1]/shop");
     assert_eq!(r.params.host, "::1");
     assert_eq!(r.params.port, None, "sem porta = padrão do motor");
-    assert_eq!(r.params.password, "");
+    assert_eq!(r.params.password.expose(), "");
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn url_error_has_stable_keys_and_message_and_converts_to_invalid_target() {
 fn from_url_flags_a_masked_password_and_keeps_it_empty() {
     let r = parse("postgres://app:***@h:5432/shop");
     assert!(r.password_masked);
-    assert_eq!(r.params.password, "");
+    assert_eq!(r.params.password.expose(), "");
     assert_eq!(r.params.user, "app");
     // Saída de `mask_url` é entendida de volta.
     let masked = crate::mask_url(&p(Dialect::Mysql).to_url().unwrap());
@@ -323,7 +323,24 @@ fn from_url_flags_a_masked_password_and_keeps_it_empty() {
     c.password = PASSWORD_MASK.into();
     let r = parse(&c.to_url().unwrap());
     assert!(!r.password_masked);
-    assert_eq!(r.params.password, "***");
+    assert_eq!(r.params.password.expose(), "***");
     // Sem senha não há o que manter.
     assert!(!parse("postgres://app@h/shop").password_masked);
+}
+
+#[test]
+fn debug_and_display_redact_password() {
+    let mut c = ConnectionParams::new(Dialect::Postgres);
+    c.user = "app".into();
+    c.password = "TopSecret#2026".into();
+    let parsed = ParsedUrl {
+        params: c.clone(),
+        password_masked: false,
+    };
+    let dbg_params = format!("{c:?}");
+    let dbg_parsed = format!("{parsed:?}");
+    let disp_secret = format!("{}", c.password);
+    assert!(!dbg_params.contains("TopSecret#2026"), "{dbg_params}");
+    assert!(!dbg_parsed.contains("TopSecret#2026"), "{dbg_parsed}");
+    assert_eq!(disp_secret, PASSWORD_MASK);
 }

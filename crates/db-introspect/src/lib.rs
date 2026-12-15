@@ -18,6 +18,9 @@ mod mysql;
 mod params;
 #[cfg(feature = "drivers")]
 mod postgres;
+pub mod saved;
+mod secret;
+pub mod secret_store;
 #[cfg(feature = "drivers")]
 mod sqlite;
 #[cfg(feature = "drivers")]
@@ -30,6 +33,7 @@ pub use dbml::{to_dbml, to_dbml_named};
 pub use drift::Drift;
 pub use model::{Column, EnumType, ForeignKey, Index, Introspected, Table};
 pub use params::{ConnectionParams, ParseUrlError, ParsedUrl, UrlErrorCode};
+pub use secret::Secret;
 pub use tls::{
     TlsMode, apply_default as with_default_tls, apply_mode as with_tls_mode, is_loopback_host,
     weak_tls_warning,
@@ -196,10 +200,16 @@ pub async fn test_connection(target: &str, options: &Options) -> Result<TestOutc
     }
 }
 
-/// Removes anything that looks like the target (and so a password) from a driver message.
-#[cfg(feature = "drivers")]
+/// Removes anything that looks like the target or its password from a driver message.
+#[cfg(any(feature = "drivers", test))]
 pub(crate) fn sanitize(msg: &str, target: &str) -> String {
-    msg.replace(target, &mask_url(target))
+    let mut out = msg.replace(target, &mask_url(target));
+    for pw in url::extract_passwords(target) {
+        if pw.len() >= constants::MIN_SANITIZE_PASSWORD_LEN {
+            out = out.replace(&pw, PASSWORD_MASK);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -220,5 +230,25 @@ mod error_tests {
             Error::from_connect("connection refused (os error 111)".into()),
             Error::Connect(_)
         ));
+    }
+
+    #[test]
+    fn sanitize_scrubs_target_and_echoed_driver_password() {
+        let target = "postgres://app:my%2Fs3cret%40pw@db.example.com:5432/shop";
+        let driver_err = "driver rejected password 'my/s3cret@pw' while connecting";
+        let cleaned = sanitize(driver_err, target);
+        assert!(!cleaned.contains("my/s3cret@pw"), "{cleaned}");
+        assert!(cleaned.contains(PASSWORD_MASK), "{cleaned}");
+
+        let query_target = "sqlserver://sa@h:1433/db?pwd=LongSecret99&encrypt=true";
+        let sql_err = "login failed with LongSecret99";
+        let cleaned_q = sanitize(sql_err, query_target);
+        assert!(!cleaned_q.contains("LongSecret99"), "{cleaned_q}");
+        assert!(cleaned_q.contains(PASSWORD_MASK), "{cleaned_q}");
+
+        // Short passwords (< MIN_SANITIZE_PASSWORD_LEN) are not replaced verbatim to avoid
+        // mangling unrelated error text.
+        let short_target = "postgres://app:ab@db:5432/shop";
+        assert_eq!(sanitize("table unavailable", short_target), "table unavailable");
     }
 }
