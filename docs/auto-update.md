@@ -103,6 +103,31 @@ prefixo de sistema). Precisa de `tar` e `rsync` no `PATH`; sem eles a falha vira
 `.desktop`, os ícones e o symlink `~/.local/bin/db-modeling` são do `install.sh`; o updater só troca a pasta
 `db-modeling.app`.
 
+**macOS: instalação pelo `.pkg` (pede a senha).** A política classifica a instalação do macOS numa fonte só
+(`updater::policy::install_kind`). Quando o bundle em execução é exatamente `/Applications/DB Modeling.app`, é do
+`root` e `pkgutil --file-info` o atribui a `com.dbmodeling.app`, o tipo é `Package`. Esse teste vem antes da sonda de
+escrita, então funciona também para usuário sem admin. Nesse tipo:
+
+1. A rodada baixa o `db-modeling-macos-arm64.pkg` (plataforma `macos-aarch64-pkg` do manifesto), verifica e para em
+   **pronta para instalar** (`ReadyToInstall`), soltando a trava. A rodada automática nunca pede senha.
+2. O usuário instala pelo controle da barra de título ou pela command palette ("Instalar atualização (pede a senha)").
+   O worker pega a trava de novo e confere o SHA do arquivo no cache.
+3. O app roda `/usr/bin/osascript` com uma fonte fixa e os dados só em `argv`. O `do shell script … with
+   administrator privileges` executa, com `env -i` e `PATH` fixo, um script com caminhos absolutos. O script copia o
+   `.pkg` para uma pasta `0700` do root em `/private/var/tmp` e confere ali o SHA-256 do manifesto (saída 10) e, em
+   build assinado, o Team ID por `pkgutil --check-signature` (saída 11). Depois roda `installer -pkg … -target /`
+   (saída 12 em erro).
+4. Protocolo: o `osascript` imprime `0` (ok), `-128` (senha cancelada ⇒ volta a "pronta", sem pedir de novo) ou outro
+   código (falha, com log). Em falha de elevação (12, `-600xx`, `osascript` indisponível), a UI oferece abrir o `.pkg`
+   no Installer.app.
+5. Com saída `0`, só conta como instalado se o `Info.plist` de `/Applications/DB Modeling.app` e o
+   `pkgutil --pkg-info com.dbmodeling.app` mostram a versão nova (e, com `team_id`, o `codesign` passa). Senão:
+   "O instalador terminou, mas a versão não mudou", sem "Reiniciar".
+
+O `.pkg` é gerado **não relocável** (`BundleIsRelocatable=false` no component plist), e o CI falha se o `PackageInfo`
+tiver `<relocate>`. Sem isso, o `installer` poderia atualizar outra cópia do app achada pelo `CFBundleIdentifier`. Fechar
+o app com o diálogo de senha aberto encerra o `osascript`. O bundle continua do `root` e o recibo continua coerente.
+
 **Trava entre instâncias.** O app aceita várias janelas e processos, então o updater toma uma trava de arquivo
 exclusiva em `<cache>/db-modeling/updates/lock` (`%LOCALAPPDATA%`, `~/Library/Caches` ou `$XDG_CACHE_HOME`/`~/.cache`).
 Quem não a obtém pula a rodada e, se foi uma checagem manual, mostra "Outra janela já está verificando atualizações".
@@ -150,11 +175,11 @@ arquivo baixado fica no cache do usuário até o root o ler (janela de TOCTOU a 
    `st_flags`). A sonda (b) nunca cria arquivos dentro do `.app`, para não quebrar o selo do `codesign`. Qualquer erro
    de leitura da árvore conta como não atualizável. São aproximações: ACLs, volumes somente leitura, cotas e o TCC
    "App Management" (macOS 13+) podem divergir do resultado real.
-9. **macOS, instalação gerenciada** (`SystemManaged`): a sonda (b) falha **e** o dono da **raiz** do bundle não é o
-   usuário efetivo. É o caso do `.pkg`, que instala `/Applications/DB Modeling.app` como `root:wheel 755` enquanto
-   `/Applications` (`root:admin 775`) continua gravável por administradores, de modo que a sonda (a) sozinha passaria
-   e o `rsync` falharia com `Permission denied`. A UI mostra a orientação (instalar o `.pkg` novo ou reinstalar pelo
-   `.dmg` para ter atualização automática) e nenhum download acontece. Se o dono da raiz é o usuário atual mas a
+9. **macOS, instalação gerenciada** (`SystemManaged`): o bundle não é a instalação do `.pkg` (ver acima; esse caso é
+   elegível e se atualiza pedindo a senha), a sonda (b) falha **e** o dono da **raiz** do bundle não é o usuário
+   efetivo. Exemplos: cópia de outro usuário, cópia do root fora de `/Applications`, recibo removido com
+   `pkgutil --forget`. A UI diz "Instalado por outro usuário: peça a ele para atualizar, ou reinstale pelo .dmg ou pelo
+   .pkg" e nenhum download acontece. Se o dono da raiz é o usuário atual mas a
    árvore falha (ACL, flag imutável, volume somente leitura), a razão continua `NotWritable`.
 
 Combinação de `auto_update` e razão: automática só com `auto_update` ligado **e** nenhuma razão; manual só com nenhuma
@@ -332,9 +357,28 @@ Texto para colar nas notas da Release `v0.4.0`:
 > automaticamente**. No Linux, a instalação de usuário (`~/.local`, pelo `install.sh` sem `sudo`) se atualiza sozinha;
 > instalações por `.deb`/`.rpm` continuam sendo atualizadas por `apt`/`dnf`. No macOS, só Apple Silicon.
 
+## Notas de release da versão com atualização pelo `.pkg` no macOS
+
+Texto para colar nas notas da Release:
+
+> **macOS: a instalação pelo `.pkg` e pelo `install.sh` agora se atualiza pelo app.** Quando sai versão nova, o app
+> baixa e mostra **Instalar atualização (pede a senha)**; a senha de administrador é pedida só quando você clica, como
+> no Linux e no Windows. Quem está na **0.9.0 ou anterior** instalada pelo `.pkg` precisa atualizar à mão **uma vez**
+> (rodar o `install.sh` de novo ou instalar o `.pkg` desta release): essas versões não sabem se atualizar pelo pacote.
+> Mac Intel continua sem build, e o `install.sh` agora avisa em vez de instalar.
+
 ## Limitações conhecidas
 
-- **macOS Intel fora**: a release só gera `arm64`; a plataforma `macos-x86_64` não existe no manifesto.
+- **macOS Intel fora**: a release só gera `arm64`; a plataforma `macos-x86_64` não existe no manifesto. O
+  `install.sh` recusa Mac Intel (`sysctl hw.optional.arm64`, que não se engana com terminal sob Rosetta).
+- **macOS sem Developer ID**: sem os segredos, a release sai com assinatura ad-hoc (completa, com selo dos recursos).
+  O Gatekeeper ainda avisa sobre `.dmg`/`.pkg` baixados pelo navegador (o `install.sh` usa `curl`, sem quarentena).
+  A identidade ad-hoc muda a cada build, então o Keychain (Conexões Salvas) e o TCC podem pedir permissão de novo a
+  cada versão. Também sem hardened runtime: um malware do usuário pode imitar o diálogo de senha ou injetar código no
+  app; isso não piora o cenário, porque esse malware já roda como o usuário.
+- **macOS, TCC "App Management"** (13+): não verificado se bloqueia o app ad-hoc de reescrever o próprio bundle no
+  caminho do `.dmg`. O caminho do `.pkg` não é afetado (quem escreve é o PackageKit).
+- **Logs no macOS** ficam em `~/.config/db-modeling/logs/`, não em `~/Library/Logs`.
 - **Windows ARM e Linux ARM fora.** Só `windows-x86_64`, `macos-aarch64` e `linux-x86_64`.
 - **`.deb` e `.rpm` não se atualizam sozinhos**; só mostram a explicação. Use `apt` ou `dnf`.
 - **Linux só atualiza a instalação em `<prefixo>/db-modeling.app`** (tarball), com `tar` e `rsync` instalados. Build
@@ -448,8 +492,20 @@ também está pendente. O ticket 10 registra executor e data de cada item.
    direto do executável no relançamento.
 8. Compilar `cargo clippy -p app --all-targets -- -D warnings` no macOS (primeira vez que `install_macos/` roda com
    `cfg(macos)`).
-9. Instalado pelo `.pkg` (bundle `root:wheel`): mostra a mensagem de instalação gerenciada, sem download;
-   `~/Library/Caches/db-modeling/updates` não recebe versão nova.
+9. Instalado pelo `.pkg` (bundle `root:wheel`, `pkgutil --file-info` com `com.dbmodeling.app`), com uma release de
+   teste maior:
+   - a verificação automática baixa o `.pkg` e mostra "pronta: instalar (pede a senha)", **sem** diálogo de senha;
+   - instalar pelo controle e pela command palette: diálogo nativo com "DB Modeling quer instalar a versão X",
+     controle em "Aguardando a senha…", depois "Reiniciar"; `pkgutil --pkg-info` na versão nova, bundle ainda do
+     `root`, `dbml --version` novo;
+   - cancelar a senha: "Atualização cancelada", volta a "pronta" e o diálogo não reaparece sozinho;
+   - fechar o app com o diálogo aberto: nada é instalado e não sobra `osascript`;
+   - trocar o `.pkg` do cache com o diálogo aberto: falha (saída 10) sem instalar;
+   - abrir o app pelo terminal com `PATH`/`PERL5OPT` alterados e um `installer` falso em `~/.local/bin`: o shell
+     elevado não os usa;
+   - com uma cópia do app em `~/Downloads`: só `/Applications` muda;
+   - usuário padrão (sem admin): o diálogo pede um admin e a atualização conclui;
+   - atualização desativada com versões antigas (> 24 h) no cache: elas somem na abertura.
 10. Bundle `root:admin 775` (grupo gravável, dono `root`) em `/Applications`: mostra a mensagem de instalação
     gerenciada e não baixa nada (o `access(2)` passa pelo grupo, mas o dono não é o usuário).
 11. Limite conhecido: o TCC "App Management" (macOS 13+) pode negar a escrita no bundle sem que a sonda perceba.

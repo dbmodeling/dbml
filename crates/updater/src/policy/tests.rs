@@ -3,6 +3,9 @@ use std::collections::HashMap;
 
 use super::*;
 
+/// `uid` de um usuário comum nos testes.
+const USER_UID: u32 = 501;
+
 /// Ambiente falso: nada toca o sistema real.
 struct FakeEnv {
     vars: HashMap<String, String>,
@@ -14,6 +17,12 @@ struct FakeEnv {
     tree_updatable: bool,
     /// Resposta de `owned_by_current_user` (bundle do usuário atual).
     owned: bool,
+    /// O recibo `com.dbmodeling.app` existe (`pkgutil --file-info` mostra o `pkgid`).
+    receipt: bool,
+    /// Dono do bundle **no disco** (`stat`), que é o que vale; o `uid` do recibo vem do BOM.
+    disk_uid: u32,
+    /// Bundles para os quais `macos_pkg_owns` foi perguntado.
+    pkg_probed: RefCell<Vec<PathBuf>>,
     probed: RefCell<Vec<PathBuf>>,
     /// Raízes cuja árvore foi sondada por `tree_updatable`.
     tree_probed: RefCell<Vec<PathBuf>>,
@@ -29,6 +38,9 @@ impl FakeEnv {
             writable: true,
             tree_updatable: true,
             owned: true,
+            receipt: false,
+            disk_uid: USER_UID,
+            pkg_probed: RefCell::new(Vec::new()),
             probed: RefCell::new(Vec::new()),
             tree_probed: RefCell::new(Vec::new()),
         }
@@ -57,6 +69,21 @@ impl FakeEnv {
     /// Algum diretório dentro do bundle não é gravável.
     fn tree_read_only(mut self) -> Self {
         self.tree_updatable = false;
+        self
+    }
+
+    /// O recibo do `.pkg` do app existe e o bundle em disco é do `root`.
+    fn pkg_owned(mut self) -> Self {
+        self.receipt = true;
+        self.disk_uid = ROOT_UID;
+        self
+    }
+
+    /// Recibo órfão: o recibo existe, mas o bundle em disco é do usuário (`.dmg` arrastado por
+    /// cima ou `chown -R`).
+    fn orphan_receipt(mut self) -> Self {
+        self.receipt = true;
+        self.disk_uid = USER_UID;
         self
     }
 
@@ -90,6 +117,14 @@ impl PolicyEnv for FakeEnv {
     }
     fn owned_by_current_user(&self, _path: &Path) -> bool {
         self.owned
+    }
+    fn macos_pkg_owns(&self, bundle: &Path) -> bool {
+        self.pkg_probed.borrow_mut().push(bundle.to_path_buf());
+        bundle_owned_by_package(
+            bundle,
+            || Some(self.disk_uid),
+            || self.receipt.then(|| PKGUTIL_OUTPUT_OWNED.to_owned()),
+        )
     }
 }
 
@@ -683,4 +718,285 @@ fn sistema_arvore_com_arquivo_imutavel_nao_e_atualizavel() {
         return; // sem `chflags` utilizável neste ambiente
     };
     assert!(!SystemEnv.tree_updatable(&bundle), "arquivo com uchg");
+}
+
+// --- Tipo de instalação no macOS (`install_kind`, D1) ------------------------------------------
+
+/// Saída real de `pkgutil --file-info "/Applications/DB Modeling.app"` (macOS 27, instalação pelo
+/// `.pkg`).
+const PKGUTIL_OUTPUT_OWNED: &str = "volume: /\npath: /Applications/DB Modeling.app\n\npkgid: com.dbmodeling.app\npkg-version: 0.9.0\ninstall-time: 1797357579\nuid: 0\ngid: 0\nmode: 40755\n";
+
+const BUNDLE_PKG: &str = "/Applications/DB Modeling.app";
+
+fn mac_pkg_env() -> FakeEnv {
+    FakeEnv::new(TargetOs::MacOs).app(BUNDLE_PKG)
+}
+
+#[test]
+fn macos_pkg_do_root_em_applications_e_elegivel_como_package() {
+    let env = mac_pkg_env().pkg_owned().tree_read_only().owned_by_other();
+    assert_eq!(install_kind(&env), Ok(Some(MacosInstallKind::Package)));
+    assert_eq!(*env.pkg_probed.borrow(), vec![PathBuf::from(BUNDLE_PKG)]);
+    assert_eq!(disabled_reason(&env), None);
+}
+
+#[test]
+fn macos_pkg_com_applications_sem_escrita_continua_package() {
+    // Usuário padrão: `/Applications` é `root:admin 775`; a senha de admin vem no instalador.
+    let env = mac_pkg_env()
+        .pkg_owned()
+        .read_only()
+        .tree_read_only()
+        .owned_by_other();
+    assert_eq!(install_kind(&env), Ok(Some(MacosInstallKind::Package)));
+    assert_eq!(disabled_reason(&env), None);
+    assert_eq!(
+        *env.probed.borrow(),
+        Vec::<PathBuf>::new(),
+        "o teste de Package vem antes da sonda de escrita"
+    );
+    assert_eq!(*env.tree_probed.borrow(), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn macos_root_fora_de_applications_e_gerenciado_pelo_sistema() {
+    // `macos_pkg_owns` já responde `false` para um caminho que não é o de `/Applications`.
+    let env = FakeEnv::new(TargetOs::MacOs)
+        .app("/opt/DB Modeling.app")
+        .tree_read_only()
+        .owned_by_other();
+    assert_eq!(install_kind(&env), Err(DisabledReason::SystemManaged));
+    assert_eq!(disabled_reason(&env), Some(DisabledReason::SystemManaged));
+}
+
+#[test]
+fn macos_recibo_esquecido_com_bundle_do_root_e_gerenciado_pelo_sistema() {
+    let env = mac_pkg_env().tree_read_only().owned_by_other();
+    assert_eq!(install_kind(&env), Err(DisabledReason::SystemManaged));
+}
+
+#[test]
+fn macos_recibo_orfao_com_bundle_do_usuario_e_bundle() {
+    // O recibo continua existindo (o `uid` dele vem do BOM e ainda diz `0`), mas o bundle em disco
+    // é do usuário (cópia do `.dmg` por cima ou `chown -R`): quem decide é o dono no disco.
+    let env = mac_pkg_env().orphan_receipt();
+    assert_eq!(install_kind(&env), Ok(Some(MacosInstallKind::Bundle)));
+    assert_eq!(disabled_reason(&env), None);
+    assert!(
+        env.pkg_probed
+            .borrow()
+            .iter()
+            .all(|path| path == Path::new(BUNDLE_PKG))
+    );
+}
+
+#[test]
+fn macos_recibo_orfao_sem_escrita_e_not_writable_e_nao_package() {
+    let env = mac_pkg_env().orphan_receipt().read_only();
+    assert_eq!(install_kind(&env), Err(DisabledReason::NotWritable));
+}
+
+#[test]
+fn macos_bundle_do_usuario_sem_escrita_continua_not_writable() {
+    let env = mac_pkg_env().read_only();
+    assert_eq!(install_kind(&env), Err(DisabledReason::NotWritable));
+}
+
+#[test]
+fn macos_translocation_vence_o_teste_de_package() {
+    let env = FakeEnv::new(TargetOs::MacOs)
+        .app("/private/var/folders/ab/xyz/T/AppTranslocation/8A1B/d/DB Modeling.app")
+        .pkg_owned();
+    assert_eq!(install_kind(&env), Err(DisabledReason::AppTranslocation));
+    assert_eq!(*env.pkg_probed.borrow(), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn explicacao_por_variavel_vence_o_teste_de_package() {
+    let env = mac_pkg_env()
+        .pkg_owned()
+        .var("DBM_UPDATE_EXPLANATION", "Use o gerenciador");
+    assert_eq!(
+        install_kind(&env),
+        Err(DisabledReason::Env("Use o gerenciador".into()))
+    );
+}
+
+#[test]
+fn fora_do_macos_nao_ha_tipo_de_instalacao_nem_consulta_ao_recibo() {
+    let linux = FakeEnv::new(TargetOs::Linux).pkg_owned();
+    assert_eq!(install_kind(&linux), Ok(None));
+    let windows = FakeEnv::new(TargetOs::Windows)
+        .app(r"D:\Apps\DB Modeling")
+        .pkg_owned();
+    assert_eq!(install_kind(&windows), Ok(None));
+    assert_eq!(*linux.pkg_probed.borrow(), Vec::<PathBuf>::new());
+    assert_eq!(*windows.pkg_probed.borrow(), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn macos_sem_bundle_continua_bloqueado_sem_consultar_o_recibo() {
+    let env = FakeEnv::new(TargetOs::MacOs).pkg_owned();
+    assert_eq!(install_kind(&env), Err(DisabledReason::UnknownAppLocation));
+}
+
+// --- `pkgutil --file-info`: parse puro e decisão por caminho canônico --------------------------
+
+#[test]
+fn pkgutil_saida_real_do_pkg_do_app_e_reconhecida() {
+    assert!(pkgutil_file_info_has_receipt(
+        PKGUTIL_OUTPUT_OWNED,
+        MACOS_PKG_ID
+    ));
+}
+
+#[test]
+fn pkgutil_outro_pacote_nao_e_reconhecido() {
+    let out = PKGUTIL_OUTPUT_OWNED.replace("com.dbmodeling.app", "com.outro.app");
+    assert!(!pkgutil_file_info_has_receipt(&out, MACOS_PKG_ID));
+}
+
+#[test]
+fn pkgutil_id_parecido_nao_e_reconhecido() {
+    let out = PKGUTIL_OUTPUT_OWNED.replace("com.dbmodeling.app", "com.dbmodeling.app.helper");
+    assert!(!pkgutil_file_info_has_receipt(&out, MACOS_PKG_ID));
+}
+
+#[test]
+fn pkgutil_uid_do_recibo_nao_decide_o_dono() {
+    // O `uid` do `pkgutil --file-info` vem do BOM do recibo, não do disco (a prova: o recibo de
+    // `/Library/Application Support` mostra modo 40775 enquanto o disco tem 40755). O recibo só
+    // prova que o `pkgid` existe; o dono vem do `stat` (ver `bundle_owned_by_package`).
+    for uid in ["uid: 0", "uid: 501"] {
+        let out = PKGUTIL_OUTPUT_OWNED.replace("uid: 0", uid);
+        assert!(pkgutil_file_info_has_receipt(&out, MACOS_PKG_ID), "{uid}");
+    }
+}
+
+#[test]
+fn pkgutil_sem_recibo_ou_saida_vazia_ou_lixo_nao_e_reconhecido() {
+    // Caminho sem recibo: só o cabeçalho `volume`/`path`.
+    let sem_recibo = "volume: /\npath: /Applications/DB Modeling.app\n";
+    assert!(!pkgutil_file_info_has_receipt(sem_recibo, MACOS_PKG_ID));
+    assert!(!pkgutil_file_info_has_receipt("", MACOS_PKG_ID));
+    assert!(!pkgutil_file_info_has_receipt("uid: 0", MACOS_PKG_ID));
+    assert!(!pkgutil_file_info_has_receipt(
+        "pkgid: com.outro.app\nuid: 0",
+        MACOS_PKG_ID
+    ));
+}
+
+#[test]
+fn pkgutil_varios_recibos_basta_um_bloco_com_o_id() {
+    let out = format!(
+        "volume: /\npath: x\n\npkgid: com.outro.app\nuid: 0\n\n{}",
+        PKGUTIL_OUTPUT_OWNED.split_once("\n\n").unwrap().1
+    );
+    assert!(pkgutil_file_info_has_receipt(&out, MACOS_PKG_ID));
+    // outro recibo sozinho não vale para o id do app
+    let outro = "pkgid: com.outro.app\nuid: 0\n\npkgid: com.terceiro.app\nuid: 0\n";
+    assert!(!pkgutil_file_info_has_receipt(outro, MACOS_PKG_ID));
+}
+
+#[test]
+fn pkgutil_aceita_fim_de_linha_crlf_e_espacos() {
+    let out = "pkgid:  com.dbmodeling.app \r\nuid: 0 \r\n";
+    assert!(pkgutil_file_info_has_receipt(out, MACOS_PKG_ID));
+}
+
+#[test]
+fn recibo_so_vale_para_o_caminho_canonico_de_applications() {
+    use std::cell::Cell;
+    let consultas = Cell::new(0_u32);
+    let consulta = || {
+        consultas.set(consultas.get() + 1);
+        Some(PKGUTIL_OUTPUT_OWNED.to_owned())
+    };
+    assert!(bundle_owned_by_package(
+        Path::new(BUNDLE_PKG),
+        || Some(ROOT_UID),
+        consulta
+    ));
+    assert_eq!(consultas.get(), 1);
+
+    for fora in [
+        "/opt/DB Modeling.app",
+        "/Users/ana/Applications/DB Modeling.app",
+        "/Applications/DB Modeling.app/Contents",
+        "/Applications/Outro.app",
+        "DB Modeling.app",
+    ] {
+        assert!(
+            !bundle_owned_by_package(Path::new(fora), || Some(ROOT_UID), consulta),
+            "{fora}"
+        );
+    }
+    assert_eq!(
+        consultas.get(),
+        1,
+        "pkgutil nunca é consultado fora de /Applications"
+    );
+}
+
+#[test]
+fn recibo_sem_resposta_do_pkgutil_nao_vale() {
+    assert!(!bundle_owned_by_package(
+        Path::new(BUNDLE_PKG),
+        || Some(ROOT_UID),
+        || None
+    ));
+}
+
+#[test]
+fn recibo_com_bundle_do_usuario_no_disco_nao_e_package() {
+    use std::cell::Cell;
+    let consultas = Cell::new(0_u32);
+    let consulta = || {
+        consultas.set(consultas.get() + 1);
+        Some(PKGUTIL_OUTPUT_OWNED.to_owned())
+    };
+    // `uid: 0` no recibo (BOM), mas o `stat` do bundle diz usuário comum
+    assert!(!bundle_owned_by_package(
+        Path::new(BUNDLE_PKG),
+        || Some(USER_UID),
+        consulta
+    ));
+    // `stat` ilegível: falha fechada
+    assert!(!bundle_owned_by_package(
+        Path::new(BUNDLE_PKG),
+        || None,
+        consulta
+    ));
+    assert_eq!(
+        consultas.get(),
+        0,
+        "sem dono root no disco, nem consulta o recibo"
+    );
+}
+
+#[test]
+fn bundle_do_root_sem_recibo_no_disco_nao_e_package() {
+    assert!(!bundle_owned_by_package(
+        Path::new(BUNDLE_PKG),
+        || Some(ROOT_UID),
+        || Some("volume: /\npath: /Applications/DB Modeling.app\n".to_owned())
+    ));
+}
+
+#[test]
+fn sistema_fora_de_applications_nunca_tem_recibo() {
+    // O caminho canônico de um bundle temporário não é `/Applications/DB Modeling.app`.
+    let (_dir, bundle, _) = fake_bundle();
+    assert!(!SystemEnv.macos_pkg_owns(&bundle));
+    assert!(!SystemEnv.macos_pkg_owns(Path::new("/nao/existe/DB Modeling.app")));
+}
+
+/// Manual (`cargo test -p updater -- --ignored`): exige o app instalado pelo `.pkg` na máquina.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "depende de /Applications/DB Modeling.app instalado pelo .pkg"]
+fn sistema_reconhece_o_app_instalado_pelo_pkg() {
+    assert!(SystemEnv.macos_pkg_owns(Path::new(BUNDLE_PKG)));
+    // segunda leitura vem do cache do processo
+    assert!(SystemEnv.macos_pkg_owns(Path::new(BUNDLE_PKG)));
 }

@@ -23,7 +23,7 @@ use updater::policy::{
     DisabledReason, PolicyEnv, disabled_reason, may_check_automatically, may_check_manually,
 };
 use updater::schedule::sweep_orphans;
-use updater::state::{TransitionError, Trigger, UpdateState};
+use updater::state::{TransitionError, Trigger, UpdateState, UpdateStatus};
 use updater::transport::{Fetched, Transport, TransportError};
 use updater::verify::VerifyError;
 use updater::version::{VersionParseError, parse_version, should_update};
@@ -63,6 +63,10 @@ pub struct RoundParams<'a> {
     pub auto_update: bool,
     /// Quem disparou a rodada.
     pub trigger: Trigger,
+    /// O instalador desta plataforma só roda com a confirmação do usuário (macOS `.pkg`, que abre
+    /// o diálogo de senha): a rodada para em `ReadyToInstall`, solta a trava e entrega
+    /// [`RoundOutcome::ReadyToConfirm`]. Sem isso, termina em `Installing` com [`VerifiedUpdate`].
+    pub needs_confirmation: bool,
     /// Instante atual (para a limpeza de órfãos).
     pub now: SystemTime,
 }
@@ -131,6 +135,7 @@ pub struct VerifiedUpdate {
     notes_url: String,
     team_id: Option<String>,
     platform: PlatformKey,
+    cache_dir: PathBuf,
     lock: UpdateLock,
 }
 
@@ -184,6 +189,116 @@ impl VerifiedUpdate {
     pub fn recheck(&self) -> Result<(), FetchError> {
         recheck(&self.path, &self.sha256)
     }
+
+    /// Solta a trava e guarda só os dados do artefato, para esperar o clique do usuário sem reter
+    /// a [`UpdateLock`]. [`CachedUpdate::reacquire`] refaz o [`VerifiedUpdate`] depois.
+    #[must_use]
+    pub fn release(self) -> CachedUpdate {
+        touch_version_dir(&self.path);
+        CachedUpdate {
+            version: self.version,
+            path: self.path,
+            sha256: self.sha256,
+            notes_url: self.notes_url,
+            team_id: self.team_id,
+            platform: self.platform,
+            cache_dir: self.cache_dir,
+        }
+    }
+}
+
+/// Atualização baixada e verificada, **sem** a trava: espera o usuário confirmar a instalação.
+///
+/// Só dados do manifesto assinado e do caminho no cache privado. Nada aqui autoriza instalar:
+/// [`CachedUpdate::reacquire`] pega a trava de novo e o instalador chama
+/// [`VerifiedUpdate::recheck`] antes de usar o arquivo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedUpdate {
+    version: Version,
+    path: PathBuf,
+    sha256: String,
+    notes_url: String,
+    team_id: Option<String>,
+    platform: PlatformKey,
+    cache_dir: PathBuf,
+}
+
+impl CachedUpdate {
+    /// Versão do artefato.
+    #[must_use]
+    pub fn version(&self) -> &Version {
+        &self.version
+    }
+
+    /// Caminho do artefato no diretório privado de updates.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// SHA-256 esperado (hexadecimal minúsculo), o do manifesto assinado.
+    #[must_use]
+    pub fn sha256(&self) -> &str {
+        &self.sha256
+    }
+
+    /// Link das notas da versão.
+    #[must_use]
+    pub fn notes_url(&self) -> &str {
+        &self.notes_url
+    }
+
+    /// Team ID declarado no manifesto (build assinado do macOS).
+    #[must_use]
+    pub fn team_id(&self) -> Option<&str> {
+        self.team_id.as_deref()
+    }
+
+    /// Plataforma do artefato.
+    #[must_use]
+    pub fn platform(&self) -> PlatformKey {
+        self.platform
+    }
+
+    /// Pega a trava de atualização de novo e devolve o [`VerifiedUpdate`] (ainda **sem**
+    /// `recheck`: o instalador o chama, como em qualquer rodada).
+    ///
+    /// # Errors
+    /// Erro de E/S ao obter a trava. `Ok(None)` se outra instância a detém.
+    pub fn reacquire(&self) -> io::Result<Option<VerifiedUpdate>> {
+        let Some(lock) = UpdateLock::try_acquire(&self.cache_dir)? else {
+            return Ok(None);
+        };
+        // com a trava em mãos: a limpeza de órfãos (> 24 h) não pode levar a pasta da versão
+        self.touch();
+        Ok(Some(VerifiedUpdate {
+            version: self.version.clone(),
+            path: self.path.clone(),
+            sha256: self.sha256.clone(),
+            notes_url: self.notes_url.clone(),
+            team_id: self.team_id.clone(),
+            platform: self.platform,
+            cache_dir: self.cache_dir.clone(),
+            lock,
+        }))
+    }
+
+    /// Renova o mtime da pasta da versão (best effort), para a limpeza de órfãos (> 24 h) não a
+    /// apagar enquanto a versão espera o clique do usuário. Quem espera deve chamar isto de vez em
+    /// quando (a cada rodada); entrar em `ReadyToInstall` e [`CachedUpdate::reacquire`] já o fazem.
+    pub fn touch(&self) {
+        touch_version_dir(&self.path);
+    }
+}
+
+/// `touch` na pasta da versão (a que contém `artifact`). Falha é ignorada: no pior caso a limpeza
+/// leva a pasta e a próxima rodada baixa de novo.
+fn touch_version_dir(artifact: &Path) {
+    if let Some(dir) = artifact.parent()
+        && let Ok(file) = std::fs::File::open(dir)
+    {
+        let _ = file.set_modified(SystemTime::now());
+    }
 }
 
 /// Resultado de uma rodada.
@@ -195,6 +310,10 @@ pub enum RoundOutcome {
     UpToDate,
     /// Atualização baixada e verificada (estado: `Installing(versão)`).
     Ready(VerifiedUpdate),
+    /// Atualização baixada e verificada, à espera do clique do usuário (estado:
+    /// `ReadyToInstall(versão)`, só com [`RoundParams::needs_confirmation`]). A trava já foi
+    /// liberada.
+    ReadyToConfirm(CachedUpdate),
     /// Falhou (estado: repouso em silêncio se automática, `Errored` se manual).
     Failed(RoundError),
 }
@@ -250,17 +369,41 @@ pub fn run_round(services: &Services<'_>, params: &RoundParams<'_>) -> RoundOutc
             Ok(()) => RoundOutcome::UpToDate,
             Err(error) => RoundOutcome::Failed(RoundError::State(error)),
         },
-        Ok(Attempt::Ready(update)) => match state.download_verified() {
-            Ok(()) => RoundOutcome::Ready(update),
-            Err(error) => {
-                let _ = state.fail();
-                RoundOutcome::Failed(RoundError::State(error))
+        Ok(Attempt::Ready(update)) => {
+            let transition = if !params.needs_confirmation {
+                state.download_verified()
+            } else if matches!(state.status(), UpdateStatus::ReadyToInstall(_)) {
+                Ok(()) // mesma versão já pronta: o estado só se mantém
+            } else {
+                state.download_verified_needs_confirmation()
+            };
+            match transition {
+                Ok(()) if params.needs_confirmation => {
+                    RoundOutcome::ReadyToConfirm(update.release())
+                }
+                Ok(()) => RoundOutcome::Ready(update),
+                Err(error) => {
+                    fail_round(&mut state);
+                    RoundOutcome::Failed(RoundError::State(error))
+                }
             }
-        },
+        }
         Err(error) => {
-            let _ = state.fail();
+            fail_round(&mut state);
             RoundOutcome::Failed(error)
         }
+    }
+}
+
+/// Falha da rodada na máquina de estados. Se a rodada já tinha voltado a `ReadyToInstall` (mesma
+/// versão pronta achada de novo) e o arquivo do cache não pôde ser reaproveitado nem baixado, a
+/// versão deixa de estar pronta (`Errored` na manual, silêncio na automática): `fail()` recusaria
+/// a transição (nada em andamento) e a UI seguiria prometendo um arquivo que não existe.
+fn fail_round(state: &mut UpdateState) {
+    if matches!(state.status(), UpdateStatus::ReadyToInstall(_)) {
+        let _ = state.fail_ready();
+    } else {
+        let _ = state.fail();
     }
 }
 
@@ -349,6 +492,7 @@ fn attempt(
         notes_url: manifest.notes_url.clone(),
         team_id: asset.team_id.clone(),
         platform,
+        cache_dir: params.cache_dir.to_path_buf(),
         lock,
     }))
 }

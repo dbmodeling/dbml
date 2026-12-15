@@ -269,6 +269,40 @@ warn_missing_libs() {
     fi
 }
 
+# --- macOS ---------------------------------------------------------------------------------
+# Só há build para Apple Silicon. A checagem usa `sysctl hw.optional.arm64` (e não `uname -m`, que
+# devolve x86_64 num terminal rodando sob Rosetta num Mac M-series). Em Mac Intel a chave não
+# existe ou vale 0. Os testes sobrescrevem a função `sysctl`.
+readonly MACOS_ARM64_SYSCTL_KEY="hw.optional.arm64"
+readonly MACOS_ARM64_SYSCTL_YES="1"
+readonly MACOS_PKG_ASSET="db-modeling-macos-setup.pkg"
+readonly MACOS_INSTALL_TARGET="/"
+
+is_apple_silicon() {
+    local value
+    value="$(sysctl -n "$MACOS_ARM64_SYSCTL_KEY" 2>/dev/null)" || value=""
+    [ "$value" = "$MACOS_ARM64_SYSCTL_YES" ]
+}
+
+# Aborta (!= 0) ANTES de qualquer download se o Mac não for Apple Silicon.
+require_apple_silicon() {
+    if ! is_apple_silicon; then
+        echo -e "${RED}Mac Intel ainda não tem build do ${DISPLAY_NAME}; veja https://github.com/${REPO}/releases${RESET}" >&2
+        return 1
+    fi
+}
+
+install_macos() {
+    local tag tmp_pkg
+    require_apple_silicon || return 1
+    tag="$(resolve_tag)" || return 1
+    echo "Baixando o Assistente de Instalação Apple Package (.pkg) da release ${tag}..."
+    tmp_pkg="${WORKDIR}/db-modeling-setup.pkg"
+    download_verified "$tag" "$MACOS_PKG_ASSET" "$tmp_pkg" || return 1
+    echo "Instalando em /Applications..."
+    sudo installer -pkg "$tmp_pkg" -target "$MACOS_INSTALL_TARGET"
+}
+
 # Permite carregar só as funções (testes): DBML_INSTALL_LIB=1 source scripts/install.sh
 if [ "${DBML_INSTALL_LIB:-}" = "1" ]; then
     return 0 2>/dev/null || exit 0
@@ -383,12 +417,7 @@ fi
 case "$OS" in
     Darwin)
         echo -e "${BOLD}Sistema detectado: macOS (${ARCH})${RESET}"
-        TAG="$(resolve_tag)" || exit 1
-        echo "Baixando o Assistente de Instalação Apple Package (.pkg) da release ${TAG}..."
-        TMP_PKG="${WORKDIR}/db-modeling-setup.pkg"
-        download_verified "$TAG" "db-modeling-macos-setup.pkg" "$TMP_PKG" || exit 1
-        echo "Instalando em /Applications..."
-        sudo installer -pkg "$TMP_PKG" -target /
+        install_macos || exit 1
         echo -e "${GREEN}${BOLD}✓ ${DISPLAY_NAME} instalado com sucesso em /Applications!${RESET}"
         exit 0
         ;;

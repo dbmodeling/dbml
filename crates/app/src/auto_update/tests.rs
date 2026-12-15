@@ -15,7 +15,9 @@ use super::logic::*;
 use super::worker::*;
 use super::*;
 use crate::update_install::{InstallError, UnsupportedInstaller};
-use crate::updater_ui::{DisabledText, KEY_SYSTEM_MANAGED, KEY_UNSUPPORTED_PLATFORM, UpdateNotice};
+use crate::updater_ui::{
+    DisabledText, KEY_SYSTEM_MANAGED, KEY_UNSUPPORTED_PLATFORM, UpdateNotice, view_of,
+};
 
 const WAIT: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(300);
@@ -23,6 +25,8 @@ const QUIET: Duration = Duration::from_millis(300);
 fn input() -> StepInput {
     StepInput {
         shutdown: false,
+        open_installer_pending: false,
+        install_pending: false,
         manual_pending: false,
         auto_enabled: true,
         until_due: Duration::ZERO,
@@ -183,6 +187,14 @@ fn cache_por_sistema() {
     assert_eq!(cache_dir_with(TargetOs::Windows, &vars(&[])), None);
 }
 
+/// Controlador sem thread, só para exercitar o estado compartilhado.
+fn bare_controller(shared: Shared) -> Controller {
+    Controller {
+        shared: Arc::new(shared),
+        installer: Arc::new(UnsupportedInstaller),
+    }
+}
+
 fn installing_state(trigger: Trigger) -> Mutex<UpdateState> {
     let mut state = UpdateState::new();
     state.begin_check(trigger).expect("begin");
@@ -286,9 +298,7 @@ fn manual_em_instalacao_gerenciada_pelo_sistema_nao_pede_rodada_nem_acessa_a_red
 
 #[test]
 fn aviso_passageiro_so_e_dispensado_enquanto_estiver_na_tela() {
-    let controller = Controller {
-        shared: Arc::new(Shared::new(Availability::Enabled, true)),
-    };
+    let controller = bare_controller(Shared::new(Availability::Enabled, true));
     {
         let mut state = lock(&controller.shared.state);
         state.begin_check(Trigger::Manual).expect("begin");
@@ -308,9 +318,7 @@ fn aviso_passageiro_so_e_dispensado_enquanto_estiver_na_tela() {
 
 #[test]
 fn aviso_de_outra_instancia_some_pelo_temporizador_e_falha_ao_reiniciar_nao() {
-    let controller = Controller {
-        shared: Arc::new(Shared::new(Availability::Enabled, true)),
-    };
+    let controller = bare_controller(Shared::new(Availability::Enabled, true));
     controller
         .shared
         .set_notice(Some(UpdateNotice::AnotherInstance));
@@ -325,9 +333,7 @@ fn aviso_de_outra_instancia_some_pelo_temporizador_e_falha_ao_reiniciar_nao() {
 
 #[test]
 fn aviso_de_falha_ao_reiniciar_e_dispensavel() {
-    let controller = Controller {
-        shared: Arc::new(Shared::new(Availability::Enabled, true)),
-    };
+    let controller = bare_controller(Shared::new(Availability::Enabled, true));
     controller.report_restart_failed();
     assert_eq!(controller.view(), UpdateView::RestartFailed);
     controller.dismiss();
@@ -346,6 +352,7 @@ fn fake_controller(
         availability,
         auto_update,
         Box::new(UnsupportedInstaller),
+        None,
         move || {
             Box::new(move |_state, trigger, _auto| {
                 let _ = lock(&tx).send(trigger);
@@ -422,9 +429,13 @@ impl Installer for PendingInstaller {
 }
 
 fn pending_controller(installer: PendingInstaller) -> Controller {
-    Controller::spawn(Availability::Enabled, false, Box::new(installer), || {
-        Box::new(|_state, _trigger, _auto| RoundOutcome::UpToDate)
-    })
+    Controller::spawn(
+        Availability::Enabled,
+        false,
+        Box::new(installer),
+        None,
+        || Box::new(|_state, _trigger, _auto| RoundOutcome::UpToDate),
+    )
 }
 
 #[test]
@@ -582,6 +593,7 @@ fn install_recalcula_hash_antes_de_chamar_instalador_e_grava_aviso() {
                 platform: Some(PlatformKey::LinuxX86_64),
                 auto_update: true,
                 trigger: Trigger::Manual,
+                needs_confirmation: false,
                 now: SystemTime::now(),
             },
         );

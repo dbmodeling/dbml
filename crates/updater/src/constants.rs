@@ -21,6 +21,8 @@ pub const FORBIDDEN_URL_SEQUENCES: [&str; 2] = ["..", "//"];
 pub const SUPPORTED_MANIFEST_SCHEMA: u32 = 1;
 /// Tamanho de um SHA-256 em hexadecimal.
 pub const SHA256_HEX_LEN: usize = 64;
+/// Tamanho de um Team ID da Apple (`[A-Z0-9]{10}`).
+pub const TEAM_ID_LEN: usize = 10;
 /// Base numérica de dígitos hexadecimais.
 pub const HEX_RADIX: u32 = 16;
 
@@ -30,6 +32,8 @@ pub const HEX_RADIX: u32 = 16;
 pub const PLATFORM_WINDOWS_X86_64: &str = "windows-x86_64";
 /// Chave de plataforma: macOS Apple Silicon.
 pub const PLATFORM_MACOS_AARCH64: &str = "macos-aarch64";
+/// Chave de plataforma: macOS Apple Silicon instalado pelo `.pkg` (atualização elevada).
+pub const PLATFORM_MACOS_AARCH64_PKG: &str = "macos-aarch64-pkg";
 /// Chave de plataforma: Linux `x86_64`.
 pub const PLATFORM_LINUX_X86_64: &str = "linux-x86_64";
 /// Chave de plataforma: Linux `x86_64` instalado por `.deb`.
@@ -55,6 +59,21 @@ pub const ENV_UPDATE_EXPLANATION: &str = "DBM_UPDATE_EXPLANATION";
 pub const ENV_PROGRAM_FILES: [&str; 3] = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"];
 /// Marcador de App Translocation do macOS no caminho do bundle.
 pub const APP_TRANSLOCATION_MARKER: &str = "/AppTranslocation/";
+/// Caminho canônico exato do bundle instalado pelo `.pkg` (único que a política aceita como
+/// `Package`).
+pub const MACOS_PKG_BUNDLE_PATH: &str = "/Applications/DB Modeling.app";
+/// Identificador do pacote (`pkgbuild --identifier`) registrado no recibo do `.pkg` do app.
+pub const MACOS_PKG_ID: &str = "com.dbmodeling.app";
+/// Binário (caminho absoluto) que consulta o recibo de um caminho (`pkgutil --file-info`).
+pub const PKGUTIL_BIN: &str = "/usr/sbin/pkgutil";
+/// Argumento de `pkgutil` que descreve o recibo dono de um caminho.
+pub const PKGUTIL_FILE_INFO_ARG: &str = "--file-info";
+/// Chave da linha do identificador do pacote na saída de `pkgutil --file-info`.
+pub const PKGUTIL_KEY_PKGID: &str = "pkgid";
+/// Separador entre chave e valor nas linhas da saída de `pkgutil --file-info`.
+pub const PKGUTIL_KEY_VALUE_SEPARATOR: char = ':';
+/// UID do `root`: dono exigido do bundle para tratá-lo como instalação do `.pkg`.
+pub const ROOT_UID: u32 = 0;
 /// Prefixo do arquivo temporário usado para testar permissão de escrita.
 pub const WRITE_PROBE_PREFIX: &str = ".dbm-write-probe-";
 /// Extensão de um bundle macOS.
@@ -80,6 +99,17 @@ pub const ACTION_FOUND_UPDATE: &str = "found_update";
 pub const ACTION_NO_UPDATE: &str = "no_update";
 /// Transição `download_verified`.
 pub const ACTION_DOWNLOAD_VERIFIED: &str = "download_verified";
+/// Transição `download_verified_needs_confirmation`.
+pub const ACTION_DOWNLOAD_VERIFIED_NEEDS_CONFIRMATION: &str =
+    "download_verified_needs_confirmation";
+/// Transição `confirm_install`.
+pub const ACTION_CONFIRM_INSTALL: &str = "confirm_install";
+/// Transição `cancel_install`.
+pub const ACTION_CANCEL_INSTALL: &str = "cancel_install";
+/// Transição `fail_ready`.
+pub const ACTION_FAIL_READY: &str = "fail_ready";
+/// Transição `abort_install`.
+pub const ACTION_ABORT_INSTALL: &str = "abort_install";
 /// Transição `installed`.
 pub const ACTION_INSTALLED: &str = "installed";
 /// Transição `fail`.

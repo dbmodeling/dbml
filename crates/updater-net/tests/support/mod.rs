@@ -401,6 +401,20 @@ impl Harness {
     }
 
     pub fn run(&self, trigger: Trigger, auto_update: bool) -> RoundOutcome {
+        self.run_with(trigger, auto_update, false)
+    }
+
+    /// Rodada de um instalador que pede confirmação (macOS `.pkg`): termina em `ReadyToInstall`.
+    pub fn run_confirming(&self, trigger: Trigger, auto_update: bool) -> RoundOutcome {
+        self.run_with(trigger, auto_update, true)
+    }
+
+    fn run_with(
+        &self,
+        trigger: Trigger,
+        auto_update: bool,
+        needs_confirmation: bool,
+    ) -> RoundOutcome {
         let free_space = |_: &Path| -> std::io::Result<u64> { Ok(u64::MAX) };
         let services = Services {
             transport: &self.transport,
@@ -416,6 +430,7 @@ impl Harness {
             platform: self.platform,
             auto_update,
             trigger,
+            needs_confirmation,
             now: SystemTime::now(),
         };
         run_round(&services, &params)

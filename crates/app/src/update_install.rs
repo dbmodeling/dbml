@@ -8,6 +8,13 @@
 //! 2. chama [`Installer::install`] segurando o `VerifiedUpdate` (e, portanto, a trava);
 //! 3. em `Ok` chama `state.installed()` (a UI passa a mostrar "Reiniciar para atualizar"); em `Err`
 //!    chama `state.fail()` (silencioso se automática; "Falha ao atualizar" se manual).
+//!
+//! Instaladores que **pedem confirmação** ([`Installer::requires_confirmation`], o `.pkg` do macOS,
+//! que abre o diálogo de senha do sistema) mudam o passo 2: a rodada automática só baixa e
+//! verifica, solta o `VerifiedUpdate` (e a trava) e o estado fica em `ReadyToInstall`; o
+//! [`Installer::install`] só roda por clique do usuário. `Err(Cancelled)` volta a `ReadyToInstall`.
+
+use std::path::Path;
 
 use updater::platform::PlatformKey;
 use updater::policy::DisabledReason;
@@ -48,6 +55,66 @@ pub enum InstallError {
         )
     )]
     Failed(String),
+    /// O usuário cancelou o pedido de senha: não é falha, nada foi instalado.
+    #[cfg_attr(
+        not(any(test, target_os = "macos")),
+        allow(
+            dead_code,
+            reason = "emitido só pelo instalador do `.pkg` no macOS (e testes)"
+        )
+    )]
+    Cancelled,
+    /// A elevação (pedido de senha) falhou sem o usuário cancelar (bloqueio por MDM, erro de
+    /// autorização, `osascript` indisponível), **antes** de o `installer` do sistema rodar: a UI
+    /// oferece abrir o pacote no instalador do sistema.
+    #[cfg_attr(
+        not(any(test, target_os = "macos")),
+        allow(
+            dead_code,
+            reason = "emitido só pelo instalador do `.pkg` no macOS (e testes)"
+        )
+    )]
+    ElevationFailed(String),
+    /// A instalação foi recusada **antes** de o `installer` do sistema tocar no disco, por
+    /// integridade (SHA-256 ou Team ID divergentes na cópia privilegiada). Sem fallback: abrir o
+    /// pacote no Installer contornaria a conferência.
+    #[cfg_attr(
+        not(any(test, target_os = "macos")),
+        allow(
+            dead_code,
+            reason = "emitido só pelo instalador do `.pkg` no macOS (e testes)"
+        )
+    )]
+    Refused(String),
+    /// O `installer` do sistema rodou e falhou (saída `12`): pode ter tocado no disco. A UI
+    /// oferece abrir o pacote no instalador do sistema.
+    #[cfg_attr(
+        not(any(test, target_os = "macos")),
+        allow(
+            dead_code,
+            reason = "emitido só pelo instalador do `.pkg` no macOS (e testes)"
+        )
+    )]
+    InstallerFailed(String),
+    /// O instalador terminou com sucesso, mas a versão no disco não mudou: sem "Reiniciar".
+    #[cfg_attr(
+        not(any(test, target_os = "macos")),
+        allow(
+            dead_code,
+            reason = "emitido só pelo instalador do `.pkg` no macOS (e testes)"
+        )
+    )]
+    VersionUnchanged(String),
+}
+
+impl InstallError {
+    /// A instalação foi recusada **antes** de o `installer` do sistema tocar no disco (elevação
+    /// negada ou indisponível, SHA-256/Team ID divergentes)? Então o estado preserva a pendência
+    /// de reinício (`abort_install`), em vez de invalidá-la como `fail()` faz.
+    #[must_use]
+    pub fn left_disk_untouched(&self) -> bool {
+        matches!(self, Self::ElevationFailed(_) | Self::Refused(_))
+    }
 }
 
 impl std::fmt::Display for InstallError {
@@ -57,6 +124,11 @@ impl std::fmt::Display for InstallError {
             Self::Disabled(reason) => write!(f, "instalação desativada: {reason:?}"),
             Self::Recheck(error) => write!(f, "verificação final do artefato: {error}"),
             Self::Failed(message) => write!(f, "instalação: {message}"),
+            Self::Cancelled => f.write_str("instalação cancelada pelo usuário"),
+            Self::Refused(message) => write!(f, "recusada antes de instalar: {message}"),
+            Self::InstallerFailed(message) => write!(f, "installer do sistema: {message}"),
+            Self::ElevationFailed(message) => write!(f, "elevação: {message}"),
+            Self::VersionUnchanged(message) => write!(f, "versão inalterada: {message}"),
         }
     }
 }
@@ -85,6 +157,27 @@ pub trait Installer: Send + Sync {
     /// # Errors
     /// [`InstallError`]; o controlador transforma em `state.fail()`.
     fn install(&self, update: &VerifiedUpdate) -> Result<(), InstallError>;
+
+    /// O `install` só pode rodar depois de um clique do usuário (abre o diálogo de senha do
+    /// sistema)? Se `true`, a rodada automática para em `ReadyToInstall` e **nunca** chama
+    /// [`Installer::install`]. Padrão: `false` (Windows, Linux e `.dmg` do macOS não mudam).
+    fn requires_confirmation(&self) -> bool {
+        false
+    }
+
+    /// O app está fechando: encerra o que o `install` em andamento tiver aberto (o `osascript` do
+    /// diálogo de senha). Só impede a instalação se o diálogo ainda estiver aberto; depois da
+    /// senha, o `sh` do `root` continua sem o app. Padrão: nada a encerrar.
+    fn abort_install(&self) {}
+
+    /// Fallback depois de [`InstallError::ElevationFailed`]: abre `pkg` no instalador do sistema.
+    ///
+    /// # Errors
+    /// [`InstallError`]; padrão: [`InstallError::Unsupported`].
+    fn open_in_system_installer(&self, pkg: &Path) -> Result<(), InstallError> {
+        let _ = pkg;
+        Err(InstallError::Unsupported)
+    }
 
     /// Instalação já feita e aguardando reinício, achada **na abertura** (Windows: `updates\versions.txt`
     /// e `install\` existem; também reconcilia restos de falhas). Devolve o texto da versão (pode
@@ -151,11 +244,12 @@ fn windows_installer() -> Box<dyn Installer> {
     Box::new(crate::install_windows::WindowsInstaller)
 }
 
-/// macOS (ticket 06): `codesign --verify`, `hdiutil attach` e `rsync` sobre o bundle em execução.
-/// **Não verificado no macOS.**
+/// macOS: `codesign --verify`, `hdiutil attach` e `rsync` sobre o bundle do usuário (tipo
+/// `Bundle`), ou `osascript` + `installer` com senha para a instalação do `.pkg` (tipo `Package`).
+/// **Não verificado ponta a ponta no macOS** (ver `docs/auto-update.md`).
 #[cfg(target_os = "macos")]
 fn macos_installer() -> Box<dyn Installer> {
-    Box::new(crate::install_macos::MacosInstaller)
+    Box::new(crate::install_macos::MacosInstaller::system())
 }
 
 /// Linux: `tar` + `rsync --delete` para `~/.local` (tarball) ou `pkexec dpkg -i`/`dnf install -y`

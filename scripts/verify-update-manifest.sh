@@ -16,8 +16,11 @@ set -euo pipefail
 readonly DEFAULT_RELEASE_REPO="dbmodeling/dbml"
 readonly MANIFEST_FILE_NAME="latest.json"
 readonly SIGNATURE_FILE_NAME="latest.json.sig"
-# windows, macos, linux (tarball), linux-deb e linux-rpm
-readonly EXPECTED_PLATFORM_COUNT=5
+# windows, macos (.dmg), macos-pkg, linux (tarball), linux-deb e linux-rpm
+readonly EXPECTED_PLATFORM_COUNT=6
+# Plataformas que o manifesto precisa trazer (a do .pkg é a que o Desktop do macOS instalado
+# por pacote usa; um manifesto sem ela não é publicável).
+readonly REQUIRED_PLATFORMS=("windows-x86_64" "macos-aarch64" "macos-aarch64-pkg" "linux-x86_64" "linux-x86_64-deb" "linux-x86_64-rpm")
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/update-public-key.sh
@@ -56,6 +59,12 @@ main() {
   count="$(jq -er '.platforms | length' "$manifest")" || die "manifesto sem 'platforms'."
   [[ "$count" -ge "$EXPECTED_PLATFORM_COUNT" ]] \
     || die "manifesto com ${count} plataformas (esperado >= ${EXPECTED_PLATFORM_COUNT})."
+
+  local required
+  for required in "${REQUIRED_PLATFORMS[@]}"; do
+    jq -e --arg k "$required" '.platforms | has($k)' "$manifest" >/dev/null \
+      || die "manifesto sem a plataforma obrigatória '${required}'."
+  done
 
   local platform url sha name actual
   while IFS=$'\t' read -r platform url sha; do
