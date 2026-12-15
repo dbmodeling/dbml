@@ -458,6 +458,7 @@ fi
     pub const PKGUTIL_PKG_INFO_ARG: &str = "--pkg-info";
     pub const PKG_INFO_VERSION_PREFIX: &str = "version:";
     /// Tamanho máximo (bytes) lido de cada saída do `osascript`: o protocolo só imprime um número.
+    #[cfg(target_os = "macos")]
     pub const ELEVATED_OUTPUT_MAX_BYTES: u64 = 4096;
 }
 /// Uso correto do argumento interno (mensagem de `--relaunch-after` sem PID válido).
