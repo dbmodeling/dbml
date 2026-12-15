@@ -361,6 +361,10 @@ jobs:
           cp dist/db-modeling-windows-setup.exe "dist/db-modeling-v${VERSION}-windows-setup.exe"
           cp dist/db-modeling-windows-setup.exe "dist/db-modeling-windows-x86_64.exe"
 
+      - name: Empacotar MSIX para Microsoft Store
+        shell: pwsh
+        run: pwsh -File scripts/windows/build-msix.ps1 -Version "$env:VERSION"
+
       - name: Upload dos artefatos Windows
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
