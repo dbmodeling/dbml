@@ -381,7 +381,7 @@ pub fn run_round(services: &Services<'_>, params: &RoundParams<'_>) -> RoundOutc
                 Ok(()) if params.needs_confirmation => {
                     RoundOutcome::ReadyToConfirm(update.release())
                 }
-                Ok(()) => RoundOutcome::Ready(update),
+                Ok(()) => RoundOutcome::Ready(*update),
                 Err(error) => {
                     fail_round(&mut state);
                     RoundOutcome::Failed(RoundError::State(error))
@@ -409,7 +409,7 @@ fn fail_round(state: &mut UpdateState) {
 
 enum Attempt {
     UpToDate,
-    Ready(VerifiedUpdate),
+    Ready(Box<VerifiedUpdate>),
 }
 
 /// Corpo da rodada: tudo que pode falhar, sem mexer no resultado final da máquina de estados.
@@ -485,7 +485,7 @@ fn attempt(
         &remote,
         asset,
     )?;
-    Ok(Attempt::Ready(VerifiedUpdate {
+    Ok(Attempt::Ready(Box::new(VerifiedUpdate {
         version: remote,
         path: downloaded.path,
         sha256: downloaded.sha256,
@@ -494,5 +494,5 @@ fn attempt(
         platform,
         cache_dir: params.cache_dir.to_path_buf(),
         lock,
-    }))
+    })))
 }
