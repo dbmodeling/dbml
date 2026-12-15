@@ -14,4 +14,23 @@ declare module 'dbml-wasm-glue' {
   export function migration_sql(request: unknown): unknown;
   export function drift_report(model: string, database: string, dialect: string, schemas: string[]): unknown;
   export function bring_to_model(model: string, changes: unknown): string;
+  export function parse_connection_url(url: string): unknown;
+  export function parse_saved_connections(json: string): unknown;
+  export function apply_saved_op(state_json: string, op_val: unknown): unknown;
+  export function suggest_connection_name(conn_val: unknown): string;
+  export function search_saved_connections(state_val: unknown, query: string): unknown;
+  export function sorted_saved_connections_view(state_val: unknown): unknown;
+  export function find_duplicate_connection(state_val: unknown, candidate_val: unknown): unknown;
+  export function has_connection_name_clash(
+    state_val: unknown,
+    name: string,
+    group_id?: string | null,
+    exclude_id?: string | null
+  ): boolean;
+  export function migrate_legacy_connection(
+    dialect: string,
+    connection_string: string,
+    id: string,
+    name?: string | null
+  ): unknown;
 }

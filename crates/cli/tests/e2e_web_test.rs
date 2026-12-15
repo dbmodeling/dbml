@@ -64,7 +64,7 @@ async fn assert_spa_response(addr: SocketAddr) {
     reason = "test helper reports handshake failures as test panics"
 )]
 async fn connect_websocket(addr: SocketAddr, token: &str) -> (WebSocket, u64, String) {
-    let ws_url = format!("ws://{LOOPBACK_HOST}:{}/ws?token={token}", addr.port());
+    let ws_url = format!("ws://{LOOPBACK_HOST}:{}/ws", addr.port());
     let mut ws_req = ws_url.into_client_request().unwrap();
     ws_req.headers_mut().insert(
         "Origin",
@@ -76,6 +76,17 @@ async fn connect_websocket(addr: SocketAddr, token: &str) -> (WebSocket, u64, St
         .await
         .unwrap()
         .unwrap();
+    let auth_msg = serde_json::json!({
+        "type": dbml_cli::constants::WS_MSG_AUTH,
+        "payload": { "token": token },
+    });
+    tokio::time::timeout(
+        IO_TIMEOUT,
+        ws.send(Message::Text(auth_msg.to_string().into())),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     let init_frame = tokio::time::timeout(IO_TIMEOUT, ws.next())
         .await
         .unwrap()

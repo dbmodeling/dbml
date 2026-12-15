@@ -298,6 +298,19 @@ impl Shell {
     }
 
     pub(super) fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        // D6: Ctrl+Z vai para a pilha do painel Conexões quando o foco está nele.
+        let panel_can_undo = self
+            .connections
+            .controller
+            .as_ref()
+            .is_some_and(|c| c.state().can_undo());
+        if crate::saved_connections::should_route_undo_to_panel(
+            self.connections_panel_focused(window, cx),
+            panel_can_undo,
+        ) {
+            self.trigger_connections_undo(cx);
+            return;
+        }
         // undo/redo também mutam o documento: Viewer e modo Comparar recusam
         if self.refuse_history_step(window, cx) {
             return;

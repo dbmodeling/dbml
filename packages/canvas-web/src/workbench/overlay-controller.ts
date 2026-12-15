@@ -22,8 +22,22 @@ import {
 } from '../actions';
 import { t, t as translate } from '../i18n';
 import { MOTION, noMotion } from '../motion';
+import { formatShortcutKeys } from '../platform';
+import { formatConnectionTarget, sortedSavedConnectionsView } from '../saved-model';
 import { esc, ICON, UI_STEPS, ACTION_ICON, MAIN_MENU, MAIN_MENU_VIEW, KEEP_MENU_ATTR, EXPORT_CODE_ROWS, EXPORT_IMAGE_ROWS } from './shared';
 import { WorkbenchPart } from './part';
+
+function fuzzyMatch(haystack: string, needleLower: string): boolean {
+  if (!needleLower) return true;
+  let i = 0;
+  for (const ch of haystack.toLowerCase()) {
+    if (ch === needleLower[i]) {
+      i++;
+      if (i >= needleLower.length) return true;
+    }
+  }
+  return i >= needleLower.length;
+}
 
 export class OverlayController extends WorkbenchPart {
   // ───────────────────────── menus / paleta / atalhos ─────────────────────────
@@ -260,6 +274,7 @@ export class OverlayController extends WorkbenchPart {
   }
 
   openPalette(): void {
+    this.ctx.connections.ensureLoaded();
     this.s.paletteQuery = '';
     this.s.paletteIdx = 0;
     const bg = this.modal(
@@ -278,7 +293,9 @@ export class OverlayController extends WorkbenchPart {
         .map((a, i) => {
           const head = a.group !== last ? `<div class="grp">${esc(a.group)}</div>` : '';
           last = a.group;
-          return `${head}<div class="it ${i === this.s.paletteIdx ? 'on' : ''}" data-act="palette-run" data-index="${i}">${ICON(a.table ? 'Table2' : ACTION_ICON[a.id] || 'Command', 14)}<span>${esc(a.label)}</span><span class="keys">${a.displayKeys.map((k) => `<kbd>${k}</kbd>`).join('')}</span></div>`;
+          const ic: IconName = a.connectionId ? 'Server' : a.table ? 'Table2' : ACTION_ICON[a.id] || 'Command';
+          const detail = a.detail ? `<span class="mono" style="margin-left:auto;font-size:11px;color:var(--faint)">${esc(a.detail)}</span>` : '';
+          return `${head}<div class="it ${i === this.s.paletteIdx ? 'on' : ''}" data-act="palette-run" data-index="${i}">${ICON(ic, 14)}<span>${esc(a.label)}</span>${detail}<span class="keys">${a.displayKeys.map((k) => `<kbd>${k}</kbd>`).join('')}</span></div>`;
         })
         .join('');
       (bg.querySelector('#pal-n') as HTMLElement).textContent = `${t('{} resultados', items.length)}`;
@@ -296,26 +313,129 @@ export class OverlayController extends WorkbenchPart {
     q.focus();
   }
 
-  paletteItems() {
-    const q = this.s.paletteQuery.trim().toLowerCase();
-    const fuzzy = (s: string): boolean => {
-      let i = 0;
-      for (const ch of s.toLowerCase()) if (ch === q[i]) i++;
-      return i >= q.length;
+  /** Picker dedicado "Conectar a…" com busca fuzzy por nome, grupo e host. */
+  openConnectToPalette(): void {
+    this.ctx.connections.ensureLoaded();
+    let query = '';
+    let idx = 0;
+    const bg = this.modal(
+      `<div class="mbar">${ICON('PlugZap', 15)}<input id="pal-conn-q" placeholder="${translate('Conectar a…')}" autocomplete="off"><span class="esc">Esc</span></div>
+       <div class="list" id="pal-conn-list"></div>
+       <div class="mfoot"><span>${translate("↑↓ navegar")}</span><span>${translate("↵ executar")}</span><span>${translate("Esc fechar")}</span><span class="grow"></span><span id="pal-conn-n"></span></div>`,
+      '', '', false
+    );
+    this.s.paletteOpen = true;
+    const q = bg.querySelector('#pal-conn-q') as HTMLInputElement;
+    const filtered = () => this.connectToPaletteItems(query);
+    const draw = () => {
+      const items = filtered();
+      idx = Math.min(idx, Math.max(items.length - 1, 0));
+      const listEl = bg.querySelector('#pal-conn-list') as HTMLElement;
+      listEl.innerHTML = items.length
+        ? items
+            .map(
+              (it, i) => `<div class="it ${i === idx ? 'on' : ''}" data-conn-pick="${i}">
+                ${ICON('Server', 14)}
+                <span>${esc(it.name)}</span>
+                ${it.groupName ? `<span class="pill">${esc(it.groupName)}</span>` : ''}
+                <span class="mono" style="margin-left:auto;font-size:11px;color:var(--faint)">${esc(it.target)}</span>
+              </div>`
+            )
+            .join('')
+        : `<div class="pempty">${esc(t('Nenhuma conexão salva ainda.'))}</div>`;
+      listEl.querySelectorAll<HTMLElement>('[data-conn-pick]').forEach((row) => {
+        row.addEventListener('click', () => {
+          const picked = items[Number(row.dataset.connPick)];
+          this.closeModal();
+          if (picked) void this.ctx.connections.connectSavedConnection(picked.id);
+        });
+      });
+      (bg.querySelector('#pal-conn-n') as HTMLElement).textContent = `${t('{} resultados', items.length)}`;
+      (bg.querySelector('.it.on') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
     };
-    const commands = catalog().filter((a) => (this.s.selectedRef || (a.id !== 'ToggleEdgeStraight' && a.id !== 'ResetEdgeCurve')) && a.id !== 'OpenPalette' && (a.id !== 'ToggleConnectPassword' || !!this.ctx.connectDb.connectDialogOpen()) && (!q || fuzzy(a.label) || fuzzy(a.group)));
-    const tables = q ? this.s.schema.tables.flatMap((table) => {
-      const name = qualifiedTableName(table);
-      const items = [{ label: name, group: translate('Tabelas'), table: name },
-        ...table.columns.map((col) => ({ label: `${name}.${col.name}`, group: translate('Colunas'), table: name }))];
-      return items.filter((item) => fuzzy(item.label)).map((item) => ({ ...item, id: '' as ActionId, displayKeys: [] as string[] }));
-    }) : [];
-    return [...commands.map((a) => ({ ...a, table: '' })), ...tables];
+    q.addEventListener('input', () => { query = q.value; idx = 0; draw(); });
+    q.addEventListener('keydown', (e) => {
+      const items = filtered();
+      if (e.key === 'ArrowDown') { idx = Math.min(idx + 1, items.length - 1); draw(); e.preventDefault(); }
+      else if (e.key === 'ArrowUp') { idx = Math.max(idx - 1, 0); draw(); e.preventDefault(); }
+      else if (e.key === 'Enter') { const picked = items[idx]; this.closeModal(); if (picked) void this.ctx.connections.connectSavedConnection(picked.id); e.preventDefault(); }
+      else if (e.key === 'Escape') { this.closeModal(); e.stopPropagation(); }
+    });
+    draw();
+    q.focus();
   }
 
-  runPaletteItem(item: { id: ActionId; table: string }): void {
-    if (item.table) { this.s.selectedEnum = null; this.ctx.canvas.focusTable(item.table); }
-    else this.ctx.actions.runAction(item.id);
+  connectToPaletteItems(query: string): Array<{ id: string; name: string; groupName: string; target: string }> {
+    const q = query.trim().toLowerCase();
+    const view = sortedSavedConnectionsView(this.s.wasm, this.s.connectionsData);
+    const all: Array<{ id: string; name: string; groupName: string; target: string }> = [];
+    for (const g of view.groups) {
+      for (const c of g.connections) {
+        all.push({ id: c.id, name: c.name, groupName: g.group.name, target: formatConnectionTarget(c) });
+      }
+    }
+    for (const c of view.ungrouped) {
+      all.push({ id: c.id, name: c.name, groupName: '', target: formatConnectionTarget(c) });
+    }
+    if (!q) return all;
+    return all.filter(
+      (it) => fuzzyMatch(it.name, q) || (it.groupName && fuzzyMatch(it.groupName, q)) || fuzzyMatch(it.target, q)
+    );
+  }
+
+  paletteItems() {
+    const q = this.s.paletteQuery.trim().toLowerCase();
+    const hasUnsavedOrigin = !!this.s.docOrigin?.unsavedParams;
+    const hasSavedOrigin = !!this.s.docOrigin?.connectionId;
+    const commands = catalog().filter(
+      (a) =>
+        (this.s.selectedRef || (a.id !== 'ToggleEdgeStraight' && a.id !== 'ResetEdgeCurve')) &&
+        a.id !== 'OpenPalette' &&
+        (a.id !== 'ToggleConnectPassword' || !!this.ctx.connectDb.connectDialogOpen()) &&
+        (a.id !== 'SaveCurrentConnection' || hasUnsavedOrigin) &&
+        (a.id !== 'ReimportFromOrigin' || hasSavedOrigin) &&
+        (a.id !== 'CompareWithOrigin' || hasSavedOrigin) &&
+        (!q || fuzzyMatch(a.label, q) || fuzzyMatch(a.group, q))
+    );
+    const tables = q
+      ? this.s.schema.tables.flatMap((table) => {
+          const name = qualifiedTableName(table);
+          const items = [
+            { label: name, group: translate('Tabelas'), table: name },
+            ...table.columns.map((col) => ({ label: `${name}.${col.name}`, group: translate('Colunas'), table: name })),
+          ];
+          return items
+            .filter((item) => fuzzyMatch(item.label, q))
+            .map((item) => ({ ...item, id: '' as ActionId, displayKeys: [] as string[], connectionId: '', detail: '' }));
+        })
+      : [];
+    const savedConns = q
+      ? this.connectToPaletteItems(q).map((c) => ({
+          id: '' as ActionId,
+          table: '',
+          connectionId: c.id,
+          label: c.name,
+          group: translate('Conexões'),
+          displayKeys: [] as string[],
+          detail: c.groupName ? `${c.groupName} · ${c.target}` : c.target,
+        }))
+      : [];
+    return [
+      ...commands.map((a) => ({ ...a, table: '', connectionId: '', detail: '' })),
+      ...savedConns,
+      ...tables,
+    ];
+  }
+
+  runPaletteItem(item: { id: ActionId; table: string; connectionId?: string }): void {
+    if (item.connectionId) {
+      void this.ctx.connections.connectSavedConnection(item.connectionId);
+    } else if (item.table) {
+      this.s.selectedEnum = null;
+      this.ctx.canvas.focusTable(item.table);
+    } else {
+      this.ctx.actions.runAction(item.id);
+    }
   }
 
   openQuickSearch(): void {
@@ -434,7 +554,11 @@ export class OverlayController extends WorkbenchPart {
       const groups = new Map<string, string>();
       const entries = [
         ...catalog(),
-        ...SHORTCUT_HINTS.map((h) => ({ group: translate(h.group), label: translate(h.label), displayKeys: h.displayKeys })),
+        ...SHORTCUT_HINTS.map((h) => ({
+          group: translate(h.group),
+          label: translate(h.label),
+          displayKeys: formatShortcutKeys(h.displayKeys),
+        })),
       ];
       for (const a of entries) {
         if (!a.displayKeys.length || (q && !a.label.toLowerCase().includes(q) && !a.group.toLowerCase().includes(q))) continue;

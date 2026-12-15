@@ -24,6 +24,7 @@ use super::{Runner, Shared, lock};
 use crate::constants::{SUSPEND_GAP_SECS, UPDATE_TICK_MS};
 use crate::update_install::{InstallError, Installer};
 use crate::update_notice::UpdateNotice as PersistedNotice;
+use crate::updater_ui::{UpdateNotice, disabled_text};
 
 pub(super) fn suspend_threshold() -> Duration {
     Duration::from_secs(SUSPEND_GAP_SECS)
@@ -88,7 +89,8 @@ pub(super) fn run_with_ticker(
             {
                 let (wall_now, mono_now) = (SystemTime::now(), Instant::now());
                 let wall_gap = wall_now.duration_since(wall).unwrap_or_default();
-                if detect_suspend(wall_gap, mono_now - mono, suspend_threshold()) {
+                let mono_gap = mono_now.saturating_duration_since(mono);
+                if detect_suspend(wall_gap, mono_gap, suspend_threshold()) {
                     shared.on_resume();
                 }
                 (wall, mono) = (wall_now, mono_now);
@@ -157,6 +159,9 @@ pub(super) fn install_in(
         && let Some(dir) = config_dir
     {
         remember_for_next_start(&update, dir);
+    }
+    if let Err(InstallError::Disabled(reason)) = &outcome {
+        shared.set_notice(Some(UpdateNotice::Disabled(disabled_text(reason))));
     }
     drop(update);
 }

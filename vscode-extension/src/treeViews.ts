@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { ConnectionGroup, SavedConnection } from '../shared/saved-types.js';
 import {
   DIAGRAM_EVENT,
   ELEMENT_KIND,
@@ -13,23 +14,35 @@ import {
   COMMAND_ID,
   CONTEXT_KEY,
   DEFAULT_TEXT_EDITOR_ID,
+  HOST_WASM_FILE,
   PROBLEM_ICON,
   PROBLEM_SEVERITY,
-  SQL_DIALECT_LABEL,
+  SAVED_CONNECTION_COMMAND,
+  SAVED_CONNECTIONS_STORAGE,
+  SAVED_PICK_CHOICE,
+  savedConnectionsText,
   TREE_COMMAND,
   TREE_CONTEXT_VALUE,
   TREE_ICON,
-  TREE_TEXT,
+  TREE_NODE_KIND,
   VIEW_ID,
+  WEBVIEW_DIST_DIR,
 } from './constants.js';
+import { createSavedConnectionsApi } from './dbmlCore.js';
 import { STORE_CHANGE, type DiagramEditorStore, type StoreChange } from './diagramStore.js';
-import { connectionSecretKey, listSavedConnections } from './savedConnections.js';
 import {
-  buildConnectionsModel,
+  maskedConnectionString,
+  newSavedId,
+  SavedConnectionsService,
+  type SavedConnectionsApi,
+} from './savedConnections.js';
+import {
   buildProblemsModel,
   buildRelationshipsModel,
+  buildSavedConnectionsModel,
   buildSchemaModel,
   emptyOutline,
+  formatConnectionHostDb,
   type TreeModel,
   type TreeNode,
 } from './treeModel.js';
@@ -50,6 +63,7 @@ function baseTreeItem(node: TreeNode): vscode.TreeItem {
   const item = new vscode.TreeItem(node.label, state);
   item.id = node.id;
   item.description = node.description;
+  item.tooltip = node.tooltip;
   item.iconPath = new vscode.ThemeIcon(TREE_ICON[node.kind]);
   return item;
 }
@@ -91,26 +105,123 @@ class ModelTreeProvider implements vscode.TreeDataProvider<TreeNode> {
   }
 }
 
-/** Conexões guardadas: lidas do `SecretStorage` a cada atualização (a lista nunca é mantida em memória). */
-class ConnectionsTreeProvider implements vscode.TreeDataProvider<TreeNode> {
+/**
+ * Conexões salvas com grupos, colapso persistido, cadeado, "em uso", aviso de TLS fraco e
+ * drag-and-drop entre grupos (tickets 09, 14 e 17).
+ */
+class ConnectionsTreeProvider
+  implements vscode.TreeDataProvider<TreeNode>, vscode.TreeDragAndDropController<TreeNode>
+{
+  public readonly dropMimeTypes = [SAVED_CONNECTIONS_STORAGE.CONNECTIONS_TREE_MIME_TYPE];
+  public readonly dragMimeTypes = [SAVED_CONNECTIONS_STORAGE.CONNECTIONS_TREE_MIME_TYPE];
+
   private readonly emitter = new vscode.EventEmitter<void>();
   public readonly onDidChangeTreeData = this.emitter.event;
 
-  constructor(private readonly secrets: vscode.SecretStorage) {}
+  constructor(
+    private readonly service: SavedConnectionsService,
+    private readonly store: DiagramEditorStore
+  ) {}
 
   refresh(): void {
     this.emitter.fire();
   }
 
   getTreeItem(node: TreeNode): vscode.TreeItem {
+    if (node.kind === TREE_NODE_KIND.CONNECTION && node.savedConnection) {
+      const item = new vscode.TreeItem(node.label, vscode.TreeItemCollapsibleState.None);
+      item.id = node.id;
+      item.description = node.description;
+      item.tooltip = node.tooltip;
+      item.contextValue = TREE_CONTEXT_VALUE.CONNECTION;
+      item.iconPath = new vscode.ThemeIcon(
+        node.savedConnection.password_saved ? TREE_ICON.CONNECTION_LOCKED : TREE_ICON[TREE_NODE_KIND.CONNECTION]
+      );
+      return item;
+    }
+
+    if (node.kind === TREE_NODE_KIND.CONNECTION_GROUP && node.savedGroup) {
+      const collapsible = node.savedGroup.collapsed
+        ? vscode.TreeItemCollapsibleState.Collapsed
+        : vscode.TreeItemCollapsibleState.Expanded;
+      const item = new vscode.TreeItem(node.label, collapsible);
+      item.id = node.id;
+      item.description = node.description;
+      item.iconPath = new vscode.ThemeIcon(TREE_ICON[TREE_NODE_KIND.CONNECTION_GROUP]);
+      item.contextValue = TREE_CONTEXT_VALUE.CONNECTION_GROUP;
+      return item;
+    }
+
     const item = baseTreeItem(node);
-    item.contextValue = TREE_CONTEXT_VALUE.CONNECTION;
+    if (node.kind === TREE_NODE_KIND.UNGROUPED) {
+      item.contextValue = TREE_CONTEXT_VALUE.UNGROUPED;
+    }
     return item;
   }
 
   async getChildren(node?: TreeNode): Promise<TreeNode[]> {
     if (node) return [...node.children];
-    return [...buildConnectionsModel(await listSavedConnections(this.secrets)).roots];
+    const view = await this.service.getSortedView();
+    const activeDoc = this.store.active?.documentId;
+    const inUseConnectionId = activeDoc ? this.service.origins.get(activeDoc)?.connectionId : undefined;
+    return [
+      ...buildSavedConnectionsModel(view, {
+        inUseConnectionId,
+        text: savedConnectionsText(vscode.env.language),
+      }).roots,
+    ];
+  }
+
+  getParent(node: TreeNode): TreeNode | undefined {
+    return node.parent;
+  }
+
+  handleDrag(
+    source: readonly TreeNode[],
+    dataTransfer: vscode.DataTransfer,
+    _token: vscode.CancellationToken
+  ): void {
+    const ids = source.filter((n) => n.savedConnection !== undefined).map((n) => n.savedConnection!.id);
+    if (ids.length === 0) return;
+    dataTransfer.set(
+      SAVED_CONNECTIONS_STORAGE.CONNECTIONS_TREE_MIME_TYPE,
+      new vscode.DataTransferItem(JSON.stringify(ids))
+    );
+  }
+
+  async handleDrop(
+    target: TreeNode | undefined,
+    dataTransfer: vscode.DataTransfer,
+    _token: vscode.CancellationToken
+  ): Promise<void> {
+    const item = dataTransfer.get(SAVED_CONNECTIONS_STORAGE.CONNECTIONS_TREE_MIME_TYPE);
+    const raw = item ? await item.asString() : '';
+    if (!raw) return;
+
+    let ids: unknown;
+    try {
+      ids = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(ids)) return;
+
+    let targetGroupId: string | null;
+    if (!target || target.kind === TREE_NODE_KIND.UNGROUPED) {
+      targetGroupId = null;
+    } else if (target.kind === TREE_NODE_KIND.CONNECTION_GROUP && target.savedGroup) {
+      targetGroupId = target.savedGroup.id;
+    } else if (target.kind === TREE_NODE_KIND.CONNECTION && target.savedConnection) {
+      targetGroupId = target.savedConnection.group ?? null;
+    } else {
+      return;
+    }
+
+    for (const id of ids) {
+      if (typeof id === 'string' && id) {
+        await this.service.moveToGroup(id, targetGroupId);
+      }
+    }
   }
 }
 
@@ -143,18 +254,75 @@ function activeProblems(store: DiagramEditorStore, host: TreeViewsHost): Diagnos
 const sameElement = (a: DiagramSelection | null | undefined, b: DiagramSelection | undefined): boolean =>
   a != null && b !== undefined && a.kind === b.kind && a.name === b.name;
 
+async function defaultLoadSavedApi(context: vscode.ExtensionContext): Promise<SavedConnectionsApi> {
+  const wasm = vscode.Uri.joinPath(context.extensionUri, WEBVIEW_DIST_DIR, HOST_WASM_FILE);
+  return createSavedConnectionsApi(await vscode.workspace.fs.readFile(wasm));
+}
+
+async function resolveTargetConnection(
+  service: SavedConnectionsService,
+  arg: unknown
+): Promise<SavedConnection | undefined> {
+  const fromNode = (arg as TreeNode | undefined)?.savedConnection;
+  if (fromNode) {
+    return (await service.getConnection(fromNode.id)) ?? fromNode;
+  }
+  const text = savedConnectionsText(vscode.env.language);
+  const view = await service.getSortedView();
+  const groupNames = new Map(view.groups.map((g) => [g.group.id, g.group.name]));
+  const all = [...view.groups.flatMap((g) => g.connections), ...view.ungrouped];
+  if (all.length === 0) {
+    void vscode.window.showInformationMessage(text.panelEmpty);
+    return undefined;
+  }
+  const picked = await vscode.window.showQuickPick(
+    all.map((conn) => ({
+      label: conn.name,
+      description: conn.group ? groupNames.get(conn.group) ?? text.groupNone : text.groupNone,
+      detail: formatConnectionHostDb(conn),
+      connection: conn,
+    })),
+    { placeHolder: text.pickConnectionPlaceholder, matchOnDescription: true, matchOnDetail: true }
+  );
+  return picked?.connection;
+}
+
+async function resolveTargetGroup(
+  service: SavedConnectionsService,
+  arg: unknown
+): Promise<ConnectionGroup | undefined> {
+  const fromNode = (arg as TreeNode | undefined)?.savedGroup;
+  if (fromNode) {
+    const groups = await service.listGroups();
+    return groups.find((g) => g.id === fromNode.id) ?? fromNode;
+  }
+  const text = savedConnectionsText(vscode.env.language);
+  const groups = await service.listGroups();
+  if (groups.length === 0) return undefined;
+  const picked = await vscode.window.showQuickPick(
+    groups.map((group) => ({ label: group.name, group })),
+    { placeHolder: text.pickGroupPlaceholder }
+  );
+  return picked?.group;
+}
+
 /**
  * Views do container DB Modeling, na ordem Schema, Relationships, Problems e Connections.
  * - `Schema` e `Relationships` leem o `outline` do editor ativo do `store` e mantêm a seleção
  *   sincronizada com o diagrama (clique na árvore → `reveal`; `selection_changed` → `TreeView.reveal`);
  * - `Problems` lista os diagnósticos do documento ativo; clicar abre a linha no texto;
- * - `Connections` lista as conexões guardadas pelo fluxo "Conectar ao banco" (`SecretStorage`).
+ * - `Connections` lista conexões salvas em grupos com suporte a migração, TLS fraco e undo.
  */
 export function registerTreeViews(
   context: vscode.ExtensionContext,
   store: DiagramEditorStore,
-  poster: TreeViewsHost
+  poster: TreeViewsHost,
+  savedService?: SavedConnectionsService
 ): void {
+  const service =
+    savedService ??
+    new SavedConnectionsService(context.globalState, context.secrets, () => defaultLoadSavedApi(context));
+
   const activeOutline = (): DiagramOutline => store.active?.outline ?? emptyOutline();
   const schema = new ModelTreeProvider(() => buildSchemaModel(activeOutline()));
   const relationships = new ModelTreeProvider(() => buildRelationshipsModel(activeOutline()));
@@ -177,14 +345,18 @@ export function registerTreeViews(
       };
     }
   );
-  const connections = new ConnectionsTreeProvider(context.secrets);
+  const connections = new ConnectionsTreeProvider(service, store);
   const schemaView = vscode.window.createTreeView(VIEW_ID.SCHEMA, { treeDataProvider: schema, showCollapseAll: true });
   const relationshipsView = vscode.window.createTreeView(VIEW_ID.RELATIONSHIPS, {
     treeDataProvider: relationships,
     showCollapseAll: true,
   });
   const problemsView = vscode.window.createTreeView(VIEW_ID.PROBLEMS, { treeDataProvider: problems });
-  const connectionsView = vscode.window.createTreeView(VIEW_ID.CONNECTIONS, { treeDataProvider: connections });
+  const connectionsView = vscode.window.createTreeView(VIEW_ID.CONNECTIONS, {
+    treeDataProvider: connections,
+    dragAndDropController: connections,
+    showCollapseAll: true,
+  });
 
   const setDiagramActive = (): void =>
     void vscode.commands.executeCommand(BUILTIN_COMMAND.SET_CONTEXT, CONTEXT_KEY.DIAGRAM_ACTIVE, store.active !== undefined);
@@ -218,6 +390,7 @@ export function registerTreeViews(
         schema.refresh();
         relationships.refresh();
         problems.refresh();
+        connections.refresh();
         return;
       case STORE_CHANGE.OUTLINE:
         if (!isActive) return;
@@ -232,6 +405,19 @@ export function registerTreeViews(
     }
   };
 
+  const offerUndoToast = async (message: string): Promise<void> => {
+    const text = savedConnectionsText(vscode.env.language);
+    const chosen = await vscode.window.showInformationMessage(message, text.toastUndo);
+    if (chosen !== text.toastUndo) return;
+    const undone = await service.undo();
+    if (undone?.applied.status === 'conflict') {
+      void vscode.window.showWarningMessage(text.undoConflict);
+    }
+  };
+
+  // Migração idempotente das chaves legadas ao registrar a árvore.
+  void service.ensureMigrated().then(() => connections.refresh()).catch(() => undefined);
+
   context.subscriptions.push(
     schemaView,
     relationshipsView,
@@ -239,19 +425,115 @@ export function registerTreeViews(
     connectionsView,
     schemaView.onDidChangeSelection((e) => revealInDiagram(e.selection)),
     relationshipsView.onDidChangeSelection((e) => revealInDiagram(e.selection)),
+    connectionsView.onDidExpandElement((e) => {
+      if (e.element.savedGroup) void service.setGroupCollapsed(e.element.savedGroup.id, false);
+    }),
+    connectionsView.onDidCollapseElement((e) => {
+      if (e.element.savedGroup) void service.setGroupCollapsed(e.element.savedGroup.id, true);
+    }),
     store.onDidChange(onStoreChange),
     vscode.languages.onDidChangeDiagnostics(() => problems.refresh()),
+    service.onDidChange(() => connections.refresh()),
     context.secrets.onDidChange(() => connections.refresh()),
-    vscode.commands.registerCommand(TREE_COMMAND.FORGET_CONNECTION, async (node?: TreeNode) => {
-      const dialect = node?.connection?.dialect;
-      if (!dialect) return;
-      const answer = await vscode.window.showWarningMessage(
-        TREE_TEXT.FORGET_CONFIRM(SQL_DIALECT_LABEL[dialect]),
-        TREE_TEXT.FORGET_ACTION
-      );
-      if (answer !== TREE_TEXT.FORGET_ACTION) return;
-      await context.secrets.delete(connectionSecretKey(dialect));
-      connections.refresh();
+    vscode.window.onDidChangeWindowState((state) => {
+      if (state.focused) connections.refresh();
+    }),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.RENAME_CONNECTION, async (arg?: unknown) => {
+      const conn = await resolveTargetConnection(service, arg);
+      if (!conn) return;
+      const text = savedConnectionsText(vscode.env.language);
+      const nextName = await vscode.window.showInputBox({
+        prompt: text.promptRenameConnection,
+        value: conn.name,
+        ignoreFocusOut: true,
+      });
+      if (nextName === undefined || !nextName.trim()) return;
+      await service.renameConnection(conn.id, nextName.trim());
+    }),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.MOVE_TO_GROUP, async (arg?: unknown) => {
+      const conn = await resolveTargetConnection(service, arg);
+      if (!conn) return;
+      const text = savedConnectionsText(vscode.env.language);
+      const groups = await service.listGroups();
+      const picks = [
+        { id: SAVED_PICK_CHOICE.UNGROUPED, label: text.groupNone, groupId: null as string | null },
+        ...groups.map((g) => ({ id: g.id, label: g.name, groupId: g.id as string | null })),
+        { id: SAVED_PICK_CHOICE.NEW_GROUP, label: text.groupNew, groupId: null as string | null },
+      ];
+      const chosen = await vscode.window.showQuickPick(picks, { placeHolder: text.actMoveTo });
+      if (!chosen) return;
+      if (chosen.id === SAVED_PICK_CHOICE.NEW_GROUP) {
+        const groupName = await vscode.window.showInputBox({
+          prompt: text.promptNewGroup,
+          ignoreFocusOut: true,
+        });
+        if (!groupName?.trim()) return;
+        const newGroupId = newSavedId();
+        const created = await service.addGroup(groupName.trim(), newGroupId);
+        if (created.applied.status === 'applied') await service.moveToGroup(conn.id, newGroupId);
+        return;
+      }
+      await service.moveToGroup(conn.id, chosen.groupId);
+    }),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.DUPLICATE_CONNECTION, async (arg?: unknown) => {
+      const conn = await resolveTargetConnection(service, arg);
+      if (!conn) return;
+      await service.duplicateConnection(conn.id);
+    }),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.COPY_CONNECTION_STRING, async (arg?: unknown) => {
+      const conn = await resolveTargetConnection(service, arg);
+      if (!conn) return;
+      await vscode.env.clipboard.writeText(maskedConnectionString(conn));
+      const text = savedConnectionsText(vscode.env.language);
+      void vscode.window.showInformationMessage(text.copiedMasked);
+    }),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.DELETE_CONNECTION, async (arg?: unknown) => {
+      const conn = await resolveTargetConnection(service, arg);
+      if (!conn) return;
+      const res = await service.deleteConnection(conn.id);
+      if (res.applied.status !== 'applied') return;
+      const text = savedConnectionsText(vscode.env.language);
+      await offerUndoToast(text.toastDeleted(conn.name));
+    }),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.NEW_GROUP, async () => {
+      const text = savedConnectionsText(vscode.env.language);
+      const name = await vscode.window.showInputBox({
+        prompt: text.promptNewGroup,
+        ignoreFocusOut: true,
+      });
+      if (!name?.trim()) return;
+      await service.addGroup(name.trim());
+    }),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.RENAME_GROUP, async (arg?: unknown) => {
+      const group = await resolveTargetGroup(service, arg);
+      if (!group) return;
+      const text = savedConnectionsText(vscode.env.language);
+      const name = await vscode.window.showInputBox({
+        prompt: text.promptRenameGroup,
+        value: group.name,
+        ignoreFocusOut: true,
+      });
+      if (name === undefined || !name.trim()) return;
+      await service.renameGroup(group.id, name.trim());
+    }),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.DELETE_GROUP, async (arg?: unknown) => {
+      const group = await resolveTargetGroup(service, arg);
+      if (!group) return;
+      const res = await service.deleteGroup(group.id);
+      if (res.applied.status !== 'applied') return;
+      const text = savedConnectionsText(vscode.env.language);
+      await offerUndoToast(text.toastGroupDeleted(group.name, res.movedCount));
+    }),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.UNDO_CONNECTIONS, async () => {
+      const text = savedConnectionsText(vscode.env.language);
+      const undone = await service.undo();
+      if (!undone) {
+        void vscode.window.showInformationMessage(text.undoNothing);
+        return;
+      }
+      if (undone.applied.status === 'conflict') {
+        void vscode.window.showWarningMessage(text.undoConflict);
+      }
     }),
     vscode.commands.registerCommand(TREE_COMMAND.NEW_TABLE, async () => {
       const active = store.active;

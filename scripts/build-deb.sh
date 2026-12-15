@@ -76,7 +76,7 @@ Section: devel
 Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
-Depends: libc6, libgcc-s1, libstdc++6, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libvulkan1, libfontconfig1, libfreetype6
+Depends: libc6, libgcc-s1, libstdc++6, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libvulkan1, libfontconfig1, libfreetype6, libdbus-1-3
 Maintainer: DB Modeling Team <dev@dbmodeling.local>
 Homepage: https://github.com/db-modeling/db-modeling
 Description: Visual Database Modeler powered by DBML

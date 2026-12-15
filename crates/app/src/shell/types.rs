@@ -97,6 +97,7 @@ pub(super) enum Pane {
     Files,
     Schema,
     Problems,
+    Connections,
 }
 
 pub(super) const STANDARD_TYPES: &[(&str, &str)] = &[
@@ -211,6 +212,10 @@ macro_rules! forward_actions {
     };
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Flat global action dispatch table combining all shell actions."
+)]
 pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: &mut App) {
     forward_actions!(cx, win, shell;
         NewFile => new_file,
@@ -225,6 +230,13 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         ShowFiles => show_files,
         ShowSchema => show_schema,
         ShowProblems => show_problems,
+        ShowConnections => show_connections,
+        ConnectToSaved => open_connect_to_saved,
+        SaveCurrentConnection => save_current_connection,
+        ReimportFromSaved => reimport_from_saved,
+        CompareDriftWithSaved => compare_drift_with_saved,
+        NewConnectionGroup => start_new_connection_group,
+        FocusConnectionsSearch => focus_connections_search,
         Quit => quit,
         FormatDocument => format_document,
         ExportSqlPostgres => export_sql_postgres,
@@ -346,6 +358,10 @@ impl Render for ResizeDrag {
 
 impl Shell {
     /// `start`: arquivo, pasta ou nada (abre o exemplo).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Shell constructor initializing all panel states and background tasks."
+    )]
     pub fn new(
         start: Option<PathBuf>,
         mode: Mode,
@@ -450,7 +466,9 @@ impl Shell {
             collab_poll_task: None,
             collab_doc_id: None,
             collab_reconnecting: None,
+            connections: panels::ConnectionsUiState::new(window, cx),
         };
+        this.connections.poll_task = Some(this.spawn_connections_poll(window, cx));
         this.update_observer = Some(this.spawn_update_observer(window, cx));
         this.disk_watcher = Some(Self::spawn_disk_watcher(window, cx));
         this.handoff_poll = Some(Self::spawn_handoff_poll(window, cx));

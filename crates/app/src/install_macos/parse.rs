@@ -8,7 +8,8 @@ use crate::constants::macos_update::{
     ARG_FORCE, ARG_MOUNTROOT, ARG_NOBROWSE, ARG_PLIST, ARG_READONLY, CODESIGN_IDENTITY_ARGS,
     CODESIGN_VERIFY_ARGS, DIR_TRAILING_SLASH, HDIUTIL_ATTACH, HDIUTIL_DETACH, MOUNT_ROOT_PREFIX,
     PLIST_KEY_DEV_ENTRY, PLIST_KEY_MOUNT_POINT, PLIST_STRING_CLOSE, PLIST_STRING_OPEN, RSYNC_ARGS,
-    RSYNC_EXCLUDE_ICON, STDERR_MAX_CHARS, TEAM_ID_NOT_SET, TEAM_ID_PREFIX,
+    RSYNC_EXCLUDE_ICON, RSYNC_PERMISSION_PATTERNS, STDERR_MAX_CHARS, TEAM_ID_NOT_SET,
+    TEAM_ID_PREFIX,
 };
 
 pub(super) fn os(text: &str) -> OsString {
@@ -189,4 +190,14 @@ pub(super) fn short(text: &str) -> String {
         out.push('…');
     }
     out
+}
+
+/// Detecta se a saída de erro do `rsync` indica recusa de permissão (dono `root` ou TCC
+/// "App Management" no macOS 13+).
+#[must_use]
+pub fn is_permission_denied(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    RSYNC_PERMISSION_PATTERNS
+        .iter()
+        .any(|pattern| lower.contains(pattern))
 }

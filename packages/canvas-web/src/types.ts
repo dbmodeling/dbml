@@ -3,7 +3,16 @@
  * Espelha fielmente os modelos semânticos das crates `schema` e `dbml-wasm`.
  */
 
-import type { MIGRATION_DIALECTS, MIGRATION_WARNING } from './constants';
+import type { CONNECTIONS_PANE_ID, MIGRATION_DIALECTS, MIGRATION_WARNING } from './constants';
+import type {
+  ConnectionGroup,
+  ConnectionId,
+  GroupId,
+  SavedConnection,
+  SavedConnectionDialect,
+  SavedConnectionsWasmApi,
+  SavedTlsMode,
+} from './saved-types';
 
 export type RefKind = 'ManyToOne' | 'OneToMany' | 'OneToOne' | 'ManyToMany';
 
@@ -343,7 +352,7 @@ export interface WorkspaceFileEntry {
 }
 
 export interface SessionSnapshot {
-  pane?: 'files' | 'schema' | 'problems';
+  pane?: 'files' | 'schema' | 'problems' | typeof CONNECTIONS_PANE_ID;
   editorOpen?: boolean;
   zoom?: number;
   pan?: { x: number; y: number };
@@ -442,6 +451,86 @@ export type GitBaseResult =
 
 import type { AgentCommand, AgentEvent } from './acp-protocol';
 
+/** Pedido de introspecção por conexão salva (`connection_id` sem campos de destino). */
+export interface IntrospectByIdRequest {
+  connection_id: ConnectionId;
+  schemas?: string[];
+  constraint_names?: boolean;
+}
+
+/** Corpo aceito por `POST /api/introspect` e `/api/introspect/test`. */
+export type IntrospectPayload = IntrospectRequest | IntrospectByIdRequest;
+
+/** Snapshot de conexões salvas retornado pela CLI `/api/connections`. */
+export interface ConnectionsSnapshot {
+  version: number;
+  groups: ConnectionGroup[];
+  connections: SavedConnection[];
+  keychain_available: boolean;
+}
+
+/** Resposta de mutação de conexão em `/api/connections`. */
+export interface ConnectionMutationResponse extends ConnectionsSnapshot {
+  connection: SavedConnection;
+}
+
+/** Resposta de remoção de conexão em `DELETE /api/connections/{id}`. */
+export interface ConnectionDeleteResponse extends ConnectionsSnapshot {
+  deleted: ConnectionId;
+}
+
+/** Resposta de mutação de grupo em `/api/connections/groups`. */
+export interface GroupMutationResponse extends ConnectionsSnapshot {
+  group: ConnectionGroup;
+}
+
+/** Resposta de remoção de grupo em `DELETE /api/connections/groups/{id}`. */
+export interface GroupDeleteResponse extends ConnectionsSnapshot {
+  deleted: GroupId;
+}
+
+/** Pedido de criação de conexão salva (`POST /api/connections`). */
+export interface CreateSavedConnectionRequest {
+  name: string;
+  group?: GroupId | null;
+  dialect: SavedConnectionDialect;
+  host: string;
+  port: number | null;
+  database: string;
+  user: string;
+  path: string;
+  schemas: string[];
+  tls: SavedTlsMode;
+  trust_server_certificate: boolean;
+  password?: string;
+  save_password?: boolean;
+}
+
+/** Pedido de atualização de conexão salva (`PATCH /api/connections/{id}`). */
+export interface UpdateSavedConnectionRequest {
+  name?: string;
+  group?: GroupId | null;
+  dialect?: SavedConnectionDialect;
+  host?: string;
+  port?: number | null;
+  database?: string;
+  user?: string;
+  path?: string;
+  schemas?: string[];
+  tls?: SavedTlsMode;
+  trust_server_certificate?: boolean;
+  password?: string;
+  clear_password?: boolean;
+  password_saved?: boolean;
+}
+
+/** Erro HTTP estruturado das APIs `/api/connections*` e `/api/introspect*`. */
+export interface ConnectionsApiError extends Error {
+  status: number;
+  code?: string;
+  connection_id?: string;
+}
+
 export interface HostTransport {
   checkDatabaseSupport?(): Promise<void>;
   /**
@@ -450,9 +539,23 @@ export interface HostTransport {
    */
   requestGitBase?(documentId?: string): Promise<GitBaseResult>;
   /** Só confere as credenciais e lista os schemas (sem ler tabelas). */
-  testConnection?(req: IntrospectRequest, signal?: AbortSignal): Promise<TestConnectionResult>;
+  testConnection?(req: IntrospectPayload, signal?: AbortSignal): Promise<TestConnectionResult>;
   /** Lê o catálogo de um banco (somente leitura) e devolve DBML; ausente quando o host não suporta. */
-  introspect?(req: IntrospectRequest, signal?: AbortSignal): Promise<IntrospectResult>;
+  introspect?(req: IntrospectPayload, signal?: AbortSignal): Promise<IntrospectResult>;
+  /** API de conexões salvas (`/api/connections*`, apenas em host loopback local). */
+  listConnections?(): Promise<ConnectionsSnapshot>;
+  createConnection?(req: CreateSavedConnectionRequest): Promise<ConnectionMutationResponse>;
+  updateConnection?(id: ConnectionId, expectedRev: number, req: UpdateSavedConnectionRequest): Promise<ConnectionMutationResponse>;
+  deleteConnection?(id: ConnectionId, expectedRev: number): Promise<ConnectionDeleteResponse>;
+  restoreConnection?(id: ConnectionId): Promise<ConnectionMutationResponse>;
+  createConnectionGroup?(name: string): Promise<GroupMutationResponse>;
+  updateConnectionGroup?(
+    id: GroupId,
+    expectedRev: number,
+    req: { name?: string; collapsed?: boolean }
+  ): Promise<GroupMutationResponse>;
+  deleteConnectionGroup?(id: GroupId, expectedRev: number): Promise<GroupDeleteResponse>;
+  onConnectionsChanged?(callback: () => void): void;
   sendPatch(patch: TextPatch): Promise<void>;
   saveDocument?(source: string, documentId?: string): Promise<void>;
   saveLayout(layout: SidecarLayout, documentId?: string): Promise<void>;
@@ -616,7 +719,7 @@ export interface DiffResult {
 }
 
 /** Superfície do módulo Wasm (`crates/dbml-wasm`) usada pelo workbench. */
-export interface WasmApi {
+export interface WasmApi extends Partial<SavedConnectionsWasmApi> {
   /** Ausente em hosts antigos (ex.: bundle do VS Code): o workbench cai nas funções soltas. */
   Session?: new () => WasmSession;
   /** Reinstancia o módulo Wasm após um trap fatal (#76). */

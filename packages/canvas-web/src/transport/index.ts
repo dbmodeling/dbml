@@ -3,5 +3,12 @@
  * servidor `dbml run` (`WebSocketTransport`).
  */
 export { BaseHostTransport, DocumentVersion, parseGitBaseResult } from './base-transport';
-export { RECONNECT_BASE_MS, RECONNECT_MAX_MS, ReconnectPolicy, WebSocketTransport, reconnectDelay } from './websocket-transport';
+export {
+  RECONNECT_BASE_MS,
+  RECONNECT_MAX_MS,
+  ReconnectPolicy,
+  WebSocketTransport,
+  reconnectDelay,
+  resolveSessionToken,
+} from './websocket-transport';
 export { RoomOnlyTransport, createShellTransport, isRoomOnlyShell } from './room-only-transport';

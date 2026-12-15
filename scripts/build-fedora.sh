@@ -88,7 +88,7 @@ License:        Apache-2.0
 URL:            https://github.com/smovisk/db_modeling
 BuildArch:      ${ARCH}
 AutoReqProv:    no
-Requires:       glibc, libgcc, libstdc++, libxcb, libxkbcommon, libxkbcommon-x11, libwayland-client, vulkan-loader, fontconfig, freetype
+Requires:       glibc, libgcc, libstdc++, libxcb, libxkbcommon, libxkbcommon-x11, libwayland-client, vulkan-loader, fontconfig, freetype, dbus-libs
 
 %description
 Native, high-performance visual database schema editor using DBML as the canonical

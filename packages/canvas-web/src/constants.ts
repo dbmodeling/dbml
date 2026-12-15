@@ -120,9 +120,11 @@ export const TRANSPORT_EVENT = {
   DIAGNOSTICS: 'diagnostics',
   TEST_CONNECTION_RESULT: 'test_connection_result',
   INTROSPECT_RESULT: 'introspect_result',
+  CONNECTIONS_CHANGED: 'connections_changed',
 } as const;
 
 export const TRANSPORT_COMMAND = {
+  AUTH: 'auth',
   APPLY_PATCH: 'apply_patch',
   SAVE_DOCUMENT: 'save_document',
   SAVE_LAYOUT: 'save_layout',
@@ -151,6 +153,15 @@ export const TRANSPORT_HTTP = {
   METHOD_POST: 'POST',
   CONTENT_TYPE_HEADER: 'Content-Type',
   CONTENT_TYPE_JSON: 'application/json',
+} as const;
+
+/** Token de sessão do `dbml run`: lido uma vez da URL inicial, salvo em memória/`sessionStorage` e enviado só por cabeçalho (`/api/*`) ou primeira mensagem (`/ws`). */
+export const SESSION_TOKEN = {
+  QUERY_PARAM: 'token',
+  STORAGE_KEY: 'dbml-token',
+  HEADER_NAME: 'X-DBML-Token',
+  GLOBAL_NAME: '__DBML_TOKEN__',
+  WS_CLOSE_UNAUTHORIZED: 4401,
 } as const;
 
 /** Tipos MIME e extensões usados ao baixar exportações no navegador. */
@@ -646,7 +657,7 @@ export const COLLAB_HTTP = {
   JSON: 'application/json',
   METHOD_POST: 'POST',
   /** Global injetada pelo servidor com o token de sessão do documento. */
-  TOKEN_GLOBAL: '__DBML_TOKEN__',
+  TOKEN_GLOBAL: SESSION_TOKEN.GLOBAL_NAME,
 } as const;
 
 /** Modo "só sala": o shell servido pelo `dbml relay` não tem sessão de documento (`/ws` clássico). */
@@ -841,3 +852,160 @@ export const RAIL_ALWAYS_VISIBLE_HINT = 'sempre visível';
 
 /** Alvo do tour guiado do passo de exportação (`data-tour`); no Web mora no rail. */
 export const TOUR_EXPORT_TARGET = 'export-btn';
+
+// ---- Conexões salvas, TLS fraco, fila serial e atalhos por plataforma ----
+
+/** Detecção de plataforma e rótulo do modificador primário (`Cmd` no macOS, `Ctrl` nos demais). */
+export const PLATFORM = {
+  MAC_RE: /mac|darwin/i,
+  MOD_TOKEN: 'Mod',
+  MOD_MAC: 'Cmd',
+  MOD_OTHER: 'Ctrl',
+} as const;
+
+/** Identificador do painel Conexões na barra lateral e no trilho. */
+export const CONNECTIONS_PANE_ID = 'connections';
+
+/** Tamanhos, prazos e limites do painel Conexões (D6, D9, ticket 20). */
+export const CONNECTIONS_LIMITS = {
+  /** Capacidade da pilha de undo do painel (sessão). */
+  UNDO_STACK_MAX: 50,
+  /** Duração (ms) do toast de Desfazer após apagar conexão/grupo (alinhado a `UNDO_TOAST_TTL_SECS`). */
+  UNDO_TOAST_MS: 8_000,
+  /** Duração (ms) do toast pós-conexão "Conectado a {nome}. Salvar conexão?". */
+  POST_CONNECT_TOAST_MS: 10_000,
+  /** Duração padrão (ms) de toasts informativos do workbench. */
+  DEFAULT_TOAST_MS: 3_200,
+  /** Altura de cada linha da árvore de conexões (px). */
+  ROW_HEIGHT_PX: 24,
+  /** Janela (ms) para agrupar teclas consecutivas na busca por digitação (type-ahead). */
+  TYPE_AHEAD_RESET_MS: 700,
+  /** Versão conhecida do esquema `connections.json`. */
+  SCHEMA_VERSION: 1,
+  /** Revisão inicial de cada entrada gravada. */
+  INITIAL_REV: 1,
+  /** Primeiro índice numérico ao duplicar conexão (`Nome (2)`). */
+  DUPLICATE_FIRST_INDEX: 2,
+  /** Máximo de hashes próprios recentes lembrados para supressão de eco. */
+  RECENT_HASHES_MAX: 16,
+} as const;
+
+/** Endpoints, métodos e códigos de erro da API `/api/connections*` e `/api/introspect`. */
+export const CONNECTIONS_HTTP = {
+  BASE: '/api/connections',
+  GROUPS: '/api/connections/groups',
+  connectionUrl: (id: string): string => `/api/connections/${encodeURIComponent(id)}`,
+  restoreUrl: (id: string): string => `/api/connections/${encodeURIComponent(id)}/restore`,
+  groupUrl: (id: string): string => `/api/connections/groups/${encodeURIComponent(id)}`,
+  METHOD_GET: 'GET',
+  METHOD_POST: 'POST',
+  METHOD_PATCH: 'PATCH',
+  METHOD_DELETE: 'DELETE',
+  HEADER_IF_MATCH: 'If-Match',
+  ERR_NOT_FOUND: 'not_found',
+  ERR_CONFLICT: 'conflict',
+  ERR_PASSWORD_MISSING: 'password_missing',
+  ERR_KEYCHAIN_UNAVAILABLE: 'keychain_unavailable',
+  ERR_STORE_CORRUPT: 'store_corrupt',
+  ERR_UNSUPPORTED_DIALECT: 'unsupported_dialect',
+  ERR_TARGET_CHANGED: 'target_changed',
+  ERR_TOCTOU_CHANGED: 'connection_changed',
+  ERR_RATE_LIMITED: 'rate_limited',
+  ERR_INVALID_INPUT: 'invalid_input',
+  HTTP_CONFLICT: 409,
+  HTTP_UNPROCESSABLE: 422,
+  HTTP_NOT_FOUND: 404,
+  HTTP_UNAUTHORIZED_DB_RE: /authenticat|login failed|access denied for user|password|28p01|18456/i,
+} as const;
+
+/** Padrões de detecção de host local e criação de nomes/duplicatas (espelham `db-introspect::saved`). */
+export const SAVED_MODEL = {
+  DEFAULT_HOST: 'localhost',
+  SUGGEST_SQLITE_FALLBACK: 'sqlite',
+  UNIX_SOCKET_PREFIX: '/',
+  LOOPBACK_HOST_LOCAL: 'localhost',
+  LOOPBACK_V4_PREFIX: '127.',
+  LOOPBACK_V6_SHORT: '::1',
+  LOOPBACK_V6_FULL: '0:0:0:0:0:0:0:1',
+  DEFAULT_PORT_POSTGRES: 5432,
+  DEFAULT_PORT_MYSQL: 3306,
+  DEFAULT_PORT_SQLSERVER: 1433,
+  OCTET_COUNT_V4: 4,
+  OCTET_MAX: 255,
+  FNV_OFFSET_BASIS: 0xcbf29ce484222325n,
+  FNV_PRIME: 0x100000001b3n,
+  FNV_MASK_64: 0xffffffffffffffffn,
+} as const;
+
+/** Badges curtos de dialeto exibidos na linha de 24 px do painel Conexões. */
+export const DIALECT_SHORT_BADGE = {
+  postgres: 'PG',
+  mysql: 'MY',
+  sqlserver: 'MS',
+  sqlite: 'SL',
+} as const;
+
+/** IDs e atributos `data-*` do painel Conexões e do diálogo ampliado. */
+export const CONNECTIONS_UI = {
+  TREE_ID: 'conn-tree',
+  SEARCH_INPUT_ID: 'conn-search',
+  INLINE_INPUT_ID: 'conn-inline-rename',
+  NEW_GROUP_INPUT_ID: 'conn-new-group-input',
+  MOVE_SEARCH_ID: 'conn-move-search',
+  TOAST_ACTION_ATTR: 'data-toast-act',
+  TOAST_ACTION_BTN_ID: 'toast-action-btn',
+  ROW_TARGET_ID_PREFIX: 'conn-target-',
+  DATA_CONN_ID: 'data-conn-id',
+  DATA_GROUP_ID: 'data-group-id',
+  DATA_ITEM_KEY: 'data-conn-item',
+  UNGROUPED_KEY: '__ungrouped__',
+  ACT_SEARCH_TOGGLE: 'conn-search-toggle',
+  ACT_SEARCH_CLEAR: 'conn-search-clear',
+  ACT_NEW_CONN: 'conn-new',
+  ACT_NEW_GROUP: 'conn-new-group',
+  ACT_RETRY_LOAD: 'conn-retry-load',
+  ACT_TOGGLE_GROUP: 'conn-toggle-group',
+  ACT_SELECT_ITEM: 'conn-select',
+  ACT_CONNECT: 'conn-connect',
+  ACT_MENU: 'conn-menu',
+  ACT_WEAK_TLS_CONFIRM: 'conn-weak-tls-confirm',
+  ACT_WEAK_TLS_CANCEL: 'conn-weak-tls-cancel',
+  ACT_EDIT: 'conn-edit',
+  ACT_RENAME: 'conn-rename',
+  ACT_MOVE_TO_GROUP: 'conn-move-to-group',
+  ACT_ASSIGN_GROUP: 'conn-assign-group',
+  ACT_CREATE_AND_MOVE_GROUP: 'conn-create-move-group',
+  ACT_DUPLICATE: 'conn-duplicate',
+  ACT_COPY_MASKED: 'conn-copy-masked',
+  ACT_DELETE: 'conn-delete',
+  ACT_GROUP_RENAME: 'conn-group-rename',
+  ACT_GROUP_DELETE: 'conn-group-delete',
+  TOAST_UNDO: 'conn-toast-undo',
+  TOAST_SAVE_AFTER: 'conn-toast-save-after',
+} as const;
+
+/** IDs dos novos controles do diálogo "Conectar ao banco" (ticket 07/08). */
+export const CONNECT_DIALOG_SAVED = {
+  NAME_ID: 'db-name',
+  GROUP_TRIGGER_ID: 'db-group-trigger',
+  GROUP_VALUE_ID: 'db-group-value',
+  GROUP_LIST_ID: 'db-group-list',
+  GROUP_NEW_ROW_ID: 'db-group-new-row',
+  GROUP_NEW_INPUT_ID: 'db-group-new-input',
+  GROUP_NEW_CONFIRM_ID: 'db-group-new-confirm',
+  SAVE_PW_ID: 'db-save-password',
+  SAVE_PW_LABEL_ID: 'db-save-password-label',
+  SAVE_PW_NOTE_ID: 'db-save-password-note',
+  SAVE_BTN_ID: 'db-save',
+  SAVE_WRAP_ID: 'db-save-wrap',
+  SAVE_SPLIT_TRIGGER_ID: 'db-save-split',
+  SAVE_SPLIT_MENU_ID: 'db-save-split-menu',
+  SAVE_AS_NEW_ID: 'db-save-as-new',
+  SAVE_INLINE_MSG_ID: 'db-save-inline-msg',
+  WARN_DUP_ID: 'db-warn-dup',
+  WARN_DUP_OPEN_ID: 'db-warn-dup-open',
+  WARN_NAME_ID: 'db-warn-name',
+  WARN_TLS_ID: 'db-warn-tls',
+  ROW_NAME_GROUP: 'name-group',
+  ROW_SAVE_PW: 'save-pw',
+} as const;

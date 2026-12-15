@@ -45,7 +45,7 @@ describe('ações da titlebar no rail', () => {
       expect(bar.querySelector(`[data-act="${act}"]`)).toBeNull();
     }
     expect(railActs(root)).toEqual([
-      'ShowFiles', 'ShowSchema', 'ShowProblems', 'ToggleEditor', 'ToggleDiff', 'ConnectDatabase', 'ImportSqlDdl',
+      'ShowFiles', 'ShowSchema', 'ShowConnections', 'ShowProblems', 'ToggleEditor', 'ToggleDiff', 'ConnectDatabase', 'ImportSqlDdl',
       'ExportDbml', 'menu:export-code', 'menu:export-image', 'ToggleAgentPanel',
       'ToggleTheme', 'menu:appearance', 'ShowShortcuts', 'OpenPalette',
     ]);

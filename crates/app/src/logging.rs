@@ -26,7 +26,7 @@ pub fn redact_sensitive(input: &str) -> String {
     input
         .split_whitespace()
         .map(|tok| {
-            if tok.contains("://") && tok.contains('@') {
+            if tok.contains("://") {
                 db_introspect::mask_url(tok)
             } else {
                 tok.to_owned()
@@ -170,6 +170,37 @@ mod tests {
         let redacted = redact_sensitive(msg);
         assert!(!redacted.contains("super-secret-pw"), "{redacted}");
         assert!(redacted.contains("db.example.com"), "{redacted}");
+
+        let query_msg =
+            "failed sqlserver://sa@db.example.com:1433/app?pwd=query-secret&encrypt=true";
+        let redacted_q = redact_sensitive(query_msg);
+        assert!(!redacted_q.contains("query-secret"), "{redacted_q}");
+    }
+
+    #[test]
+    fn panic_payload_with_connection_params_never_logs_password() {
+        let mut params = db_introspect::ConnectionParams::new(db_introspect::Dialect::Postgres);
+        params.host = "db.example.com".into();
+        params.user = "alice".into();
+        params.password = db_introspect::Secret::new("panic-secret-999");
+
+        let dir = std::env::temp_dir().join(format!("dbm_log_panic_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let payload = std::panic::catch_unwind(move || {
+            panic!("boom with {params:?}");
+        })
+        .expect_err("should panic");
+        let msg = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied())
+            .unwrap_or_default();
+        let line = redact_sensitive(&format!("panic: {msg}"));
+        write_rotating(&dir, &line, MAX_LOG_FILE_BYTES);
+        let logged = fs::read_to_string(dir.join(LOG_FILE_NAME)).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(!logged.contains("panic-secret-999"), "{logged}");
+        assert!(logged.contains(db_introspect::PASSWORD_MASK), "{logged}");
     }
 
     #[test]

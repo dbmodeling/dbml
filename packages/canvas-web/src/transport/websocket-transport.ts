@@ -2,7 +2,9 @@
 
 import type { AgentCommand } from '../acp-protocol';
 import {
+  CONNECTIONS_HTTP,
   EXPORT_DOWNLOAD,
+  SESSION_TOKEN,
   TRANSPORT_COMMAND,
   TRANSPORT_ERROR,
   TRANSPORT_EVENT,
@@ -11,13 +13,21 @@ import {
   transportRequestFailed,
 } from '../constants';
 import type {
+  ConnectionDeleteResponse,
+  ConnectionMutationResponse,
   ConnectionState,
+  ConnectionsApiError,
+  ConnectionsSnapshot,
+  CreateSavedConnectionRequest,
   GitBaseResult,
-  IntrospectRequest,
+  GroupDeleteResponse,
+  GroupMutationResponse,
+  IntrospectPayload,
   IntrospectResult,
   SidecarLayout,
   TestConnectionResult,
   TextPatch,
+  UpdateSavedConnectionRequest,
 } from '../types';
 import { BaseHostTransport, rejectAll } from './base-transport';
 
@@ -82,10 +92,57 @@ type QueuedPatch = { patch: TextPatch; resolve: () => void; reject: (e: Error) =
 // Mensagem do servidor (JSON livre, validado campo a campo como antes).
 type ServerMessage = any;
 
+/**
+ * Lê o token de sessão na ordem: memória (`__DBML_TOKEN__`), URL inicial (`?token=`, salvo em
+ * memória e `sessionStorage` e removido com `history.replaceState`), e `sessionStorage`.
+ * Nunca recoloca o token na URL nem em query strings.
+ */
+export function resolveSessionToken(): string | null {
+  const win = typeof window !== 'undefined' ? (window as unknown as Record<string, unknown>) : null;
+  if (win) {
+    const inMem = win[SESSION_TOKEN.GLOBAL_NAME];
+    if (typeof inMem === 'string' && inMem.length > 0) return inMem;
+  }
+  if (typeof window !== 'undefined' && window.location) {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get(SESSION_TOKEN.QUERY_PARAM);
+      if (fromUrl) {
+        if (win) win[SESSION_TOKEN.GLOBAL_NAME] = fromUrl;
+        try {
+          window.sessionStorage?.setItem(SESSION_TOKEN.STORAGE_KEY, fromUrl);
+        } catch {
+          // ignore storage errors
+        }
+        params.delete(SESSION_TOKEN.QUERY_PARAM);
+        const rest = params.toString();
+        const cleanUrl = `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`;
+        window.history?.replaceState(null, '', cleanUrl);
+        return fromUrl;
+      }
+    } catch {
+      // ignore URL/history errors
+    }
+  }
+  try {
+    const fromStorage = typeof sessionStorage !== 'undefined'
+      ? sessionStorage.getItem(SESSION_TOKEN.STORAGE_KEY)
+      : null;
+    if (fromStorage) {
+      if (win) win[SESSION_TOKEN.GLOBAL_NAME] = fromStorage;
+      return fromStorage;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
 /** Transporte para execução dentro do navegador conectado ao servidor Axum CLI */
 export class WebSocketTransport extends BaseHostTransport {
   private ws: WebSocket | null = null;
   private url: string;
+  private readonly sessionToken: string | null;
   private connectionState: ConnectionState = 'connecting';
   private connectionCallback?: (state: ConnectionState) => void;
   private readonly reconnect = new ReconnectPolicy(() => this.connect());
@@ -98,9 +155,13 @@ export class WebSocketTransport extends BaseHostTransport {
   private offlinePatches: QueuedPatch[] = [];
   private pendingLayout: { layout: SidecarLayout; expected_file?: string } | null = null;
 
-  constructor(url = `${TRANSPORT_HTTP.WS_SCHEME}${window.location.host}${TRANSPORT_HTTP.WS_PATH}`) {
+  constructor(
+    url = `${TRANSPORT_HTTP.WS_SCHEME}${window.location.host}${TRANSPORT_HTTP.WS_PATH}`,
+    sessionToken: string | null = resolveSessionToken(),
+  ) {
     super();
     this.url = url;
+    this.sessionToken = sessionToken;
     document.addEventListener('visibilitychange', () => this.onVisibility(), { signal: this.abort.signal });
     window.addEventListener(
       'beforeunload',
@@ -176,7 +237,7 @@ export class WebSocketTransport extends BaseHostTransport {
       this.ws = new WebSocket(this.url);
       this.ws.onopen = () => this.handleOpen();
       this.ws.onmessage = (event) => this.handleRawMessage(event.data);
-      this.ws.onclose = () => this.handleClose();
+      this.ws.onclose = (event) => this.handleClose(event);
     } catch (e) {
       console.warn(TRANSPORT_LOG.WS_CONNECT_ERROR, e);
       this.setConnectionState('offline');
@@ -187,6 +248,12 @@ export class WebSocketTransport extends BaseHostTransport {
   private handleOpen(): void {
     this.everOpened = true;
     this.reconnect.reset();
+    if (this.sessionToken) {
+      this.ws?.send(JSON.stringify({
+        type: TRANSPORT_COMMAND.AUTH,
+        payload: { token: this.sessionToken },
+      }));
+    }
     this.setConnectionState('online');
   }
 
@@ -216,6 +283,8 @@ export class WebSocketTransport extends BaseHostTransport {
       }
     } else if (msg.type === TRANSPORT_EVENT.ACP_EVENT && msg.payload) {
       this.acpEventCallback?.(msg.payload);
+    } else if (msg.type === TRANSPORT_EVENT.CONNECTIONS_CHANGED) {
+      this.connectionsChangedCallback?.();
     }
   }
 
@@ -261,10 +330,11 @@ export class WebSocketTransport extends BaseHostTransport {
     return false;
   }
 
-  private handleClose(): void {
+  private handleClose(event?: CloseEvent): void {
     rejectAll(this.pending, () => new Error(TRANSPORT_ERROR.CONNECTION_LOST_SAVE));
     rejectAll(this.pendingGitBase, () => new Error(TRANSPORT_ERROR.CONNECTION_LOST_COMPARE));
     this.setConnectionState('offline');
+    if (event?.code === SESSION_TOKEN.WS_CLOSE_UNAUTHORIZED) return;
     // Nunca abriu e falhou de novo: o servidor não expõe `/ws` (ex.: shell do `dbml relay`, que responde
     // 404). Desiste em silêncio, sem laço de reconexão.
     if (!this.everOpened && ++this.initialFailures >= TRANSPORT_HTTP.MAX_INITIAL_CONNECT_FAILURES) return;
@@ -326,25 +396,128 @@ export class WebSocketTransport extends BaseHostTransport {
     });
   }
 
-  public testConnection(req: IntrospectRequest, signal?: AbortSignal): Promise<TestConnectionResult> {
+  public testConnection(req: IntrospectPayload, signal?: AbortSignal): Promise<TestConnectionResult> {
     return WebSocketTransport.postJson<TestConnectionResult>(TRANSPORT_HTTP.INTROSPECT_TEST_URL, req, signal);
   }
 
   /** POST no servidor local (`dbml run`), que conecta ao banco; a senha só vai no corpo. */
-  public introspect(req: IntrospectRequest, signal?: AbortSignal): Promise<IntrospectResult> {
+  public introspect(req: IntrospectPayload, signal?: AbortSignal): Promise<IntrospectResult> {
     return WebSocketTransport.postJson<IntrospectResult>(TRANSPORT_HTTP.INTROSPECT_URL, req, signal);
   }
 
-  private static async postJson<T>(url: string, req: IntrospectRequest, signal?: AbortSignal): Promise<T> {
+  public listConnections(): Promise<ConnectionsSnapshot> {
+    return WebSocketTransport.requestJson<ConnectionsSnapshot>(CONNECTIONS_HTTP.METHOD_GET, CONNECTIONS_HTTP.BASE);
+  }
+
+  public createConnection(req: CreateSavedConnectionRequest): Promise<ConnectionMutationResponse> {
+    return WebSocketTransport.requestJson<ConnectionMutationResponse>(
+      CONNECTIONS_HTTP.METHOD_POST,
+      CONNECTIONS_HTTP.BASE,
+      req
+    );
+  }
+
+  public updateConnection(
+    id: string,
+    expectedRev: number,
+    req: UpdateSavedConnectionRequest
+  ): Promise<ConnectionMutationResponse> {
+    return WebSocketTransport.requestJson<ConnectionMutationResponse>(
+      CONNECTIONS_HTTP.METHOD_PATCH,
+      CONNECTIONS_HTTP.connectionUrl(id),
+      req,
+      expectedRev
+    );
+  }
+
+  public deleteConnection(id: string, expectedRev: number): Promise<ConnectionDeleteResponse> {
+    return WebSocketTransport.requestJson<ConnectionDeleteResponse>(
+      CONNECTIONS_HTTP.METHOD_DELETE,
+      CONNECTIONS_HTTP.connectionUrl(id),
+      undefined,
+      expectedRev
+    );
+  }
+
+  public restoreConnection(id: string): Promise<ConnectionMutationResponse> {
+    return WebSocketTransport.requestJson<ConnectionMutationResponse>(
+      CONNECTIONS_HTTP.METHOD_POST,
+      CONNECTIONS_HTTP.restoreUrl(id),
+      {}
+    );
+  }
+
+  public createConnectionGroup(name: string): Promise<GroupMutationResponse> {
+    return WebSocketTransport.requestJson<GroupMutationResponse>(
+      CONNECTIONS_HTTP.METHOD_POST,
+      CONNECTIONS_HTTP.GROUPS,
+      { name }
+    );
+  }
+
+  public updateConnectionGroup(
+    id: string,
+    expectedRev: number,
+    req: { name?: string; collapsed?: boolean }
+  ): Promise<GroupMutationResponse> {
+    return WebSocketTransport.requestJson<GroupMutationResponse>(
+      CONNECTIONS_HTTP.METHOD_PATCH,
+      CONNECTIONS_HTTP.groupUrl(id),
+      req,
+      expectedRev
+    );
+  }
+
+  public deleteConnectionGroup(id: string, expectedRev: number): Promise<GroupDeleteResponse> {
+    return WebSocketTransport.requestJson<GroupDeleteResponse>(
+      CONNECTIONS_HTTP.METHOD_DELETE,
+      CONNECTIONS_HTTP.groupUrl(id),
+      undefined,
+      expectedRev
+    );
+  }
+
+  private static async requestJson<T>(
+    method: string,
+    url: string,
+    bodyPayload?: unknown,
+    ifMatchRev?: number,
+    signal?: AbortSignal
+  ): Promise<T> {
+    const token = resolveSessionToken();
+    const headers: Record<string, string> = {};
+    if (bodyPayload !== undefined) {
+      headers[TRANSPORT_HTTP.CONTENT_TYPE_HEADER] = TRANSPORT_HTTP.CONTENT_TYPE_JSON;
+    }
+    if (ifMatchRev !== undefined) {
+      headers[CONNECTIONS_HTTP.HEADER_IF_MATCH] = String(ifMatchRev);
+    }
+    if (token) {
+      headers[SESSION_TOKEN.HEADER_NAME] = token;
+    }
     const res = await fetch(url, {
       signal,
-      method: TRANSPORT_HTTP.METHOD_POST,
-      headers: { [TRANSPORT_HTTP.CONTENT_TYPE_HEADER]: TRANSPORT_HTTP.CONTENT_TYPE_JSON },
-      body: JSON.stringify(req),
+      method,
+      headers,
+      body: bodyPayload !== undefined ? JSON.stringify(bodyPayload) : undefined,
     });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.error || transportRequestFailed(res.status));
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      code?: string;
+      connection_id?: string;
+    };
+    if (!res.ok) {
+      const err = new Error(body.error || transportRequestFailed(res.status)) as ConnectionsApiError;
+      err.status = res.status;
+      if (typeof body.code === 'string') err.code = body.code;
+      if (typeof body.connection_id === 'string') err.connection_id = body.connection_id;
+      throw err;
+    }
     return body as T;
+  }
+
+  private static async postJson<T>(url: string, req: IntrospectPayload, signal?: AbortSignal): Promise<T> {
+    return WebSocketTransport.requestJson<T>(TRANSPORT_HTTP.METHOD_POST, url, req, undefined, signal);
   }
 
   public saveLayout(layout: SidecarLayout, expected_file?: string): Promise<void> {

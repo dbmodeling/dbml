@@ -55,7 +55,8 @@ jobs:
             wayland-devel \
             libX11-devel \
             libxcb-devel \
-            openssl-devel
+            openssl-devel \
+            dbus-devel
 
       - name: Checkout develop
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

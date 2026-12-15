@@ -144,9 +144,11 @@ mod unix_fs {
     /// bundle. Pura (sem FFI), para ser testável sem ser `root`.
     ///
     /// - flag imutável/só-anexar em **qualquer** tipo de entrada bloqueia;
-    /// - diretório exige escrita **e** ser do usuário efetivo (ou o processo ser `root`), porque
-    ///   `-a` aplica `utimes`/`chmod` nos diretórios e `utimes(2)` exige ser o dono; arquivos e
-    ///   links são trocados pelo diretório que os contém, então não pedem dono nem escrita.
+    /// - qualquer entrada (diretório, arquivo ou link) de outro dono bloqueia quando o processo
+    ///   não é `root`, porque `rsync -a` aplica `utimes`/`chmod`/`lutimes` em entradas preservadas
+    ///   e essas chamadas exigem ser o dono (`EPERM`);
+    /// - diretório exige permissão de escrita; arquivo do próprio usuário pode ser somente leitura
+    ///   porque o `rsync` troca arquivos criando temporário e renomeando no diretório pai.
     #[cfg_attr(
         not(target_os = "macos"),
         allow(
@@ -164,7 +166,10 @@ mod unix_fs {
         if flags & BLOCKING_FLAGS != 0 {
             return true;
         }
-        is_dir && (!writable || (euid != 0 && uid != euid))
+        if euid != 0 && uid != euid {
+            return true;
+        }
+        is_dir && !writable
     }
 
     /// Aplica [`entry_blocks_update`] a uma entrada já lida (sem seguir link).
@@ -338,6 +343,17 @@ fn under_program_files(env: &dyn PolicyEnv, dir: &Path) -> bool {
         .any(|root| is_under(env, dir, Path::new(&root)))
 }
 
+/// Detecta App Translocation no macOS sem diferenciar caixa (APFS/HFS+ costuma ser case-insensitive)
+/// e conferindo tanto o caminho bruto quanto o canonicalizado (caso passe por symlink).
+fn is_app_translocated(env: &dyn PolicyEnv, app_dir: &Path) -> bool {
+    let marker = APP_TRANSLOCATION_MARKER.to_lowercase();
+    let raw_matches = normalize(&app_dir.to_string_lossy()).contains(&marker);
+    raw_matches
+        || env
+            .canonicalize(app_dir)
+            .is_some_and(|resolved| normalize(&resolved.to_string_lossy()).contains(&marker))
+}
+
 /// Razão de desativação, na ordem de precedência:
 /// 1. variável `DBM_UPDATE_EXPLANATION` (opt-out manual; os pacotes `.deb`/`.rpm` não instalam
 ///    mais arquivo de explicação, eles se atualizam como as demais instalações);
@@ -366,7 +382,7 @@ pub fn disabled_reason(env: &dyn PolicyEnv) -> Option<DisabledReason> {
     if os == TargetOs::Windows && under_program_files(env, &app_dir) {
         return Some(DisabledReason::ProgramFiles);
     }
-    if os == TargetOs::MacOs && app_dir.to_string_lossy().contains(APP_TRANSLOCATION_MARKER) {
+    if os == TargetOs::MacOs && is_app_translocated(env, &app_dir) {
         return Some(DisabledReason::AppTranslocation);
     }
     let Some(probe) = write_probe_dir(os, &app_dir) else {

@@ -201,6 +201,8 @@ pub struct Shell {
     collab_reconnecting: Option<u32>,
     /// Disposição das barras (lado do rail, borda e recolhimento da ilha, botões ocultos).
     bars: crate::bars::BarsLayout,
+    /// Estado e controlador do painel Conexões Salvas (tickets 06, 07, 14, 20).
+    connections: panels::ConnectionsUiState,
 }
 
 impl Focusable for Shell {
@@ -503,6 +505,13 @@ impl Render for Shell {
             .on_action(cx.listener(Self::show_files))
             .on_action(cx.listener(Self::show_schema))
             .on_action(cx.listener(Self::show_problems))
+            .on_action(cx.listener(Self::show_connections))
+            .on_action(cx.listener(Self::open_connect_to_saved))
+            .on_action(cx.listener(Self::save_current_connection))
+            .on_action(cx.listener(Self::reimport_from_saved))
+            .on_action(cx.listener(Self::compare_drift_with_saved))
+            .on_action(cx.listener(Self::start_new_connection_group))
+            .on_action(cx.listener(Self::focus_connections_search))
             .on_action(cx.listener(Self::quit))
             .on_action(cx.listener(Self::format_document))
             .on_action(cx.listener(Self::move_line_up))
@@ -608,6 +617,7 @@ impl Render for Shell {
                     .children(rail_trail),
             )
             .child(statusbar)
+            .children(self.render_connections_toast(&g, cx))
             .children(self.render_collab_popover(&g, cx))
             .children(self.render_tour_overlay(&g, window, cx))
     }

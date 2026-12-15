@@ -10,10 +10,12 @@
 //!    chama `state.fail()` (silencioso se automática; "Falha ao atualizar" se manual).
 
 use updater::platform::PlatformKey;
+use updater::policy::DisabledReason;
 use updater_net::fetch::FetchError;
 use updater_net::round::VerifiedUpdate;
 
-/// Falha ao instalar (o motivo é só para o log: a UI mostra "Falha ao atualizar").
+/// Falha ao instalar (o motivo é só para o log: a UI mostra "Falha ao atualizar", exceto
+/// `Disabled`, que mostra o aviso de desativação com link para as Releases).
 #[derive(Debug)]
 pub enum InstallError {
     /// Esta plataforma não tem instalador ("não suportado nesta plataforma").
@@ -25,6 +27,16 @@ pub enum InstallError {
         )
     )]
     Unsupported,
+    /// O ambiente impediu a instalação no momento da escrita (bundle sem escrita, dono `root`,
+    /// TCC "App Management" ou App Translocation): a UI mostra o aviso com link para baixar.
+    #[cfg_attr(
+        not(any(test, target_os = "macos")),
+        allow(
+            dead_code,
+            reason = "emitido pelo instalador do macOS (e testes) quando a escrita no bundle é recusada"
+        )
+    )]
+    Disabled(DisabledReason),
     /// O SHA-256 recalculado antes de instalar divergiu do manifesto, ou o arquivo sumiu.
     Recheck(FetchError),
     /// O instalador da plataforma falhou (mensagem para o log).
@@ -42,6 +54,7 @@ impl std::fmt::Display for InstallError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Unsupported => f.write_str("instalação não suportada nesta plataforma"),
+            Self::Disabled(reason) => write!(f, "instalação desativada: {reason:?}"),
             Self::Recheck(error) => write!(f, "verificação final do artefato: {error}"),
             Self::Failed(message) => write!(f, "instalação: {message}"),
         }

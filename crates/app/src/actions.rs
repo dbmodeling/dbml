@@ -14,6 +14,16 @@ actions!(
         ShowFiles,
         ShowSchema,
         ShowProblems,
+        ShowConnections,
+        ConnectToSaved,
+        SaveCurrentConnection,
+        ReimportFromSaved,
+        CompareDriftWithSaved,
+        NewConnectionGroup,
+        FocusConnectionsSearch,
+        SaveConnectionInDialog,
+        SaveConnectionAsNewInDialog,
+        ConnectInDialog,
         SaveFile,
         Undo,
         Redo,
@@ -227,6 +237,8 @@ pub const CTX: &str = "Shell";
 pub const CANVAS: &str = "Canvas";
 /// Contexto do modal "Conectar ao banco": suas ações só existem (atalho e paleta) com ele aberto.
 pub const CONNECT_DB: &str = "ConnectDb";
+/// Contexto do painel Conexões: busca local e atalhos específicos do painel.
+pub const CONNECTIONS_PANEL: &str = crate::constants::CTX_CONNECTIONS_PANEL;
 
 /// A paleta lista a ação? As do modal de conexão só enquanto ele está aberto; "Reiniciar para
 /// atualizar" só quando há versão instalada aguardando o reinício.
@@ -259,11 +271,12 @@ pub fn catalog() -> Vec<Entry> {
         label: &'static str,
     ) -> Entry {
         // atalhos sem Ctrl só valem com o canvas focado (não disparam ao digitar no editor)
-        let context = if key.starts_with("ctrl") || key.starts_with("alt") {
-            CTX
-        } else {
-            CANVAS
-        };
+        let context =
+            if key.starts_with("ctrl") || key.starts_with("alt") || key.starts_with("secondary") {
+                CTX
+            } else {
+                CANVAS
+            };
         entry(context, key, action, group, label)
     }
     /// Atalho que só vale com o canvas focado, mesmo com Ctrl: no editor e nos campos de texto a
@@ -327,6 +340,12 @@ pub fn catalog() -> Vec<Entry> {
             "Mostrar esquema (tabelas)",
         ),
         e("ctrl-shift-m", ShowProblems, "Exibir", "Mostrar problemas"),
+        e(
+            "secondary-shift-k",
+            ShowConnections,
+            "Exibir",
+            "Mostrar conexões salvas",
+        ),
         e("ctrl-s", SaveFile, "Arquivo", "Salvar"),
         e("ctrl-z", Undo, "Editar", "Desfazer"),
         e("ctrl-shift-z", Redo, "Editar", "Refazer"),
@@ -658,6 +677,59 @@ pub fn catalog() -> Vec<Entry> {
             ConnectDatabase,
             "Arquivo",
             "Conectar ao banco…",
+        ),
+        e("", ConnectToSaved, GROUP_CONNECTION, "Conectar a…"),
+        e(
+            "",
+            SaveCurrentConnection,
+            GROUP_CONNECTION,
+            "Salvar conexão atual",
+        ),
+        e(
+            "",
+            ReimportFromSaved,
+            GROUP_CONNECTION,
+            "Reimportar da conexão salva",
+        ),
+        e(
+            "",
+            CompareDriftWithSaved,
+            GROUP_CONNECTION,
+            "Comparar drift com conexão salva",
+        ),
+        e(
+            "",
+            NewConnectionGroup,
+            GROUP_CONNECTION,
+            "Novo grupo de conexões…",
+        ),
+        entry(
+            CONNECTIONS_PANEL,
+            "secondary-f",
+            FocusConnectionsSearch,
+            GROUP_CONNECTION,
+            "Buscar conexões",
+        ),
+        entry(
+            CONNECT_DB,
+            "secondary-s",
+            SaveConnectionInDialog,
+            GROUP_CONNECTION,
+            "Salvar conexão",
+        ),
+        entry(
+            CONNECT_DB,
+            "secondary-shift-s",
+            SaveConnectionAsNewInDialog,
+            GROUP_CONNECTION,
+            "Salvar como nova",
+        ),
+        entry(
+            CONNECT_DB,
+            "secondary-enter",
+            ConnectInDialog,
+            GROUP_CONNECTION,
+            "Conectar no diálogo",
         ),
         e(
             "",

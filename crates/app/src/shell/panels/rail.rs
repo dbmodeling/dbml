@@ -146,7 +146,9 @@ impl Shell {
             .when(right, Styled::border_l_1)
             .when(!right, Styled::border_r_1)
             .border_color(g.edge_soft);
+        let mut connections_inserted = false;
         for s in self.bars.rail_slots() {
+            let is_problems = matches!(s, RailSlot::Button(RailButton::Problems));
             let el: AnyElement = match s {
                 RailSlot::Button(b) => match b {
                     RailButton::Files => item(
@@ -278,12 +280,33 @@ impl Shell {
                 .into_any_element(),
             };
             rail = rail.child(el);
+            if is_problems {
+                connections_inserted = true;
+                rail = rail.child(item(
+                    crate::constants::ID_RAIL_CONNECTIONS,
+                    IconName::PlugZap,
+                    crate::i18n::t("Conexões"),
+                    Box::new(ShowConnections),
+                    pane_on(Pane::Connections),
+                    0,
+                ));
+            }
         }
         // Exportar DBML oculto: o passo de exportação do tour aponta para o rail inteiro
         if !self.bars.is_visible(RailButton::ExportDbml) {
             rail = rail.child(crate::shell::guide_ui::track_tour_anchor(
                 crate::guide::TourTarget::ExportBtn,
                 self.tour_bounds.clone(),
+            ));
+        }
+        if !connections_inserted {
+            rail = rail.child(item(
+                crate::constants::ID_RAIL_CONNECTIONS,
+                IconName::PlugZap,
+                crate::i18n::t("Conexões"),
+                Box::new(ShowConnections),
+                pane_on(Pane::Connections),
+                0,
             ));
         }
         rail

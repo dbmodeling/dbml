@@ -80,6 +80,7 @@ export abstract class BaseHostTransport implements HostTransport {
   protected updateCallback?: DocumentUpdateCallback;
   protected externalChangeCallback?: ExternalChangeCallback;
   protected acpEventCallback?: (event: AgentEvent) => void;
+  protected connectionsChangedCallback?: () => void;
 
   public abstract sendPatch(patch: TextPatch): Promise<void>;
   public abstract saveLayout(layout: SidecarLayout, documentId?: string): Promise<void>;
@@ -96,6 +97,10 @@ export abstract class BaseHostTransport implements HostTransport {
 
   public onAcpEvent(callback: (event: AgentEvent) => void): void {
     this.acpEventCallback = callback;
+  }
+
+  public onConnectionsChanged(callback: () => void): void {
+    this.connectionsChangedCallback = callback;
   }
 
   /** Repassa um evento ACP recebido do host, se houver payload e alguém escutando. */

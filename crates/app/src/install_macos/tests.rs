@@ -25,11 +25,14 @@ fn plist(mount: Option<&str>) -> String {
 struct Fake {
     calls: RefCell<Vec<String>>,
     app_exists: bool,
+    bundle_exists: bool,
     attach: CmdOutput,
     verify_ok: bool,
     verify_installed_ok: bool,
+    identity_ok: bool,
     identity: String,
     rsync_ok: bool,
+    rsync_stderr: String,
     detach_ok: bool,
 }
 
@@ -38,6 +41,7 @@ impl Fake {
         Self {
             calls: RefCell::new(Vec::new()),
             app_exists: true,
+            bundle_exists: true,
             attach: CmdOutput {
                 success: true,
                 code: Some(0),
@@ -46,8 +50,10 @@ impl Fake {
             },
             verify_ok: true,
             verify_installed_ok: true,
+            identity_ok: true,
             identity: format!("Executable=x\nTeamIdentifier={TEAM}\n"),
             rsync_ok: true,
+            rsync_stderr: "rsync: write failed".to_owned(),
             detach_ok: true,
         }
     }
@@ -97,14 +103,15 @@ impl Host for Fake {
                     "invalid signature",
                 )
             }
-            ("codesign", Some("-d")) => out(true, &self.identity),
-            ("rsync", _) => out(self.rsync_ok, "rsync: write failed"),
+            ("codesign", Some("-d")) => out(self.identity_ok, &self.identity),
+            ("rsync", _) => out(self.rsync_ok, &self.rsync_stderr),
             _ => out(false, "inesperado"),
         })
     }
 
     fn is_dir(&self, path: &Path) -> bool {
-        self.app_exists && path.to_string_lossy().replace('\\', "/") == APP
+        let normalized = path.to_string_lossy().replace('\\', "/");
+        (self.app_exists && normalized == APP) || (self.bundle_exists && normalized == BUNDLE)
     }
 
     fn create_private_dir(&self, path: &Path) -> io::Result<()> {
@@ -455,4 +462,79 @@ fn stderr_longo_e_truncado() {
     assert_eq!(text.chars().count(), STDERR_MAX_CHARS + 1);
     assert!(text.ends_with('…'));
     assert_eq!(describe(&out(false, "")), "saiu com 1");
+}
+
+// ---- regressão ticket 11 (defesa em profundidade) ----
+
+#[test]
+fn bundle_inexistente_recusa_antes_de_montar() {
+    let mut host = Fake::new();
+    host.bundle_exists = false;
+    let error = run_install(&host, &plan(None)).expect_err("bundle ausente");
+    assert!(
+        matches!(error, MacosInstallError::MissingBundle(_)),
+        "{error}"
+    );
+    assert_eq!(host.count("hdiutil"), 0);
+    assert_eq!(host.count("rsync"), 0);
+}
+
+#[test]
+fn rsync_com_permission_denied_vira_erro_de_permissao_e_desmonta() {
+    let mut host = Fake::new();
+    host.rsync_ok = false;
+    host.rsync_stderr =
+        "rsync: mkstemp \"/Applications/DB Modeling.app/.x\": Permission denied (13)".into();
+    let error = run_install(&host, &plan(None)).expect_err("permissao negada");
+    assert!(
+        matches!(error, MacosInstallError::PermissionDenied(_)),
+        "{error}"
+    );
+    assert!(error.to_string().contains("baixando o instalador"));
+    assert_eq!(host.count("hdiutil detach"), 1);
+}
+
+#[test]
+fn rsync_com_operation_not_permitted_tcc_vira_erro_de_permissao() {
+    let mut host = Fake::new();
+    host.rsync_ok = false;
+    host.rsync_stderr = "rsync: rename failed: Operation not permitted (1)".into();
+    let error = run_install(&host, &plan(None)).expect_err("tcc");
+    assert!(
+        matches!(error, MacosInstallError::PermissionDenied(_)),
+        "{error}"
+    );
+    assert_eq!(host.count("hdiutil detach"), 1);
+}
+
+#[test]
+fn codesign_identity_que_falha_vira_assinatura_invalida_sem_copiar() {
+    let mut host = Fake::new();
+    host.identity_ok = false;
+    host.identity = "code object is not signed at all".into();
+    let error = run_install(&host, &plan(Some(TEAM))).expect_err("falha codesign -d");
+    assert!(
+        matches!(error, MacosInstallError::SignatureInvalid(_)),
+        "{error}"
+    );
+    assert_eq!(host.count("rsync"), 0);
+    assert_eq!(host.count("hdiutil detach"), 1);
+}
+
+#[test]
+fn erro_de_permissao_e_not_updatable_viram_install_error_disabled() {
+    assert!(matches!(
+        map_install_error(MacosInstallError::NotUpdatable(
+            DisabledReason::SystemManaged
+        )),
+        crate::update_install::InstallError::Disabled(DisabledReason::SystemManaged)
+    ));
+    assert!(matches!(
+        map_install_error(MacosInstallError::PermissionDenied("denied".into())),
+        crate::update_install::InstallError::Disabled(DisabledReason::NotWritable)
+    ));
+    assert!(matches!(
+        map_install_error(MacosInstallError::Rsync("io".into())),
+        crate::update_install::InstallError::Failed(_)
+    ));
 }

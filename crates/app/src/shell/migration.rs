@@ -19,6 +19,9 @@ impl Shell {
         database: DatabaseSource,
         cx: &mut Context<Self>,
     ) {
+        if !self.can_reimport_or_compare_drift() {
+            return;
+        }
         let base = dbml_analysis::analyze(dbml);
         self.with_diagram(cx, |d| d.start_database_diff(base, database));
         cx.notify();

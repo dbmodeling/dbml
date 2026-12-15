@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { EXPORT_ENCODING, isExportImageFormat, type ExportImageFormat } from '../shared/protocol.js';
+import type { ConnectionCandidate, GroupId, SavedConnection } from '../shared/saved-types.js';
 import { base64ToBytes } from './base64.js';
 import type { CliHost } from './cliHost.js';
 import { getTrustedCliPath } from './cliPath.js';
@@ -7,11 +8,9 @@ import { parseConnectionString, redactSecrets, sqliteRequest } from './connectio
 import {
   APPEND_SEPARATOR,
   CHANGE_ICON,
-  COMPARE_CHOICE,
-  CONNECT_CHOICE,
-  CONNECTION_SECRET_KEY_PREFIX,
-  CONNECTION_STRING_EXAMPLE,
   COMMAND_ID,
+  COMPARE_CHOICE,
+  CONNECTION_STRING_EXAMPLE,
   CONSTRAINT_NAMES_FLAG,
   DB_DIALECTS,
   DBML_FILE_FILTER,
@@ -31,10 +30,12 @@ import {
   NATIVE_FLOW_TEXT,
   OUTPUT_CHANNEL_NAME,
   POSSIBLE_RENAME_CODE,
-  REMEMBER_CHOICE,
   RESULT_TARGET,
-  SAVEABLE_DIALECTS,
   type ResultTarget,
+  SAVEABLE_DIALECTS,
+  SAVED_CONNECTION_COMMAND,
+  SAVED_PICK_CHOICE,
+  savedConnectionsText,
   SQL_CONTENT,
   SQL_CONTENT_LABEL,
   SQL_DIALECT,
@@ -44,6 +45,7 @@ import {
   type SqlContent,
   type SqlDialect,
   TEMP_FILE_INFIX,
+  TLS_MODE,
   WEBVIEW_DIST_DIR,
 } from './constants.js';
 import { createDbmlCore, type DbmlCore, type MigrationRequest } from './dbmlCore.js';
@@ -51,6 +53,16 @@ import type { DiagramEditorStore } from './diagramStore.js';
 import { driftItems, mergeChanges, type DriftItem } from './driftItems.js';
 import type { ExportDataReply } from './exportRequests.js';
 import type { IntrospectRequest, IntrospectResult } from './introspect.js';
+import {
+  maskedConnectionString,
+  newSavedId,
+  readBoundPassword,
+  requestToSavedConnection,
+  SavedConnectionsService,
+  savedConnectionToRequest,
+} from './savedConnections.js';
+import { formatConnectionHostDb, formatConnectionSummary, type TreeNode } from './treeModel.js';
+import { needsWeakTlsWarning } from './weakTls.js';
 import { displayPath } from './workspaceFiles.js';
 
 /** O que os fluxos pedem ao editor de diagrama (satisfeito por `DbmlCustomEditorProvider`). */
@@ -65,18 +77,22 @@ export interface NativeFlowsDeps {
   loadCore?: () => Promise<DbmlCore>;
   /** Caminho já verificado da CLI; padrão: `getTrustedCliPath` + `checkCli`. */
   resolveCliPath?: () => Promise<string>;
+  /** Serviço compartilhado de conexões salvas (entre `treeViews` e `nativeFlows`). */
+  savedService?: SavedConnectionsService;
 }
 
 interface IdItem<T extends string> extends vscode.QuickPickItem {
   id: T;
 }
 
-/** Pedido de introspecção com a string que o originou (para guardar e para mascarar nos erros). */
+/** Pedido de introspecção com metadados de origem (salva ou digitada agora). */
 interface ConnectionChoice {
   request: IntrospectRequest;
-  /** `undefined` para SQLite (arquivo, sem segredo). */
+  /** String bruta digitada agora (para mascaramento de erro). */
   connectionString?: string;
-  /** Digitada agora (e não lida do armazenamento seguro): vale oferecer para guardar. */
+  /** Conexão salva escolhida, se veio da lista/Conectar a…. */
+  savedConnection?: SavedConnection;
+  /** Digitada agora (e não salva ainda): vale oferecer "Salvar conexão?" depois de conectar. */
   fresh: boolean;
 }
 
@@ -95,7 +111,6 @@ function changedLines(before: string, after: string): { start: number; end: numb
   start = before.lastIndexOf('\n', start - 1) + 1;
   let tail = 0;
   while (tail < limit - start && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
-  // O fim comum começa depois de uma quebra de linha.
   const lineBreak = before.indexOf('\n', before.length - tail);
   tail = lineBreak < 0 ? 0 : before.length - lineBreak - 1;
   return { start, end: before.length - tail, text: after.slice(start, after.length - tail) };
@@ -117,17 +132,35 @@ async function writeAtomic(target: vscode.Uri, bytes: Uint8Array): Promise<void>
   }
 }
 
+function requestToCandidate(req: IntrospectRequest): ConnectionCandidate {
+  return {
+    dialect: req.dialect,
+    host: req.host,
+    port: req.port,
+    database: req.database,
+    user: req.user,
+    path: req.path,
+    tls: req.tls ?? TLS_MODE.AUTO,
+    trust_server_certificate: req.trust_server_certificate,
+  };
+}
+
 class NativeFlows {
   private log: vscode.OutputChannel | undefined;
   private core: Promise<DbmlCore> | undefined;
   private readonly verifiedClis = new Set<string>();
+  private readonly savedService: SavedConnectionsService;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly store: DiagramEditorStore,
     private readonly provider: NativeFlowsProvider,
     private readonly deps: NativeFlowsDeps
-  ) {}
+  ) {
+    this.savedService =
+      deps.savedService ??
+      new SavedConnectionsService(context.globalState, context.secrets, () => this.loadCore());
+  }
 
   // --- Importar SQL ---------------------------------------------------------------------------
 
@@ -173,41 +206,483 @@ class NativeFlows {
     return new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
   }
 
-  // --- Conectar ao banco ----------------------------------------------------------------------
+  // --- Conectar ao banco e conexões salvas ----------------------------------------------------
 
-  /** `preset`: banco escolhido na view Connections; usa a conexão guardada dele sem perguntar de novo. */
-  async connectDatabase(preset?: IntrospectRequest['dialect']): Promise<void> {
-    const read = await this.readDatabase(preset, false);
-    if (read) await this.deliver(read.result.dbml);
+  async connectDatabase(target?: IntrospectRequest['dialect'] | SavedConnection): Promise<void> {
+    const read = await this.readDatabase(target, false);
+    if (!read) return;
+    const deliveredDocId = await this.deliver(read.result.dbml);
+    if (deliveredDocId) {
+      if (read.savedConnection) {
+        this.savedService.origins.set(deliveredDocId, {
+          connectionId: read.savedConnection.id,
+          rev: read.savedConnection.rev,
+        });
+        this.savedService.fireDidChange();
+      } else if (read.fresh) {
+        const candidate = requestToCandidate(read.request);
+        const suggestedName = await this.savedService.suggestName(candidate);
+        this.savedService.origins.setUnsaved(deliveredDocId, { candidate, suggestedName });
+      }
+    }
+    if (read.fresh) {
+      await this.offerSaveAfterConnect(read.request, deliveredDocId);
+    }
   }
 
-  /** Escolhe a conexão e lê o catálogo; `undefined` se o usuário desistiu ou a leitura falhou (já avisada). */
+  /** QuickPick "Conectar a…" (label = nome, description = grupo, detail = host/db). */
+  async connectToSaved(): Promise<void> {
+    const text = savedConnectionsText(vscode.env.language);
+    const view = await this.savedService.getSortedView();
+    const groupNames = new Map(view.groups.map((g) => [g.group.id, g.group.name]));
+    const all = [...view.groups.flatMap((g) => g.connections), ...view.ungrouped];
+    if (all.length === 0) {
+      const action = await vscode.window.showInformationMessage(text.panelEmpty, text.panelNew);
+      if (action === text.panelNew) await this.newConnection();
+      return;
+    }
+
+    const picked = await vscode.window.showQuickPick(
+      all.map((conn) => ({
+        label: conn.name,
+        description: conn.group ? groupNames.get(conn.group) ?? text.groupNone : text.groupNone,
+        detail: formatConnectionHostDb(conn),
+        connection: conn,
+      })),
+      { placeHolder: text.actConnectTo, matchOnDescription: true, matchOnDetail: true }
+    );
+    if (!picked) return;
+    await this.connectDatabase(picked.connection);
+  }
+
+  /** Fluxo "Nova conexão" (menu / welcome / palette). */
+  async newConnection(): Promise<void> {
+    const dialect = await this.pick<IntrospectRequest['dialect']>(
+      DB_DIALECTS.map((id) => ({ id, label: SQL_DIALECT_LABEL[id] })),
+      NATIVE_FLOW_TEXT.CONNECT_DIALECT_PLACEHOLDER
+    );
+    if (!dialect) return;
+    const entered = await this.promptConnectionInput(dialect);
+    if (!entered) return;
+    await this.saveConnectionWizard({ request: entered.request });
+  }
+
+  /** Fluxo "Editar conexão" (menu da árvore ou palette). */
+  async editConnection(arg?: unknown): Promise<void> {
+    const conn = await this.resolveSavedConnectionArg(arg);
+    if (!conn) return;
+
+    let nextRequest = savedConnectionToRequest(conn, '');
+    let passwordEdited = false;
+
+    if (conn.dialect === SQL_DIALECT.SQLITE) {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectMany: false,
+        openLabel: NATIVE_FLOW_TEXT.CONNECT_SQLITE_OPEN_LABEL,
+        filters: { [SQLITE_FILE_FILTER.NAME]: [...SQLITE_FILE_FILTER.EXTENSIONS] },
+      });
+      if (picked?.[0]) nextRequest = sqliteRequest(picked[0].fsPath);
+    } else {
+      const text = savedConnectionsText(vscode.env.language);
+      const masked = maskedConnectionString(conn);
+      const typed = await vscode.window.showInputBox({
+        prompt: text.dlgEditTitle(conn.name),
+        value: masked,
+        placeHolder: NATIVE_FLOW_TEXT.connectPlaceholder(CONNECTION_STRING_EXAMPLE[conn.dialect]),
+        password: false,
+        ignoreFocusOut: true,
+        validateInput: (value) => {
+          try {
+            parseConnectionString(conn.dialect, value);
+            return undefined;
+          } catch {
+            return NATIVE_FLOW_TEXT.CONNECT_INVALID;
+          }
+        },
+      });
+      if (typed === undefined) return;
+      const parsed = parseConnectionString(conn.dialect, typed);
+      passwordEdited = parsed.password !== '' && parsed.password !== '***';
+      nextRequest = { ...parsed, password: passwordEdited ? parsed.password : '', schemas: [...conn.schemas] };
+    }
+
+    await this.saveConnectionWizard({
+      existing: conn,
+      request: nextRequest,
+      passwordProvided: passwordEdited,
+    });
+  }
+
+  /** Comando "Salvar conexão atual" quando o documento ativo veio de conexão não salva. */
+  async saveCurrentConnection(): Promise<void> {
+    const text = savedConnectionsText(vscode.env.language);
+    const active = this.store.active;
+    if (!active) {
+      void vscode.window.showInformationMessage(text.noActiveDiagram);
+      return;
+    }
+    const unsaved = this.savedService.origins.getUnsaved(active.documentId);
+    if (!unsaved) {
+      void vscode.window.showInformationMessage(text.noCurrentOrigin);
+      return;
+    }
+    const req: IntrospectRequest = {
+      dialect: unsaved.candidate.dialect,
+      host: unsaved.candidate.host ?? '',
+      port: unsaved.candidate.port ?? null,
+      database: unsaved.candidate.database ?? '',
+      user: unsaved.candidate.user ?? '',
+      password: '',
+      path: unsaved.candidate.path ?? '',
+      trust_server_certificate: unsaved.candidate.trust_server_certificate ?? false,
+      tls: unsaved.candidate.tls ?? TLS_MODE.AUTO,
+      schemas: [],
+    };
+    await this.saveConnectionWizard({
+      request: req,
+      initialName: unsaved.suggestedName,
+      documentIdToBind: active.documentId,
+      allowPromptingPassword: req.dialect !== SQL_DIALECT.SQLITE,
+    });
+  }
+
+  /** "Reimportar do banco" usando diretamente a origem salva do documento ativo (D8). */
+  async reimportFromOrigin(): Promise<void> {
+    const text = savedConnectionsText(vscode.env.language);
+    const active = this.store.active;
+    if (!active) {
+      void vscode.window.showInformationMessage(text.noActiveDiagram);
+      return;
+    }
+    const conn = await this.resolveOriginConnection(active.documentId);
+    if (!conn) return;
+    const read = await this.readSavedConnection(conn, false);
+    if (!read) return;
+
+    const uri = vscode.Uri.parse(active.documentId);
+    const document = await vscode.workspace.openTextDocument(uri);
+    const before = document.getText();
+    if (read.result.dbml !== before) {
+      const { start, end, text: replacement } = changedLines(before, read.result.dbml);
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(uri, new vscode.Range(document.positionAt(start), document.positionAt(end)), replacement);
+      if (!(await vscode.workspace.applyEdit(edit))) {
+        void vscode.window.showErrorMessage(NATIVE_FLOW_TEXT.INSERT_REJECTED);
+        return;
+      }
+    }
+    const latestConn = read.savedConnection ?? conn;
+    this.savedService.origins.set(active.documentId, { connectionId: latestConn.id, rev: latestConn.rev });
+    this.savedService.fireDidChange();
+  }
+
+  private async resolveSavedConnectionArg(arg: unknown): Promise<SavedConnection | undefined> {
+    const fromNode = (arg as TreeNode | undefined)?.savedConnection;
+    if (fromNode) return (await this.savedService.getConnection(fromNode.id)) ?? fromNode;
+    const text = savedConnectionsText(vscode.env.language);
+    const view = await this.savedService.getSortedView();
+    const groupNames = new Map(view.groups.map((g) => [g.group.id, g.group.name]));
+    const all = [...view.groups.flatMap((g) => g.connections), ...view.ungrouped];
+    if (all.length === 0) {
+      void vscode.window.showInformationMessage(text.panelEmpty);
+      return undefined;
+    }
+    const picked = await vscode.window.showQuickPick(
+      all.map((conn) => ({
+        label: conn.name,
+        description: conn.group ? groupNames.get(conn.group) ?? text.groupNone : text.groupNone,
+        detail: formatConnectionHostDb(conn),
+        connection: conn,
+      })),
+      { placeHolder: text.pickConnectionPlaceholder, matchOnDescription: true, matchOnDetail: true }
+    );
+    return picked?.connection;
+  }
+
+  private async resolveOriginConnection(documentId: string): Promise<SavedConnection | undefined> {
+    const text = savedConnectionsText(vscode.env.language);
+    const origin = this.savedService.origins.get(documentId);
+    if (!origin) {
+      void vscode.window.showInformationMessage(text.noCurrentOrigin);
+      return undefined;
+    }
+    const conn = await this.savedService.getConnection(origin.connectionId);
+    if (!conn) {
+      void vscode.window.showWarningMessage(text.originMissing);
+      return undefined;
+    }
+    if (conn.rev !== origin.rev) {
+      const answer = await vscode.window.showWarningMessage(text.originChanged(conn.name), text.originContinue);
+      if (answer !== text.originContinue) return undefined;
+    }
+    return conn;
+  }
+
+  private async offerSaveAfterConnect(request: IntrospectRequest, documentId?: string): Promise<void> {
+    const text = savedConnectionsText(vscode.env.language);
+    const suggested = await this.savedService.suggestName(requestToCandidate(request));
+    const choice = await vscode.window.showInformationMessage(text.toastSaveAfter(suggested), text.toastSaveAction);
+    if (choice !== text.toastSaveAction) return;
+    await this.saveConnectionWizard({
+      request,
+      initialName: suggested,
+      documentIdToBind: documentId,
+      passwordProvided: request.dialect !== SQL_DIALECT.SQLITE && request.password.length > 0,
+    });
+  }
+
+  private async saveConnectionWizard(opts: {
+    existing?: SavedConnection;
+    request: IntrospectRequest;
+    initialName?: string;
+    documentIdToBind?: string;
+    passwordProvided?: boolean;
+    allowPromptingPassword?: boolean;
+  }): Promise<SavedConnection | undefined> {
+    const text = savedConnectionsText(vscode.env.language);
+    const candidate = requestToCandidate(opts.request);
+    candidate.exclude_id = opts.existing?.id ?? null;
+
+    // 1. Aviso de duplicata não bloqueante (com opção "Abrir").
+    const duplicate = await this.savedService.findDuplicate(candidate);
+    if (duplicate) {
+      const dupAction = await vscode.window.showWarningMessage(
+        text.warnDup(duplicate.name),
+        text.warnDupOpen,
+        text.warnDupContinue
+      );
+      if (dupAction === undefined) return undefined;
+      if (dupAction === text.warnDupOpen) {
+        await this.editConnection({ savedConnection: duplicate });
+        return undefined;
+      }
+    }
+
+    // 2. Aviso de TLS fraco em host remoto ao salvar (ticket 14).
+    if (needsWeakTlsWarning({
+      dialect: opts.request.dialect,
+      host: opts.request.host,
+      tls: opts.request.tls ?? TLS_MODE.AUTO,
+      trust_server_certificate: opts.request.trust_server_certificate,
+    })) {
+      void vscode.window.showWarningMessage(text.warnWeakTlsSave);
+    }
+
+    // 3. Nome (placeholder com sugestão).
+    const suggested = await this.savedService.suggestName(candidate);
+    const typedName = await vscode.window.showInputBox({
+      prompt: text.dlgName,
+      value: opts.existing?.name ?? opts.initialName ?? '',
+      placeHolder: text.dlgNamePlaceholder(suggested),
+      ignoreFocusOut: true,
+    });
+    if (typedName === undefined) return undefined;
+    const finalName = typedName.trim() || suggested;
+
+    // 4. Grupo ("Sem grupo", existentes ou "Novo grupo…").
+    const groups = await this.savedService.listGroups();
+    const groupItems: Array<{ id: string; label: string; groupId: GroupId | null }> = [
+      { id: SAVED_PICK_CHOICE.UNGROUPED, label: text.groupNone, groupId: null },
+      ...groups.map((g) => ({ id: g.id, label: g.name, groupId: g.id })),
+      { id: SAVED_PICK_CHOICE.NEW_GROUP, label: text.groupNew, groupId: null },
+    ];
+    const pickedGroup = await vscode.window.showQuickPick(groupItems, { placeHolder: text.dlgGroup });
+    if (!pickedGroup) return undefined;
+
+    let groupId: GroupId | null = pickedGroup.groupId;
+    let groupLabel = groupId ? (groups.find((g) => g.id === groupId)?.name ?? text.groupNone) : text.groupNone;
+    if (pickedGroup.id === SAVED_PICK_CHOICE.NEW_GROUP) {
+      const newGroupName = await vscode.window.showInputBox({ prompt: text.promptNewGroup, ignoreFocusOut: true });
+      if (!newGroupName?.trim()) return undefined;
+      const newGroupId = newSavedId();
+      const createdGroup = await this.savedService.addGroup(newGroupName.trim(), newGroupId);
+      if (createdGroup.applied.status === 'applied') {
+        groupId = newGroupId;
+        groupLabel = newGroupName.trim();
+      }
+    }
+
+    // Aviso não bloqueante de nome repetido no mesmo grupo.
+    if (await this.savedService.hasNameClash(finalName, groupId, opts.existing?.id ?? null)) {
+      void vscode.window.showWarningMessage(text.warnNameRepeat(finalName));
+    }
+
+    // 5. Salvar senha no cofre?
+    let passwordToStore: string | undefined;
+    let clearPassword = false;
+    const hasNonEmptyPw = opts.request.dialect !== SQL_DIALECT.SQLITE && Boolean(opts.request.password);
+    if (opts.request.dialect !== SQL_DIALECT.SQLITE && (hasNonEmptyPw || opts.allowPromptingPassword || opts.existing)) {
+      const pwChoice = await this.pick(
+        [
+          { id: SAVED_PICK_CHOICE.SAVE_PASSWORD_YES, label: text.dlgSavePwYes },
+          { id: SAVED_PICK_CHOICE.SAVE_PASSWORD_NO, label: text.dlgSavePwNo },
+        ],
+        text.dlgSavePw
+      );
+      if (!pwChoice) return undefined;
+      if (pwChoice === SAVED_PICK_CHOICE.SAVE_PASSWORD_YES) {
+        if (hasNonEmptyPw) {
+          passwordToStore = opts.request.password;
+        } else if (!opts.existing || !opts.existing.password_saved || opts.allowPromptingPassword) {
+          const enteredPw = await vscode.window.showInputBox({
+            prompt: text.promptPasswordFor(finalName),
+            password: true,
+            ignoreFocusOut: true,
+          });
+          if (enteredPw === undefined) return undefined;
+          if (enteredPw) passwordToStore = enteredPw;
+        }
+      } else {
+        clearPassword = true;
+      }
+    }
+
+    // 6. Salvar vs Salvar como nova (quando em modo edição).
+    let saveAsNew = !opts.existing;
+    if (opts.existing) {
+      const mode = await this.pick(
+        [
+          { id: SAVED_PICK_CHOICE.SAVE, label: text.dlgSave },
+          { id: SAVED_PICK_CHOICE.SAVE_AS_NEW, label: text.dlgSaveAsNew },
+        ],
+        text.dlgSaveModePlaceholder
+      );
+      if (!mode) return undefined;
+      saveAsNew = mode === SAVED_PICK_CHOICE.SAVE_AS_NEW;
+    }
+
+    let saved: SavedConnection | undefined;
+    if (saveAsNew) {
+      const newId = newSavedId();
+      const draft = requestToSavedConnection(opts.request, newId, finalName, groupId, Boolean(passwordToStore), 0);
+      const res = await this.savedService.addConnection(draft, passwordToStore);
+      saved = res.state.connections.find((c) => c.id === newId);
+    } else if (opts.existing) {
+      const draft = requestToSavedConnection(
+        opts.request,
+        opts.existing.id,
+        finalName,
+        groupId,
+        opts.existing.password_saved,
+        opts.existing.rev
+      );
+      const res = await this.savedService.updateConnection(opts.existing, draft, {
+        newPassword: passwordToStore,
+        clearPassword,
+      });
+      saved = res.state.connections.find((c) => c.id === opts.existing!.id);
+    }
+
+    if (saved) {
+      void vscode.window.showInformationMessage(text.dlgSaved(groupLabel));
+      if (opts.documentIdToBind) {
+        this.savedService.origins.set(opts.documentIdToBind, { connectionId: saved.id, rev: saved.rev });
+        this.savedService.fireDidChange();
+      }
+    }
+    return saved;
+  }
+
+  /**
+   * Escolhe a conexão e lê o catálogo; `undefined` se o usuário desistiu ou a leitura falhou (já avisada).
+   */
   private async readDatabase(
-    preset: IntrospectRequest['dialect'] | undefined,
+    target: IntrospectRequest['dialect'] | SavedConnection | undefined,
     constraintNames: boolean
-  ): Promise<{ request: IntrospectRequest; result: IntrospectResult } | undefined> {
-    const cli = this.deps.cli;
-    if (!cli || cli.unavailableReason) {
-      void vscode.window.showErrorMessage(NATIVE_FLOW_TEXT.UNAVAILABLE_PREFIX + (cli?.unavailableReason ?? ''));
-      return undefined;
+  ): Promise<{
+    request: IntrospectRequest;
+    result: IntrospectResult;
+    savedConnection?: SavedConnection;
+    fresh: boolean;
+  } | undefined> {
+    if (!this.ensureCliAndTrust()) return undefined;
+
+    if (target && typeof target === 'object') {
+      const latest = (await this.savedService.getConnection(target.id)) ?? target;
+      return this.readSavedConnection(latest, constraintNames);
     }
-    if (!vscode.workspace.isTrusted) {
-      const answer = await vscode.window.showWarningMessage(NATIVE_FLOW_TEXT.UNTRUSTED, NATIVE_FLOW_TEXT.MANAGE_TRUST);
-      if (answer === NATIVE_FLOW_TEXT.MANAGE_TRUST) await vscode.commands.executeCommand(NATIVE_FLOW_BUILTIN.MANAGE_TRUST);
-      return undefined;
-    }
+
     const dialect =
-      preset ??
+      target ??
       (await this.pick<IntrospectRequest['dialect']>(
         DB_DIALECTS.map((id) => ({ id, label: SQL_DIALECT_LABEL[id] })),
         NATIVE_FLOW_TEXT.CONNECT_DIALECT_PLACEHOLDER
       ));
     if (!dialect) return undefined;
-    const choice = await this.chooseConnection(dialect, preset !== undefined);
+
+    const choice = await this.chooseConnection(dialect, target !== undefined);
     if (!choice) return undefined;
+
+    if (choice.savedConnection) {
+      return this.readSavedConnection(choice.savedConnection, constraintNames);
+    }
 
     const secrets = [choice.connectionString ?? '', choice.request.password];
     const request = constraintNames ? { ...choice.request, constraint_names: true } : choice.request;
+    const result = await this.runIntrospectWithProgress(request, constraintNames, secrets);
+    if (!result) return undefined;
+
+    return { request, result, fresh: choice.fresh };
+  }
+
+  private async readSavedConnection(
+    conn: SavedConnection,
+    constraintNames: boolean
+  ): Promise<{
+    request: IntrospectRequest;
+    result: IntrospectResult;
+    savedConnection: SavedConnection;
+    fresh: boolean;
+  } | undefined> {
+    if (!this.ensureCliAndTrust()) return undefined;
+    const text = savedConnectionsText(vscode.env.language);
+
+    // Ticket 14: confirmação inline (não modal) na primeira conexão remota com TLS fraco nesta rev.
+    if (this.savedService.weakTlsAck.needsConfirmation(conn)) {
+      const answer = await vscode.window.showWarningMessage(
+        text.warnWeakTlsConnect(conn.name, conn.host),
+        text.warnWeakTlsConfirmAction
+      );
+      if (answer !== text.warnWeakTlsConfirmAction) return undefined;
+      this.savedService.weakTlsAck.acknowledge(conn.id, conn.rev);
+    }
+
+    let currentConn = conn;
+    let password = '';
+    let saveUpdatedPasswordOnSuccess = false;
+
+    if (currentConn.dialect !== SQL_DIALECT.SQLITE) {
+      if (currentConn.password_saved) {
+        const lookup = await readBoundPassword(this.context.secrets, currentConn);
+        if (lookup.status === 'ok') {
+          password = lookup.password;
+        } else {
+          const updated = await this.savedService.clearPasswordSavedFlag(currentConn);
+          currentConn = updated.state.connections.find((c) => c.id === currentConn.id) ?? {
+            ...currentConn,
+            password_saved: false,
+          };
+          const reason = lookup.status === 'target_changed' ? text.errTargetChanged : text.errPwMissing;
+          void vscode.window.showWarningMessage(reason);
+          const recovered = await this.promptPasswordAndSaveChoice(currentConn);
+          if (!recovered) return undefined;
+          password = recovered.password;
+          saveUpdatedPasswordOnSuccess = recovered.savePassword;
+        }
+      } else {
+        const entered = await vscode.window.showInputBox({
+          prompt: text.promptPasswordFor(currentConn.name),
+          password: true,
+          ignoreFocusOut: true,
+        });
+        if (entered === undefined) return undefined;
+        password = entered;
+      }
+    }
+
+    const secrets = [password];
+    const request = savedConnectionToRequest(currentConn, password, constraintNames);
+    const cli = this.deps.cli!;
     let result: IntrospectResult;
     try {
       const cliPath = await this.cliPath();
@@ -217,23 +692,143 @@ class NativeFlows {
       );
     } catch (error) {
       const oldCli = constraintNames && errorText(error).includes(CONSTRAINT_NAMES_FLAG);
+      if (oldCli) {
+        await this.reportFailure(new Error(NATIVE_FLOW_TEXT.COMPARE_OLD_CLI), secrets);
+        return undefined;
+      }
+
+      // D9: recuperação de senha recusada sem perder os outros dados; só grava após sucesso.
+      if (currentConn.dialect !== SQL_DIALECT.SQLITE) {
+        const message = redactSecrets(errorText(error), secrets);
+        this.logLine(message);
+        const action = await vscode.window.showErrorMessage(
+          NATIVE_FLOW_TEXT.FAILED_PREFIX + message,
+          text.authFailedEnterPassword,
+          NATIVE_FLOW_TEXT.SHOW_LOG
+        );
+        if (action === NATIVE_FLOW_TEXT.SHOW_LOG) {
+          this.log?.show();
+          return undefined;
+        }
+        if (action !== text.authFailedEnterPassword) return undefined;
+
+        const retried = await this.promptPasswordAndSaveChoice(currentConn, true);
+        if (!retried) return undefined;
+        const retryReq = savedConnectionToRequest(currentConn, retried.password, constraintNames);
+        const retryResult = await this.runIntrospectWithProgress(retryReq, constraintNames, [retried.password]);
+        if (!retryResult) return undefined;
+
+        if (retried.savePassword && retried.password) {
+          const updated = await this.savedService.updateConnection(currentConn, currentConn, {
+            newPassword: retried.password,
+            recordUndo: false,
+          });
+          currentConn = updated.state.connections.find((c) => c.id === currentConn.id) ?? currentConn;
+        }
+        this.emitResultWarnings(retryResult, [retried.password]);
+        return { request: retryReq, result: retryResult, savedConnection: currentConn, fresh: false };
+      }
+
+      await this.reportFailure(error, secrets);
+      return undefined;
+    }
+
+    if (saveUpdatedPasswordOnSuccess && password) {
+      const updated = await this.savedService.updateConnection(currentConn, currentConn, {
+        newPassword: password,
+        recordUndo: false,
+      });
+      currentConn = updated.state.connections.find((c) => c.id === currentConn.id) ?? currentConn;
+    }
+    this.emitResultWarnings(result, secrets);
+    return { request, result, savedConnection: currentConn, fresh: false };
+  }
+
+  private async promptPasswordAndSaveChoice(
+    conn: SavedConnection,
+    isNewPassword = false
+  ): Promise<{ password: string; savePassword: boolean } | undefined> {
+    const text = savedConnectionsText(vscode.env.language);
+    const password = await vscode.window.showInputBox({
+      prompt: isNewPassword ? text.promptNewPasswordFor(conn.name) : text.promptPasswordFor(conn.name),
+      password: true,
+      ignoreFocusOut: true,
+    });
+    if (password === undefined) return undefined;
+    const choice = await this.pick(
+      [
+        { id: SAVED_PICK_CHOICE.SAVE_PASSWORD_YES, label: text.updateSavedPasswordYes },
+        { id: SAVED_PICK_CHOICE.SAVE_PASSWORD_NO, label: text.updateSavedPasswordNo },
+      ],
+      text.errPwUpdate
+    );
+    if (!choice) return undefined;
+    return { password, savePassword: choice === SAVED_PICK_CHOICE.SAVE_PASSWORD_YES };
+  }
+
+  private ensureCliAndTrust(): boolean {
+    const cli = this.deps.cli;
+    if (!cli || cli.unavailableReason) {
+      void vscode.window.showErrorMessage(NATIVE_FLOW_TEXT.UNAVAILABLE_PREFIX + (cli?.unavailableReason ?? ''));
+      return false;
+    }
+    if (!vscode.workspace.isTrusted) {
+      void vscode.window.showWarningMessage(NATIVE_FLOW_TEXT.UNTRUSTED, NATIVE_FLOW_TEXT.MANAGE_TRUST).then((answer) => {
+        if (answer === NATIVE_FLOW_TEXT.MANAGE_TRUST) {
+          return vscode.commands.executeCommand(NATIVE_FLOW_BUILTIN.MANAGE_TRUST);
+        }
+        return undefined;
+      });
+      return false;
+    }
+    return true;
+  }
+
+  private async runIntrospectWithProgress(
+    request: IntrospectRequest,
+    constraintNames: boolean,
+    secrets: readonly string[]
+  ): Promise<IntrospectResult | undefined> {
+    const cli = this.deps.cli!;
+    try {
+      const cliPath = await this.cliPath();
+      const result = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: NATIVE_FLOW_TEXT.CONNECT_PROGRESS, cancellable: false },
+        () => cli.introspect(cliPath, request)
+      );
+      this.emitResultWarnings(result, secrets);
+      return result;
+    } catch (error) {
+      const oldCli = constraintNames && errorText(error).includes(CONSTRAINT_NAMES_FLAG);
       await this.reportFailure(oldCli ? new Error(NATIVE_FLOW_TEXT.COMPARE_OLD_CLI) : error, secrets);
       return undefined;
     }
-    if (choice.fresh && choice.connectionString) await this.offerToRemember(dialect, choice.connectionString);
+  }
+
+  private emitResultWarnings(result: IntrospectResult, secrets: readonly string[]): void {
     if (result.warnings.length > 0) {
       for (const warning of result.warnings) this.logLine(redactSecrets(warning, secrets));
       void vscode.window.showWarningMessage(NATIVE_FLOW_TEXT.connectWarnings(result.warnings.length));
     }
-    return { request, result };
   }
 
   // --- Comparar com o banco e migrar ------------------------------------------------------------
 
-  async compareDatabase(preset?: IntrospectRequest['dialect']): Promise<void> {
+  async compareDatabase(preset?: IntrospectRequest['dialect'] | SavedConnection): Promise<void> {
     const uri = this.activeUri(NATIVE_FLOW_TEXT.COMPARE_NO_ACTIVE);
     if (!uri) return;
-    const read = await this.readDatabase(preset, true);
+
+    let target = preset;
+    if (!target) {
+      const activeOrigin = this.savedService.origins.get(uri.toString());
+      if (activeOrigin) {
+        const originConn = await this.resolveOriginConnection(uri.toString());
+        if (!originConn) return;
+        target = originConn;
+      }
+    }
+
+    const read = await this.readDatabase(target, true);
     if (!read) return;
     const { request, result } = read;
     const core = await this.loadCore();
@@ -274,7 +869,6 @@ class NativeFlows {
       { placeHolder: NATIVE_FLOW_TEXT.COMPARE_ITEMS_PLACEHOLDER, canPickMany: true, matchOnDescription: true }
     );
     if (!picked || picked.length === 0) return;
-    // Relido agora: o texto pode ter mudado enquanto a lista estava aberta.
     const document = await vscode.workspace.openTextDocument(uri);
     const before = document.getText();
     const after = (await this.loadCore()).bringToModel(before, mergeChanges(picked.map((p) => p.item)));
@@ -326,7 +920,6 @@ class NativeFlows {
     }
     const content = [
       sqlSection(NATIVE_FLOW_TEXT.MIGRATION_UP_TITLE, result.up),
-      // Comentado: executar o documento inteiro não pode desfazer o que acabou de aplicar.
       sqlSection(NATIVE_FLOW_TEXT.MIGRATION_DOWN_TITLE, commentOut(result.down)),
     ].join('\n');
     const document = await vscode.workspace.openTextDocument({ language: NATIVE_FLOW_BUILTIN.SQL_LANGUAGE_ID, content });
@@ -341,8 +934,38 @@ class NativeFlows {
     return undefined;
   }
 
-  /** Guardada (se o usuário quiser reaproveitar), nova digitada ou, no SQLite, um arquivo. */
-  private async chooseConnection(dialect: IntrospectRequest['dialect'], preferSaved = false): Promise<ConnectionChoice | undefined> {
+  /** Guardada(s) do dialeto, nova digitada ou, no SQLite, um arquivo. */
+  private async chooseConnection(
+    dialect: IntrospectRequest['dialect'],
+    preferSaved = false
+  ): Promise<ConnectionChoice | undefined> {
+    const savedOfDialect = (await this.savedService.listConnections()).filter((c) => c.dialect === dialect);
+    if (savedOfDialect.length > 0) {
+      if (preferSaved && savedOfDialect.length === 1) {
+        return { request: savedConnectionToRequest(savedOfDialect[0]), savedConnection: savedOfDialect[0], fresh: false };
+      }
+      const picked = await vscode.window.showQuickPick(
+        [
+          ...savedOfDialect.map((conn) => ({
+            id: conn.id,
+            label: conn.name,
+            detail: formatConnectionSummary(conn),
+            connection: conn,
+          })),
+          { id: SAVED_PICK_CHOICE.ENTER_NEW_CONNECTION, label: NATIVE_FLOW_TEXT.CONNECT_NEW, detail: undefined, connection: undefined },
+        ],
+        { placeHolder: NATIVE_FLOW_TEXT.CONNECT_SAVED_PLACEHOLDER, matchOnDetail: true }
+      );
+      if (!picked) return undefined;
+      if (picked.connection) {
+        return { request: savedConnectionToRequest(picked.connection), savedConnection: picked.connection, fresh: false };
+      }
+    }
+
+    return this.promptConnectionInput(dialect);
+  }
+
+  private async promptConnectionInput(dialect: IntrospectRequest['dialect']): Promise<ConnectionChoice | undefined> {
     if (dialect === SQL_DIALECT.SQLITE) {
       const picked = await vscode.window.showOpenDialog({
         canSelectMany: false,
@@ -350,20 +973,7 @@ class NativeFlows {
         filters: { [SQLITE_FILE_FILTER.NAME]: [...SQLITE_FILE_FILTER.EXTENSIONS] },
       });
       const file = picked?.[0];
-      return file ? { request: sqliteRequest(file.fsPath), fresh: false } : undefined;
-    }
-
-    const saved = await this.context.secrets.get(CONNECTION_SECRET_KEY_PREFIX + dialect);
-    if (saved) {
-      const use = preferSaved ? CONNECT_CHOICE.SAVED : await this.askUseSaved();
-      if (!use) return undefined;
-      if (use === CONNECT_CHOICE.SAVED) {
-        try {
-          return { request: parseConnectionString(dialect, saved), connectionString: saved, fresh: false };
-        } catch {
-          // valor guardado inválido: segue para pedir um novo
-        }
-      }
+      return file ? { request: sqliteRequest(file.fsPath), fresh: true } : undefined;
     }
 
     const label = SQL_DIALECT_LABEL[dialect];
@@ -385,27 +995,6 @@ class NativeFlows {
     return { request: parseConnectionString(dialect, typed), connectionString: typed.trim(), fresh: true };
   }
 
-  private askUseSaved(): Promise<(typeof CONNECT_CHOICE)[keyof typeof CONNECT_CHOICE] | undefined> {
-    return this.pick(
-      [
-        { id: CONNECT_CHOICE.SAVED, label: NATIVE_FLOW_TEXT.CONNECT_USE_SAVED, detail: NATIVE_FLOW_TEXT.CONNECT_USE_SAVED_DETAIL },
-        { id: CONNECT_CHOICE.NEW, label: NATIVE_FLOW_TEXT.CONNECT_NEW },
-      ],
-      NATIVE_FLOW_TEXT.CONNECT_SAVED_PLACEHOLDER
-    );
-  }
-
-  private async offerToRemember(dialect: IntrospectRequest['dialect'], connectionString: string): Promise<void> {
-    const remember = await this.pick(
-      [
-        { id: REMEMBER_CHOICE.YES, label: NATIVE_FLOW_TEXT.CONNECT_REMEMBER_YES },
-        { id: REMEMBER_CHOICE.NO, label: NATIVE_FLOW_TEXT.CONNECT_REMEMBER_NO },
-      ],
-      NATIVE_FLOW_TEXT.CONNECT_REMEMBER_PLACEHOLDER
-    );
-    if (remember === REMEMBER_CHOICE.YES) await this.context.secrets.store(CONNECTION_SECRET_KEY_PREFIX + dialect, connectionString);
-  }
-
   /** Caminho da CLI já verificado (presença e versão), conferido uma vez por caminho. */
   private async cliPath(): Promise<string> {
     if (this.deps.resolveCliPath) return this.deps.resolveCliPath();
@@ -420,7 +1009,7 @@ class NativeFlows {
   // --- Destino do DBML gerado -----------------------------------------------------------------
 
   /** Pergunta o que fazer com o DBML (novo esquema, arquivo ou inserir no ativo) e executa. */
-  private async deliver(dbml: string): Promise<void> {
+  private async deliver(dbml: string): Promise<string | undefined> {
     const items: Array<IdItem<ResultTarget>> = [
       { id: RESULT_TARGET.NEW_DOCUMENT, label: NATIVE_FLOW_TEXT.RESULT_NEW, detail: NATIVE_FLOW_TEXT.RESULT_NEW_DETAIL },
       { id: RESULT_TARGET.SAVE_FILE, label: NATIVE_FLOW_TEXT.RESULT_SAVE, detail: NATIVE_FLOW_TEXT.RESULT_SAVE_DETAIL },
@@ -429,29 +1018,32 @@ class NativeFlows {
       items.push({ id: RESULT_TARGET.INSERT_ACTIVE, label: NATIVE_FLOW_TEXT.RESULT_INSERT, detail: NATIVE_FLOW_TEXT.RESULT_INSERT_DETAIL });
     }
     const target = await this.pick(items, NATIVE_FLOW_TEXT.RESULT_PLACEHOLDER);
-    if (!target) return;
+    if (!target) return undefined;
     if (target === RESULT_TARGET.NEW_DOCUMENT) {
       const doc = await vscode.workspace.openTextDocument({ language: NATIVE_FLOW_BUILTIN.DBML_LANGUAGE_ID, content: dbml });
       await this.openInDiagram(doc.uri);
-    } else if (target === RESULT_TARGET.SAVE_FILE) {
+      return doc.uri.toString();
+    }
+    if (target === RESULT_TARGET.SAVE_FILE) {
       const uri = await vscode.window.showSaveDialog({
         saveLabel: NATIVE_FLOW_TEXT.SAVE_LABEL,
         defaultUri: this.siblingUri(`${EXPORT_DEFAULT_BASENAME}.${DBML_FILE_FILTER.EXTENSIONS[0]}`),
         filters: { [DBML_FILE_FILTER.NAME]: [...DBML_FILE_FILTER.EXTENSIONS] },
       });
-      if (!uri) return;
+      if (!uri) return undefined;
       await writeAtomic(uri, new TextEncoder().encode(dbml));
       await this.openInDiagram(uri);
-    } else {
-      await this.insertIntoActive(dbml);
+      return uri.toString();
     }
+    const inserted = await this.insertIntoActive(dbml);
+    return inserted ? this.store.active?.documentId : undefined;
   }
 
-  private async insertIntoActive(dbml: string): Promise<void> {
+  private async insertIntoActive(dbml: string): Promise<boolean> {
     const active = this.store.active;
     if (!active) {
       void vscode.window.showErrorMessage(NATIVE_FLOW_TEXT.INSERT_NO_ACTIVE);
-      return;
+      return false;
     }
     const uri = vscode.Uri.parse(active.documentId);
     const document = await vscode.workspace.openTextDocument(uri);
@@ -459,13 +1051,17 @@ class NativeFlows {
     const conflicts = (await this.loadCore()).importConflicts(existing, dbml);
     if (conflicts.length > 0) {
       void vscode.window.showErrorMessage(NATIVE_FLOW_TEXT.insertConflicts(conflicts.join(', ')));
-      return;
+      return false;
     }
     const lead = existing.length === 0 || existing.endsWith(APPEND_SEPARATOR) ? '' : APPEND_SEPARATOR;
     const separator = existing.length === 0 ? '' : APPEND_SEPARATOR;
     const edit = new vscode.WorkspaceEdit();
     edit.insert(uri, document.lineAt(Math.max(0, document.lineCount - 1)).range.end, `${lead}${separator}${dbml}`);
-    if (!(await vscode.workspace.applyEdit(edit))) void vscode.window.showErrorMessage(NATIVE_FLOW_TEXT.INSERT_REJECTED);
+    if (!(await vscode.workspace.applyEdit(edit))) {
+      void vscode.window.showErrorMessage(NATIVE_FLOW_TEXT.INSERT_REJECTED);
+      return false;
+    }
+    return true;
   }
 
   private async openInDiagram(uri: vscode.Uri): Promise<void> {
@@ -566,7 +1162,6 @@ class NativeFlows {
 
   private loadCore(): Promise<DbmlCore> {
     this.core ??= (this.deps.loadCore ?? (() => this.loadBundledCore()))();
-    // Falha de carga não pode ficar gravada: a próxima tentativa recarrega.
     this.core.catch(() => (this.core = undefined));
     return this.core;
   }
@@ -599,8 +1194,10 @@ class NativeFlows {
   }
 }
 
-/** Banco guardável vindo do argumento do comando: o próprio id (menu) ou o nó da view Connections (ação inline). */
-function savedDialectFrom(arg: unknown): IntrospectRequest['dialect'] | undefined {
+/** Banco guardável ou conexão salva vinda do argumento do comando. */
+function connectionTargetFrom(arg: unknown): IntrospectRequest['dialect'] | SavedConnection | undefined {
+  const saved = (arg as { savedConnection?: SavedConnection } | undefined)?.savedConnection;
+  if (saved && typeof saved.id === 'string') return saved;
   const candidate = typeof arg === 'string' ? arg : (arg as { connection?: { dialect?: unknown } } | undefined)?.connection?.dialect;
   return SAVEABLE_DIALECTS.find((dialect) => dialect === candidate);
 }
@@ -610,7 +1207,7 @@ const EXPORT_DBML_FORMATS: readonly ExportFormat[] = [EXPORT_FORMAT.DBML];
 const EXPORT_CODE_FORMATS: readonly ExportFormat[] = [EXPORT_FORMAT.SQL, EXPORT_FORMAT.MERMAID];
 
 /**
- * Importar SQL, conectar ao banco e exportar pela UI nativa (ticket 11): QuickPick, InputBox,
+ * Importar SQL, conectar ao banco, conexões salvas e exportar pela UI nativa: QuickPick, InputBox,
  * `showOpenDialog` e `showSaveDialog`, sem diálogos dentro do webview. Senhas só no `SecretStorage`.
  */
 export function registerNativeFlows(
@@ -623,10 +1220,25 @@ export function registerNativeFlows(
   context.subscriptions.push(
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.IMPORT_SQL, () => flows.run(() => flows.importSql())),
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.CONNECT_DATABASE, (arg?: unknown) =>
-      flows.run(() => flows.connectDatabase(savedDialectFrom(arg)))
+      flows.run(() => flows.connectDatabase(connectionTargetFrom(arg)))
     ),
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.COMPARE_DATABASE, (arg?: unknown) =>
-      flows.run(() => flows.compareDatabase(savedDialectFrom(arg)))
+      flows.run(() => flows.compareDatabase(connectionTargetFrom(arg)))
+    ),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.CONNECT_TO_SAVED, () =>
+      flows.run(() => flows.connectToSaved())
+    ),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.NEW_CONNECTION, () =>
+      flows.run(() => flows.newConnection())
+    ),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.EDIT_CONNECTION, (arg?: unknown) =>
+      flows.run(() => flows.editConnection(arg))
+    ),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.SAVE_CURRENT_CONNECTION, () =>
+      flows.run(() => flows.saveCurrentConnection())
+    ),
+    vscode.commands.registerCommand(SAVED_CONNECTION_COMMAND.REIMPORT_FROM_ORIGIN, () =>
+      flows.run(() => flows.reimportFromOrigin())
     ),
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.GENERATE_MIGRATION, () => flows.run(() => flows.generateMigration())),
     vscode.commands.registerCommand(NATIVE_FLOW_COMMAND.EXPORT, () => flows.run(() => flows.exportSchema())),

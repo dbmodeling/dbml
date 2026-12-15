@@ -1,9 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Testes de ponta a ponta do servidor Axum/WebSocket (sobem um listener real em porta efêmera).
 
+use dbml_cli::constants::{WS_CLOSE_UNAUTHORIZED, WS_MSG_AUTH};
 use dbml_cli::server::create_router;
 use dbml_cli::state::AppState;
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -64,32 +65,102 @@ fn post_introspect(addr: SocketAddr, extra_header: &str) -> String {
     )
 }
 
+async fn send_ws_auth(ws: &mut Ws, token: &str) {
+    let auth = serde_json::json!({
+        "type": WS_MSG_AUTH,
+        "payload": { "token": token },
+    });
+    ws.send(Message::Text(auth.to_string().into()))
+        .await
+        .unwrap();
+}
+
+async fn assert_ws_closed_without_data(ws: &mut Ws, timeout: std::time::Duration) {
+    let outcome = tokio::time::timeout(timeout, async {
+        loop {
+            match ws.next().await {
+                Some(Ok(Message::Close(frame))) => {
+                    if let Some(frame) = frame {
+                        assert_eq!(u16::from(frame.code), WS_CLOSE_UNAUTHORIZED);
+                    }
+                    return true;
+                }
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                Some(Ok(other)) => {
+                    panic!("servidor não devia enviar dados antes da auth: {other:?}")
+                }
+                None | Some(Err(_)) => return true,
+            }
+        }
+    })
+    .await;
+    assert_eq!(
+        outcome,
+        Ok(true),
+        "servidor devia fechar o WebSocket sem enviar dados"
+    );
+}
+
 #[tokio::test]
-async fn ws_requires_session_token() {
+async fn ws_requires_first_message_auth_and_rejects_query_token() {
     let h = spawn("ws_token").await;
     let url = format!("ws://{}/ws", h.addr);
-    let err = tokio_tungstenite::connect_async(&url).await.unwrap_err();
-    assert!(
-        matches!(&err, tokio_tungstenite::tungstenite::Error::Http(r) if r.status() == 401),
-        "{err:?}"
-    );
-    let bad = format!("ws://{}/ws?token=errado", h.addr);
-    assert!(tokio_tungstenite::connect_async(&bad).await.is_err());
 
-    let good = format!("ws://{}/ws?token={}", h.addr, h.state.token());
-    let (mut ws, _) = tokio_tungstenite::connect_async(&good).await.unwrap();
-    let first = ws.next().await.unwrap().unwrap();
+    // 1) Token errado na primeira mensagem: fecha imediatamente sem enviar `init`.
+    let (mut bad_ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    send_ws_auth(&mut bad_ws, "errado").await;
+    assert_ws_closed_without_data(&mut bad_ws, std::time::Duration::from_secs(2)).await;
+
+    // 2) Mensagem comum antes da auth: fecha imediatamente sem enviar `init`.
+    let (mut unauth_cmd_ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    let msg = serde_json::json!({"type": "git_base", "payload": {"expected_file": "a"}, "id": 1});
+    unauth_cmd_ws
+        .send(Message::Text(msg.to_string().into()))
+        .await
+        .unwrap();
+    assert_ws_closed_without_data(&mut unauth_cmd_ws, std::time::Duration::from_secs(2)).await;
+
+    // 3) `?token=` na query string do `/ws` é ignorado e, sem mensagem `auth`, fecha no timeout.
+    let query_url = format!("ws://{}/ws?token={}", h.addr, h.state.token());
+    let (mut silent_ws, _) = tokio_tungstenite::connect_async(&query_url).await.unwrap();
+    let timeout_wait =
+        std::time::Duration::from_millis(dbml_cli::constants::WS_AUTH_TIMEOUT_MS + 2_000);
+    assert_ws_closed_without_data(&mut silent_ws, timeout_wait).await;
+
+    // 4) Primeira mensagem `auth` válida autentica e entrega `init`.
+    let (mut good_ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    send_ws_auth(&mut good_ws, h.state.token()).await;
+    let first = good_ws.next().await.unwrap().unwrap();
     let Message::Text(text) = first else {
         panic!("esperava texto, veio {first:?}")
     };
     assert!(text.contains("\"type\":\"init\""), "{text}");
-    ws.close(None).await.ok();
+    good_ws.close(None).await.ok();
 }
 
 #[tokio::test]
-async fn api_requires_session_token_but_static_assets_do_not() {
+async fn api_requires_header_token_rejects_query_token_and_allows_static_assets() {
     let h = spawn("api_token").await;
     let (status, _) = http(h.addr, &post_introspect(h.addr, "")).await;
+    assert_eq!(status, 401);
+
+    // `?token=` em `/api/*` nunca autentica (nem em introspect nem em room).
+    let body = r#"{"dialect":"db2"}"#;
+    let query_introspect = format!(
+        "POST /api/introspect/test?token={} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        h.state.token(),
+        h.addr,
+        body.len()
+    );
+    let (status, _) = http(h.addr, &query_introspect).await;
+    assert_eq!(status, 401);
+
+    let query_room = format!(
+        "GET /api/room/status?token={} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
+        h.state.token(),
+        h.addr
+    );
+    let (status, _) = http(h.addr, &query_room).await;
     assert_eq!(status, 401);
 
     let header = format!("X-DBML-Token: {}\r\n", h.state.token());
@@ -109,6 +180,32 @@ async fn api_requires_session_token_but_static_assets_do_not() {
     assert!(
         !body.contains(h.state.token()),
         "o token não pode vazar no HTML"
+    );
+}
+
+#[tokio::test]
+async fn cross_origin_csrf_is_rejected_with_403() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let h = spawn("csrf").await;
+
+    // `/api/*` com token válido mas Origin de outra origem -> 403.
+    let headers = format!(
+        "Origin: https://evil.example\r\nX-DBML-Token: {}\r\n",
+        h.state.token()
+    );
+    let (status, _) = http(h.addr, &post_introspect(h.addr, &headers)).await;
+    assert_eq!(status, 403);
+
+    // `/ws` com Origin de outra origem -> 403 antes mesmo do upgrade.
+    let mut ws_req = format!("ws://{}/ws", h.addr).into_client_request().unwrap();
+    ws_req
+        .headers_mut()
+        .insert("Origin", "https://evil.example".parse().unwrap());
+    let err = tokio_tungstenite::connect_async(ws_req).await.unwrap_err();
+    assert!(
+        matches!(&err, tokio_tungstenite::tungstenite::Error::Http(r) if r.status() == 403),
+        "{err:?}"
     );
 }
 
@@ -132,10 +229,8 @@ fn warns_only_for_non_loopback_hosts() {
 
 #[tokio::test]
 async fn oversized_websocket_message_closes_the_connection() {
-    use futures_util::SinkExt;
     let h = spawn("ws_big").await;
-    let url = format!("ws://{}/ws?token={}", h.addr, h.state.token());
-    let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    let mut ws = connect(&h).await;
     ws.next().await.unwrap().unwrap(); // init
     let big = "x".repeat(dbml_cli::server::MAX_WS_PAYLOAD_BYTES + 1024);
     let _ = ws.send(Message::Text(big.into())).await;
@@ -154,8 +249,7 @@ async fn oversized_websocket_message_closes_the_connection() {
 #[tokio::test]
 async fn shutdown_closes_sockets_and_waits_for_their_tasks() {
     let h = spawn("shutdown").await;
-    let url = format!("ws://{}/ws?token={}", h.addr, h.state.token());
-    let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    let mut ws = connect(&h).await;
     ws.next().await.unwrap().unwrap(); // init
     // O upgrade já passou, mas a task da conexão pode ainda estar subindo.
     while h.state.lifecycle.running() == 0 {
@@ -179,8 +273,7 @@ async fn shutdown_closes_sockets_and_waits_for_their_tasks() {
 #[tokio::test]
 async fn lagging_client_gets_the_current_state_and_keeps_receiving() {
     let h = spawn("lagged").await;
-    let url = format!("ws://{}/ws?token={}", h.addr, h.state.token());
-    let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    let mut ws = connect(&h).await;
     ws.next().await.unwrap().unwrap(); // init
     while h.state.lifecycle.running() == 0 {
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -234,10 +327,11 @@ async fn lagging_client_gets_the_current_state_and_keeps_receiving() {
 #[tokio::test]
 async fn websocket_connections_are_capped_with_a_clear_refusal() {
     let h = spawn("cap").await;
-    let url = format!("ws://{}/ws?token={}", h.addr, h.state.token());
+    let url = format!("ws://{}/ws", h.addr);
     let mut open = Vec::new();
     for _ in 0..dbml_cli::server::MAX_WS_CONNECTIONS {
-        let (ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        let mut ws = connect(&h).await;
+        next_of(&mut ws, "init").await;
         open.push(ws);
     }
     let err = tokio_tungstenite::connect_async(&url).await.unwrap_err();
@@ -300,8 +394,10 @@ type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn connect(h: &Harness) -> Ws {
-    let url = format!("ws://{}/ws?token={}", h.addr, h.state.token());
-    tokio_tungstenite::connect_async(&url).await.unwrap().0
+    let url = format!("ws://{}/ws", h.addr);
+    let mut ws = tokio_tungstenite::connect_async(&url).await.unwrap().0;
+    send_ws_auth(&mut ws, h.state.token()).await;
+    ws
 }
 
 /// Próxima mensagem JSON do tipo `kind` (ignora as demais), com timeout.
@@ -623,7 +719,16 @@ async fn git_base_refuses_a_file_that_is_not_the_active_one() {
 async fn git_base_requires_the_session_token() {
     let h = spawn("git_token").await;
     let url = format!("ws://{}/ws", h.addr);
-    assert!(tokio_tungstenite::connect_async(&url).await.is_err());
+    let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    let msg = serde_json::json!({
+        "type": "git_base",
+        "payload": { "expected_file": active_file(&h).await },
+        "id": 1,
+    });
+    ws.send(Message::Text(msg.to_string().into()))
+        .await
+        .unwrap();
+    assert_ws_closed_without_data(&mut ws, std::time::Duration::from_secs(2)).await;
 }
 
 fn post_json(addr: SocketAddr, path: &str, token: Option<&str>, body: &str) -> String {

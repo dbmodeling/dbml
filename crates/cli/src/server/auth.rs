@@ -1,6 +1,10 @@
 //! Autenticação e guarda de host: token de sessão (`require_token`) e allowlist de `Host`/`Origin`
 //! contra DNS rebinding (`guard`).
 
+use crate::constants::{
+    AUTH_BEARER_PREFIX, AUTH_FORBIDDEN_HOST_OR_ORIGIN_MSG, AUTH_MISSING_OR_INVALID_MSG,
+    HEADER_X_DBML_TOKEN,
+};
 use crate::state::AppState;
 use axum::{
     extract::{Request, State},
@@ -10,7 +14,7 @@ use axum::{
 };
 
 /// Compara em tempo constante (para o comprimento do menor) para não vazar o token por timing.
-fn token_matches(expected: &str, given: &str) -> bool {
+pub(super) fn token_matches(expected: &str, given: &str) -> bool {
     let (a, b) = (expected.as_bytes(), given.as_bytes());
     let mut diff = a.len() ^ b.len();
     for (x, y) in a.iter().zip(b) {
@@ -19,22 +23,19 @@ fn token_matches(expected: &str, given: &str) -> bool {
     diff == 0
 }
 
-/// Extrai o token de `X-DBML-Token`, `Authorization: Bearer` ou `?token=` (o WebSocket do
-/// navegador não permite cabeçalhos próprios, então usa a query string).
-fn request_token(headers: &HeaderMap, query: Option<&str>) -> Option<String> {
-    if let Some(v) = headers.get("x-dbml-token").and_then(|v| v.to_str().ok()) {
-        return Some(v.to_owned());
-    }
+/// Extrai o token apenas dos cabeçalhos HTTP (`X-DBML-Token` ou `Authorization: Bearer`).
+/// Query strings (`?token=`) não são aceitas em `/api/*` nem em `/ws`.
+fn request_token(headers: &HeaderMap) -> Option<String> {
     if let Some(v) = headers
-        .get(header::AUTHORIZATION)
+        .get(HEADER_X_DBML_TOKEN)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
     {
         return Some(v.to_owned());
     }
-    query?
-        .split('&')
-        .find_map(|pair| pair.strip_prefix("token="))
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix(AUTH_BEARER_PREFIX))
         .map(str::to_owned)
 }
 
@@ -46,11 +47,11 @@ pub(super) async fn require_token(
     if state.public_demo {
         return next.run(req).await;
     }
-    let given = request_token(req.headers(), req.uri().query());
+    let given = request_token(req.headers());
     if given.is_some_and(|g| token_matches(state.token(), &g)) {
         next.run(req).await
     } else {
-        (StatusCode::UNAUTHORIZED, "missing or invalid session token").into_response()
+        (StatusCode::UNAUTHORIZED, AUTH_MISSING_OR_INVALID_MSG).into_response()
     }
 }
 
@@ -138,7 +139,7 @@ pub(super) async fn guard(
     if request_allowed(req.headers(), &allowed) {
         next.run(req).await
     } else {
-        (StatusCode::FORBIDDEN, "forbidden host or origin").into_response()
+        (StatusCode::FORBIDDEN, AUTH_FORBIDDEN_HOST_OR_ORIGIN_MSG).into_response()
     }
 }
 
@@ -154,15 +155,11 @@ mod tests {
         assert!(!token_matches("abc", "ab"));
         assert!(!token_matches("abc", ""));
         let mut h = HeaderMap::new();
-        assert_eq!(
-            request_token(&h, Some("a=1&token=xyz")).as_deref(),
-            Some("xyz")
-        );
-        assert_eq!(request_token(&h, None), None);
+        assert_eq!(request_token(&h), None);
         h.insert("authorization", HeaderValue::from_static("Bearer tk"));
-        assert_eq!(request_token(&h, None).as_deref(), Some("tk"));
+        assert_eq!(request_token(&h).as_deref(), Some("tk"));
         h.insert("x-dbml-token", HeaderValue::from_static("hh"));
-        assert_eq!(request_token(&h, None).as_deref(), Some("hh"));
+        assert_eq!(request_token(&h).as_deref(), Some("hh"));
     }
 }
 

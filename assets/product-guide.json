@@ -81,6 +81,34 @@
   ],
   "releases": [
     {
+      "version": "0.9.0",
+      "date": "2026-12-15",
+      "highlights": [
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Conexões salvas com grupos e cofre do sistema",
+            "en": "Saved connections with groups and system keychain"
+          },
+          "detail": {
+            "pt": "Guarde, nomeie, agrupe e reutilize conexões de banco no painel Conexões e na paleta (Conectar a…), com senhas guardadas apenas no cofre do sistema (ou SecretStorage no VS Code), desfazer no painel, aviso de TLS fraco em hosts remotos e reimportar/comparar drift direto pela conexão de origem.",
+            "en": "Save, name, group and reuse database connections in the Connections panel and palette (Connect to…), with passwords stored exclusively in the OS keychain (or VS Code SecretStorage), panel undo, remote weak-TLS warnings and one-click reimport/drift comparison from the document's origin connection."
+          }
+        },
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Barras configuráveis no Desktop e na Web",
+            "en": "Configurable bars on Desktop and Web"
+          },
+          "detail": {
+            "pt": "Encaixe a ilha de ferramentas em qualquer borda ou recolha-a, mova o rail para a esquerda ou direita espelhando o layout, e escolha quais botões ficam visíveis em Exibir → Aparência.",
+            "en": "Dock the tools island to any edge or collapse it, move the activity rail left or right mirroring the layout, and toggle individual rail buttons in View → Appearance."
+          }
+        }
+      ]
+    },
+    {
       "version": "0.8.0",
       "date": "2026-12-13",
       "highlights": [

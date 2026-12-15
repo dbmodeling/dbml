@@ -1038,7 +1038,7 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ),
     (
         crate::updater_ui::KEY_NOT_WRITABLE,
-        "No write permission on the app folder; update manually",
+        "No write permission on the app folder; update by downloading the installer",
     ),
     (
         "Só instalações pelo install.sh ou pelos pacotes .deb/.rpm se atualizam sozinhas; atualize manualmente",
@@ -1248,6 +1248,10 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "In a live room, only the Host saves the file",
     ),
     (
+        "Na sala ao vivo, só o Host compara com o banco",
+        "In a live room, only the Host can compare against a database",
+    ),
+    (
         crate::shell::edit_lock::ROOM_TEXT_UNDO_NOTICE,
         "In a live room, text-only undo/redo steps were discarded (others' edits would be lost)",
     ),
@@ -1412,4 +1416,91 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "Move tools: drag, Shift+Arrows; double-click collapses",
     ),
     ("Expandir ferramentas", "Expand tools"),
+    // Conexões salvas (D10 + tickets 06, 07, 14)
+    ("Conexões", "Connections"),
+    ("Mostrar conexões salvas", "Show saved connections"),
+    ("Nenhuma conexão salva ainda.", "No saved connections yet."),
+    ("Nova conexão", "New connection"),
+    ("Buscar conexões", "Search connections"),
+    ("Novo grupo…", "New group…"),
+    ("Novo grupo de conexões…", "New connection group…"),
+    ("Nome do grupo", "Group name"),
+    ("em uso", "in use"),
+    (
+        "Salvar senha no cofre do sistema",
+        "Save password in system keychain",
+    ),
+    ("Salvar como nova", "Save as new"),
+    ("Editar conexão · {}", "Edit connection · {}"),
+    (
+        "Conectado a {}. Salvar conexão?",
+        "Connected to {}. Save connection?",
+    ),
+    ("Conexão {} apagada", "Connection {} deleted"),
+    (
+        "Grupo {} apagado · {} conexões em Sem grupo",
+        "Group {} deleted · {} connections moved to Ungrouped",
+    ),
+    ("Conectar a…", "Connect to…"),
+    ("Salvar conexão atual", "Save current connection"),
+    ("Mover para grupo…", "Move to group…"),
+    (
+        "Cofre de senhas do sistema indisponível",
+        "System keychain unavailable",
+    ),
+    (
+        "Senha salva não encontrada no cofre",
+        "Saved password not found in keychain",
+    ),
+    ("Atualizar senha salva", "Update saved password"),
+    (
+        "Já existe \"{}\" com estes dados",
+        "\"{}\" already uses these details",
+    ),
+    (
+        "Já existe \"{}\" neste grupo",
+        "\"{}\" already exists in this group",
+    ),
+    (
+        "Não foi possível ler connections.json",
+        "Couldn't read connections.json",
+    ),
+    ("Mostrar arquivo", "Show file"),
+    ("Apagar", "Delete"),
+    ("Apagar grupo", "Delete group"),
+    ("Renomear grupo", "Rename group"),
+    ("Copiar string mascarada", "Copy masked string"),
+    ("String mascarada copiada", "Masked string copied"),
+    ("Alterada em outro lugar", "Changed elsewhere"),
+    (
+        "Conexão remota sem verificação de certificado TLS",
+        "Remote connection without TLS certificate verification",
+    ),
+    ("Conectar mesmo assim?", "Connect anyway?"),
+    (
+        "Reimportar da conexão salva",
+        "Reimport from saved connection",
+    ),
+    (
+        "Comparar drift com conexão salva",
+        "Compare drift with saved connection",
+    ),
+    (
+        "A conexão de origem foi editada desde a última importação. Reconectando com os dados atuais.",
+        "The origin connection was edited since the last import. Reconnecting with current details.",
+    ),
+    (
+        "A conexão de origem foi removida.",
+        "The origin connection was removed.",
+    ),
+    (
+        "Use Conectar a… na paleta de comandos para acesso rápido.",
+        "Use Connect to… in the command palette for quick access.",
+    ),
+    ("Salvar conexão", "Save connection"),
+    ("Conectar no diálogo", "Connect in dialog"),
+    (
+        "Senha do cofre invalidada porque o destino mudou. Informe a senha novamente.",
+        "Saved password cleared because the target changed. Enter the password again.",
+    ),
 ];

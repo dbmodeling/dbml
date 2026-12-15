@@ -73,6 +73,16 @@ export class Session {
 export function apply_command(source: string, command_js: any): any;
 
 /**
+ * Applies an [`Op`] to `state_json` and returns `{ state, applied }`.
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` if `state_json` or `op_val` is invalid, if `state_json` has a
+ * future version, or if `op_val` attempts to save an unsupported dialect.
+ */
+export function apply_saved_op(state_json: string, op_val: any): any;
+
+/**
  * Alinha ou distribui cartões: recebe `{x, y, w, h}[]` e devolve `{x, y}[]` na mesma ordem.
  *
  * `how`: `left`, `center_x`, `right`, `top`, `center_y`, `bottom`, `distribute_x` ou
@@ -188,9 +198,28 @@ export function export_sql_ddl(source: string, dialect: string): string;
 export function export_sql_with_records(source: string, dialect: string, include_records: boolean): string;
 
 /**
+ * Finds an existing saved connection matching `candidate_val`, or `null` if none matches.
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` if `state_val` or `candidate_val` cannot be deserialized, or if
+ * serialization fails.
+ */
+export function find_duplicate_connection(state_val: any, candidate_val: any): any;
+
+/**
  * Executa a formatação canônica de código do documento DBML.
  */
 export function format_dbml(source: string): string;
+
+/**
+ * Returns `true` when another connection in `group_id` already uses `name` (case-insensitive, trimmed).
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` (`deserialize_error`) if `state_val` cannot be deserialized.
+ */
+export function has_connection_name_clash(state_val: any, name: string, group_id?: string | null, exclude_id?: string | null): boolean;
 
 /**
  * Identifies DBML objects that conflict with an import in append mode.
@@ -224,6 +253,17 @@ export function install_panic_hook(): void;
  * Returns a [`JsValue`] error if JSON serialization fails.
  */
 export function layout_metrics(): any;
+
+/**
+ * Migrates a legacy VS Code connection string into `{ connection, password }` without storing any
+ * password inside `connection`.
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` (`unsupported_dialect`, `invalid_id`, `dialect_mismatch`, or a URL
+ * error code). Error messages never contain any password.
+ */
+export function migrate_legacy_connection(dialect: string, connection_string: string, id: string, name?: string | null): any;
 
 /**
  * Gera o script SQL (up e down) que leva `base` a `head`, com os avisos à parte.
@@ -264,6 +304,15 @@ export function parse_and_analyze(source: string): any;
 export function parse_connection_url(url: string): any;
 
 /**
+ * Parses a `connections.json` payload into a [`SavedConnections`] object.
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` (`malformed_json`, `future_version`, or `serialize_error`).
+ */
+export function parse_saved_connections(json: string): any;
+
+/**
  * Queries a paginated slice of `Records` rows for `table` on demand (D6).
  *
  * # Errors
@@ -284,6 +333,15 @@ export function query_records(source: string, table: string, offset: number, lim
 export function route_edges(source: string, positions_js: any): any;
 
 /**
+ * Searches saved connections by name, host, database, SQLite path, or group name (case-insensitive).
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` if `state_val` cannot be deserialized or serialization fails.
+ */
+export function search_saved_connections(state_val: any, query: string): any;
+
+/**
  * Searches tables, columns (names and types), and enums in `source`.
  *
  * # Errors
@@ -291,6 +349,24 @@ export function route_edges(source: string, positions_js: any): any;
  * Returns a [`JsValue`] error if JSON serialization fails.
  */
 export function search_schema(source: string, query: string): any;
+
+/**
+ * Returns groups and ungrouped connections sorted in natural alphabetical order (ungrouped last).
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` if `state_val` cannot be deserialized or serialization fails.
+ */
+export function sorted_saved_connections_view(state_val: any): any;
+
+/**
+ * Suggests a default display name (`user@host/db` or SQLite file name) for a connection candidate.
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` (`deserialize_error`) if `conn_val` is not a valid candidate object.
+ */
+export function suggest_connection_name(conn_val: any): string;
 
 /**
  * Sugere um nome único de tabela associativa para um relacionamento N:N entre duas tabelas.
@@ -317,6 +393,7 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_session_free: (a: number, b: number) => void;
     readonly apply_command: (a: number, b: number, c: any) => [number, number, number];
+    readonly apply_saved_op: (a: number, b: number, c: any) => [number, number, number];
     readonly arrange_cards: (a: any, b: number, c: number) => [number, number, number];
     readonly bring_to_model: (a: number, b: number, c: any) => [number, number, number, number];
     readonly compute_layout: (a: number, b: number, c: any) => [number, number, number];
@@ -329,16 +406,21 @@ export interface InitOutput {
     readonly export_docs_markdown: (a: number, b: number, c: number, d: number) => [number, number];
     readonly export_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly export_sql_with_records: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+    readonly find_duplicate_connection: (a: any, b: any) => [number, number, number];
     readonly format_dbml: (a: number, b: number) => [number, number];
+    readonly has_connection_name_clash: (a: any, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly import_conflicts: (a: number, b: number, c: number, d: number) => [number, number];
     readonly import_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly install_panic_hook: () => void;
     readonly layout_metrics: () => [number, number, number];
+    readonly migrate_legacy_connection: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
     readonly migration_sql: (a: any) => [number, number, number];
     readonly parse_and_analyze: (a: number, b: number) => [number, number, number];
     readonly parse_connection_url: (a: number, b: number) => [number, number, number];
+    readonly parse_saved_connections: (a: number, b: number) => [number, number, number];
     readonly query_records: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly route_edges: (a: number, b: number, c: any) => [number, number, number];
+    readonly search_saved_connections: (a: any, b: number, c: number) => [number, number, number];
     readonly search_schema: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly session_analysis_count: (a: number) => number;
     readonly session_analyze: (a: number, b: number, c: number) => [number, number, number];
@@ -347,6 +429,8 @@ export interface InitOutput {
     readonly session_route_edges: (a: number, b: any) => [number, number, number];
     readonly session_route_lineage_edges: (a: number, b: any) => [number, number, number];
     readonly session_set_detail: (a: number, b: any) => [number, number];
+    readonly sorted_saved_connections_view: (a: any) => [number, number, number];
+    readonly suggest_connection_name: (a: any) => [number, number, number, number];
     readonly suggest_junction_name: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly swap_dbml_lines: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly table_colors: () => [number, number];

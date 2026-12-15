@@ -190,6 +190,7 @@ jobs:
             libxcb1-dev \
             libxcb-xkb-dev \
             libssl-dev \
+            libdbus-1-dev \
             rpm
 
       - name: Instalar Toolchain Rust
