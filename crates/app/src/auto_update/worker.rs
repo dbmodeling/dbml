@@ -1,5 +1,6 @@
 //! Thread do updater: espera de trabalho, ticker de suspensão, instalação e runner de rede.
 
+use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
@@ -17,21 +18,32 @@ use updater_net::round::{RoundError, RoundOutcome, RoundParams, Services, SkipRe
 use updater_net::ureq_transport::{TransportConfig, UreqTransport};
 
 use super::logic::{
-    Availability, Step, StepInput, cache_dir_with, detect_suspend, next_step, settle_install,
-    skip_notice,
+    Availability, Step, StepInput, cache_dir_with, detect_suspend, next_step, no_round_planned,
+    settle_install, skip_notice, sweep_idle_cache,
 };
 use super::{Runner, Shared, lock};
 use crate::constants::{SUSPEND_GAP_SECS, UPDATE_TICK_MS};
 use crate::update_install::{InstallError, Installer};
 use crate::update_notice::UpdateNotice as PersistedNotice;
-use crate::updater_ui::{UpdateNotice, disabled_text};
+use crate::updater_ui::{InstallFailure, UpdateNotice, disabled_text};
 
 pub(super) fn suspend_threshold() -> Duration {
     Duration::from_secs(SUSPEND_GAP_SECS)
 }
 
-/// Espera trabalho: devolve o gatilho da próxima rodada, ou `None` ao encerrar.
-pub(super) fn wait_for_work(shared: &Shared, schedule: &mut Schedule) -> Option<Trigger> {
+/// O que a thread do updater faz em seguida.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Work {
+    /// Uma rodada de verificação (manual ou automática).
+    Round(Trigger),
+    /// Instalar a atualização pronta (pedido explícito do usuário).
+    InstallReady,
+    /// Abrir o pacote baixado no instalador do sistema (fallback de uma falha de elevação).
+    OpenInstaller,
+}
+
+/// Espera trabalho: devolve o próximo [`Work`], ou `None` ao encerrar.
+pub(super) fn wait_for_work(shared: &Shared, schedule: &mut Schedule) -> Option<Work> {
     let mut inner = lock(&shared.inner);
     loop {
         if std::mem::take(&mut inner.force_due) {
@@ -40,17 +52,27 @@ pub(super) fn wait_for_work(shared: &Shared, schedule: &mut Schedule) -> Option<
         let now = SystemTime::now();
         let step = next_step(StepInput {
             shutdown: inner.shutdown,
+            install_pending: inner.install_pending,
+            open_installer_pending: inner.open_installer_pending,
             manual_pending: inner.manual_pending,
             auto_enabled: inner.auto_update && shared.availability == Availability::Enabled,
             until_due: schedule.time_until_due(now),
         });
         match step {
             Step::Stop => return None,
+            Step::Install => {
+                inner.install_pending = false;
+                return Some(Work::InstallReady);
+            }
+            Step::OpenInstaller => {
+                inner.open_installer_pending = false;
+                return Some(Work::OpenInstaller);
+            }
             Step::Run(trigger) => {
                 if trigger == Trigger::Manual {
                     inner.manual_pending = false;
                 }
-                return Some(trigger);
+                return Some(Work::Round(trigger));
             }
             Step::Wait(None) => {
                 inner = shared
@@ -106,25 +128,139 @@ pub(super) fn run_with_ticker(
     })
 }
 
-pub(super) fn worker_main(shared: &Shared, runner: &Runner, installer: &dyn Installer) {
+pub(super) fn worker_main(
+    shared: &Shared,
+    runner: &Runner,
+    installer: &dyn Installer,
+    cache_dir: Option<&Path>,
+) {
+    sweep_when_no_round(shared, cache_dir);
     let mut schedule = Schedule::default();
-    while let Some(trigger) = wait_for_work(shared, &mut schedule) {
-        let auto_update = lock(&shared.inner).auto_update;
-        schedule.record_attempt(SystemTime::now());
-        shared.bump();
-        match run_with_ticker(shared, runner, trigger, auto_update) {
-            RoundOutcome::Skipped(reason) => {
-                if trigger == Trigger::Manual {
-                    shared.set_notice(skip_notice(&reason));
-                }
+    while let Some(work) = wait_for_work(shared, &mut schedule) {
+        match work {
+            Work::Round(trigger) => {
+                run_round_work(shared, runner, installer, &mut schedule, trigger);
             }
-            RoundOutcome::UpToDate => {}
-            RoundOutcome::Ready(update) => install(shared, installer, update),
-            RoundOutcome::Failed(error) => {
-                tracing::warn!("rodada de atualização falhou: {error}");
+            Work::OpenInstaller => open_in_system_installer(shared, installer),
+            Work::InstallReady => {
+                install_ready(shared, installer, crate::session::config_dir().as_deref());
             }
         }
         shared.bump();
+    }
+}
+
+/// Uma rodada de verificação e o que fazer com o resultado.
+fn run_round_work(
+    shared: &Shared,
+    runner: &Runner,
+    installer: &dyn Installer,
+    schedule: &mut Schedule,
+    trigger: Trigger,
+) {
+    let (auto_update, waiting) = {
+        let inner = lock(&shared.inner);
+        (inner.auto_update, inner.ready.clone())
+    };
+    // versão pronta esperando o clique: renova a idade da pasta antes de a rodada varrer órfãos
+    // (> 24 h), para a limpeza não levar o arquivo que o usuário ainda vai instalar
+    if let Some(waiting) = waiting {
+        waiting.touch();
+    }
+    schedule.record_attempt(SystemTime::now());
+    shared.bump();
+    match run_with_ticker(shared, runner, trigger, auto_update) {
+        RoundOutcome::Skipped(reason) => {
+            if trigger == Trigger::Manual {
+                shared.set_notice(skip_notice(&reason));
+            }
+        }
+        RoundOutcome::UpToDate => {}
+        // Rodada de um instalador que pede confirmação: só guarda o artefato (a trava já foi
+        // solta) e espera o clique. Nunca instala.
+        RoundOutcome::ReadyToConfirm(cached) => lock(&shared.inner).ready = Some(cached),
+        RoundOutcome::Ready(update) if installer.requires_confirmation() => {
+            // Não deveria acontecer (o runner de produção usa `needs_confirmation`); por
+            // segurança o instalador elevado NUNCA é chamado fora de um clique.
+            tracing::error!(
+                "rodada entregou uma atualização para instalar sem confirmação; descartada"
+            );
+            let _ = lock(&shared.state).fail();
+            drop(update);
+        }
+        RoundOutcome::Ready(update) => install(shared, installer, update),
+        RoundOutcome::Failed(error) => {
+            tracing::warn!("rodada de atualização falhou: {error}");
+        }
+    }
+}
+
+/// Na abertura, se nenhuma rodada vai rodar, limpa as versões antigas do cache (D6): só com a
+/// trava obtida sem esperar, então nada que outra instância baixa é apagado.
+pub(super) fn sweep_when_no_round(shared: &Shared, cache_dir: Option<&Path>) {
+    let Some(cache_dir) = cache_dir else {
+        return;
+    };
+    let auto_update = lock(&shared.inner).auto_update;
+    if !no_round_planned(&shared.availability, auto_update) {
+        return;
+    }
+    if let Some(removed) = sweep_idle_cache(cache_dir, SystemTime::now())
+        && removed > 0
+    {
+        tracing::info!("cache de atualizações: {removed} item(ns) antigo(s) removido(s)");
+    }
+}
+
+/// Fallback de uma falha de elevação: confere o SHA-256 do pacote baixado e o abre no instalador
+/// do sistema, que pede a senha por conta própria. Roda no worker (ler o pacote para o hash não
+/// pode travar a UI). O aviso de falha é dispensado ao terminar, com sucesso ou não (o motivo vai
+/// para o log).
+fn open_in_system_installer(shared: &Shared, installer: &dyn Installer) {
+    let cached = lock(&shared.inner).ready.clone();
+    if let Some(cached) = cached {
+        let opened = updater_net::fetch::recheck(cached.path(), cached.sha256())
+            .map_err(|error| error.to_string())
+            .and_then(|()| {
+                installer
+                    .open_in_system_installer(cached.path())
+                    .map_err(|error| error.to_string())
+            });
+        if let Err(error) = opened {
+            tracing::warn!("abrir o pacote no instalador do sistema: {error}");
+        }
+    }
+    let _ = lock(&shared.state).dismiss();
+    shared.set_notice(None);
+}
+
+/// Clique em "instalar": volta a pegar a trava, reconstrói o `VerifiedUpdate` a partir do cache e
+/// instala (o `install_in` refaz o `recheck` do SHA-256 antes de chamar o instalador).
+pub(super) fn install_ready(shared: &Shared, installer: &dyn Installer, config_dir: Option<&Path>) {
+    let cached = lock(&shared.inner).ready.clone();
+    let Some(cached) = cached else {
+        return;
+    };
+    {
+        let mut state = lock(&shared.state);
+        // só instala a versão que está pronta agora (não uma que já foi substituída)
+        if state.ready() != Some(cached.version()) || state.confirm_install().is_err() {
+            return;
+        }
+    }
+    shared.bump();
+    match cached.reacquire() {
+        Ok(Some(update)) => install_in(shared, installer, update, config_dir),
+        Ok(None) => {
+            // outra instância detém a trava: nada foi tocado, a versão segue pronta
+            let _ = lock(&shared.state).cancel_install();
+            shared.set_notice(Some(UpdateNotice::AnotherInstance));
+        }
+        Err(error) => {
+            tracing::warn!("trava de atualização para instalar: {error}");
+            let _ = lock(&shared.state).fail();
+            shared.set_notice(Some(UpdateNotice::InstallFailed(InstallFailure::Generic)));
+        }
     }
 }
 
@@ -160,10 +296,41 @@ pub(super) fn install_in(
     {
         remember_for_next_start(&update, dir);
     }
-    if let Err(InstallError::Disabled(reason)) = &outcome {
-        shared.set_notice(Some(UpdateNotice::Disabled(disabled_text(reason))));
+    if outcome.is_ok() {
+        lock(&shared.inner).ready = None;
+    }
+    if let Some(notice) = notice_for(
+        &outcome,
+        &update.version().to_string(),
+        installer.requires_confirmation(),
+    ) {
+        shared.set_notice(Some(notice));
     }
     drop(update);
+}
+
+/// Aviso da UI para o resultado de uma instalação. Falhas de instalador que pede confirmação são
+/// **visíveis** (o usuário clicou; não pode ficar sem resposta), mesmo que o estado seja de uma
+/// rodada automática.
+pub(super) fn notice_for(
+    outcome: &Result<(), InstallError>,
+    version: &str,
+    requires_confirmation: bool,
+) -> Option<UpdateNotice> {
+    match outcome {
+        Err(InstallError::Disabled(reason)) => Some(UpdateNotice::Disabled(disabled_text(reason))),
+        Err(InstallError::Cancelled) => Some(UpdateNotice::Cancelled(version.to_owned())),
+        Err(InstallError::VersionUnchanged(_)) => Some(UpdateNotice::InstallFailed(
+            InstallFailure::VersionUnchanged,
+        )),
+        Err(InstallError::ElevationFailed(_) | InstallError::InstallerFailed(_)) => Some(
+            UpdateNotice::InstallFailed(InstallFailure::CanOpenInstaller),
+        ),
+        Err(_) if requires_confirmation => {
+            Some(UpdateNotice::InstallFailed(InstallFailure::Generic))
+        }
+        Ok(()) | Err(_) => None,
+    }
 }
 
 /// Grava o aviso "Atualizado para X" para o primeiro start depois do reinício.
@@ -179,12 +346,18 @@ fn remember_for_next_start(update: &updater_net::round::VerifiedUpdate, dir: &st
 
 /// Runner de produção: rede real (`ureq` + `rustls`), `ETag` em memória, chaves embutidas.
 /// Construído na própria thread do updater (carregar as raízes do sistema não toca a UI).
-pub(super) fn net_runner(platform: Option<PlatformKey>) -> Runner {
+/// Pasta de cache do usuário no ambiente real (`None` se o SO ou a variável não existem).
+pub(super) fn cache_dir_from_environment() -> Option<PathBuf> {
+    TargetOs::current().and_then(|os| cache_dir_with(os, &|name| std::env::var_os(name)))
+}
+
+/// `needs_confirmation`: o instalador só roda por clique (macOS `.pkg`); a rodada para em
+/// `ReadyToInstall` e solta a trava.
+pub(super) fn net_runner(platform: Option<PlatformKey>, needs_confirmation: bool) -> Runner {
     let transport = UreqTransport::new(&TransportConfig::from_environment());
     let etags = MemoryEtagStore::new();
     let keys = KeySet::from_environment();
-    let cache_dir =
-        TargetOs::current().and_then(|os| cache_dir_with(os, &|name| std::env::var_os(name)));
+    let cache_dir = cache_dir_from_environment();
     let current = parse_version(env!("CARGO_PKG_VERSION"));
     Box::new(move |state, trigger, auto_update| {
         let failure = |error: RoundError| {
@@ -223,6 +396,7 @@ pub(super) fn net_runner(platform: Option<PlatformKey>) -> Runner {
                 platform,
                 auto_update,
                 trigger,
+                needs_confirmation,
                 now: SystemTime::now(),
             },
         )

@@ -16,6 +16,8 @@ mod worker;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_confirm;
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -24,15 +26,15 @@ use tokio::sync::watch;
 use updater::policy::{SystemEnv, disabled_reason};
 use updater::state::{Trigger, UpdateState};
 use updater::version::parse_version;
-use updater_net::round::RoundOutcome;
+use updater_net::round::{CachedUpdate, RoundOutcome};
 
 use crate::update_install::{Installer, platform_installer};
-use crate::updater_ui::{DisabledText, UpdateNotice, UpdateView, view_of};
+use crate::updater_ui::{DisabledText, UpdateNotice, UpdateView, view_of_install};
 
 pub use logic::Availability;
 #[cfg(any(windows, test))]
 pub use logic::cache_dir_with;
-use worker::{net_runner, worker_main};
+use worker::{cache_dir_from_environment, net_runner, worker_main};
 
 /// Instalação pendente achada na abertura (Windows: `updates\versions.txt` e `install\`; o app foi
 /// encerrado sem passar pelo helper): já abre em "Reiniciar para atualizar". Versão ilegível na
@@ -66,6 +68,13 @@ struct Inner {
     force_due: bool,
     shutdown: bool,
     notice: Option<UpdateNotice>,
+    /// O usuário pediu para instalar a versão pronta; o worker atende e zera.
+    install_pending: bool,
+    /// O usuário pediu para abrir o pacote no instalador do sistema; o worker atende e zera.
+    open_installer_pending: bool,
+    /// Artefato da versão pronta (`ReadyToInstall`), sem a trava: o clique pega a trava de novo e
+    /// reconstrói o `VerifiedUpdate` a partir daqui.
+    ready: Option<CachedUpdate>,
 }
 
 struct Shared {
@@ -74,6 +83,8 @@ struct Shared {
     wake: Condvar,
     changed: watch::Sender<u64>,
     availability: Availability,
+    /// A instalação abre o diálogo de senha do sistema: `Installing` vira "Aguardando a senha…".
+    password_install: bool,
 }
 
 impl Shared {
@@ -86,11 +97,20 @@ impl Shared {
                 force_due: false,
                 shutdown: false,
                 notice: None,
+                install_pending: false,
+                open_installer_pending: false,
+                ready: None,
             }),
             wake: Condvar::new(),
             changed: watch::channel(0).0,
             availability,
+            password_install: false,
         }
+    }
+
+    fn with_password_install(mut self, password_install: bool) -> Self {
+        self.password_install = password_install;
+        self
     }
 
     fn bump(&self) {
@@ -106,7 +126,33 @@ impl Shared {
 
     fn view(&self) -> UpdateView {
         let notice = lock(&self.inner).notice.clone();
-        view_of(lock(&self.state).status(), notice.as_ref())
+        view_of_install(
+            lock(&self.state).status(),
+            notice.as_ref(),
+            self.password_install,
+        )
+    }
+
+    /// Pedido de instalar a versão pronta: só vale se há uma em `ReadyToInstall` e o artefato
+    /// dela (sem a trava) está guardado. O diálogo de senha nunca abre sem passar por aqui.
+    fn request_install(&self) {
+        let ready = lock(&self.state).ready().cloned();
+        {
+            let mut inner = lock(&self.inner);
+            let matches = ready.is_some_and(|version| {
+                inner
+                    .ready
+                    .as_ref()
+                    .is_some_and(|cached| *cached.version() == version)
+            });
+            if !matches || inner.install_pending {
+                return;
+            }
+            inner.install_pending = true;
+            inner.notice = None;
+        }
+        self.wake.notify_all();
+        self.bump();
     }
 
     fn check_now(&self) {
@@ -165,6 +211,8 @@ pub type Runner = Box<dyn Fn(&Mutex<UpdateState>, Trigger, bool) -> RoundOutcome
 /// Controlador observado pela UI.
 pub struct Controller {
     shared: Arc<Shared>,
+    /// Para encerrar o diálogo de senha ao fechar o app e abrir o pacote no instalador do sistema.
+    installer: Arc<dyn Installer>,
 }
 
 impl Controller {
@@ -175,27 +223,46 @@ impl Controller {
         let installer = platform_installer();
         let availability = Availability::decide(disabled_reason(&SystemEnv), installer.as_ref());
         let platform = installer.platform();
-        Self::spawn(availability, auto_update, installer, move || {
-            net_runner(platform)
-        })
+        let needs_confirmation = installer.requires_confirmation();
+        Self::spawn(
+            availability,
+            auto_update,
+            installer,
+            cache_dir_from_environment(),
+            move || net_runner(platform, needs_confirmation),
+        )
     }
 
+    /// `cache_dir`: pasta de cache a limpar na abertura se nenhuma rodada vai rodar (`None` nos
+    /// testes, para nunca mexer no cache do usuário).
     fn spawn(
         availability: Availability,
         auto_update: bool,
         installer: Box<dyn Installer>,
+        cache_dir: Option<std::path::PathBuf>,
         make_runner: impl FnOnce() -> Runner + Send + 'static,
     ) -> Self {
-        let shared = Arc::new(Shared::new(availability, auto_update));
+        let installer: Arc<dyn Installer> = Arc::from(installer);
+        let shared = Arc::new(
+            Shared::new(availability, auto_update)
+                .with_password_install(installer.requires_confirmation()),
+        );
         restore_pending_install(&shared, installer.as_ref());
-        let worker = Arc::clone(&shared);
+        let (worker, worker_installer) = (Arc::clone(&shared), Arc::clone(&installer));
         let spawned = thread::Builder::new()
             .name(crate::constants::UPDATER_THREAD_NAME.to_owned())
-            .spawn(move || worker_main(&worker, &make_runner(), installer.as_ref()));
+            .spawn(move || {
+                worker_main(
+                    &worker,
+                    &make_runner(),
+                    worker_installer.as_ref(),
+                    cache_dir.as_deref(),
+                );
+            });
         if let Err(error) = spawned {
             tracing::warn!("thread do updater não iniciou: {error}");
         }
-        Self { shared }
+        Self { shared, installer }
     }
 
     /// O que o controle da title bar mostra agora.
@@ -210,13 +277,47 @@ impl Controller {
         self.shared.availability.note()
     }
 
-    /// Versão já instalada que aguarda reinício, se houver.
+    /// Versão já instalada que aguarda reinício, se houver. Continua disponível enquanto uma
+    /// versão mais nova espera o clique para instalar (`ReadyToInstall`): cancelar a senha da nova
+    /// não tira o "Reiniciar" da antiga.
     #[must_use]
     pub fn restart_ready(&self) -> Option<String> {
         let state = lock(&self.shared.state);
-        matches!(state.status(), updater::state::UpdateStatus::Updated(_))
-            .then(|| state.pending().map(ToString::to_string))
-            .flatten()
+        matches!(
+            state.status(),
+            updater::state::UpdateStatus::Updated(_)
+                | updater::state::UpdateStatus::ReadyToInstall(_)
+        )
+        .then(|| state.pending().map(ToString::to_string))
+        .flatten()
+    }
+
+    /// Versão baixada e verificada que espera o clique para instalar, se houver.
+    #[must_use]
+    pub fn install_ready_version(&self) -> Option<String> {
+        lock(&self.shared.state).ready().map(ToString::to_string)
+    }
+
+    /// Instala a atualização pronta (`ReadyToInstall`): abre o diálogo de senha do sistema. É a
+    /// **única** porta para o instalador elevado (a rodada automática nunca chega nele). Sem
+    /// versão pronta, não faz nada.
+    pub fn install_ready(&self) {
+        self.shared.request_install();
+    }
+
+    /// Fallback depois de uma falha de elevação: abre o pacote já baixado no instalador do
+    /// sistema. O trabalho (SHA-256 do pacote e o `open`) roda no worker, nunca na thread de UI;
+    /// o aviso de falha é dispensado quando termina.
+    pub fn open_package_in_installer(&self) {
+        {
+            let mut inner = lock(&self.shared.inner);
+            if inner.ready.is_none() || inner.open_installer_pending {
+                return;
+            }
+            inner.open_installer_pending = true;
+        }
+        self.shared.wake.notify_all();
+        self.shared.bump();
     }
 
     /// Checagem manual ("Verificar atualizações"). Desativado: mostra a razão no lugar da ação.
@@ -246,7 +347,10 @@ impl Controller {
             let mut inner = lock(&self.shared.inner);
             let up_to_date = matches!(state.status(), updater::state::UpdateStatus::UpToDate)
                 && state.dismiss().is_ok();
-            let another = inner.notice == Some(UpdateNotice::AnotherInstance);
+            let another = matches!(
+                inner.notice,
+                Some(UpdateNotice::AnotherInstance | UpdateNotice::Cancelled(_))
+            );
             if another {
                 inner.notice = None;
             }
@@ -274,5 +378,8 @@ impl Drop for Controller {
         // Não faz `join`: a thread pode estar numa rodada de rede, e o app já está saindo.
         lock(&self.shared.inner).shutdown = true;
         self.shared.wake.notify_all();
+        // Diálogo de senha aberto: o filho `osascript` é encerrado e nada é instalado. Se a senha
+        // já foi digitada, o `sh` do `root` segue até o fim (o app não o controla).
+        self.installer.abort_install();
     }
 }

@@ -73,6 +73,53 @@ unset DBML_VERSION
 curl() { echo '{"message": "Not Found"}'; }
 expect_err "resposta sem tag_name aborta" resolve_tag
 
+# --- macOS: Mac Intel aborta antes de baixar; Apple Silicon segue ----------------------------
+MAC="$FIXTURES/macos"
+mkdir -p "$MAC/release"
+MAC_CALLS="$MAC/calls"
+MAC_SUDO="$MAC/sudo"
+WORKDIR="$MAC/work"
+mkdir -p "$WORKDIR"
+printf 'pkg-fake' > "$MAC/release/$MACOS_PKG_ASSET"
+printf '%s  %s\n' "$(sha256_of "$MAC/release/$MACOS_PKG_ASSET")" "$MACOS_PKG_ASSET" > "$MAC/release/$SUMS_FILE"
+# curl de mentira: registra toda chamada e serve a "release".
+curl() {
+    local url="" dest="" prev="" a
+    for a in "$@"; do
+        [ "$prev" = "-o" ] && dest="$a"
+        case "$a" in http*) url="$a" ;; esac
+        prev="$a"
+    done
+    echo "$url" >> "$MAC_CALLS"
+    case "$url" in
+        *api.github.com*) echo '{"tag_name": "v7.7.7"}'; return 0 ;;
+    esac
+    [ -f "$MAC/release/$(basename "$url")" ] || return 22
+    cp "$MAC/release/$(basename "$url")" "$dest"
+}
+sudo() { echo "$*" >> "$MAC_SUDO"; }
+reset_mac() { : > "$MAC_CALLS"; : > "$MAC_SUDO"; }
+
+sysctl() { echo 0; }   # Mac Intel (ou arm64 sob a chave ausente)
+reset_mac
+expect_err "Mac Intel (hw.optional.arm64=0) aborta"       install_macos
+[ -s "$MAC_CALLS" ] && fail "Mac Intel não chama curl (nem a API)" || ok "Mac Intel não chama curl (nem a API)"
+[ -s "$MAC_SUDO" ] && fail "Mac Intel não chama sudo/installer" || ok "Mac Intel não chama sudo/installer"
+MSG="$(install_macos 2>&1 >/dev/null)"
+case "$MSG" in *"Mac Intel ainda não tem build do"*"releases"*) ok "mensagem cita Mac Intel e a página de releases" ;; *) fail "mensagem cita Mac Intel e a página de releases" ;; esac
+
+sysctl() { return 1; } # chave inexistente (Intel antigo): sysctl sai != 0
+reset_mac
+expect_err "sysctl sem a chave aborta"                    install_macos
+[ -s "$MAC_CALLS" ] && fail "sysctl sem a chave não chama curl" || ok "sysctl sem a chave não chama curl"
+
+sysctl() { echo 1; }   # Apple Silicon (inclusive terminal sob Rosetta: uname -m não entra na decisão)
+reset_mac
+expect_ok  "Apple Silicon (hw.optional.arm64=1) segue"    install_macos
+grep -q "/releases/download/v7.7.7/$MACOS_PKG_ASSET" "$MAC_CALLS" && ok "baixa o .pkg da tag resolvida" || fail "baixa o .pkg da tag resolvida"
+grep -q "^installer -pkg $WORKDIR/db-modeling-setup.pkg -target /\$" "$MAC_SUDO" && ok "instala com sudo installer" || fail "instala com sudo installer"
+unset -f curl sudo sysctl
+
 # --- instalação de usuário (tarball em ~/.local, sem sudo) -----------------------
 ROOT="$(cd "$HERE/../.." && pwd)"
 LX="$FIXTURES/linux"

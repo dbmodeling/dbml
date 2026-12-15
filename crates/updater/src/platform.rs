@@ -3,7 +3,7 @@
 use crate::constants::{
     ARCH_AARCH64, ARCH_X86_64, OS_LINUX, OS_MACOS, OS_WINDOWS, PLATFORM_LINUX_X86_64,
     PLATFORM_LINUX_X86_64_DEB, PLATFORM_LINUX_X86_64_RPM, PLATFORM_MACOS_AARCH64,
-    PLATFORM_WINDOWS_X86_64,
+    PLATFORM_MACOS_AARCH64_PKG, PLATFORM_WINDOWS_X86_64,
 };
 
 /// Sistema operacional suportado pelo updater (usado também pela política).
@@ -52,6 +52,9 @@ pub enum PlatformKey {
     WindowsX86_64,
     /// `macos-aarch64`.
     MacosAarch64,
+    /// `macos-aarch64-pkg` (instalação pelo `.pkg` em `/Applications`; só a política, por
+    /// `install_kind`, sabe que é este o caso, por isso `detect` nunca devolve esta chave).
+    MacosAarch64Pkg,
     /// `linux-x86_64` (tarball / `install.sh`).
     LinuxX86_64,
     /// `linux-x86_64-deb` (pacote `.deb`, Debian/Ubuntu).
@@ -97,6 +100,7 @@ impl PlatformKey {
         match self {
             Self::WindowsX86_64 => PLATFORM_WINDOWS_X86_64,
             Self::MacosAarch64 => PLATFORM_MACOS_AARCH64,
+            Self::MacosAarch64Pkg => PLATFORM_MACOS_AARCH64_PKG,
             Self::LinuxX86_64 => PLATFORM_LINUX_X86_64,
             Self::LinuxX86_64Deb => PLATFORM_LINUX_X86_64_DEB,
             Self::LinuxX86_64Rpm => PLATFORM_LINUX_X86_64_RPM,
@@ -125,6 +129,16 @@ mod tests {
     }
 
     #[test]
+    fn detect_nao_escolhe_a_chave_do_pkg_do_macos() {
+        // A variante `.pkg` só existe quando o chamador sabe que a instalação é a do pacote
+        // (ver `policy::install_kind`); a detecção por SO/arquitetura continua devolvendo o `.dmg`.
+        assert_eq!(
+            PlatformKey::detect("macos", "aarch64"),
+            Some(PlatformKey::MacosAarch64)
+        );
+    }
+
+    #[test]
     fn combinacoes_fora_do_escopo_nao_tem_chave() {
         assert_eq!(PlatformKey::detect("macos", "x86_64"), None);
         assert_eq!(PlatformKey::detect("linux", "aarch64"), None);
@@ -136,6 +150,7 @@ mod tests {
     fn chaves_textuais_batem_com_o_manifesto() {
         assert_eq!(PlatformKey::WindowsX86_64.as_str(), "windows-x86_64");
         assert_eq!(PlatformKey::MacosAarch64.as_str(), "macos-aarch64");
+        assert_eq!(PlatformKey::MacosAarch64Pkg.as_str(), "macos-aarch64-pkg");
         assert_eq!(PlatformKey::LinuxX86_64.as_str(), "linux-x86_64");
         assert_eq!(PlatformKey::LinuxX86_64Deb.as_str(), "linux-x86_64-deb");
         assert_eq!(PlatformKey::LinuxX86_64Rpm.as_str(), "linux-x86_64-rpm");
@@ -160,6 +175,10 @@ mod tests {
         assert_eq!(
             PlatformKey::MacosAarch64.for_package(PackageFormat::Rpm),
             PlatformKey::MacosAarch64
+        );
+        assert_eq!(
+            PlatformKey::MacosAarch64Pkg.for_package(PackageFormat::Deb),
+            PlatformKey::MacosAarch64Pkg
         );
     }
 

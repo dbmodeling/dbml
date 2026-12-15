@@ -174,7 +174,7 @@ pub(super) fn action_icon(action: &dyn Action, group: &str) -> IconName {
         IconName::RefreshCw
     } else if action.partial_eq(&RestartToUpdate) {
         IconName::RotateCw
-    } else if action.partial_eq(&ToggleAutoUpdate) {
+    } else if action.partial_eq(&InstallReadyUpdate) || action.partial_eq(&ToggleAutoUpdate) {
         IconName::ArrowDown
     } else if action.partial_eq(&ShowFiles) {
         IconName::Folder

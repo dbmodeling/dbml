@@ -1034,7 +1034,44 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ),
     (
         crate::updater_ui::KEY_SYSTEM_MANAGED,
-        "Installed by another user or by the .pkg installer; install the new .pkg or reinstall from the .dmg to get automatic updates",
+        "Installed by another user: ask them to update, or reinstall from the .dmg or the .pkg",
+    ),
+    (
+        crate::updater_ui::KEY_READY_TO_INSTALL,
+        "Update {} ready: install (asks for your password)",
+    ),
+    (
+        crate::updater_ui::KEY_READY_TO_INSTALL_ARIA,
+        "Install the update to version {}. Asks for the administrator password",
+    ),
+    (
+        crate::updater_ui::KEY_AWAITING_PASSWORD,
+        "Waiting for your password…",
+    ),
+    (crate::updater_ui::KEY_CANCELLED, "Update cancelled"),
+    (
+        crate::updater_ui::KEY_CANCELLED_ARIA,
+        "Update cancelled. Activate to install version {}",
+    ),
+    (
+        crate::updater_ui::KEY_VERSION_UNCHANGED,
+        "The installer finished, but the version did not change",
+    ),
+    (
+        crate::updater_ui::KEY_FAILED_OPEN_INSTALLER,
+        "Update failed. Open the package in Installer",
+    ),
+    (
+        crate::updater_ui::KEY_FAILED_OPEN_INSTALLER_ARIA,
+        "Update failed. Activate to open the package in the system Installer",
+    ),
+    (
+        crate::updater_ui::KEY_INSTALL_PROMPT,
+        "DB Modeling wants to install version {}",
+    ),
+    (
+        crate::updater_ui::KEY_INSTALL_READY_COMMAND,
+        "Install update (asks for your password)",
     ),
     (
         crate::updater_ui::KEY_NOT_WRITABLE,

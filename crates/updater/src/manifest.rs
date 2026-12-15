@@ -7,7 +7,7 @@ use thiserror::Error;
 
 use crate::constants::{
     FORBIDDEN_URL_CHARS, FORBIDDEN_URL_SEQUENCES, HEX_RADIX, RELEASES_URL_PREFIX, SHA256_HEX_LEN,
-    SUPPORTED_MANIFEST_SCHEMA,
+    SUPPORTED_MANIFEST_SCHEMA, TEAM_ID_LEN,
 };
 use crate::platform::PlatformKey;
 
@@ -26,6 +26,9 @@ pub enum ManifestError {
     /// `sha256` do artefato não tem 64 dígitos hexadecimais.
     #[error("sha256 inválido no manifesto: {0}")]
     InvalidSha256(String),
+    /// `team_id` não tem o formato de um Team ID da Apple (`[A-Z0-9]{10}`).
+    #[error("team_id inválido no manifesto: {0}")]
+    InvalidTeamId(String),
 }
 
 /// Artefato de uma plataforma.
@@ -73,7 +76,28 @@ impl PlatformAsset {
         if !hex_ok {
             return Err(ManifestError::InvalidSha256(self.sha256.clone()));
         }
+        if let Some(team_id) = &self.team_id {
+            validate_team_id(team_id)?;
+        }
         Ok(())
+    }
+}
+
+/// Exige o formato de um Team ID da Apple: exatamente 10 caracteres ASCII `A-Z0-9`. O valor é
+/// comparado com a assinatura do pacote pelo instalador (inclusive num script shell elevado), então
+/// nada fora desse alfabeto pode passar.
+///
+/// # Errors
+/// [`ManifestError::InvalidTeamId`].
+pub fn validate_team_id(team_id: &str) -> Result<(), ManifestError> {
+    let valid = team_id.len() == TEAM_ID_LEN
+        && team_id
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit());
+    if valid {
+        Ok(())
+    } else {
+        Err(ManifestError::InvalidTeamId(team_id.to_owned()))
     }
 }
 
@@ -113,6 +137,15 @@ impl Manifest {
         }
         let manifest: Self = serde_json::from_slice(bytes)?;
         validate_url(&manifest.notes_url, RELEASES_URL_PREFIX)?;
+        // Um Team ID malformado em qualquer plataforma é sinal de manifesto adulterado ou
+        // gerado errado: invalida o manifesto inteiro, como o `notes_url`.
+        for team_id in manifest
+            .platforms
+            .values()
+            .filter_map(|a| a.team_id.as_deref())
+        {
+            validate_team_id(team_id)?;
+        }
         Ok(Some(manifest))
     }
 
@@ -201,6 +234,117 @@ mod tests {
             m.asset_for(PlatformKey::LinuxX86_64Rpm),
             Err(ManifestError::MissingPlatform("linux-x86_64-rpm"))
         ));
+    }
+
+    /// Manifesto com a chave do `.pkg` do macOS (`macos-aarch64-pkg`), com ou sem `team_id`.
+    fn json_with_pkg(team: &str) -> String {
+        json(good_url(), SHA).replace(
+            r#""macos-aarch64": {"#,
+            &format!(
+                r#""macos-aarch64-pkg": {{ "url": "{}", "sha256": "{SHA}"{team} }},
+                "macos-aarch64": {{"#,
+                good_url()
+            ),
+        )
+    }
+
+    #[test]
+    fn manifesto_com_a_chave_do_pkg_do_macos_acha_o_asset_com_team_id() {
+        let text = json_with_pkg(r#", "team_id": "ABCDE12345""#);
+        let m = Manifest::parse(text.as_bytes())
+            .expect("json válido")
+            .expect("schema 1");
+        let pkg = m.asset_for(PlatformKey::MacosAarch64Pkg).expect("pkg");
+        assert_eq!(pkg.team_id.as_deref(), Some("ABCDE12345"));
+        assert_eq!(pkg.sha256, SHA);
+        // a chave do `.dmg` continua independente
+        assert!(m.asset_for(PlatformKey::MacosAarch64).is_ok());
+    }
+
+    #[test]
+    fn manifesto_com_a_chave_do_pkg_do_macos_acha_o_asset_sem_team_id() {
+        let m = Manifest::parse(json_with_pkg("").as_bytes())
+            .expect("json válido")
+            .expect("schema 1");
+        let pkg = m.asset_for(PlatformKey::MacosAarch64Pkg).expect("pkg");
+        assert_eq!(pkg.team_id, None);
+    }
+
+    #[test]
+    fn team_id_fora_do_formato_invalida_o_manifesto_no_parse() {
+        // `[A-Z0-9]{10}`: o valor vai para `grep` e para a comparação de Team ID no instalador
+        for team in [
+            "abcde12345",        // minúsculas
+            "ABCDE1234",         // 9
+            "ABCDE123456",       // 11
+            "",                  // vazio (o certo é omitir a chave)
+            "ABCDE 2345",        // espaço
+            "ABCDE12345\n",      // quebra de linha
+            "ABC)E12345",        // parêntese
+            "ABCDE1234.",        // ponto
+            "ÁBCDE12345",        // fora de ASCII
+            "AB\"; touch x; \"", // aspas e comando
+        ] {
+            let text = json_with_pkg(&format!(r#", "team_id": {}"#, serde_json::json!(team)));
+            let error = Manifest::parse(text.as_bytes()).expect_err(team);
+            assert!(
+                matches!(error, ManifestError::InvalidTeamId(_)),
+                "{team:?}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn team_id_invalido_em_qualquer_plataforma_invalida_o_manifesto() {
+        let text = json(good_url(), SHA).replace("ABCDE12345", "abcde12345");
+        assert!(matches!(
+            Manifest::parse(text.as_bytes()),
+            Err(ManifestError::InvalidTeamId(_))
+        ));
+    }
+
+    #[test]
+    fn team_id_valido_e_ausente_continuam_aceitos() {
+        for team in ["ABCDE12345", "0123456789", "ZZZZZZZZZZ"] {
+            let text = json_with_pkg(&format!(r#", "team_id": "{team}""#));
+            assert!(Manifest::parse(text.as_bytes()).is_ok(), "{team}");
+        }
+        assert!(Manifest::parse(json_with_pkg("").as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn asset_montado_a_mao_com_team_id_invalido_tambem_e_recusado() {
+        let asset = PlatformAsset {
+            url: good_url().to_owned(),
+            sha256: SHA.to_owned(),
+            team_id: Some("abc".to_owned()),
+        };
+        assert!(matches!(
+            asset.validate(),
+            Err(ManifestError::InvalidTeamId(_))
+        ));
+    }
+
+    #[test]
+    fn manifesto_antigo_sem_a_chave_do_pkg_do_macos_e_missing_platform_so_para_ela() {
+        // `json()` é o manifesto antigo: tem `macos-aarch64`, mas não `macos-aarch64-pkg`.
+        let m = parsed();
+        assert!(matches!(
+            m.asset_for(PlatformKey::MacosAarch64Pkg),
+            Err(ManifestError::MissingPlatform("macos-aarch64-pkg"))
+        ));
+        for outra in [
+            PlatformKey::WindowsX86_64,
+            PlatformKey::MacosAarch64,
+            PlatformKey::LinuxX86_64,
+            PlatformKey::LinuxX86_64Deb,
+            PlatformKey::LinuxX86_64Rpm,
+        ] {
+            assert!(
+                m.asset_for(outra).is_ok(),
+                "{outra:?} deve continuar válido"
+            );
+        }
     }
 
     #[test]

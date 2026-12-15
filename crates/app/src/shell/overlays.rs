@@ -16,7 +16,10 @@ impl Shell {
     ) {
         let state = self.palette.clone();
         let connect_open = self.connect_dialog_open();
-        let restart_ready = self.updates.restart_ready().is_some();
+        let offers = actions::UpdateOffers {
+            restart: self.updates.restart_ready().is_some(),
+            install: self.updates.install_ready_version().is_some(),
+        };
         let shell = cx.entity();
         // tabelas e colunas do documento ativo; só entram na lista quando há busca digitada
         let tables: Vec<(String, Vec<String>)> = self.doc().map_or_else(Vec::new, |d| {
@@ -46,7 +49,7 @@ impl Shell {
                     let mut acts: Vec<Vec<Box<dyn Action>>> = Vec::new();
                     for e in actions::catalog() {
                         if e.action.partial_eq(&OpenPalette)
-                            || !actions::palette_lists(&e, connect_open, restart_ready)
+                            || !actions::palette_lists(&e, connect_open, offers)
                         {
                             continue;
                         }

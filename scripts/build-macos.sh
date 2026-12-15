@@ -4,6 +4,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# shellcheck source=lib/macos-pkg.sh
+source "scripts/lib/macos-pkg.sh"
+
 NAME="db-modeling"
 APP_NAME="DB Modeling"
 VERSION="$(cargo pkgid -p app | cut -d# -f2 | cut -d: -f2 2>/dev/null || sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
@@ -11,6 +14,8 @@ DISTDIR="$(pwd)/dist"
 BUILD_DIR="$(pwd)/target/macosbuild"
 APP_DIR="$BUILD_DIR/$APP_NAME.app"
 DMG_STAGE="$BUILD_DIR/dmg_stage"
+readonly ADHOC_IDENTITY="-"
+readonly PKG_COMPONENT_PLIST_NAME="component.plist"
 
 # ============================================================
 # Assinatura e notarização (opcionais; só rodam com os segredos presentes)
@@ -35,15 +40,31 @@ if ! signing_configured; then
     echo "Aviso: assinatura macOS não configurada; os artefatos sairão NÃO assinados." >&2
 fi
 
+# Assinatura do bundle, SEMPRE antes de montar o .dmg e o .pkg:
+#   - com MACOS_CODESIGN_IDENTITY: Developer ID + Hardened Runtime + timestamp;
+#   - sem identidade: assinatura ad-hoc (`-s -`) para o bundle ter selo (Info.plist e recursos
+#     selados) em vez de só a assinatura do linker no binário (design D7 da change
+#     `auto-update-macos-pkg-com-senha`). Cada binário de Contents/MacOS/* e depois o bundle,
+#     sem `--deep` e sem `--timestamp` (não há CA no ad-hoc).
+#     `--options runtime` (bloquearia injeção de dylib no bundle do root) fica AVALIADO e fora
+#     por ora: precisa ser validado com o GPUI/Metal antes de entrar no ad-hoc (ver D7).
+# Em ambos os casos o fim é `codesign --verify --deep --strict`.
 sign_app_bundle() {
-    [ -n "${MACOS_CODESIGN_IDENTITY:-}" ] || return 0
-    echo "==> Assinando $APP_DIR (Hardened Runtime)..."
     local bin
-    for bin in "$APP_DIR"/Contents/MacOS/*; do
-        codesign --force --timestamp --options runtime --sign "$MACOS_CODESIGN_IDENTITY" "$bin"
-    done
-    codesign --force --timestamp --options runtime --sign "$MACOS_CODESIGN_IDENTITY" "$APP_DIR"
-    codesign --verify --strict --verbose=2 "$APP_DIR"
+    if [ -n "${MACOS_CODESIGN_IDENTITY:-}" ]; then
+        echo "==> Assinando $APP_DIR (Hardened Runtime)..."
+        for bin in "$APP_DIR"/Contents/MacOS/*; do
+            codesign --force --timestamp --options runtime --sign "$MACOS_CODESIGN_IDENTITY" "$bin"
+        done
+        codesign --force --timestamp --options runtime --sign "$MACOS_CODESIGN_IDENTITY" "$APP_DIR"
+    else
+        echo "==> Assinando $APP_DIR (ad-hoc, sem identidade)..."
+        for bin in "$APP_DIR"/Contents/MacOS/*; do
+            codesign --force --sign "$ADHOC_IDENTITY" "$bin"
+        done
+        codesign --force --sign "$ADHOC_IDENTITY" "$APP_DIR"
+    fi
+    codesign --verify --deep --strict --verbose=2 "$APP_DIR"
 }
 
 # notarize_and_staple <arquivo .pkg|.dmg>
@@ -299,13 +320,19 @@ PREINSTALL
     if [ -n "${MACOS_INSTALLER_IDENTITY:-}" ]; then
         PKG_SIGN=(--sign "$MACOS_INSTALLER_IDENTITY" --timestamp)
     fi
+    # Pacote NÃO relocável (D3): antes do macOS 27 o pkgbuild marca o bundle como relocável por
+    # padrão e o `installer` atualizaria qualquer cópia do app achada pelo CFBundleIdentifier.
+    PKG_COMPONENT_PLIST="$BUILD_DIR/$PKG_COMPONENT_PLIST_NAME"
+    macos_pkg_make_component_plist "$PKG_ROOT" "$PKG_COMPONENT_PLIST"
     pkgbuild --identifier "com.dbmodeling.app" \
              --version "${VERSION}" \
              --root "$PKG_ROOT" \
+             --component-plist "$PKG_COMPONENT_PLIST" \
              --scripts "$PKG_SCRIPTS" \
              --install-location "/" \
              ${PKG_SIGN[@]+"${PKG_SIGN[@]}"} \
              "$PKG_OUT"
+    macos_pkg_assert_not_relocatable "$PKG_OUT"
     notarize_and_staple "$PKG_OUT"
     cp -f "$PKG_OUT" "$DISTDIR/${NAME}-macos-setup.pkg"
     echo " Assistente PKG gerado: $PKG_OUT"
