@@ -887,6 +887,10 @@ fn suggest_connection_name_impl_formats_network_and_sqlite_and_ignores_password(
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Comprehensive saved-connections query integration test."
+)]
 fn search_sorted_view_duplicate_and_name_clash_impl_match_core_rules() {
     use crate::types::ConnectionCandidate;
     use db_introspect::Dialect;
@@ -966,7 +970,7 @@ fn search_sorted_view_duplicate_and_name_clash_impl_match_core_rules() {
             .as_str(),
         "c2"
     );
-    assert!(search_saved_connections_impl(&state, "missing").is_empty());
+    assert_eq!(search_saved_connections_impl(&state, "missing").len(), 0);
 
     // Sorted view
     let view = sorted_saved_connections_view_impl(&state);

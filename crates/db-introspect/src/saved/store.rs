@@ -715,7 +715,7 @@ mod tests {
                 while !s.load(std::sync::atomic::Ordering::Acquire) {
                     let state =
                         load(&p).expect("reader must never observe partial or invalid JSON");
-                    assert!(!state.connections.is_empty());
+                    assert_ne!(state.connections.len(), 0);
                     reads += 1;
                 }
                 reads

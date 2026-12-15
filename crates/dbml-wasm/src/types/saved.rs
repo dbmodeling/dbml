@@ -138,6 +138,10 @@ pub struct SortedViewDto {
     pub ungrouped: Vec<SavedConnection>,
 }
 
+#[expect(
+    clippy::ref_option,
+    reason = "serde serialize_with requires &Option<T> signature"
+)]
 fn serialize_option_secret<S: Serializer>(
     secret: &Option<Secret>,
     serializer: S,
