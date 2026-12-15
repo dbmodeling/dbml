@@ -1,31 +1,38 @@
+import type { ConnectionGroup, ConnectionId, SavedConnection, SortedConnectionsView } from '../shared/saved-types.js';
 import { ELEMENT_KIND, type DiagnosticMessage, type DiagramOutline, type DiagramSelection, type Range } from '../shared/protocol.js';
 import { refElementName, refLabel } from '../shared/outline.js';
-import { parseConnectionString } from './connectionString.js';
 import {
   ENUMS_FOLDER_LABEL,
   PROBLEM_SEVERITY,
   type ProblemSeverity,
+  type SavedConnectionsText,
+  SQL_DIALECT,
   SQL_DIALECT_LABEL,
   TREE_NODE_ID_SEPARATOR,
   TREE_NODE_KIND,
   TREE_TEXT,
   type TreeNodeKind,
 } from './constants.js';
-import type { IntrospectRequest } from './introspect.js';
+import { needsWeakTlsWarning } from './weakTls.js';
 
-/** Nó das árvores Schema/Relationships. Não depende da API `vscode`. */
+/** Nó das árvores Schema, Relationships, Problems e Connections. Não depende da API `vscode`. */
 export interface TreeNode {
   /** Estável entre atualizações (mantém o estado expandido). */
   readonly id: string;
   readonly kind: TreeNodeKind;
   readonly label: string;
   readonly description?: string;
+  readonly tooltip?: string;
   /** Elemento do diagrama que este nó representa; ausente em grupos e na pasta de enums. */
   readonly element?: DiagramSelection;
   /** Só nos nós de problema: severidade e intervalo (0-based) no texto. */
   readonly problem?: { readonly severity: ProblemSeverity; readonly range: Range };
-  /** Só nos nós de conexão: o banco da conexão guardada. */
-  readonly connection?: { readonly dialect: IntrospectRequest['dialect'] };
+  /** Só nos nós de conexão salva: metadados sem senha. */
+  readonly savedConnection?: SavedConnection;
+  /** Só nos nós de grupo de conexões salvas. */
+  readonly savedGroup?: ConnectionGroup;
+  readonly inUse?: boolean;
+  readonly weakTls?: boolean;
   readonly children: readonly TreeNode[];
   parent?: TreeNode;
 }
@@ -152,34 +159,83 @@ export function buildProblemsModel(problems: readonly DiagnosticMessage[]): Tree
   return makeModel(roots);
 }
 
-/** Conexão guardada no `SecretStorage`; a string de conexão nunca vai para o nó. */
-export interface SavedConnection {
-  readonly dialect: IntrospectRequest['dialect'];
-  readonly connectionString: string;
+/** `usuario@host:porta/banco` (ou caminho do SQLite), nunca inclui senha. */
+export function formatConnectionSummary(conn: SavedConnection): string {
+  if (conn.dialect === SQL_DIALECT.SQLITE) return conn.path || TREE_TEXT.CONNECTION_INVALID;
+  const user = conn.user ? `${conn.user}@` : '';
+  const host = conn.host || 'localhost';
+  const port = conn.port === null || conn.port === undefined ? '' : `:${conn.port}`;
+  const database = conn.database ? `/${conn.database}` : '';
+  return `${user}${host}${port}${database}`;
 }
 
-/** `usuario@host:porta/banco`, sem senha. */
-function connectionSummary(connection: SavedConnection): string {
-  try {
-    const request = parseConnectionString(connection.dialect, connection.connectionString);
-    const user = request.user ? `${request.user}@` : '';
-    const port = request.port === null ? '' : `:${request.port}`;
-    const database = request.database ? `/${request.database}` : '';
-    return `${user}${request.host}${port}${database}`;
-  } catch {
-    return TREE_TEXT.CONNECTION_INVALID;
+/** `host/db` (ou caminho SQLite) usado no `detail` do QuickPick "Conectar a…". */
+export function formatConnectionHostDb(conn: SavedConnection): string {
+  if (conn.dialect === SQL_DIALECT.SQLITE) return conn.path;
+  const host = conn.host || 'localhost';
+  const port = conn.port === null || conn.port === undefined ? '' : `:${conn.port}`;
+  return conn.database ? `${host}${port}/${conn.database}` : `${host}${port}`;
+}
+
+/**
+ * Monta a árvore de conexões salvas a partir de `sorted_saved_connections_view`.
+ * - Sem grupos: lista plana (sem cabeçalho "Sem grupo").
+ * - Com grupos: pastas ordenadas com colapso persistido, e "Sem grupo" no fim quando houver conexões soltas.
+ */
+export function buildSavedConnectionsModel(
+  view: SortedConnectionsView,
+  opts: { inUseConnectionId?: ConnectionId; text: SavedConnectionsText }
+): TreeModel {
+  const makeConnectionNode = (conn: SavedConnection): TreeNode => {
+    const summary = formatConnectionSummary(conn);
+    const inUse = opts.inUseConnectionId === conn.id;
+    const weakTls = needsWeakTlsWarning(conn);
+    const descParts = [summary];
+    if (inUse) descParts.push(opts.text.itemInUse);
+    if (weakTls) descParts.push(`$(warning) ${opts.text.itemWeakTls}`);
+
+    const tooltipLines = [`${conn.name} (${SQL_DIALECT_LABEL[conn.dialect]})`, summary];
+    if (conn.dialect !== SQL_DIALECT.SQLITE) {
+      tooltipLines.push(conn.password_saved ? opts.text.itemPasswordSaved : opts.text.itemNoPassword);
+    }
+    if (inUse) tooltipLines.push(opts.text.itemInUse);
+    if (weakTls) tooltipLines.push(opts.text.warnWeakTlsIndicator);
+
+    return {
+      id: nodeId(TREE_NODE_KIND.CONNECTION, conn.id),
+      kind: TREE_NODE_KIND.CONNECTION,
+      label: conn.name,
+      description: descParts.join(' · '),
+      tooltip: tooltipLines.join('\n'),
+      savedConnection: conn,
+      inUse,
+      weakTls,
+      children: [],
+    };
+  };
+
+  if (view.groups.length === 0) {
+    return makeModel(view.ungrouped.map(makeConnectionNode));
   }
-}
 
-/** Uma linha por banco com conexão guardada. */
-export function buildConnectionsModel(connections: readonly SavedConnection[]): TreeModel {
-  const roots: TreeNode[] = connections.map((connection) => ({
-    id: nodeId(TREE_NODE_KIND.CONNECTION, connection.dialect),
-    kind: TREE_NODE_KIND.CONNECTION,
-    label: SQL_DIALECT_LABEL[connection.dialect],
-    description: connectionSummary(connection),
-    connection: { dialect: connection.dialect },
-    children: [],
+  const roots: TreeNode[] = view.groups.map(({ group, connections }) => ({
+    id: nodeId(TREE_NODE_KIND.CONNECTION_GROUP, group.id),
+    kind: TREE_NODE_KIND.CONNECTION_GROUP,
+    label: group.name,
+    description: String(connections.length),
+    savedGroup: group,
+    children: connections.map(makeConnectionNode),
   }));
+
+  if (view.ungrouped.length > 0) {
+    roots.push({
+      id: nodeId(TREE_NODE_KIND.UNGROUPED, TREE_NODE_KIND.UNGROUPED),
+      kind: TREE_NODE_KIND.UNGROUPED,
+      label: opts.text.groupNone,
+      description: String(view.ungrouped.length),
+      children: view.ungrouped.map(makeConnectionNode),
+    });
+  }
+
   return makeModel(roots);
 }

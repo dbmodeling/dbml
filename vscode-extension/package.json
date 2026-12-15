@@ -483,9 +483,87 @@
         "category": "DB Modeling"
       },
       {
-        "command": "dbmodeling.forgetConnection",
-        "title": "%command.forgetConnection.title%",
+        "command": "dbmodeling.newConnection",
+        "title": "%command.newConnection.title%",
+        "icon": "$(add)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.connectToSaved",
+        "title": "%command.connectToSaved.title%",
+        "icon": "$(plug)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.saveCurrentConnection",
+        "title": "%command.saveCurrentConnection.title%",
+        "icon": "$(save)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.reimportFromOrigin",
+        "title": "%command.reimportFromOrigin.title%",
+        "icon": "$(refresh)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.editConnection",
+        "title": "%command.editConnection.title%",
+        "icon": "$(edit)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.renameConnection",
+        "title": "%command.renameConnection.title%",
+        "icon": "$(pencil)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.moveConnectionToGroup",
+        "title": "%command.moveConnectionToGroup.title%",
+        "icon": "$(folder)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.duplicateConnection",
+        "title": "%command.duplicateConnection.title%",
+        "icon": "$(files)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.copyConnectionString",
+        "title": "%command.copyConnectionString.title%",
+        "icon": "$(copy)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.deleteConnection",
+        "title": "%command.deleteConnection.title%",
         "icon": "$(trash)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.newConnectionGroup",
+        "title": "%command.newConnectionGroup.title%",
+        "icon": "$(new-folder)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.renameConnectionGroup",
+        "title": "%command.renameConnectionGroup.title%",
+        "icon": "$(pencil)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.deleteConnectionGroup",
+        "title": "%command.deleteConnectionGroup.title%",
+        "icon": "$(trash)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.undoConnections",
+        "title": "%command.undoConnections.title%",
+        "icon": "$(discard)",
         "category": "DB Modeling"
       },
       {
@@ -651,6 +729,36 @@
         "key": "ctrl+alt+e",
         "mac": "cmd+alt+e",
         "when": "activeCustomEditorId == dbmodeling.editor"
+      },
+      {
+        "command": "dbmodeling.connectToSaved",
+        "key": "ctrl+alt+c",
+        "mac": "cmd+alt+c",
+        "when": "!terminalFocus"
+      },
+      {
+        "command": "dbmodeling.renameConnection",
+        "key": "f2",
+        "mac": "f2",
+        "when": "focusedView == dbmodeling.connectionsView && viewItem == savedConnection"
+      },
+      {
+        "command": "dbmodeling.renameConnectionGroup",
+        "key": "f2",
+        "mac": "f2",
+        "when": "focusedView == dbmodeling.connectionsView && viewItem == savedConnectionGroup"
+      },
+      {
+        "command": "dbmodeling.deleteConnection",
+        "key": "delete",
+        "mac": "cmd+backspace",
+        "when": "focusedView == dbmodeling.connectionsView && viewItem == savedConnection"
+      },
+      {
+        "command": "dbmodeling.deleteConnectionGroup",
+        "key": "delete",
+        "mac": "cmd+backspace",
+        "when": "focusedView == dbmodeling.connectionsView && viewItem == savedConnectionGroup"
       }
     ],
     "menus": {
@@ -666,9 +774,19 @@
           "group": "navigation@2"
         },
         {
-          "command": "dbmodeling.connectDatabase",
+          "command": "dbmodeling.newConnection",
           "when": "view == dbmodeling.connectionsView",
           "group": "navigation@1"
+        },
+        {
+          "command": "dbmodeling.newConnectionGroup",
+          "when": "view == dbmodeling.connectionsView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "dbmodeling.connectToSaved",
+          "when": "view == dbmodeling.connectionsView",
+          "group": "navigation@3"
         },
         {
           "command": "dbmodeling.collab.showActions",
@@ -688,9 +806,49 @@
           "group": "inline@1"
         },
         {
-          "command": "dbmodeling.forgetConnection",
+          "command": "dbmodeling.deleteConnection",
           "when": "view == dbmodeling.connectionsView && viewItem == savedConnection",
           "group": "inline@2"
+        },
+        {
+          "command": "dbmodeling.editConnection",
+          "when": "view == dbmodeling.connectionsView && viewItem == savedConnection",
+          "group": "1_manage@1"
+        },
+        {
+          "command": "dbmodeling.renameConnection",
+          "when": "view == dbmodeling.connectionsView && viewItem == savedConnection",
+          "group": "1_manage@2"
+        },
+        {
+          "command": "dbmodeling.moveConnectionToGroup",
+          "when": "view == dbmodeling.connectionsView && viewItem == savedConnection",
+          "group": "1_manage@3"
+        },
+        {
+          "command": "dbmodeling.duplicateConnection",
+          "when": "view == dbmodeling.connectionsView && viewItem == savedConnection",
+          "group": "1_manage@4"
+        },
+        {
+          "command": "dbmodeling.copyConnectionString",
+          "when": "view == dbmodeling.connectionsView && viewItem == savedConnection",
+          "group": "2_copy@1"
+        },
+        {
+          "command": "dbmodeling.deleteConnection",
+          "when": "view == dbmodeling.connectionsView && viewItem == savedConnection",
+          "group": "3_delete@1"
+        },
+        {
+          "command": "dbmodeling.renameConnectionGroup",
+          "when": "view == dbmodeling.connectionsView && viewItem == savedConnectionGroup",
+          "group": "1_manage@1"
+        },
+        {
+          "command": "dbmodeling.deleteConnectionGroup",
+          "when": "view == dbmodeling.connectionsView && viewItem == savedConnectionGroup",
+          "group": "2_delete@1"
         },
         {
           "command": "dbmodeling.collab.follow",
@@ -789,8 +947,12 @@
       ],
       "commandPalette": [
         {
-          "command": "dbmodeling.forgetConnection",
-          "when": "false"
+          "command": "dbmodeling.saveCurrentConnection",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.reimportFromOrigin",
+          "when": "dbmodeling.diagramActive"
         },
         {
           "command": "dbmodeling.openTextBeside",

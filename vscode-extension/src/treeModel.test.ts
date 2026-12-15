@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ELEMENT_KIND, type DiagramOutline } from '../shared/protocol.js';
-import { TREE_NODE_KIND } from './constants.js';
-import { buildConnectionsModel, buildProblemsModel, buildRelationshipsModel, buildSchemaModel } from './treeModel.js';
+import type { SavedConnection, SortedConnectionsView } from '../shared/saved-types.js';
+import { SAVED_CONN_TEXT_EN, SAVED_CONN_TEXT_PT, TREE_NODE_KIND } from './constants.js';
+import { buildProblemsModel, buildRelationshipsModel, buildSavedConnectionsModel, buildSchemaModel } from './treeModel.js';
 
 const outline: DiagramOutline = {
   groups: [
@@ -144,25 +145,62 @@ describe('buildProblemsModel', () => {
   });
 });
 
-describe('buildConnectionsModel', () => {
-  it('uma linha por conexão guardada, com banco como rótulo e host/banco (sem senha) como descrição', () => {
-    const { roots } = buildConnectionsModel([
-      { dialect: 'postgres', connectionString: 'postgres://app:s3cret@db.local:5432/shop' },
-      { dialect: 'mysql', connectionString: 'mysql://root:pw@127.0.0.1/erp' },
-    ]);
-    expect(roots.map((n) => [n.kind, n.label])).toEqual([
-      [TREE_NODE_KIND.CONNECTION, 'PostgreSQL'],
-      [TREE_NODE_KIND.CONNECTION, 'MySQL'],
-    ]);
-    expect(roots[0].description).toBe('app@db.local:5432/shop');
-    expect(roots[1].description).toBe('root@127.0.0.1/erp');
-    expect(roots.map((n) => n.connection?.dialect)).toEqual(['postgres', 'mysql']);
-    expect(JSON.stringify(roots)).not.toMatch(/s3cret|pw/);
+describe('buildSavedConnectionsModel', () => {
+  const makeConn = (overrides: Partial<SavedConnection> = {}): SavedConnection => ({
+    id: 'c1',
+    name: 'Local',
+    group: null,
+    dialect: 'postgres',
+    host: 'localhost',
+    port: 5432,
+    database: 'shop',
+    user: 'app',
+    path: '',
+    schemas: [],
+    tls: 'auto',
+    trust_server_certificate: false,
+    password_saved: true,
+    rev: 1,
+    ...overrides,
   });
 
-  it('string guardada inválida vira linha com aviso, sem vazar o texto', () => {
-    const { roots } = buildConnectionsModel([{ dialect: 'postgres', connectionString: 'lixo-com-senha' }]);
-    expect(roots[0].description).toBe('string de conexão inválida');
-    expect(JSON.stringify(roots)).not.toContain('lixo-com-senha');
+  it('sem grupos a lista é plana (sem cabeçalho Sem grupo), mostrando host/db, em uso e TLS fraco', () => {
+    const view: SortedConnectionsView = {
+      groups: [],
+      ungrouped: [
+        makeConn({ id: 'c1', name: 'Local', host: 'localhost' }),
+        makeConn({ id: 'c2', name: 'Prod', host: 'db.prod.internal', tls: 'disable', password_saved: false }),
+      ],
+    };
+    const { roots } = buildSavedConnectionsModel(view, { inUseConnectionId: 'c1', text: SAVED_CONN_TEXT_PT });
+    expect(roots.map((n) => [n.kind, n.label])).toEqual([
+      [TREE_NODE_KIND.CONNECTION, 'Local'],
+      [TREE_NODE_KIND.CONNECTION, 'Prod'],
+    ]);
+    expect(roots[0].description).toContain('app@localhost:5432/shop');
+    expect(roots[0].description).toContain('em uso');
+    expect(roots[0].inUse).toBe(true);
+    expect(roots[0].weakTls).toBe(false);
+    expect(roots[1].description).toContain('TLS fraco');
+    expect(roots[1].weakTls).toBe(true);
+  });
+
+  it('com grupos exibe grupos e Sem grupo no fim', () => {
+    const view: SortedConnectionsView = {
+      groups: [
+        {
+          group: { id: 'g1', name: 'Dev', collapsed: false, rev: 1 },
+          connections: [makeConn({ id: 'c1', name: 'Dev DB', group: 'g1' })],
+        },
+      ],
+      ungrouped: [makeConn({ id: 'c2', name: 'Avulsa' })],
+    };
+    const { roots } = buildSavedConnectionsModel(view, { text: SAVED_CONN_TEXT_EN });
+    expect(roots.map((n) => [n.kind, n.label])).toEqual([
+      [TREE_NODE_KIND.CONNECTION_GROUP, 'Dev'],
+      [TREE_NODE_KIND.UNGROUPED, 'Ungrouped'],
+    ]);
+    expect(roots[0].children.map((c) => c.label)).toEqual(['Dev DB']);
+    expect(roots[1].children.map((c) => c.label)).toEqual(['Avulsa']);
   });
 });

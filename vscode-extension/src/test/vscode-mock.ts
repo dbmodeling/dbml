@@ -177,6 +177,8 @@ export interface MockState {
   tabGroups: MockTabGroup[];
   /** Chamadas a `showTextDocument(doc, options)`. */
   textDocumentShows: Array<{ uri: Uri; options: unknown }>;
+  /** Assinantes de foco da janela (`window.onDidChangeWindowState`). */
+  windowStateListeners: Array<Listener<{ focused: boolean }>>;
 }
 
 export interface MockTextEditor {
@@ -251,6 +253,7 @@ function fresh(): MockState {
     activeEditorListeners: [],
     tabGroups: [],
     textDocumentShows: [],
+    windowStateListeners: [],
   };
 }
 
@@ -419,7 +422,15 @@ const tabEvent = (l: () => void) => {
   return { dispose: () => void removeItem(mockState.tabListeners, l) };
 };
 
+export function fireWindowFocus(focused: boolean): void {
+  [...mockState.windowStateListeners].forEach((l) => l({ focused }));
+}
+
 export const window = {
+  onDidChangeWindowState(l: Listener<{ focused: boolean }>) {
+    mockState.windowStateListeners.push(l);
+    return { dispose: () => removeItem(mockState.windowStateListeners, l) };
+  },
   get activeTextEditor() {
     return mockState.activeTextEditor;
   },
@@ -560,6 +571,23 @@ export class TreeItem {
   constructor(readonly label: string, readonly collapsibleState: TreeItemCollapsibleState = TreeItemCollapsibleState.None) {}
 }
 
+export class DataTransferItem {
+  constructor(readonly value: unknown) {}
+  async asString(): Promise<string> {
+    return typeof this.value === 'string' ? this.value : String(this.value ?? '');
+  }
+}
+
+export class DataTransfer {
+  private readonly items = new Map<string, DataTransferItem>();
+  get(mimeType: string): DataTransferItem | undefined {
+    return this.items.get(mimeType);
+  }
+  set(mimeType: string, value: DataTransferItem): void {
+    this.items.set(mimeType, value);
+  }
+}
+
 /** `TreeView` falso: guarda os `reveal` pedidos e deixa o teste disparar a seleção do usuário. */
 export class MockTreeView {
   visible = true;
@@ -567,10 +595,20 @@ export class MockTreeView {
   description: string | undefined;
   readonly revealed: Array<{ element: unknown; options: unknown }> = [];
   private readonly selectionListeners: Array<Listener<{ selection: readonly unknown[] }>> = [];
+  private readonly expandListeners: Array<Listener<{ element: unknown }>> = [];
+  private readonly collapseListeners: Array<Listener<{ element: unknown }>> = [];
   constructor(readonly id: string, readonly options: any) {}
   readonly onDidChangeSelection = (l: Listener<{ selection: readonly unknown[] }>) => {
     this.selectionListeners.push(l);
     return { dispose: () => removeItem(this.selectionListeners, l) };
+  };
+  readonly onDidExpandElement = (l: Listener<{ element: unknown }>) => {
+    this.expandListeners.push(l);
+    return { dispose: () => removeItem(this.expandListeners, l) };
+  };
+  readonly onDidCollapseElement = (l: Listener<{ element: unknown }>) => {
+    this.collapseListeners.push(l);
+    return { dispose: () => removeItem(this.collapseListeners, l) };
   };
   async reveal(element: unknown, options?: unknown): Promise<void> {
     this.revealed.push({ element, options });
@@ -578,6 +616,12 @@ export class MockTreeView {
   /** Simula o usuário selecionando itens na árvore. */
   select(...elements: unknown[]): void {
     this.selectionListeners.forEach((l) => l({ selection: elements }));
+  }
+  expand(element: unknown): void {
+    this.expandListeners.forEach((l) => l({ element }));
+  }
+  collapse(element: unknown): void {
+    this.collapseListeners.forEach((l) => l({ element }));
   }
   dispose(): void {}
 }

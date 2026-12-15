@@ -1,5 +1,8 @@
 import { execFile } from 'child_process';
-import { CONSTRAINT_NAMES_FLAG, TLS_MODE, TLS_QUERY_PARAM } from './constants.js';
+import { buildUrl } from './connectionString.js';
+import { CONSTRAINT_NAMES_FLAG } from './constants.js';
+
+export { buildUrl };
 
 export type TlsMode = 'auto' | 'verify' | 'require' | 'disable';
 
@@ -23,54 +26,6 @@ export interface IntrospectResult {
   dbml: string;
   warnings: string[];
   tables: number;
-}
-
-const DEFAULT_PORT: Record<string, number> = { postgres: 5432, mysql: 3306, sqlserver: 1433 };
-
-/** URL sem a senha: ela vai pelo stdin (`--password-stdin`) e nunca aparece na linha de comando. */
-export function buildUrl(req: IntrospectRequest): string {
-  if (req.dialect === 'sqlite') {
-    if (!req.path.trim()) throw new Error('Choose a SQLite database file.');
-    return req.path.trim();
-  }
-  if (!req.user.trim()) throw new Error('user is required');
-  const host = req.host.trim() || 'localhost';
-  const hostPart = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
-  const port = req.port ?? DEFAULT_PORT[req.dialect];
-  const scheme = req.dialect;
-  let url = `${scheme}://${encodeURIComponent(req.user.trim())}@${hostPart}:${port}`;
-  if (req.database.trim()) url += `/${encodeURIComponent(req.database.trim())}`;
-  const tls = req.tls ?? TLS_MODE.AUTO;
-  const tlsQuery =
-    req.dialect === 'postgres'
-      ? tls === TLS_MODE.VERIFY
-        ? TLS_QUERY_PARAM.PG_VERIFY
-        : tls === TLS_MODE.REQUIRE
-          ? TLS_QUERY_PARAM.PG_REQUIRE
-          : tls === TLS_MODE.DISABLE
-            ? TLS_QUERY_PARAM.PG_DISABLE
-            : ''
-      : req.dialect === 'mysql'
-        ? tls === TLS_MODE.VERIFY
-          ? TLS_QUERY_PARAM.MYSQL_VERIFY
-          : tls === TLS_MODE.REQUIRE
-            ? TLS_QUERY_PARAM.MYSQL_REQUIRE
-            : tls === TLS_MODE.DISABLE
-              ? TLS_QUERY_PARAM.MYSQL_DISABLE
-              : ''
-        : req.dialect === 'sqlserver'
-          ? tls === TLS_MODE.VERIFY
-            ? TLS_QUERY_PARAM.SQLSERVER_VERIFY
-            : tls === TLS_MODE.REQUIRE
-              ? TLS_QUERY_PARAM.SQLSERVER_REQUIRE
-              : tls === TLS_MODE.DISABLE
-                ? TLS_QUERY_PARAM.SQLSERVER_DISABLE
-                : req.trust_server_certificate
-                  ? TLS_QUERY_PARAM.SQLSERVER_TRUST_CERT
-                  : ''
-          : '';
-  if (tlsQuery) url += `?${tlsQuery}`;
-  return url;
 }
 
 export function buildArgs(req: IntrospectRequest): string[] {

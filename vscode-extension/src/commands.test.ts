@@ -94,9 +94,10 @@ describe('consistência manifesto ↔ constantes (ticket 08)', () => {
     const keybindings: Array<{ command: string; key: string; mac?: string; when?: string }> = manifest.contributes.keybindings;
     expect(keybindings.length).toBeGreaterThan(0);
     const manifestIds = new Set(manifest.contributes.commands.map((c: { command: string }) => c.command));
+    const allowedWhen = new Set<string>(Object.values(WHEN_CLAUSE));
     for (const kb of keybindings) {
       expect(manifestIds.has(kb.command), kb.command).toBe(true);
-      expect(kb.when, kb.command).toBe(WHEN_CLAUSE.ACTIVE_DIAGRAM_EDITOR);
+      expect(allowedWhen.has(kb.when ?? ''), `${kb.command}: ${kb.when}`).toBe(true);
       expect(FORBIDDEN_DEFAULT_KEYS.has(kb.key.toLowerCase()), kb.key).toBe(false);
       if (kb.mac) expect(FORBIDDEN_DEFAULT_KEYS.has(kb.mac.toLowerCase()), kb.mac).toBe(false);
     }
