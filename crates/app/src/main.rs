@@ -12,6 +12,7 @@
 mod acp_bridge;
 mod actions;
 mod auto_update;
+mod bars;
 mod canvas;
 mod canvas_geom;
 mod collab_bridge;
@@ -209,6 +210,7 @@ fn main() {
                 ))
             });
         cx.bind_keys(actions::catalog().into_iter().filter_map(|e| e.binding));
+        cx.bind_keys(actions::tools_grip_bindings());
         cx.bind_keys([
             KeyBinding::new("ctrl-p", actions::QuickSearch, Some(actions::CTX)),
             // a paleta também abre com o modal de conexão em foco (lista a ação da senha)

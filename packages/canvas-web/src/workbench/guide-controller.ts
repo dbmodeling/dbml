@@ -2,7 +2,7 @@
  * Tour guiado e "Novidades": estado persistido e disparo na inicialização.
  */
 
-import { GUIDE_STORAGE_KEY } from '../constants';
+import { GUIDE_STORAGE_KEY, RAIL_SIDE, TOUR_EXPORT_TARGET } from '../constants';
 import { qualifiedTableName } from '../types';
 import { ActionId } from '../actions';
 import { t } from '../i18n';
@@ -68,6 +68,9 @@ export class GuideController extends WorkbenchPart {
     if (!this.s.tour) {
       this.s.tour = new TourController(this.s.wb, PRODUCT_GUIDE.tour, () => this.s.prefs.lang, {
         ensureTarget: (target) => this.ensureTourTarget(target),
+        // o alvo da exportação mora no rail: o card abre para o lado de dentro da janela
+        placementFor: (step) =>
+          step.target === TOUR_EXPORT_TARGET ? (this.s.prefs.railSide === RAIL_SIDE.RIGHT ? 'left' : 'right') : step.placement,
         onFinish: () => {
           this.saveGuideState({ onboardingDone: true, lastSeenVersion: APP_VERSION });
         },

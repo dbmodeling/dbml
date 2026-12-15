@@ -224,6 +224,27 @@ mod tests {
     }
 
     #[test]
+    fn bar_layout_texts_have_english_translations() {
+        use crate::bars::{RailButton, RailSide, ToolsDock};
+        let mut keys: Vec<&'static str> = vec![
+            crate::actions::CMD_TOGGLE_TOOLS_COLLAPSED,
+            crate::actions::CMD_RESET_BARS_LAYOUT,
+        ];
+        keys.extend(crate::actions::RAIL_SIDE_COMMANDS.iter().map(|(_, l)| *l));
+        keys.extend(crate::actions::TOOLS_DOCK_COMMANDS.iter().map(|(_, l)| *l));
+        keys.extend(
+            RailButton::ALL
+                .iter()
+                .flat_map(|b| [b.label(), b.toggle_label()]),
+        );
+        keys.extend([RailSide::Left.label(), RailSide::Right.label()]);
+        keys.extend(ToolsDock::ALL.iter().map(|d| d.label()));
+        for key in keys {
+            assert_ne!(translate(Lang::En, key), key, "{key}");
+        }
+    }
+
+    #[test]
     fn p2p_collab_texts_have_english_translations() {
         use crate::constants::*;
         for key in [

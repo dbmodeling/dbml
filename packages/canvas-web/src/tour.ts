@@ -14,6 +14,8 @@ const esc = (s: string): string =>
 
 export interface TourCallbacks {
   ensureTarget?: (target: TourTarget) => void;
+  /** Permite ao host ajustar o lado do card (ex.: alvo no rail abre o card para dentro da janela). */
+  placementFor?: (step: TourStep) => TourPlacement;
   onFinish: () => void;
 }
 
@@ -269,7 +271,7 @@ export class TourController {
     const cardRect = card.getBoundingClientRect();
     const pos = computeTourCardPosition(
       box,
-      step.placement,
+      this.callbacks.placementFor?.(step) ?? step.placement,
       vpW,
       vpH,
       cardRect.width || TOUR_GEOM.CARD_WIDTH_PX,

@@ -39,6 +39,14 @@ pub struct Settings {
     pub collab_p2p_allow_as_guest: bool,
     /// `collab.p2p.stunServers` (`stun:host:porta`); `[]` desliga o STUN (só candidatos locais).
     pub collab_p2p_stun_servers: Vec<String>,
+    /// Lado do rail e do painel lateral (`left` | `right`); o inspector fica do lado oposto.
+    pub rail_side: crate::bars::RailSide,
+    /// Borda do canvas da ilha de ferramentas (`left` | `right` | `top` | `bottom`).
+    pub tools_dock: crate::bars::ToolsDock,
+    /// Ilha de ferramentas recolhida a um botão.
+    pub tools_collapsed: bool,
+    /// Botões ocultos do rail (IDs estáveis; `palette` e `appearance` nunca entram).
+    pub rail_hidden: Vec<crate::bars::RailButton>,
 }
 
 impl Default for Settings {
@@ -67,6 +75,22 @@ impl Default for Settings {
             collab_relay_secret: String::new(),
             collab_p2p_allow_as_guest: crate::constants::COLLAB_DEFAULT_ALLOW_P2P,
             collab_p2p_stun_servers: crate::collab_bridge::default_stun_servers(),
+            rail_side: crate::bars::RailSide::default(),
+            tools_dock: crate::bars::ToolsDock::default(),
+            tools_collapsed: false,
+            rail_hidden: Vec::new(),
+        }
+    }
+}
+
+impl Settings {
+    /// Disposição das barras salva (lado do rail, ilha de ferramentas e botões ocultos).
+    pub fn bars_layout(&self) -> crate::bars::BarsLayout {
+        crate::bars::BarsLayout {
+            rail_side: self.rail_side,
+            tools_dock: self.tools_dock,
+            tools_collapsed: self.tools_collapsed,
+            rail_hidden: self.rail_hidden.clone(),
         }
     }
 }
@@ -219,6 +243,19 @@ fn parse(text: &str) -> Settings {
             Some((crate::constants::SETTING_COLLAB_P2P_STUN, v)) => {
                 s.collab_p2p_stun_servers = parse_stun_servers(v);
             }
+            // disposição das barras: valor inválido mantém o padrão
+            Some((crate::constants::SETTING_RAIL_SIDE, v)) => {
+                s.rail_side = crate::bars::RailSide::parse(v).unwrap_or_default();
+            }
+            Some((crate::constants::SETTING_TOOLS_DOCK, v)) => {
+                s.tools_dock = crate::bars::ToolsDock::parse(v).unwrap_or_default();
+            }
+            Some((crate::constants::SETTING_TOOLS_COLLAPSED, v)) => {
+                s.tools_collapsed = v.trim() == "true";
+            }
+            Some((crate::constants::SETTING_RAIL_HIDDEN, v)) => {
+                s.rail_hidden = crate::bars::parse_rail_hidden(v);
+            }
             _ => {}
         }
     }
@@ -303,8 +340,19 @@ fn serialize(s: &Settings) -> String {
         s.collab_p2p_stun_servers
             .join(&crate::constants::COLLAB_STUN_LIST_SEPARATOR.to_string()),
     );
+    let bars = format!(
+        "{}={}\n{}={}\n{}={}\n{}={}\n",
+        crate::constants::SETTING_RAIL_SIDE,
+        s.rail_side.as_str(),
+        crate::constants::SETTING_TOOLS_DOCK,
+        s.tools_dock.as_str(),
+        crate::constants::SETTING_TOOLS_COLLAPSED,
+        s.tools_collapsed,
+        crate::constants::SETTING_RAIL_HIDDEN,
+        crate::bars::serialize_rail_hidden(&s.rail_hidden),
+    );
     format!(
-        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}{collab_name}{collab_relay}{collab_secret}{collab_p2p}",
+        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}{collab_name}{collab_relay}{collab_secret}{collab_p2p}{bars}",
         s.sidebar_w.round(),
         s.editor_w.round(),
         s.inspector_w.round(),
@@ -332,6 +380,47 @@ pub fn save(s: &Settings) {
 #[cfg(test)]
 mod tests {
     use super::{Mode, Settings, parse, serialize};
+    use crate::bars::{RailButton, RailSide, ToolsDock};
+
+    #[test]
+    fn old_settings_without_bar_keys_use_the_default_layout() {
+        let old = parse("mode=light\nsidebar_w=260\n");
+        assert_eq!(old.rail_side, RailSide::Left);
+        assert_eq!(old.tools_dock, ToolsDock::Left);
+        assert!(!old.tools_collapsed);
+        assert_eq!(old.rail_hidden, Vec::<RailButton>::new());
+    }
+
+    #[test]
+    fn bar_layout_roundtrips() {
+        let saved = serialize(&Settings {
+            rail_side: RailSide::Right,
+            tools_dock: ToolsDock::Bottom,
+            tools_collapsed: true,
+            rail_hidden: vec![RailButton::Import, RailButton::Agent],
+            ..Settings::default()
+        });
+        let again = parse(&saved);
+        assert_eq!(again.rail_side, RailSide::Right);
+        assert_eq!(again.tools_dock, ToolsDock::Bottom);
+        assert!(again.tools_collapsed);
+        assert_eq!(
+            again.rail_hidden,
+            vec![RailButton::Import, RailButton::Agent]
+        );
+    }
+
+    #[test]
+    fn invalid_bar_values_are_ignored_and_the_rest_applies() {
+        let parsed = parse(
+            "rail_side=middle\ntools_dock=diagonal\ntools_collapsed=talvez\nrail_hidden=palette,appearance,xyz,import\nmode=light\n",
+        );
+        assert_eq!(parsed.rail_side, RailSide::Left);
+        assert_eq!(parsed.tools_dock, ToolsDock::Left);
+        assert!(!parsed.tools_collapsed);
+        assert_eq!(parsed.rail_hidden, vec![RailButton::Import]);
+        assert!(parsed.mode == Some(Mode::Light));
+    }
 
     #[test]
     fn sql_records_option_roundtrips_and_defaults_off() {

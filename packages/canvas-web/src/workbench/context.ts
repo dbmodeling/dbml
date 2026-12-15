@@ -4,6 +4,7 @@
  */
 
 import type { ActionController } from './action-controller';
+import type { BarsController } from './bars-controller';
 import type { CanvasController } from './canvas-controller';
 import type { ChromeView } from './chrome-view';
 import type { CollabController } from './collab-controller';
@@ -30,6 +31,7 @@ export interface WorkbenchContext {
   readonly sessions: SessionStore;
   readonly doc: DocumentController;
   readonly history: HistoryStack;
+  readonly bars: BarsController;
   readonly canvas: CanvasController;
   readonly render: RenderLoop;
   readonly world: WorldView;

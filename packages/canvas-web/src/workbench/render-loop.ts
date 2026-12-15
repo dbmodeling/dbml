@@ -3,6 +3,7 @@
  */
 
 import { edgeKey, qualifiedTableName } from '../types';
+import { RAIL_SIDE } from '../constants';
 import { CARD_W } from '../glass';
 import { t, t as translate } from '../i18n';
 import { MOTION, cssQ, easeOut, lerp, noMotion } from '../motion';
@@ -39,6 +40,8 @@ export class RenderLoop extends WorkbenchPart {
 
   /** Mostra/oculta um painel deslizando; `side` é a margem que recolhe (painéis) ou nenhum (flutuantes). */
   setShown(el: HTMLElement, show: boolean, display: string, side: 'Left' | 'Right' | null): void {
+    // com o rail à direita o layout é espelhado: o painel recolhe pela margem do lado oposto
+    if (side && this.s.prefs.railSide === RAIL_SIDE.RIGHT) side = side === 'Left' ? 'Right' : 'Left';
     const was = this.s.shown.get(el);
     this.s.shown.set(el, show);
     if (was === undefined || noMotion()) { el.style.display = show ? display : 'none'; return; }

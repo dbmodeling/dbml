@@ -1327,4 +1327,89 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "Mover tabelas com as setas (Shift: passo fino)",
         "Move tables with the arrow keys (Shift: fine step)",
     ),
+    // barras configuráveis (rail e ilha de ferramentas)
+    ("Barra de atividades", "Activity bar"),
+    ("Agente ACP", "ACP agent"),
+    ("Editor DBML", "DBML editor"),
+    ("Esquerda", "Left"),
+    ("Direita", "Right"),
+    ("Topo", "Top"),
+    ("Base", "Bottom"),
+    ("Rail: mover para a esquerda", "Rail: move to the left"),
+    ("Rail: mover para a direita", "Rail: move to the right"),
+    (
+        "Ferramentas: mover para a esquerda",
+        "Tools: move to the left",
+    ),
+    (
+        "Ferramentas: mover para a direita",
+        "Tools: move to the right",
+    ),
+    ("Ferramentas: mover para o topo", "Tools: move to the top"),
+    (
+        "Ferramentas: mover para a base",
+        "Tools: move to the bottom",
+    ),
+    ("Ferramentas: recolher/expandir", "Tools: collapse/expand"),
+    (
+        "Rail: mostrar/ocultar Arquivos do projeto",
+        "Rail: show/hide Project files",
+    ),
+    ("Rail: mostrar/ocultar Tabelas", "Rail: show/hide Tables"),
+    (
+        "Rail: mostrar/ocultar Problemas",
+        "Rail: show/hide Problems",
+    ),
+    (
+        "Rail: mostrar/ocultar Editor DBML",
+        "Rail: show/hide DBML editor",
+    ),
+    (
+        "Rail: mostrar/ocultar Conectar ao banco",
+        "Rail: show/hide Connect to database",
+    ),
+    (
+        "Rail: mostrar/ocultar Importar SQL DDL",
+        "Rail: show/hide Import SQL DDL",
+    ),
+    (
+        "Rail: mostrar/ocultar Exportar DBML",
+        "Rail: show/hide Export DBML",
+    ),
+    (
+        "Rail: mostrar/ocultar Exportar código",
+        "Rail: show/hide Export code",
+    ),
+    (
+        "Rail: mostrar/ocultar Exportar imagem",
+        "Rail: show/hide Export image",
+    ),
+    (
+        "Rail: mostrar/ocultar Agente ACP",
+        "Rail: show/hide ACP agent",
+    ),
+    (
+        "Rail: mostrar/ocultar Alternar tema",
+        "Rail: show/hide Toggle theme",
+    ),
+    (
+        "Rail: mostrar/ocultar Atalhos de teclado",
+        "Rail: show/hide Keyboard shortcuts",
+    ),
+    ("Layout: restaurar padrão", "Layout: restore default"),
+    ("Posição da barra de atividades", "Activity bar position"),
+    ("Posição das ferramentas", "Tools position"),
+    ("Recolher ferramentas", "Collapse tools"),
+    ("Botões da barra de atividades", "Activity bar buttons"),
+    ("Restaurar layout padrão", "Restore default layout"),
+    (
+        "Paleta de comandos (sempre visível)",
+        "Command palette (always visible)",
+    ),
+    ("Aparência (sempre visível)", "Appearance (always visible)"),
+    (
+        "Mover ferramentas: arraste, Shift+Setas; duplo clique recolhe",
+        "Move tools: drag, Shift+Arrows; double-click collapses",
+    ),
+    ("Expandir ferramentas", "Expand tools"),
 ];

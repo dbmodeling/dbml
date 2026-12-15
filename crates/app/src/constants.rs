@@ -201,9 +201,6 @@ pub const MIGRATION_WARNINGS_MAX_H_PX: f32 = 140.0;
 pub const ID_DIFF_GHOST_PREFIX: &str = "canvas-diff-ghost";
 /// Botão do modo Comparar na ilha de ferramentas do canvas.
 pub const ID_TOOL_DIFF: &str = "tool-diff";
-/// Deslocamento vertical da ilha de ferramentas a partir do meio do canvas (px de tela; ≈ metade
-/// da altura da ilha, para centralizá-la).
-pub const TOOL_ISLAND_OFFSET_Y_PX: f32 = -146.0;
 /// Opacidade dos cartões fantasma no minimapa.
 pub const DIFF_MINIMAP_GHOST_ALPHA: f32 = 0.5;
 
@@ -757,3 +754,100 @@ pub const LINEAGE_DASH_GAP_PX: f32 = 4.0;
 pub const LINEAGE_EDGE_W_PX: f32 = 1.6;
 pub const LINEAGE_ARROW_PX: f32 = 6.0;
 pub const LINEAGE_ROUTE_GAP_PX: f32 = 18.0;
+
+// ---------------------------------------------------------------------------------------------
+// Barras configuráveis (rail e ilha de ferramentas): `openspec/changes/barras-configuraveis`.
+
+/// Chaves de `settings.txt` da disposição das barras.
+pub const SETTING_RAIL_SIDE: &str = "rail_side";
+pub const SETTING_TOOLS_DOCK: &str = "tools_dock";
+pub const SETTING_TOOLS_COLLAPSED: &str = "tools_collapsed";
+pub const SETTING_RAIL_HIDDEN: &str = "rail_hidden";
+/// Separador da lista `rail_hidden` no arquivo.
+pub const RAIL_HIDDEN_SEPARATOR: char = ',';
+
+/// Valores de borda/lado (os mesmos da Web).
+pub const SIDE_LEFT: &str = "left";
+pub const SIDE_RIGHT: &str = "right";
+pub const SIDE_TOP: &str = "top";
+pub const SIDE_BOTTOM: &str = "bottom";
+
+/// IDs estáveis dos botões do rail (os mesmos da Web). `palette` e `appearance` nunca ocultam.
+pub const RAIL_ID_FILES: &str = "files";
+pub const RAIL_ID_SCHEMA: &str = "schema";
+pub const RAIL_ID_PROBLEMS: &str = "problems";
+pub const RAIL_ID_EDITOR: &str = "editor";
+pub const RAIL_ID_CONNECT: &str = "connect";
+pub const RAIL_ID_IMPORT: &str = "import";
+pub const RAIL_ID_EXPORT_DBML: &str = "export-dbml";
+pub const RAIL_ID_EXPORT_CODE: &str = "export-code";
+pub const RAIL_ID_EXPORT_IMAGE: &str = "export-image";
+pub const RAIL_ID_AGENT: &str = "agent";
+pub const RAIL_ID_THEME: &str = "theme";
+pub const RAIL_ID_SHORTCUTS: &str = "shortcuts";
+pub const RAIL_ID_PALETTE: &str = "palette";
+pub const RAIL_ID_APPEARANCE: &str = "appearance";
+
+/// IDs de elemento dos botões do rail (acessibilidade e harness).
+pub const ID_RAIL_FILES: &str = "rail-files";
+pub const ID_RAIL_SCHEMA: &str = "rail-schema";
+pub const ID_RAIL_PROBLEMS: &str = "rail-problems";
+pub const ID_RAIL_EDITOR: &str = "rail-editor";
+pub const ID_RAIL_CONNECT: &str = "rail-connect";
+pub const ID_RAIL_IMPORT: &str = "rail-import";
+pub const ID_RAIL_EXPORT_DBML: &str = "rail-export-dbml";
+pub const ID_RAIL_EXPORT_CODE: &str = "rail-export-code";
+pub const ID_RAIL_EXPORT_IMAGE: &str = "rail-export-image";
+pub const ID_RAIL_THEME: &str = "rail-theme";
+pub const ID_RAIL_SHORTCUTS: &str = "rail-keys";
+pub const ID_RAIL_PALETTE: &str = "rail-palette";
+
+/// Botão do rail: lado, raio, ícone, barrinha de ativo e divisor do grupo de exportação.
+pub const RAIL_BTN_PX: f32 = 34.0;
+pub const RAIL_BTN_RADIUS_PX: f32 = 9.0;
+pub const RAIL_ICON_PX: f32 = 17.0;
+pub const RAIL_ACTIVE_BAR_TOP_PX: f32 = 9.0;
+pub const RAIL_ACTIVE_BAR_W_PX: f32 = 2.0;
+pub const RAIL_ACTIVE_BAR_H_PX: f32 = 16.0;
+pub const RAIL_DIVIDER_W_PX: f32 = 20.0;
+pub const RAIL_DIVIDER_MY_PX: f32 = 4.0;
+pub const RAIL_DIVIDER_H_PX: f32 = 1.0;
+/// Larguras mínimas dos submenus Exibir → Aparência e Botões da barra de atividades.
+pub const APPEARANCE_MENU_W_PX: f32 = 260.0;
+pub const RAIL_BUTTONS_MENU_W_PX: f32 = 240.0;
+
+/// Ilha de ferramentas: distância até a borda do canvas.
+pub const TOOLS_DOCK_MARGIN_PX: f32 = 12.0;
+/// No topo, quanto a ilha desce para não cobrir a barra do Modo Foco / sala ao vivo.
+pub const TOOLS_TOP_BAR_CLEARANCE_PX: f32 = 48.0;
+/// Largura e altura reservadas para a ilha de zoom no canto inferior direito.
+pub const TOOLS_ZOOM_ISLAND_W_PX: f32 = 216.0;
+pub const TOOLS_ZOOM_ISLAND_H_PX: f32 = 40.0;
+/// Espaço mínimo no eixo da borda para a ilha expandida; abaixo disso ela recolhe sozinha
+/// (sem mudar a preferência salva).
+pub const TOOLS_MIN_SPAN_PX: f32 = 400.0;
+/// Lado dos botões da ilha de ferramentas.
+pub const TOOLS_BTN_PX: f32 = 32.0;
+/// Alça de arrasto da ilha (espessura e ícone).
+pub const TOOLS_GRIP_PX: f32 = 20.0;
+pub const TOOLS_GRIP_ICON_PX: f32 = 14.0;
+/// Raio da alça e do botão recolhido.
+pub const TOOLS_BTN_RADIUS_PX: f32 = 7.0;
+/// Botão recolhido: ícone da ferramenta ativa e espaço até o chevron.
+pub const TOOLS_COLLAPSED_ICON_PX: f32 = 16.0;
+pub const TOOLS_COLLAPSED_GAP_PX: f32 = 2.0;
+/// Prévia do arrasto: contorno que segue o ponteiro.
+pub const TOOLS_PREVIEW_THICK_PX: f32 = 40.0;
+pub const TOOLS_PREVIEW_LEN_PX: f32 = 160.0;
+/// Zonas de encaixe destacadas durante o arrasto (espessura e opacidade).
+pub const TOOLS_DROP_ZONE_PX: f32 = 56.0;
+pub const TOOLS_DROP_ZONE_ALPHA: f32 = 0.10;
+pub const TOOLS_DROP_ZONE_ACTIVE_ALPHA: f32 = 0.24;
+/// Contexto de teclado da alça focada (Shift+Setas, Enter e Esc).
+pub const TOOLS_GRIP_CTX: &str = "ToolsGrip";
+/// IDs de UI da ilha de ferramentas.
+pub const ID_TOOLS_ISLAND: &str = "canvas-tools";
+pub const ID_TOOLS_GRIP: &str = "tools-grip";
+pub const ID_TOOLS_COLLAPSED: &str = "tools-collapsed";
+/// Grupo do catálogo dos comandos de disposição das barras.
+pub const GROUP_VIEW: &str = "Exibir";

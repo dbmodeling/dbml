@@ -22,7 +22,14 @@ impl Shell {
             .flex()
             .flex_col()
             .bg(g.sidebar)
-            .border_r_1()
+            // borda do lado do canvas (troca com o rail à direita)
+            .map(|d| {
+                if self.bars.rail_side.is_right() {
+                    d.border_l_1()
+                } else {
+                    d.border_r_1()
+                }
+            })
             .border_color(g.edge_soft)
             .child(content)
     }

@@ -3,13 +3,37 @@
  */
 
 import { WHITE, WHITE_30, WHITE_20, WHITE_75, BLACK_20, BLACK_30, getGlass, UI_BASE } from '../glass';
-import { COLLAB_LABEL, ID_COLLAB_TRANSPORT_STATUS, ID_TOOL_COLLAB } from '../constants';
+import {
+  COLLAB_LABEL,
+  ID_COLLAB_TRANSPORT_STATUS,
+  ID_TOOL_COLLAB,
+  RAIL_BUTTON,
+  RAIL_EXPORT_BUTTONS,
+  TOOLS_DOCK,
+  TOOLS_ISLAND,
+  TOUR_EXPORT_TARGET,
+  type RailButtonId,
+  type ToolsDock,
+} from '../constants';
 import { IconName } from '../icons';
 import { t, t as translate } from '../i18n';
 import { MOTION, noMotion } from '../motion';
 import { APP_VERSION } from '../guide';
 import { esc, ICON, diagnosticLabels } from './shared';
+import { effectiveCollapsed, isHorizontalDock } from './bars-layout';
 import { WorkbenchPart } from './part';
+
+/** `data-act` do botão da ilha recolhida (expande) e atributo/valor do alvo do tour no rail. */
+const TOOLS_ACT_TOGGLE = 'ToolsToggleCollapsed';
+const TOUR_ATTR = 'data-tour';
+
+/** Chevron da ilha recolhida: aponta para dentro do canvas a partir da borda onde ela está. */
+const COLLAPSED_CHEVRON: Record<ToolsDock, IconName> = {
+  [TOOLS_DOCK.LEFT]: 'ChevronRight',
+  [TOOLS_DOCK.RIGHT]: 'ChevronLeft',
+  [TOOLS_DOCK.TOP]: 'ChevronDown',
+  [TOOLS_DOCK.BOTTOM]: 'ChevronUp',
+};
 
 export class ChromeView extends WorkbenchPart {
   applyTheme(): void {
@@ -56,7 +80,6 @@ export class ChromeView extends WorkbenchPart {
       'left:31%;top:48%;width:6%;height:21%',
       'left:31%;top:63%;width:15%;height:6%',
     ].map((st) => `<span style="${st}"></span>`).join('');
-    const dark = this.s.prefs.mode === 'dark';
     const left = this.ctx.render.leftPane();
     const hasSel = this.s.selection.length > 0 || !!this.s.selectedRef || !!this.s.selectedEnum;
     const insp = this.ctx.render.inspectorVisible();
@@ -78,13 +101,6 @@ export class ChromeView extends WorkbenchPart {
         <button class="${left !== 'dbml' ? 'on' : ''}" data-act="ShowDiagramView" title="${t("Diagrama · Ctrl+1")}">${ICON('Workflow', 14)}</button>
         <button class="${left === 'dbml' ? 'on' : ''}" data-act="ShowSplitView" title="${t("Dividido · DBML · Ctrl+2")}">${ICON('Columns2', 14)}</button>
       </div>
-      <div class="tb-acts" data-tour="export-btn">
-        ${this.tbtn('ExportDbml', 'FileDown', 'Exportar DBML')}
-        ${this.tbtn('menu:export-code', 'DatabaseZap', 'Exportar código')}
-        ${this.tbtn('menu:export-image', 'ImageDown', 'Exportar imagem')}
-        ${this.tbtn('ToggleTheme', dark ? 'Moon' : 'Sun', 'Alternar tema · Ctrl+T')}
-      </div>
-      ${this.tbtn('menu:overflow', 'Ellipsis', 'Mais ações', 'tb-overflow')}
       <button class="ib ${insp ? 'on' : ''}" style="margin-left:2px" data-act="ToggleInspector" title="${t("Alternar inspector · Ctrl+I")}">${ICON('PanelRight', 16)}${hasSel && !insp ? '<span class="insp-dot"></span>' : ''}</button>`;
   }
 
@@ -95,27 +111,65 @@ export class ChromeView extends WorkbenchPart {
   renderRails(): void {
     const errs = this.errorCount();
     const left = this.ctx.render.leftPane();
-    const rb = (act: string, icon: IconName, tip: string, on = false, extra = '') =>
-      `<button class="rbtn ${on ? 'on' : ''}" data-act="${act}" title="${esc(t(tip))}">${ICON(icon, 16)}${extra}</button>`;
+    const dark = this.s.prefs.mode === 'dark';
+    const visible = (id: RailButtonId) => this.ctx.bars.isRailVisible(id);
+    // `data-rail` guarda o ID estável do botão (o mesmo de `rail_hidden` e do Desktop)
+    const rb = (id: RailButtonId, act: string, icon: IconName, tip: string, on = false, extra = '', popup = false) =>
+      visible(id)
+        ? `<button class="rbtn ${on ? 'on' : ''}" data-act="${act}" data-rail="${id}"${popup ? ' aria-haspopup="menu"' : ''} title="${esc(t(tip))}" aria-label="${esc(t(tip.split(' · ')[0]))}">${ICON(icon, 16)}${extra}</button>`
+        : '';
+    const exports = RAIL_EXPORT_BUTTONS.some(visible);
+    const exportDbml = rb(RAIL_BUTTON.EXPORT_DBML, 'ExportDbml', 'FileDown', 'Exportar DBML');
     this.s.els['rail-left'].innerHTML = `
-      ${rb('ShowFiles', 'Folder', 'Arquivos · Ctrl+Shift+E', left === 'files')}
-      ${rb('ShowSchema', 'Table2', 'Tabelas · Ctrl+Shift+D', left === 'schema')}
-      ${rb('ShowProblems', 'TriangleAlert', 'Problemas · Ctrl+Shift+M', left === 'problems', errs ? `<span class="rbadge">${errs}</span>` : '')}
-      ${rb('ToggleEditor', 'Braces', 'Editor DBML · Ctrl+E', left === 'dbml')}
-      ${rb('ToggleDiff', 'GitCompare', 'Comparar com o git HEAD · D', this.s.diff.status !== 'off')}
-      ${rb('ConnectDatabase', 'Database', 'Conectar ao banco')}
-      ${rb('ImportSqlDdl', 'FileInput', 'Importar SQL DDL')}
-      ${rb('ToggleAgentPanel', 'WandSparkles', 'Agente ACP · Ctrl+Shift+A', this.s.acpPanel.open)}
+      ${rb(RAIL_BUTTON.FILES, 'ShowFiles', 'Folder', 'Arquivos · Ctrl+Shift+E', left === 'files')}
+      ${rb(RAIL_BUTTON.SCHEMA, 'ShowSchema', 'Table2', 'Tabelas · Ctrl+Shift+D', left === 'schema')}
+      ${rb(RAIL_BUTTON.PROBLEMS, 'ShowProblems', 'TriangleAlert', 'Problemas · Ctrl+Shift+M', left === 'problems', errs ? `<span class="rbadge">${errs}</span>` : '')}
+      ${rb(RAIL_BUTTON.EDITOR, 'ToggleEditor', 'Braces', 'Editor DBML · Ctrl+E', left === 'dbml')}
+      ${rb(RAIL_BUTTON.DIFF, 'ToggleDiff', 'GitCompare', 'Comparar com o git HEAD · D', this.s.diff.status !== 'off')}
+      ${rb(RAIL_BUTTON.CONNECT, 'ConnectDatabase', 'Database', 'Conectar ao banco')}
+      ${rb(RAIL_BUTTON.IMPORT, 'ImportSqlDdl', 'FileInput', 'Importar SQL DDL')}
+      ${exports ? '<div class="rdiv" role="separator"></div>' : ''}
+      ${exportDbml}
+      ${rb(RAIL_BUTTON.EXPORT_CODE, 'menu:export-code', 'DatabaseZap', 'Exportar código', false, '', true)}
+      ${rb(RAIL_BUTTON.EXPORT_IMAGE, 'menu:export-image', 'ImageDown', 'Exportar imagem', false, '', true)}
+      ${rb(RAIL_BUTTON.AGENT, 'ToggleAgentPanel', 'WandSparkles', 'Agente ACP · Ctrl+Shift+A', this.s.acpPanel.open)}
       <div class="grow"></div>
-      ${rb('menu:appearance', 'Palette', 'Aparência')}
-      ${rb('ShowShortcuts', 'Keyboard', 'Atalhos de teclado · Ctrl+/')}
-      ${rb('OpenPalette', 'Command', 'Paleta de comandos · Ctrl+K')}`;
+      ${rb(RAIL_BUTTON.THEME, 'ToggleTheme', dark ? 'Moon' : 'Sun', 'Alternar tema · Ctrl+T')}
+      ${rb(RAIL_BUTTON.APPEARANCE, 'menu:appearance', 'Palette', 'Aparência', false, '', true)}
+      ${rb(RAIL_BUTTON.SHORTCUTS, 'ShowShortcuts', 'Keyboard', 'Atalhos de teclado · Ctrl+/')}
+      ${rb(RAIL_BUTTON.PALETTE, 'OpenPalette', 'Command', 'Paleta de comandos · Ctrl+K')}`;
+    // alvo do tour: o botão Exportar DBML; oculto, o rail inteiro
+    const exportBtn = this.s.els['rail-left'].querySelector('[data-act="ExportDbml"]');
+    this.s.els['rail-left'].removeAttribute(TOUR_ATTR);
+    (exportBtn ?? this.s.els['rail-left']).setAttribute(TOUR_ATTR, TOUR_EXPORT_TARGET);
   }
 
   renderIslands(): void {
     const tb = (act: string, icon: IconName, tip: string, cls = '') =>
       `<button class="tb ${cls}" data-act="${act}" title="${esc(t(tip))}">${ICON(icon, 16)}</button>`;
-    this.s.els['tools'].innerHTML = `
+    const el = this.s.els['tools'];
+    const dock = this.s.prefs.toolsDock;
+    const horizontal = isHorizontalDock(dock);
+    const collapsed = effectiveCollapsed(this.s.prefs.toolsCollapsed, this.s.els['surface'].getBoundingClientRect(), dock, this.s.toolsTempExpanded);
+    const orientation = horizontal ? 'horizontal' : 'vertical';
+    // foco na alça (ou no botão de recolher) sobrevive ao redesenho
+    const focusedAct = el.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.act : undefined;
+    // barra da sala ao vivo ou do Modo Foco no topo: o CSS desce a ilha encaixada no topo/direita
+    this.s.wb.dataset.topBar = String(this.ctx.collab.isActive() || (this.s.focusMode && this.s.selection.length > 0));
+    el.dataset.dock = dock;
+    el.dataset.orientation = orientation;
+    el.dataset.collapsed = String(collapsed);
+    el.setAttribute('aria-orientation', orientation);
+    if (collapsed) {
+      const active = this.s.tool === 'hand' ? 'Hand' : 'MousePointer2';
+      const label = t('Expandir ferramentas');
+      el.innerHTML = `<button class="tb on tb-collapsed" data-act="${TOOLS_ACT_TOGGLE}" aria-expanded="false" aria-label="${esc(label)}" title="${esc(label)}">${ICON(active, 16)}${ICON(COLLAPSED_CHEVRON[dock], 12)}</button>`;
+    } else {
+      const grip = t('Mover ferramentas');
+      const gripTip = t('Arraste para mover · duplo clique recolhe · Shift+setas muda a borda');
+      el.innerHTML = `
+      <button class="tb grip" data-act="${TOOLS_ISLAND.GRIP_ACT}" aria-label="${esc(grip)}" title="${esc(gripTip)}">${ICON(horizontal ? 'GripVertical' : 'GripHorizontal', 16)}</button>
+      <div class="sep"></div>
       ${tb('ToolSelect', 'MousePointer2', 'Selecionar · V', this.s.tool === 'select' ? 'on' : '')}
       ${tb('ToolHand', 'Hand', 'Mão: mover a vista · H', this.s.tool === 'hand' ? 'on' : '')}
       <div class="sep"></div>
@@ -129,6 +183,10 @@ export class ChromeView extends WorkbenchPart {
       ${tb('ToggleEditor', 'Braces', 'Editor DBML · Ctrl+E', this.s.editorOpen ? 'acc' : '')}
       <div class="sep"></div>
       <button id="${ID_TOOL_COLLAB}" class="tb ${this.ctx.collab.isActive() || this.ctx.collab.isPopoverOpen() ? 'acc' : ''}" data-act="ToggleCollabPopover" aria-pressed="${this.ctx.collab.isActive()}" title="${esc(t('Modo Ao Vivo (E2EE)'))}">${ICON('Radio', 16)}</button>`;
+    }
+    if (focusedAct === TOOLS_ISLAND.GRIP_ACT || focusedAct === TOOLS_ACT_TOGGLE) {
+      el.querySelector<HTMLElement>(`[data-act="${TOOLS_ISLAND.GRIP_ACT}"], [data-act="${TOOLS_ACT_TOGGLE}"]`)?.focus();
+    }
     const existingFocusBar = this.s.wb.querySelector('#focus-mode-bar');
     if (this.s.focusMode && this.s.selection.length > 0) {
       const barHtml = `<span style="font-size:11.5px;font-weight:600;color:var(--accent)">${t('Modo Foco')}</span>
@@ -140,7 +198,7 @@ export class ChromeView extends WorkbenchPart {
         const bar = document.createElement('div');
         bar.id = 'focus-mode-bar';
         bar.className = 'island';
-        bar.style.cssText = 'position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;padding:4px 10px';
+        bar.style.cssText = 'position:absolute;top:var(--focus-bar-top,12px);left:50%;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;padding:4px 10px';
         bar.innerHTML = barHtml;
         this.s.els['surface'].appendChild(bar);
       }

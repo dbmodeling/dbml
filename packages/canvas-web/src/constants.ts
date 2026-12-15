@@ -710,3 +710,134 @@ export const CANVAS_EDIT = {
 
 /** `data-act` do inspector para mover coluna. */
 export const COLUMN_MOVE_ACT = 'col-move';
+
+/** Classe no contêiner quando o rail fica à direita (CSS espelha o layout a partir dela). */
+export const RAIL_RIGHT_CLASS = 'rail-right';
+
+/** Lado do rail (e do painel lateral que anda junto). */
+export const RAIL_SIDE = { LEFT: 'left', RIGHT: 'right' } as const;
+export type RailSide = (typeof RAIL_SIDE)[keyof typeof RAIL_SIDE];
+
+/** Borda do canvas onde a ilha de ferramentas fica encaixada. */
+export const TOOLS_DOCK = { LEFT: 'left', RIGHT: 'right', TOP: 'top', BOTTOM: 'bottom' } as const;
+export type ToolsDock = (typeof TOOLS_DOCK)[keyof typeof TOOLS_DOCK];
+
+/** IDs estáveis dos botões do rail (iguais ao Desktop). `palette` e `appearance` nunca se ocultam. */
+export const RAIL_BUTTON = {
+  FILES: 'files',
+  SCHEMA: 'schema',
+  PROBLEMS: 'problems',
+  EDITOR: 'editor',
+  DIFF: 'diff',
+  CONNECT: 'connect',
+  IMPORT: 'import',
+  EXPORT_DBML: 'export-dbml',
+  EXPORT_CODE: 'export-code',
+  EXPORT_IMAGE: 'export-image',
+  AGENT: 'agent',
+  THEME: 'theme',
+  SHORTCUTS: 'shortcuts',
+  PALETTE: 'palette',
+  APPEARANCE: 'appearance',
+} as const;
+export type RailButtonId = (typeof RAIL_BUTTON)[keyof typeof RAIL_BUTTON];
+
+/** Botões ocultáveis, na ordem em que aparecem no rail (e no menu Exibir → Aparência). */
+export const RAIL_HIDEABLE = [
+  RAIL_BUTTON.FILES,
+  RAIL_BUTTON.SCHEMA,
+  RAIL_BUTTON.PROBLEMS,
+  RAIL_BUTTON.EDITOR,
+  RAIL_BUTTON.DIFF,
+  RAIL_BUTTON.CONNECT,
+  RAIL_BUTTON.IMPORT,
+  RAIL_BUTTON.EXPORT_DBML,
+  RAIL_BUTTON.EXPORT_CODE,
+  RAIL_BUTTON.EXPORT_IMAGE,
+  RAIL_BUTTON.AGENT,
+  RAIL_BUTTON.THEME,
+  RAIL_BUTTON.SHORTCUTS,
+] as const satisfies readonly RailButtonId[];
+export type RailHideableId = (typeof RAIL_HIDEABLE)[number];
+
+/** Botões que ficam sempre visíveis no rail. */
+export const RAIL_ALWAYS_VISIBLE = [RAIL_BUTTON.PALETTE, RAIL_BUTTON.APPEARANCE] as const satisfies readonly RailButtonId[];
+
+/** Os três botões de exportação do rail (o divisor some quando todos estão ocultos). */
+export const RAIL_EXPORT_BUTTONS = [
+  RAIL_BUTTON.EXPORT_DBML,
+  RAIL_BUTTON.EXPORT_CODE,
+  RAIL_BUTTON.EXPORT_IMAGE,
+] as const satisfies readonly RailButtonId[];
+
+/** Rótulos (chaves de i18n) de cada botão ocultável; os mesmos do `title` do rail. */
+export const RAIL_BUTTON_LABEL: Record<RailButtonId, string> = {
+  [RAIL_BUTTON.FILES]: 'Arquivos',
+  [RAIL_BUTTON.SCHEMA]: 'Tabelas',
+  [RAIL_BUTTON.PROBLEMS]: 'Problemas',
+  [RAIL_BUTTON.EDITOR]: 'Editor DBML',
+  [RAIL_BUTTON.DIFF]: 'Comparar com o git HEAD',
+  [RAIL_BUTTON.CONNECT]: 'Conectar ao banco',
+  [RAIL_BUTTON.IMPORT]: 'Importar SQL DDL',
+  [RAIL_BUTTON.EXPORT_DBML]: 'Exportar DBML',
+  [RAIL_BUTTON.EXPORT_CODE]: 'Exportar código',
+  [RAIL_BUTTON.EXPORT_IMAGE]: 'Exportar imagem',
+  [RAIL_BUTTON.AGENT]: 'Agente ACP',
+  [RAIL_BUTTON.THEME]: 'Alternar tema',
+  [RAIL_BUTTON.SHORTCUTS]: 'Atalhos de teclado',
+  [RAIL_BUTTON.PALETTE]: 'Paleta de comandos',
+  [RAIL_BUTTON.APPEARANCE]: 'Aparência',
+};
+
+/** Padrões das preferências de layout das barras. */
+export const BARS_DEFAULT = {
+  RAIL_SIDE: RAIL_SIDE.LEFT,
+  TOOLS_DOCK: TOOLS_DOCK.LEFT,
+  TOOLS_COLLAPSED: false,
+} as const;
+
+/** Geometria e comportamento da ilha de ferramentas. */
+export const TOOLS_ISLAND = {
+  /** Ilha horizontal (topo/base): largura útil (px, descontadas folgas e reservas) abaixo da qual ela recolhe sozinha. */
+  AUTO_COLLAPSE_BELOW_PX: 480,
+  /** Ilha vertical (esquerda/direita): altura útil (px) abaixo da qual ela recolhe sozinha. */
+  AUTO_COLLAPSE_BELOW_HEIGHT_PX: 460,
+  /** Deslocamento (px) do ponteiro antes de o gesto virar arrasto (abaixo disso é clique). */
+  DRAG_THRESHOLD_PX: 4,
+  /** `data-act` da alça de arrasto (o clique simples nela não faz nada). */
+  GRIP_ACT: 'tools-grip',
+  /** Prévia do arrasto e zonas de encaixe. */
+  PREVIEW_ID: 'tools-drag-preview',
+  ZONE_CLASS: 'dock-zone',
+  /** Folga (px) entre a ilha e a borda do canvas, e espaço reservado à direita da ilha da base (zoom/minimapa). */
+  EDGE_GAP_PX: 12,
+  BOTTOM_RESERVE_PX: 244,
+  /** Ilha à direita: reserva embaixo (minimapa 136 + 56 de base + folga) para não cobri-lo. */
+  RIGHT_RESERVE_BOTTOM_PX: 204,
+  /** Ilha no topo: desce esta folga (px) abaixo da barra da sala ao vivo ou do Modo Foco. */
+  TOP_BAR_CLEARANCE_PX: 48,
+  /** Topo da barra do Modo Foco quando a ilha está encaixada no topo. */
+  FOCUS_BAR_BELOW_TOP_DOCK_PX: 64,
+  /** Distância (px) do popover Aparência ao rail (largura do rail + folga). */
+  RAIL_POPOVER_OFFSET_PX: 54,
+  /** Espessura (px) das zonas de encaixe destacadas durante o arrasto. */
+  ZONE_SIZE_PX: 56,
+  /** Folga (px) entre a ilha e o diagrama ao ajustar à tela. */
+  FIT_GAP_PX: 16,
+} as const;
+
+/** `data-act` e valores do submenu Exibir → Aparência (layout das barras). */
+export const BARS_ACT = {
+  /** Abre/fecha o submenu Aparência dentro de Exibir. */
+  OPEN_MENU: 'menu:bars',
+  /** Abre um submenu de terceiro nível (`data-sub3`). */
+  OPEN_SUB: 'menu:bars-sub',
+} as const;
+export const BARS_SUB = { RAIL_SIDE: 'rail-side', TOOLS_DOCK: 'tools-dock', RAIL_BUTTONS: 'rail-buttons' } as const;
+export type BarsSub = (typeof BARS_SUB)[keyof typeof BARS_SUB];
+
+/** Resumo exibido ao lado dos itens fixos da lista de botões. */
+export const RAIL_ALWAYS_VISIBLE_HINT = 'sempre visível';
+
+/** Alvo do tour guiado do passo de exportação (`data-tour`); no Web mora no rail. */
+export const TOUR_EXPORT_TARGET = 'export-btn';

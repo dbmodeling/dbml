@@ -31,6 +31,7 @@ mod overlays;
 mod overlays_static;
 mod render;
 mod table_cards;
+mod tools_island;
 mod viewport;
 
 pub use basic_edit::arrange_min;
@@ -64,6 +65,8 @@ pub enum DiagramEvent {
     EdgesChanged(EdgeStyles),
     /// levar uma diferença do banco (índice no resumo) para o DBML; `None` = todas
     BringToModel(Option<usize>),
+    /// a ilha de ferramentas foi solta numa borda pela alça; o shell salva a preferência
+    DockTools(crate::bars::ToolsDock),
 }
 
 impl EventEmitter<DiagramEvent> for Diagram {}
@@ -226,6 +229,14 @@ pub struct Diagram {
     local_cursor: Option<(f32, f32)>,
     /// Visibilidade das arestas de linhagem de dados (`Dep`) no canvas (D10).
     pub show_lineage: bool,
+    /// Preferência da ilha de ferramentas vinda do shell: (borda, recolhida).
+    tools_layout: (crate::bars::ToolsDock, bool),
+    /// Ilha recolhida só por falta de espaço, mas aberta pelo usuário assim mesmo.
+    tools_peek: bool,
+    /// Arrasto da alça em curso: borda mais próxima do ponteiro (prévia do encaixe).
+    tools_drag: Option<crate::bars::ToolsDock>,
+    /// Foco da alça da ilha (`Shift+Setas`, `Enter` e `Esc`).
+    tools_grip_focus: FocusHandle,
 }
 
 impl Diagram {
@@ -254,6 +265,11 @@ impl Diagram {
             legend_open: false,
             minimap_open: true,
             show_lineage: true,
+            tools_layout: (crate::bars::ToolsDock::default(), false),
+            tools_peek: false,
+            tools_drag: None,
+            // alcançável por Tab (alça ou botão recolhido, nunca os dois juntos)
+            tools_grip_focus: cx.focus_handle().tab_stop(true),
             minimap_origin: std::cell::Cell::new(None),
             minimap_xform: std::cell::Cell::new(None),
             focus: cx.focus_handle(),

@@ -4,7 +4,7 @@
 
 import { edgeKey, qualifiedTableName } from '../types';
 import { CARD_W, MIN_ZOOM, MAX_ZOOM } from '../glass';
-import { CANVAS_EDIT } from '../constants';
+import { CANVAS_EDIT, TOOLS_DOCK, TOOLS_ISLAND } from '../constants';
 import { cardHeightOf } from '../card-detail';
 import { MINIMAP_H, MINIMAP_W, panForMapPoint } from '../minimap';
 import { t as translate } from '../i18n';
@@ -51,13 +51,20 @@ export class CanvasController extends WorkbenchPart {
     if (!Number.isFinite(x0)) return;
     ({ minX: x0, minY: y0, maxX: x1, maxY: y1 } = extendBounds({ minX: x0, minY: y0, maxX: x1, maxY: y1 }, this.ctx.diffs.diffGhostRects()));
     const w = x1 - x0, h = y1 - y0;
-    // a ilha de ferramentas flutua à esquerda (cresce com a escala da UI): o diagrama fica à direita dela
+    // a ilha de ferramentas flutua na borda escolhida (cresce com a escala da UI): o diagrama fica fora dela
     const tr = this.s.els['tools']?.getBoundingClientRect();
-    const left = tr && tr.width ? Math.max(0, tr.right - r.left) + 16 : 60;
-    const avail = Math.max(1, r.width - left - 16);
-    const z = Math.min(Math.max(Math.min(avail / w, (r.height - 140) / h, 1.2), MIN_ZOOM), MAX_ZOOM);
+    const dock = this.s.prefs.toolsDock;
+    const gap = TOOLS_ISLAND.FIT_GAP_PX;
+    const hasTools = !!tr && tr.width > 0;
+    const left = dock === TOOLS_DOCK.LEFT ? (hasTools ? Math.max(0, tr.right - r.left) + gap : 60) : gap;
+    const right = dock === TOOLS_DOCK.RIGHT && hasTools ? Math.max(0, r.right - tr.left) + gap : gap;
+    const top = dock === TOOLS_DOCK.TOP && hasTools ? Math.max(0, tr.bottom - r.top) + gap / 2 : 0;
+    const bottom = dock === TOOLS_DOCK.BOTTOM && hasTools ? Math.max(0, r.bottom - tr.top) + gap / 2 : 0;
+    const avail = Math.max(1, r.width - left - right);
+    const availH = Math.max(1, r.height - 140 - top - bottom);
+    const z = Math.min(Math.max(Math.min(avail / w, availH / h, 1.2), MIN_ZOOM), MAX_ZOOM);
     this.s.zoom = z;
-    this.s.pan = { x: left + (avail - w * z) / 2 - x0 * z, y: (r.height - h * z) / 2 - y0 * z + 14 };
+    this.s.pan = { x: left + (avail - w * z) / 2 - x0 * z, y: top + (r.height - top - bottom - h * z) / 2 - y0 * z + 14 };
     this.s.needsFit = false;
     this.ctx.sessions.scheduleSessionSave();
   }

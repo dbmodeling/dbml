@@ -150,6 +150,7 @@ impl Shell {
                 }
             }
             DiagramEvent::BringToModel(item) => self.bring_to_model(*item, window, cx),
+            DiagramEvent::DockTools(dock) => self.dock_tools(*dock, cx),
             DiagramEvent::EdgesChanged(old_edges) => {
                 if let Some(doc) = self.docs.iter_mut().find(|d| &d.diagram == diag_entity) {
                     let mut before = Self::snapshot_of(doc, cx);

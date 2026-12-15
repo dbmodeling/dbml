@@ -2,7 +2,7 @@
  * Estado do workbench (documento, seleção, viewport, UI) e tipos compartilhados.
  */
 
-import { DIFF_PANE_ID } from '../constants';
+import { DIFF_PANE_ID, type BarsSub, type ToolsDock } from '../constants';
 import {
   Diagnostic,
   HostTransport,
@@ -164,6 +164,13 @@ export class WorkbenchState {
   seen: { title: string; tables: Set<string>; edges: Set<string>; sel: Set<string>; insp: string; pane: string } | null = null;
   edKey = '';
   menuSub = 'Arquivo';
+  /** Submenu Exibir → Aparência (layout das barras) aberto e o seu submenu de terceiro nível. */
+  menuBars = false;
+  menuBarsSub: BarsSub | '' = '';
+  /** Arrasto da alça da ilha de ferramentas em andamento (prévia e borda candidata). */
+  toolsDrag: { startX: number; startY: number; active: boolean; target: ToolsDock } | null = null;
+  /** Ilha aberta temporariamente apesar do recolhimento automático (não vira preferência). */
+  toolsTempExpanded = false;
   saveTimer: number | null = null;
   raf: number | null = null;
   /** Cancela todos os listeners globais (window) no `destroy()`. */

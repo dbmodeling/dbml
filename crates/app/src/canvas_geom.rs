@@ -56,6 +56,8 @@ pub const MINIMAP_W: f32 = 210.0;
 pub const MINIMAP_H: f32 = 136.0;
 /// Inner padding inside the minimap frame.
 pub const MINIMAP_PAD: f32 = 10.0;
+/// Distância do minimapa até a base do canvas (acima da ilha de zoom).
+pub const MINIMAP_BOTTOM_PX: f32 = 56.0;
 
 /// Affine transform mapping diagram world coordinates to minimap-local pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -3,7 +3,8 @@
  */
 
 import { edgeKey } from '../types';
-import { ARRANGE_ACTIONS, ActionId } from '../actions';
+import { ARRANGE_ACTIONS, ActionId, railButtonOfAction } from '../actions';
+import { RAIL_SIDE, TOOLS_DOCK } from '../constants';
 import { diagnosticMessage, setLanguage, t, t as translate } from '../i18n';
 import { exportToMermaid, exportToSvg, exportSvgStringToRasterBlob } from '../export';
 import { WorkbenchPart } from './part';
@@ -200,6 +201,32 @@ export class ActionController extends WorkbenchPart {
       case 'ZoomOutUi': this.ctx.prefsStore.stepUi(-1); return 'persist';
       case 'ResetUiZoom': this.s.prefs.uiScale = 1; return 'persist';
       case 'ToggleAutoCollapseInspector': this.s.prefs.autoHide = !this.s.prefs.autoHide; return 'persist';
+      default: return this.runBarsAction(id) ?? this.runOverlayAction(id);
+    }
+  }
+
+  /** Layout das barras: preferências globais (fora do undo do documento); o `BarsController` salva e redesenha. */
+  private runBarsAction(id: ActionId): Outcome | null {
+    const railButton = railButtonOfAction(id);
+    if (railButton) {
+      this.ctx.bars.toggleRailButton(railButton);
+      return 'done';
+    }
+    switch (id) {
+      case 'RailMoveLeft': this.ctx.bars.setRailSide(RAIL_SIDE.LEFT); return 'done';
+      case 'RailMoveRight': this.ctx.bars.setRailSide(RAIL_SIDE.RIGHT); return 'done';
+      case 'ToolsDockLeft': this.ctx.bars.setToolsDock(TOOLS_DOCK.LEFT); return 'done';
+      case 'ToolsDockRight': this.ctx.bars.setToolsDock(TOOLS_DOCK.RIGHT); return 'done';
+      case 'ToolsDockTop': this.ctx.bars.setToolsDock(TOOLS_DOCK.TOP); return 'done';
+      case 'ToolsDockBottom': this.ctx.bars.setToolsDock(TOOLS_DOCK.BOTTOM); return 'done';
+      case 'ToolsToggleCollapsed': this.ctx.bars.toggleToolsCollapsed(); return 'done';
+      case 'RestoreBarsLayout': this.ctx.bars.restoreDefaults(); return 'done';
+      default: return null;
+    }
+  }
+
+  private runOverlayAction(id: ActionId): Outcome | null {
+    switch (id) {
       case 'OpenPalette': this.ctx.overlays.openPalette(); return 'done';
       case 'QuickSearch': this.ctx.overlays.openQuickSearch(); return 'done';
       case 'ShowShortcuts': this.ctx.overlays.openShortcuts(); return 'done';

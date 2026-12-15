@@ -50,11 +50,15 @@ export const ACTION_ICON: Partial<Record<ActionId, IconName>> = {
   AddPresetTimestamps: 'Clock', AddPresetSoftDelete: 'Archive',
 };
 
+/** Seção Exibir do menu principal (hospeda o submenu Aparência) e atributo que mantém o menu aberto após o clique. */
+export const MAIN_MENU_VIEW = 'Exibir';
+export const KEEP_MENU_ATTR = ' data-keep-main="1"';
+
 /** Submenus do menu principal (hambúrguer); a paleta continua listando todo o catálogo. */
 export const MAIN_MENU: ReadonlyArray<readonly [string, IconName, ActionId[]]> = [
   ['Arquivo', 'File', ['NewFile', 'SaveFile', 'ExportDbml', 'ImportSqlDdl', 'ConnectDatabase']],
   ['Editar', 'Pencil', ['Undo', 'Redo', 'FormatDocument']],
-  ['Exibir', 'PanelsTopLeft', ['ShowFiles', 'ShowSchema', 'ShowProblems', 'ToggleDiff', 'CompareDatabase', 'GenerateMigration', 'ToggleTheme', 'ToggleEditor', 'ToggleSidebar', 'ToggleInspector', 'ToggleAgentPanel', 'ToggleLegend']],
+  [MAIN_MENU_VIEW, 'PanelsTopLeft', ['ShowFiles', 'ShowSchema', 'ShowProblems', 'ToggleDiff', 'CompareDatabase', 'GenerateMigration', 'ToggleTheme', 'ToggleEditor', 'ToggleSidebar', 'ToggleInspector', 'ToggleAgentPanel', 'ToggleLegend']],
   ['Canvas', 'Frame', ['ToolSelect', 'ToolHand', 'FitView', 'Relayout', 'ZoomIn', 'ZoomOut', 'ToggleLineage', 'Deselect']],
   ['Tabelas', 'Table2', ['NewTable', 'NewEnum', 'DeleteSelection', 'RenameSelected', 'GroupSelection', 'UngroupSelection']],
 ];

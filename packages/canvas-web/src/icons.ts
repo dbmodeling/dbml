@@ -90,6 +90,9 @@ export type IconName =
   | 'Minus'
   | 'Ellipsis'
   | 'GripVertical'
+  | 'GripHorizontal'
+  | 'ChevronLeft'
+  | 'ChevronUp'
   | 'Copy'
   | 'EyeOff'
   | 'Radio';
@@ -262,6 +265,12 @@ const PATHS: Record<IconName, string> = {
     '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   GripVertical:
     '<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>',
+  GripHorizontal:
+    '<circle cx="12" cy="9" r="1"/><circle cx="19" cy="9" r="1"/><circle cx="5" cy="9" r="1"/><circle cx="12" cy="15" r="1"/><circle cx="19" cy="15" r="1"/><circle cx="5" cy="15" r="1"/>',
+  ChevronLeft:
+    '<path d="m15 18-6-6 6-6"/>',
+  ChevronUp:
+    '<path d="m18 15-6-6-6 6"/>',
   Copy:
     '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   EyeOff:
