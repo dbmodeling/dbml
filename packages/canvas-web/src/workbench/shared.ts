@@ -37,8 +37,9 @@ export function diagnosticLabels(diags: Diagnostic[]): { status: string; footer:
 
 export const ACTION_ICON: Partial<Record<ActionId, IconName>> = {
   NewFile: 'FilePlus', SaveFile: 'Save', ExportDbml: 'FileDown', ImportSqlDdl: 'FileInput', ConnectDatabase: 'Database',
-  Undo: 'Undo2', Redo: 'Redo2', FormatDocument: 'WandSparkles', ShowFiles: 'Folder', ShowSchema: 'Table2',
-  ShowProblems: 'TriangleAlert', ToggleTheme: 'SunMoon', ToggleEditor: 'Braces', ToggleSidebar: 'PanelLeft',
+  Undo: 'Undo2', Redo: 'Redo2', FormatDocument: 'WandSparkles', ShowFiles: 'Folder', ShowSchema: 'Table2', ShowConnections: 'Server',
+  ShowProblems: 'TriangleAlert', ConnectToConnection: 'PlugZap', SaveCurrentConnection: 'Save', NewConnection: 'Plus',
+  NewConnectionGroup: 'FolderPlus', ReimportFromOrigin: 'RefreshCw', CompareWithOrigin: 'GitCompare', ToggleTheme: 'SunMoon', ToggleEditor: 'Braces', ToggleSidebar: 'PanelLeft',
   ToggleInspector: 'PanelRight', ToggleLegend: 'Info', ToggleMinimap: 'Frame', ToolSelect: 'MousePointer2', ToolHand: 'Hand', FitView: 'Scan',
   Relayout: 'LayoutGrid', ZoomIn: 'ZoomIn', ZoomOut: 'ZoomOut', Deselect: 'SquareDashed', NewTable: 'SquarePlus',
   NewEnum: 'List', DeleteSelection: 'Trash', RenameSelected: 'Pencil', GroupSelection: 'Group', UngroupSelection: 'Group',

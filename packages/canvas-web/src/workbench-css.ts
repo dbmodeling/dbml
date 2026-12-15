@@ -491,7 +491,52 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
 .wb .suggest .op span { font: 500 12px var(--mono); }
 .wb .suggest .op small { margin-left: auto; font-size: 11px; color: var(--faint); }
 .wb .toast { position: absolute; z-index: 80; left: 50%; bottom: 44px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px;
-  background: var(--modal); border: 1px solid var(--edge-strong); box-shadow: var(--pop-shadow); color: var(--text); display: none; font-size: 12.5px; }
+  background: var(--modal); border: 1px solid var(--edge-strong); box-shadow: var(--pop-shadow); color: var(--text); display: none; font-size: 12.5px;
+  align-items: center; gap: 10px; }
+.wb .toast .toast-act { height: 24px; padding: 0 8px; font-size: 12px; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.wb .toast .toast-act:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+/* Painel Conexões & Diálogo Salvar Conexão */
+.wb .conn-search-wrap { display: flex; align-items: center; gap: 4px; padding: 0 10px 8px; }
+.wb .conn-new-grp { padding: 0 10px 8px; }
+.wb .conn-tree { display: flex; flex-direction: column; padding: 2px 0; }
+.wb .conn-row { height: 24px; gap: 6px; padding: 0 6px; font-size: 12px; }
+.wb .conn-row.sub { padding-left: 22px; }
+.wb .conn-row .conn-chev { display: inline-flex; color: var(--faint); flex: none; }
+.wb .conn-row .conn-grp-ico { display: inline-flex; color: var(--muted); flex: none; }
+.wb .conn-dialect { font: 700 9.5px/15px var(--mono); padding: 0 4px; border-radius: 4px; background: var(--input); color: var(--accent); flex: none; }
+.wb .conn-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-weight: 500; flex: 0 1 auto; }
+.wb .conn-target { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--faint); }
+.wb .conn-lock { display: inline-flex; color: var(--faint); flex: none; }
+.wb .conn-badge-use { font: 600 9.5px/15px var(--mono); padding: 0 5px; border-radius: 6px; background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); flex: none; }
+.wb .conn-badge-tls { display: inline-flex; color: var(--warning); flex: none; }
+.wb .conn-row-acts { display: none; align-items: center; gap: 2px; flex: none; }
+.wb .conn-row:hover .conn-row-acts, .wb .conn-row:focus-within .conn-row-acts { display: inline-flex; }
+.wb .conn-inline-input { flex: 1; min-width: 0; height: 20px; }
+.wb .conn-hl { background: color-mix(in srgb, var(--accent) 28%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
+.wb .conn-grp-drop.conn-drop-over { outline: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 6px; }
+.wb .conn-ungrouped-drop { margin: 6px; padding: 6px 10px; border: 1px dashed var(--edge-soft); border-radius: 6px; font-size: 11.5px; color: var(--faint); text-align: center; }
+.wb .conn-tls-confirm { margin: 2px 8px 6px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warning) 12%, var(--input)); border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent); display: flex; flex-direction: column; gap: 6px; white-space: normal; }
+.wb .conn-tls-msg { display: flex; align-items: flex-start; gap: 6px; font-size: 11.5px; color: var(--warning); line-height: 1.35; }
+.wb .conn-tls-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.wb .conn-empty { padding: 20px 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; white-space: normal; }
+.wb .conn-empty-title { margin: 0; font-size: 12.5px; color: var(--muted); }
+.wb .conn-empty-hint { margin: 0; font-size: 11.5px; color: var(--faint); }
+.wb .conn-error { padding: 14px; display: flex; flex-direction: column; gap: 8px; white-space: normal; }
+.wb .conn-error-hd { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--danger); }
+.wb .conn-error-msg { font: 11.5px/1.4 var(--mono); color: var(--muted); word-break: break-word; }
+.wb .conn-name-group { gap: 8px; }
+.wb .conn-grp-dd { flex: 0 0 155px; }
+.wb .conn-dlg-new-grp { display: flex; gap: 6px; align-items: center; }
+.wb .conn-save-pw-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wb .conn-vault-note { font-size: 11.5px; color: var(--warning); }
+.wb .conn-dlg-warns { margin: 0 18px 4px; display: flex; flex-direction: column; gap: 4px; }
+.wb .conn-dlg-warn { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--warning); }
+.wb .conn-dlg-saved { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ok); }
+.wb .conn-save-split { position: relative; display: inline-flex; align-items: stretch; }
+.wb .conn-save-split .conn-split-caret { padding: 0 6px; margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.wb .conn-save-split .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.wb .conn-split-menu { position: absolute; right: 0; bottom: calc(100% + 4px); min-width: 190px; }
 
 /* ───────── Tour Guiado (Spotlight) & Modal de Novidades (What's New) ───────── */
 .wb .status .ver-btn { background: transparent; border: 0; color: inherit; font: inherit; padding: 0 5px; height: 18px; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; }

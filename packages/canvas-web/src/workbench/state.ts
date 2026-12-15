@@ -2,10 +2,11 @@
  * Estado do workbench (documento, seleção, viewport, UI) e tipos compartilhados.
  */
 
-import { DIFF_PANE_ID, type BarsSub, type ToolsDock } from '../constants';
+import { CONNECTIONS_LIMITS, CONNECTIONS_PANE_ID, DIFF_PANE_ID, type BarsSub, type ToolsDock } from '../constants';
 import {
   Diagnostic,
   HostTransport,
+  IntrospectRequest,
   Schema,
   SceneGeometry,
   SidecarLayout,
@@ -16,6 +17,7 @@ import {
   WorkspaceFileEntry,
   SqlDialectId,
 } from '../types';
+import type { SavedConnections } from '../saved-types';
 import { MinimapTransform } from '../minimap';
 import type { DetailMap } from '../card-detail';
 import { AgentPanelController } from '../agent-panel';
@@ -28,7 +30,16 @@ import { DIFF_OFF, type DiffState } from '../diff/state';
 import { loadPrefs, type Prefs } from './prefs-store';
 
 export type Pt = { x: number; y: number };
-export type Pane = 'files' | 'schema' | 'problems' | typeof DIFF_PANE_ID;
+export type Pane = 'files' | 'schema' | typeof CONNECTIONS_PANE_ID | 'problems' | typeof DIFF_PANE_ID;
+
+/** Origem do documento quando veio de uma introspecção de banco (D8). Nunca guarda senha. */
+export interface DocumentConnectionOrigin {
+  connectionId?: string;
+  label: string;
+  dialect: DbEngine;
+  schemas: string[];
+  unsavedParams?: Omit<IntrospectRequest, 'password'>;
+}
 export type Drag =
   | { kind: 'edge'; last: Pt; snapshot: Snapshot; moved: boolean }
   | { kind: 'pan'; lx: number; ly: number }
@@ -160,6 +171,29 @@ export class WorkbenchState {
   shown = new WeakMap<HTMLElement, boolean>();
   tweenRaf: number | null = null;
   toastTimer = 0;
+  toastActionHandler: (() => void) | null = null;
+  toastHoveredOrFocused = false;
+  toastRemainingMs = 0;
+  toastDeadline = 0;
+  /** Estado do painel Conexões (ticket 08/14/20). Nunca guarda senhas. */
+  connectionsData: SavedConnections = { version: CONNECTIONS_LIMITS.SCHEMA_VERSION, groups: [], connections: [] };
+  connectionsLoaded = false;
+  connectionsLoading = false;
+  connectionsError: { message: string; code?: string } | null = null;
+  keychainAvailable = true;
+  connectionsSearchOpen = false;
+  connectionsSearch = '';
+  connectionsSelectedKey: string | null = null;
+  connectionsInlineEdit: {
+    kind: 'connection' | 'group';
+    id: string;
+    draft: string;
+    original: string;
+  } | null = null;
+  connectionsNewGroupOpen = false;
+  connectionsWeakTlsConfirmId: string | null = null;
+  connectionsDraggingId: string | null = null;
+  docOrigin: DocumentConnectionOrigin | null = null;
   /** Estado do último render, para animar só o que mudou. */
   seen: { title: string; tables: Set<string>; edges: Set<string>; sel: Set<string>; insp: string; pane: string } | null = null;
   edKey = '';

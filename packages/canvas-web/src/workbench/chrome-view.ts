@@ -5,6 +5,9 @@
 import { WHITE, WHITE_30, WHITE_20, WHITE_75, BLACK_20, BLACK_30, getGlass, UI_BASE } from '../glass';
 import {
   COLLAB_LABEL,
+  CONNECTIONS_LIMITS,
+  CONNECTIONS_PANE_ID,
+  CONNECTIONS_UI,
   ID_COLLAB_TRANSPORT_STATUS,
   ID_TOOL_COLLAB,
   RAIL_BUTTON,
@@ -18,6 +21,7 @@ import {
 import { IconName } from '../icons';
 import { t, t as translate } from '../i18n';
 import { MOTION, noMotion } from '../motion';
+import { formatShortcutLabel } from '../platform';
 import { APP_VERSION } from '../guide';
 import { esc, ICON, diagnosticLabels } from './shared';
 import { effectiveCollapsed, isHorizontalDock } from './bars-layout';
@@ -121,9 +125,10 @@ export class ChromeView extends WorkbenchPart {
     const exports = RAIL_EXPORT_BUTTONS.some(visible);
     const exportDbml = rb(RAIL_BUTTON.EXPORT_DBML, 'ExportDbml', 'FileDown', 'Exportar DBML');
     this.s.els['rail-left'].innerHTML = `
-      ${rb(RAIL_BUTTON.FILES, 'ShowFiles', 'Folder', 'Arquivos · Ctrl+Shift+E', left === 'files')}
-      ${rb(RAIL_BUTTON.SCHEMA, 'ShowSchema', 'Table2', 'Tabelas · Ctrl+Shift+D', left === 'schema')}
-      ${rb(RAIL_BUTTON.PROBLEMS, 'ShowProblems', 'TriangleAlert', 'Problemas · Ctrl+Shift+M', left === 'problems', errs ? `<span class="rbadge">${errs}</span>` : '')}
+      ${rb(RAIL_BUTTON.FILES, 'ShowFiles', 'Folder', formatShortcutLabel('Arquivos · Ctrl+Shift+E'), left === 'files')}
+      ${rb(RAIL_BUTTON.SCHEMA, 'ShowSchema', 'Table2', formatShortcutLabel('Tabelas · Ctrl+Shift+D'), left === 'schema')}
+      <button class="rbtn ${left === CONNECTIONS_PANE_ID ? 'on' : ''}" data-act="ShowConnections" title="${esc(t(formatShortcutLabel('Conexões · Ctrl+Shift+O')))}" aria-label="${esc(t('Conexões'))}">${ICON('Server', 16)}</button>
+      ${rb(RAIL_BUTTON.PROBLEMS, 'ShowProblems', 'TriangleAlert', formatShortcutLabel('Problemas · Ctrl+Shift+M'), left === 'problems', errs ? `<span class="rbadge">${errs}</span>` : '')}
       ${rb(RAIL_BUTTON.EDITOR, 'ToggleEditor', 'Braces', 'Editor DBML · Ctrl+E', left === 'dbml')}
       ${rb(RAIL_BUTTON.DIFF, 'ToggleDiff', 'GitCompare', 'Comparar com o git HEAD · D', this.s.diff.status !== 'off')}
       ${rb(RAIL_BUTTON.CONNECT, 'ConnectDatabase', 'Database', 'Conectar ao banco')}
@@ -266,15 +271,83 @@ export class ChromeView extends WorkbenchPart {
       <span class="theme" data-act="ToggleTheme" title="${t("Alternar tema · Ctrl+T")}">${ICON(dark ? 'Moon' : 'Sun', 12)}${t(dark ? 'Escuro' : 'Claro')}</span>`;
   }
 
-  toast(msg: string): void {
-    const t = this.s.els['toast'];
-    t.textContent = msg;
-    t.classList.remove('out');
-    t.style.display = 'block';
+  toast(
+    msg: string,
+    options?: { durationMs?: number; actionLabel?: string; onAction?: () => void }
+  ): void {
+    const toastEl = this.s.els['toast'];
+    this.ensureToastListeners(toastEl);
     window.clearTimeout(this.s.toastTimer);
+    this.s.toastActionHandler = options?.onAction ?? null;
+
+    if (options?.actionLabel && options?.onAction) {
+      toastEl.innerHTML = `<span class="toast-msg">${esc(msg)}</span><button type="button" class="btn sm toast-act" id="${CONNECTIONS_UI.TOAST_ACTION_BTN_ID}" ${CONNECTIONS_UI.TOAST_ACTION_ATTR}="1">${esc(options.actionLabel)}</button>`;
+      toastEl.querySelector(`#${CONNECTIONS_UI.TOAST_ACTION_BTN_ID}`)?.addEventListener('click', () => {
+        const handler = this.s.toastActionHandler;
+        this.dismissToast();
+        handler?.();
+      });
+    } else {
+      toastEl.textContent = msg;
+    }
+
+    toastEl.classList.remove('out');
+    toastEl.style.display = options?.actionLabel ? 'inline-flex' : 'block';
+    const duration = options?.durationMs ?? CONNECTIONS_LIMITS.DEFAULT_TOAST_MS;
+    this.s.toastRemainingMs = duration;
+    this.s.toastHoveredOrFocused = false;
+    this.scheduleToastHide(duration);
+  }
+
+  dismissToast(): void {
+    const toastEl = this.s.els['toast'];
+    if (!toastEl) return;
+    window.clearTimeout(this.s.toastTimer);
+    this.s.toastTimer = 0;
+    this.s.toastRemainingMs = 0;
+    this.s.toastActionHandler = null;
+    toastEl.classList.add('out');
+    const delay = noMotion() ? 0 : MOTION.base;
+    if (delay === 0) {
+      toastEl.style.display = 'none';
+    } else {
+      this.s.toastTimer = window.setTimeout(() => {
+        toastEl.style.display = 'none';
+      }, delay);
+    }
+  }
+
+  private scheduleToastHide(ms: number): void {
+    const toastEl = this.s.els['toast'];
+    window.clearTimeout(this.s.toastTimer);
+    this.s.toastDeadline = Date.now() + ms;
     this.s.toastTimer = window.setTimeout(() => {
-      t.classList.add('out');
-      this.s.toastTimer = window.setTimeout(() => (t.style.display = 'none'), noMotion() ? 0 : MOTION.base);
-    }, 3200);
+      if (this.s.toastHoveredOrFocused) return;
+      this.dismissToast();
+    }, ms);
+    toastEl.dataset.toastActive = '1';
+  }
+
+  private ensureToastListeners(toastEl: HTMLElement): void {
+    if (toastEl.dataset.pauseBound === '1') return;
+    toastEl.dataset.pauseBound = '1';
+    const pause = () => {
+      if (!this.s.toastTimer || this.s.toastHoveredOrFocused) return;
+      this.s.toastHoveredOrFocused = true;
+      this.s.toastRemainingMs = Math.max(0, this.s.toastDeadline - Date.now());
+      window.clearTimeout(this.s.toastTimer);
+      this.s.toastTimer = 0;
+    };
+    const resume = () => {
+      if (!this.s.toastHoveredOrFocused) return;
+      if (toastEl.matches(':hover') || toastEl.contains(document.activeElement)) return;
+      this.s.toastHoveredOrFocused = false;
+      const remaining = Math.max(200, this.s.toastRemainingMs);
+      this.scheduleToastHide(remaining);
+    };
+    toastEl.addEventListener('mouseenter', pause);
+    toastEl.addEventListener('focusin', pause);
+    toastEl.addEventListener('mouseleave', resume);
+    toastEl.addEventListener('focusout', resume);
   }
 }

@@ -144,6 +144,27 @@ export function apply_command(source, command_js) {
 }
 
 /**
+ * Applies an [`Op`] to `state_json` and returns `{ state, applied }`.
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` if `state_json` or `op_val` is invalid, if `state_json` has a
+ * future version, or if `op_val` attempts to save an unsupported dialect.
+ * @param {string} state_json
+ * @param {any} op_val
+ * @returns {any}
+ */
+export function apply_saved_op(state_json, op_val) {
+    const ptr0 = passStringToWasm0(state_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.apply_saved_op(ptr0, len0, op_val);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Alinha ou distribui cartões: recebe `{x, y, w, h}[]` e devolve `{x, y}[]` na mesma ordem.
  *
  * `how`: `left`, `center_x`, `right`, `top`, `center_y`, `bottom`, `distribute_x` ou
@@ -458,6 +479,25 @@ export function export_sql_with_records(source, dialect, include_records) {
 }
 
 /**
+ * Finds an existing saved connection matching `candidate_val`, or `null` if none matches.
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` if `state_val` or `candidate_val` cannot be deserialized, or if
+ * serialization fails.
+ * @param {any} state_val
+ * @param {any} candidate_val
+ * @returns {any}
+ */
+export function find_duplicate_connection(state_val, candidate_val) {
+    const ret = wasm.find_duplicate_connection(state_val, candidate_val);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Executa a formatação canônica de código do documento DBML.
  * @param {string} source
  * @returns {string}
@@ -475,6 +515,32 @@ export function format_dbml(source) {
     } finally {
         wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
     }
+}
+
+/**
+ * Returns `true` when another connection in `group_id` already uses `name` (case-insensitive, trimmed).
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` (`deserialize_error`) if `state_val` cannot be deserialized.
+ * @param {any} state_val
+ * @param {string} name
+ * @param {string | null} [group_id]
+ * @param {string | null} [exclude_id]
+ * @returns {boolean}
+ */
+export function has_connection_name_clash(state_val, name, group_id, exclude_id) {
+    const ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    var ptr1 = isLikeNone(group_id) ? 0 : passStringToWasm0(group_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len1 = WASM_VECTOR_LEN;
+    var ptr2 = isLikeNone(exclude_id) ? 0 : passStringToWasm0(exclude_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len2 = WASM_VECTOR_LEN;
+    const ret = wasm.has_connection_name_clash(state_val, ptr0, len0, ptr1, len1, ptr2, len2);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return ret[0] !== 0;
 }
 
 /**
@@ -538,6 +604,36 @@ export function install_panic_hook() {
  */
 export function layout_metrics() {
     const ret = wasm.layout_metrics();
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Migrates a legacy VS Code connection string into `{ connection, password }` without storing any
+ * password inside `connection`.
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` (`unsupported_dialect`, `invalid_id`, `dialect_mismatch`, or a URL
+ * error code). Error messages never contain any password.
+ * @param {string} dialect
+ * @param {string} connection_string
+ * @param {string} id
+ * @param {string | null} [name]
+ * @returns {any}
+ */
+export function migrate_legacy_connection(dialect, connection_string, id, name) {
+    const ptr0 = passStringToWasm0(dialect, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(connection_string, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    var ptr3 = isLikeNone(name) ? 0 : passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len3 = WASM_VECTOR_LEN;
+    const ret = wasm.migrate_legacy_connection(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -611,6 +707,25 @@ export function parse_connection_url(url) {
 }
 
 /**
+ * Parses a `connections.json` payload into a [`SavedConnections`] object.
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` (`malformed_json`, `future_version`, or `serialize_error`).
+ * @param {string} json
+ * @returns {any}
+ */
+export function parse_saved_connections(json) {
+    const ptr0 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.parse_saved_connections(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Queries a paginated slice of `Records` rows for `table` on demand (D6).
  *
  * # Errors
@@ -657,6 +772,26 @@ export function route_edges(source, positions_js) {
 }
 
 /**
+ * Searches saved connections by name, host, database, SQLite path, or group name (case-insensitive).
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` if `state_val` cannot be deserialized or serialization fails.
+ * @param {any} state_val
+ * @param {string} query
+ * @returns {any}
+ */
+export function search_saved_connections(state_val, query) {
+    const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.search_saved_connections(state_val, ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Searches tables, columns (names and types), and enums in `source`.
  *
  * # Errors
@@ -676,6 +811,51 @@ export function search_schema(source, query) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Returns groups and ungrouped connections sorted in natural alphabetical order (ungrouped last).
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` if `state_val` cannot be deserialized or serialization fails.
+ * @param {any} state_val
+ * @returns {any}
+ */
+export function sorted_saved_connections_view(state_val) {
+    const ret = wasm.sorted_saved_connections_view(state_val);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Suggests a default display name (`user@host/db` or SQLite file name) for a connection candidate.
+ *
+ * # Errors
+ *
+ * Throws `{ code, message }` (`deserialize_error`) if `conn_val` is not a valid candidate object.
+ * @param {any} conn_val
+ * @returns {string}
+ */
+export function suggest_connection_name(conn_val) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ret = wasm.suggest_connection_name(conn_val);
+        var ptr1 = ret[0];
+        var len1 = ret[1];
+        if (ret[3]) {
+            ptr1 = 0; len1 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred2_0 = ptr1;
+        deferred2_1 = len1;
+        return getStringFromWasm0(ptr1, len1);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
 }
 
 /**

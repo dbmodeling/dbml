@@ -11,6 +11,7 @@ export type ActionId =
   | 'Redo'
   | 'ShowFiles'
   | 'ShowSchema'
+  | 'ShowConnections'
   | 'ShowProblems'
   | 'ToggleTheme'
   | 'ThemeLight' | 'ThemeDark' | 'LanguagePortuguese' | 'LanguageEnglish'
@@ -88,6 +89,12 @@ export type ActionId =
   | 'ExportSqlOracle'
   | 'ImportSqlDdl'
   | 'ConnectDatabase'
+  | 'ConnectToConnection'
+  | 'SaveCurrentConnection'
+  | 'NewConnection'
+  | 'NewConnectionGroup'
+  | 'ReimportFromOrigin'
+  | 'CompareWithOrigin'
   | 'ToggleConnectPassword'
   | 'AddPresetUuidPk'
   | 'AddPresetBigIntPk'
@@ -150,6 +157,7 @@ import type { ArrangeHow, ColumnPresetId } from './types';
 import { COLLAB_PALETTE, RAIL_BUTTON, RAIL_BUTTON_LABEL, RAIL_HIDEABLE, TOOLS_DOCK, RAIL_SIDE } from './constants';
 import type { RailHideableId, RailSide, ToolsDock } from './constants';
 import { t } from './i18n';
+import { formatShortcutKeys } from './platform';
 
 /** Ações de alinhar/distribuir: `how` do `arrange_cards` do núcleo. */
 export const ARRANGE_ACTIONS: Partial<Record<ActionId, ArrangeHow>> = {
@@ -200,7 +208,7 @@ export function catalog(): ActionEntry[] {
   ): ActionEntry => {
     const context: KeyContext =
       key.startsWith('ctrl') || key.startsWith('alt') ? 'Shell' : 'Canvas';
-    return { id, key, displayKeys, group: t(group), label: t(label), context };
+    return { id, key, displayKeys: formatShortcutKeys(displayKeys), group: t(group), label: t(label), context };
   };
 
   return [
@@ -209,12 +217,19 @@ export function catalog(): ActionEntry[] {
     e('', [], 'ExportDbml', 'Arquivo', 'Exportar DBML (.dbml)'),
     e('', [], 'ImportSqlDdl', 'Arquivo', 'Importar SQL DDL…'),
     e('', [], 'ConnectDatabase', 'Arquivo', 'Conectar ao banco…'),
+    e('', [], 'ConnectToConnection', 'Arquivo', 'Conectar a…'),
+    e('', [], 'SaveCurrentConnection', 'Arquivo', 'Salvar conexão atual'),
+    e('', [], 'NewConnection', 'Arquivo', 'Nova conexão…'),
+    e('', [], 'NewConnectionGroup', 'Arquivo', 'Novo grupo…'),
+    e('', [], 'ReimportFromOrigin', 'Arquivo', 'Reimportar do banco'),
+    e('', [], 'CompareWithOrigin', 'Exibir', 'Comparar com banco de origem'),
     e('', [], 'ToggleConnectPassword', 'Arquivo', 'Mostrar/ocultar senha da conexão'),
     ...COLUMN_PRESET_ACTIONS.map((p) => e('', [], p.action, 'Editar', t('Adicionar predefinição de coluna: {}', p.label))),
     e('ctrl-z', ['Ctrl', 'Z'], 'Undo', 'Editar', 'Desfazer'),
     e('ctrl-shift-z', ['Ctrl', 'Shift', 'Z'], 'Redo', 'Editar', 'Refazer'),
     e('ctrl-shift-e', ['Ctrl', 'Shift', 'E'], 'ShowFiles', 'Exibir', 'Mostrar arquivos do projeto'),
     e('ctrl-shift-d', ['Ctrl', 'Shift', 'D'], 'ShowSchema', 'Exibir', 'Mostrar esquema (tabelas)'),
+    e('ctrl-shift-o', ['Ctrl', 'Shift', 'O'], 'ShowConnections', 'Exibir', 'Mostrar conexões'),
     e('ctrl-shift-m', ['Ctrl', 'Shift', 'M'], 'ShowProblems', 'Exibir', 'Mostrar problemas'),
     e('', [], 'ThemeLight', 'Aparência', 'Tema: Claro'),
     e('', [], 'ThemeDark', 'Aparência', 'Tema: Escuro'),

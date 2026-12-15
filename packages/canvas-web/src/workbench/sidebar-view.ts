@@ -2,34 +2,57 @@
  * Painel lateral: Arquivos, Esquema (com filtro), Problemas e Diferenças.
  */
 
-import { DIFF_PANE_ID } from '../constants';
+import { CONNECTIONS_PANE_ID, CONNECTIONS_UI, DIFF_PANE_ID } from '../constants';
 import { qualifiedEndpointTable, qualifiedTableName } from '../types';
 import { IconName } from '../icons';
 import { diagnosticMessage, t } from '../i18n';
 import { actSelector } from '../motion';
 import { renderDiffPanel } from '../diff/render';
+import { ConnectionsPanelView } from './connections-panel';
 import { esc, ICON, diagnosticLabels } from './shared';
 import type { Pane } from './state';
 import { WorkbenchPart } from './part';
 
 export class SidebarView extends WorkbenchPart {
+  readonly connectionsPanel = new ConnectionsPanelView(this.ctx);
+
   renderSidebar(): void {
     const left = this.ctx.render.leftPane();
     const el = this.s.els['sidebar'];
     const active = document.activeElement as HTMLElement | null;
     const focus = active?.dataset.act && el.contains(active) ? actSelector(active.dataset.act, active.dataset) : null;
+    const treeItemKey =
+      left === CONNECTIONS_PANE_ID && active && el.contains(active)
+        ? active.getAttribute(CONNECTIONS_UI.DATA_ITEM_KEY)
+        : null;
     if (!left || left === 'dbml') return;
     if (left === 'files') {
       el.innerHTML = this.filesHtml();
     } else if (left === 'schema') {
       el.innerHTML = this.schemaHtml();
       this.bindSchemaFilter(el);
+    } else if (left === CONNECTIONS_PANE_ID) {
+      this.ctx.connections.ensureLoaded();
+      el.innerHTML = this.connectionsPanel.renderHtml();
+      this.connectionsPanel.bind(el);
     } else if (left === DIFF_PANE_ID) {
       el.innerHTML = renderDiffPanel(this.s.diff, this.s.migration);
     } else {
       el.innerHTML = this.problemsHtml();
     }
-    if (focus) el.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+    if (focus) {
+      el.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+    } else if (treeItemKey && !this.s.connectionsInlineEdit && !this.s.connectionsNewGroupOpen) {
+      el.querySelector<HTMLElement>(
+        `[${CONNECTIONS_UI.DATA_ITEM_KEY}="${CSS.escape(treeItemKey)}"]`
+      )?.focus({ preventScroll: true });
+    }
+  }
+
+  renderConnectionsIfActive(): void {
+    if (this.ctx.render.leftPane() === CONNECTIONS_PANE_ID) {
+      this.renderSidebar();
+    }
   }
 
   private filesHtml(): string {

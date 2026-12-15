@@ -20,6 +20,7 @@ import { TableEditController } from './table-edit-controller';
 import { CanvasController } from './canvas-controller';
 import { ChromeView } from './chrome-view';
 import { CollabController } from './collab-controller';
+import { ConnectionsController } from './connections-controller';
 import { ConnectDbDialog } from './connect-dialog';
 import type { WorkbenchContext } from './context';
 import { DiffController } from './diff-controller';
@@ -59,6 +60,7 @@ export class WorkbenchParts implements WorkbenchContext {
   readonly guide: GuideController = new GuideController(this);
   readonly diffs: DiffController = new DiffController(this);
   readonly collab: CollabController = new CollabController(this);
+  readonly connections: ConnectionsController = new ConnectionsController(this);
   readonly actions: ActionController = new ActionController(this);
   readonly input: InputController = new InputController(this);
   readonly edit: TableEditController = new TableEditController(this);
@@ -128,6 +130,10 @@ export class Workbench {
       if (title) this.s.title = title;
       this.ctx.render.renderChrome();
     });
+    transport.onConnectionsChanged?.(() => {
+      if (this.s.destroyed) return;
+      void this.ctx.connections.reload('ws');
+    });
   }
 
   // ───────────────────────── construção do DOM ─────────────────────────
@@ -177,7 +183,7 @@ export class Workbench {
         <div class="ui" id="${ACP_PANEL_ID}" role="region" aria-label="ACP Agent" style="display:none"></div>
       </div>
       <div class="status ui" id="status"></div>
-      <div class="toast" id="toast" role="status"></div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
       <div class="sr-only" id="live" role="status" aria-live="polite" aria-atomic="true"></div>`;
     this.s.root.appendChild(this.s.wb);
     for (const id of [

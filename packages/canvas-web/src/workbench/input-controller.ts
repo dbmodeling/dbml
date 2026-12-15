@@ -2,7 +2,7 @@
  * Ligação de eventos DOM, delegação de `data-act` e atalhos de teclado.
  */
 
-import { CANVAS_EDIT, JUNCTION_INPUT_ID, RAIL_SIDE } from '../constants';
+import { CANVAS_EDIT, CONNECTIONS_PANE_ID, CONNECTIONS_UI, JUNCTION_INPUT_ID, RAIL_SIDE } from '../constants';
 import { CLIPBOARD_ACTIONS, TEXT_FIELD_YIELD_ACTIONS, catalog } from '../actions';
 import { MINIMAP_H, MINIMAP_W } from '../minimap';
 import { WorkbenchPart } from './part';
@@ -154,6 +154,11 @@ export class InputController extends WorkbenchPart {
     window.addEventListener('keyup', (e) => {
       if (e.code === 'Space') { this.s.space = false; this.ctx.render.scheduleRender(); }
     }, { signal });
+    window.addEventListener('focus', () => {
+      if (!this.s.destroyed && this.ctx.render.leftPane() === CONNECTIONS_PANE_ID) {
+        void this.ctx.connections.reload('focus');
+      }
+    }, { signal });
   }
 
   private bindEditor(): void {
@@ -257,6 +262,14 @@ export class InputController extends WorkbenchPart {
       return;
     }
     const key = this.keyOf(e);
+    if (key === 'ctrl-f' && !modalOpen && this.ctx.connections.isPanelFocused()) {
+      e.preventDefault();
+      this.ctx.overlays.closeMenus();
+      this.s.connectionsSearchOpen = true;
+      this.ctx.sidebar.renderSidebar();
+      this.s.els['sidebar'].querySelector<HTMLInputElement>(`#${CONNECTIONS_UI.SEARCH_INPUT_ID}`)?.focus();
+      return;
+    }
     if (key === 'ctrl-p') {
       e.preventDefault();
       this.ctx.overlays.closeMenus();
