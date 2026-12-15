@@ -38,6 +38,12 @@ impl Diagram {
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_middle_mouse_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_left_mouse_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
+            // arrasto da alça da ilha de ferramentas: prévia da borda mais próxima
+            .on_drag_move(cx.listener(
+                |this, e: &DragMoveEvent<super::tools_island::ToolsGripDrag>, _, cx| {
+                    this.tools_drag_move(e.event.position, e.bounds, cx);
+                },
+            ))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_drag(cx)),
@@ -317,6 +323,7 @@ impl Diagram {
     }
 
     pub(super) fn end_drag(&mut self, cx: &mut Context<Self>) {
+        self.tools_drag_end(cx);
         // Viewer: um arrasto mutante que escapou do gate é desfeito sem emitir eventos
         if self.layout_locked() && self.drag.as_ref().is_some_and(Drag::mutates) {
             if let Some(old_pos) = self.drag_start_pos.take() {

@@ -2,10 +2,12 @@ import * as vscode from 'vscode';
 import { registerActiveDiagramTracking } from './activeDiagram.js';
 import { DbmlCustomEditorProvider } from './customEditor.js';
 import { registerDiagramCommands } from './commands.js';
-import { COMMAND_ID, DEFAULT_EDITOR_CONFIG, DIAGNOSTIC_COLLECTION_NAME, WORKBENCH_TEXT } from './constants.js';
+import { COMMAND_ID, DEFAULT_EDITOR_CONFIG, DIAGNOSTIC_COLLECTION_NAME, HOST_WASM_FILE, WEBVIEW_DIST_DIR, WORKBENCH_TEXT } from './constants.js';
+import { createDbmlCore, type DbmlCore } from './dbmlCore.js';
 import { DiagramEditorStore } from './diagramStore.js';
 import { registerNativeFlows } from './nativeFlows.js';
 import { registerPropertiesView } from './propertiesView.js';
+import { SavedConnectionsService } from './savedConnections.js';
 import { registerStatusAndDiagnostics } from './statusAndDiagnostics.js';
 import { syncDefaultEditor } from './editorAssociation.js';
 import { registerOpenTextAndDiagram } from './openTextAndDiagram.js';
@@ -75,11 +77,27 @@ export function activateExtension(
   context.subscriptions.push(diagnostics);
   // Estado por editor (outline/seleção/status) que as views nativas e a status bar vão consumir.
   const diagramStore = new DiagramEditorStore();
+  let corePromise: Promise<DbmlCore> | undefined;
+  const loadCore = (): Promise<DbmlCore> => {
+    if (!corePromise) {
+      corePromise = (async () => {
+        const bytes = await vscode.workspace.fs.readFile(
+          vscode.Uri.joinPath(context.extensionUri, WEBVIEW_DIST_DIR, HOST_WASM_FILE)
+        );
+        return createDbmlCore(bytes);
+      })();
+      corePromise.catch(() => {
+        corePromise = undefined;
+      });
+    }
+    return corePromise;
+  };
+  const savedConnections = new SavedConnectionsService(context.globalState, context.secrets, loadCore);
   const { provider, disposable } = DbmlCustomEditorProvider.registerWithProvider(context, diagnostics, cli, acp, diagramStore);
   context.subscriptions.push(disposable);
   // O diagrama continua ativo quando o foco vai para o Properties; só outro editor ativo o limpa.
   registerActiveDiagramTracking(context, diagramStore);
-  registerTreeViews(context, diagramStore, provider);
+  registerTreeViews(context, diagramStore, provider, savedConnections);
 
   // `dbmodeling.defaultEditor` → workbench.editorAssociations (o editor customizado tem priority "option")
   void syncDefaultEditor();
@@ -108,7 +126,7 @@ export function activateExtension(
   registerStatusAndDiagnostics(context, diagramStore, provider);
 
   // Importar SQL, conectar ao banco e exportar pela UI nativa (QuickPick, InputBox, diálogos de arquivo)
-  registerNativeFlows(context, diagramStore, provider, { cli });
+  registerNativeFlows(context, diagramStore, provider, { cli, loadCore, savedService: savedConnections });
 
   // Comandos de ação do diagrama, "Ir para tabela…" e atalhos (ticket 08)
   registerDiagramCommands(context, diagramStore, provider);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 — 2026-12-15
+
+### Added
+- **Saved connections with groups**: name, group, search, drag-and-drop and reuse database connections in the `Connections` tree view and via `DB Modeling: Connect to…` (`QuickPick`), with deterministic migration of legacy per-dialect entries.
+- **Target-bound SecretStorage & multi-window safety**: metadata is stored per entry in `globalState` (never synced via Settings Sync), passwords are bound to the connection target in `SecretStorage`, and remote weak-TLS connections prompt for confirmation before sending saved credentials.
+- **Origin reimport & drift**: reimport or compare drift directly from the active document's origin connection without re-entering credentials.
+
 ## 0.8.0 — 2026-12-13
 
 ### Added

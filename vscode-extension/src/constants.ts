@@ -121,7 +121,7 @@ export const ACP_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1
 export const ACP_REGISTRY_FALLBACK_URL =
   'https://github.com/agentclientprotocol/registry/releases/latest/download/registry.json';
 /** Versão anunciada em `clientInfo` no `initialize` do ACP. */
-export const ACP_CLIENT_VERSION = '0.8.0';
+export const ACP_CLIENT_VERSION = '0.9.0';
 export const ACP_PERMISSION_ID_PREFIX = 'perm-';
 export const ACP_DEFAULT_STOP_REASON = 'end_turn';
 export const ACP_REGISTRY_SOURCE = 'registry';
@@ -189,8 +189,24 @@ export const VIEW_ID = {
 export const TREE_COMMAND = {
   NEW_TABLE: 'dbmodeling.newTable',
   FILTER_SCHEMA: 'dbmodeling.filterSchema',
-  /** Esquece a conexão salva do banco do item (ação inline da view Connections). */
-  FORGET_CONNECTION: 'dbmodeling.forgetConnection',
+} as const;
+
+/** Comandos de conexões salvas e grupos (view Connections, menu de contexto e palette). */
+export const SAVED_CONNECTION_COMMAND = {
+  NEW_CONNECTION: 'dbmodeling.newConnection',
+  CONNECT_TO_SAVED: 'dbmodeling.connectToSaved',
+  SAVE_CURRENT_CONNECTION: 'dbmodeling.saveCurrentConnection',
+  REIMPORT_FROM_ORIGIN: 'dbmodeling.reimportFromOrigin',
+  EDIT_CONNECTION: 'dbmodeling.editConnection',
+  RENAME_CONNECTION: 'dbmodeling.renameConnection',
+  MOVE_TO_GROUP: 'dbmodeling.moveConnectionToGroup',
+  DUPLICATE_CONNECTION: 'dbmodeling.duplicateConnection',
+  COPY_CONNECTION_STRING: 'dbmodeling.copyConnectionString',
+  DELETE_CONNECTION: 'dbmodeling.deleteConnection',
+  NEW_GROUP: 'dbmodeling.newConnectionGroup',
+  RENAME_GROUP: 'dbmodeling.renameConnectionGroup',
+  DELETE_GROUP: 'dbmodeling.deleteConnectionGroup',
+  UNDO_CONNECTIONS: 'dbmodeling.undoConnections',
 } as const;
 
 /** Comandos internos do VS Code usados pelas views e menus. */
@@ -219,6 +235,9 @@ export const WHEN_CLAUSE = {
   DIAGRAM_ACTIVE: 'dbmodeling.diagramActive',
   DBML_RESOURCE: 'resourceExtname == .dbml',
   VIEW_SCHEMA_ACTIVE: 'view == dbmodeling.schemaView && dbmodeling.diagramActive',
+  CONNECTIONS_VIEW_ITEM: 'focusedView == dbmodeling.connectionsView && viewItem == savedConnection',
+  CONNECTIONS_VIEW_GROUP: 'focusedView == dbmodeling.connectionsView && viewItem == savedConnectionGroup',
+  GLOBAL_NON_TERMINAL: '!terminalFocus',
 } as const;
 
 /** Comandos de ação do diagrama (`dbmodeling.<acao>` → `run_action` no webview). */
@@ -266,7 +285,7 @@ export const GO_TO_TABLE_TEXT = {
 /** Ids das ações do canvas (`run_action`); definidos em `shared/protocol.ts`, fonte única com o webview. */
 export { ACTION_ID } from '../shared/protocol.js';
 
-/** Nós das árvores Schema e Relationships. */
+/** Nós das árvores Schema, Relationships, Problems e Connections. */
 export const TREE_NODE_KIND = {
   GROUP: 'group',
   TABLE: 'table',
@@ -275,6 +294,8 @@ export const TREE_NODE_KIND = {
   REF: 'ref',
   PROBLEM: 'problem',
   CONNECTION: 'connection',
+  CONNECTION_GROUP: 'connectionGroup',
+  UNGROUPED: 'ungrouped',
 } as const;
 export type TreeNodeKind = (typeof TREE_NODE_KIND)[keyof typeof TREE_NODE_KIND];
 
@@ -292,6 +313,10 @@ export const TREE_ICON = {
   [TREE_NODE_KIND.REF]: 'references',
   [TREE_NODE_KIND.PROBLEM]: 'info',
   [TREE_NODE_KIND.CONNECTION]: 'database',
+  [TREE_NODE_KIND.CONNECTION_GROUP]: 'folder',
+  [TREE_NODE_KIND.UNGROUPED]: 'folder',
+  CONNECTION_LOCKED: 'lock',
+  WARNING: 'warning',
 } as const;
 
 /** Severidade de um diagnóstico (a mesma do `DiagnosticMessage`/`vscode.DiagnosticSeverity`, em texto). */
@@ -312,6 +337,8 @@ export const PROBLEM_ICON: Readonly<Record<ProblemSeverity, string>> = {
 /** `contextValue` dos itens, usado nos `when` de `view/item/context` do `package.json`. */
 export const TREE_CONTEXT_VALUE = {
   CONNECTION: 'savedConnection',
+  CONNECTION_GROUP: 'savedConnectionGroup',
+  UNGROUPED: 'savedConnectionUngrouped',
 } as const;
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
@@ -404,7 +431,7 @@ export const MANIFEST_COMMAND_IDS: readonly string[] = [
   COMMAND_ID.SHOW_SHORTCUTS,
   COMMAND_ID.OPEN_PROPERTIES,
   TREE_COMMAND.FILTER_SCHEMA,
-  TREE_COMMAND.FORGET_CONNECTION,
+  ...Object.values(SAVED_CONNECTION_COMMAND),
   ...Object.values(DIAGRAM_ACTION_COMMAND),
   NATIVE_FLOW_COMMAND.IMPORT_SQL,
   NATIVE_FLOW_COMMAND.CONNECT_DATABASE,
@@ -482,6 +509,13 @@ export const DB_DIALECTS: readonly IntrospectRequest['dialect'][] = [
 /** Bancos com string de conexão guardável no `SecretStorage` (SQLite é só um arquivo, sem segredo). */
 export const SAVEABLE_DIALECTS: readonly IntrospectRequest['dialect'][] = DB_DIALECTS.filter((d) => d !== SQL_DIALECT.SQLITE);
 
+/** Portas padrão dos SGBDs de rede. */
+export const DEFAULT_DB_PORT: Readonly<Record<string, number>> = {
+  postgres: 5432,
+  mysql: 3306,
+  sqlserver: 1433,
+};
+
 /** Esquemas de URL aceitos na string de conexão, por banco. */
 export const CONNECTION_URL_SCHEMES: Readonly<Record<IntrospectRequest['dialect'], readonly string[]>> = {
   [SQL_DIALECT.POSTGRES]: ['postgres:', 'postgresql:'],
@@ -495,10 +529,240 @@ export const CONNECTION_STRING_EXAMPLE: Readonly<Record<IntrospectRequest['diale
   [SQL_DIALECT.SQLSERVER]: 'sqlserver://usuario:senha@localhost:1433/banco',
   [SQL_DIALECT.SQLITE]: '',
 };
-/** Chave do `SecretStorage` da última string de conexão lembrada, por banco. */
+/** Chave do `SecretStorage` da conexão guardada (por `id` novo ou `dialect` legado). */
 export const CONNECTION_SECRET_KEY_PREFIX = 'dbmodeling.connection.';
 /** Texto que substitui segredos em mensagens de erro e no canal de saída. */
 export const REDACTED = '***';
+
+/** Persistência das conexões salvas em `globalState` (uma chave por entrada + índice, sem `setKeysForSync`). */
+export const SAVED_CONNECTIONS_STORAGE = {
+  VERSION: 1,
+  INITIAL_REV: 1,
+  CONN_KEY_PREFIX: 'conn:',
+  GROUP_KEY_PREFIX: 'group:',
+  INDEX_KEY: 'dbmodeling.savedConnections.index',
+  LEGACY_ID_PREFIX: 'legacy-',
+  MAX_UNDO_STACK: 50,
+  BIND_FIELD_SEPARATOR: '|',
+  SHA256_ALGORITHM: 'SHA-256',
+  HASH_HEX_PAD_LEN: 2,
+  HASH_HEX_PAD_CHAR: '0',
+  HASH_HEX_RADIX: 16,
+  CONNECTIONS_TREE_MIME_TYPE: 'application/vnd.code.tree.dbmodeling.connectionsView',
+} as const;
+
+/** Regras de detecção de host local e TLS fraco (paridade com `db_introspect::saved::weak_tls`). */
+export const WEAK_TLS_RULES = {
+  UNIX_SOCKET_PREFIX: '/',
+  LOCALHOST: 'localhost',
+  IPV6_LOOPBACK_SHORT: '::1',
+  IPV6_LOOPBACK_FULL: '0:0:0:0:0:0:0:1',
+  IPV4_LOOPBACK_RE: /^127\.(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$/,
+} as const;
+
+/** Prefixos de idioma suportados na UI da extensão. */
+export const LOCALE_PREFIX_PT = 'pt';
+
+/** Ações de escolha em QuickPicks de conexões salvas. */
+export const SAVED_PICK_CHOICE = {
+  SAVE: 'save',
+  SAVE_AS_NEW: 'saveAsNew',
+  NEW_GROUP: 'newGroup',
+  UNGROUPED: 'ungrouped',
+  SAVE_PASSWORD_YES: 'savePasswordYes',
+  SAVE_PASSWORD_NO: 'savePasswordNo',
+  OPEN_EXISTING: 'openExisting',
+  CONTINUE_ANYWAY: 'continueAnyway',
+  ENTER_NEW_CONNECTION: 'enterNew',
+} as const;
+
+/** Textos localizados de conexões salvas, grupos, TLS fraco e recuperação de senha (D10 + tickets 09/12/14/17). */
+export interface SavedConnectionsText {
+  readonly panelEmpty: string;
+  readonly panelNew: string;
+  readonly groupNone: string;
+  readonly groupNew: string;
+  readonly itemInUse: string;
+  readonly itemWeakTls: string;
+  readonly itemPasswordSaved: string;
+  readonly itemNoPassword: string;
+  readonly dlgName: string;
+  readonly dlgNamePlaceholder: (suggested: string) => string;
+  readonly dlgGroup: string;
+  readonly dlgSavePw: string;
+  readonly dlgSavePwYes: string;
+  readonly dlgSavePwNo: string;
+  readonly dlgSave: string;
+  readonly dlgSaveAsNew: string;
+  readonly dlgSaveModePlaceholder: string;
+  readonly dlgSaved: (groupName: string) => string;
+  readonly dlgEditTitle: (name: string) => string;
+  readonly toastSaveAfter: (name: string) => string;
+  readonly toastSaveAction: string;
+  readonly toastDeleted: (name: string) => string;
+  readonly toastGroupDeleted: (groupName: string, movedCount: number) => string;
+  readonly toastUndo: string;
+  readonly undoNothing: string;
+  readonly undoConflict: string;
+  readonly actConnectTo: string;
+  readonly actSaveCurrent: string;
+  readonly actMoveTo: string;
+  readonly errVault: string;
+  readonly errPwMissing: string;
+  readonly errPwUpdate: string;
+  readonly errTargetChanged: string;
+  readonly warnDup: (name: string) => string;
+  readonly warnDupOpen: string;
+  readonly warnDupContinue: string;
+  readonly warnNameRepeat: (name: string) => string;
+  readonly warnWeakTlsIndicator: string;
+  readonly warnWeakTlsSave: string;
+  readonly warnWeakTlsConnect: (name: string, host: string) => string;
+  readonly warnWeakTlsConfirmAction: string;
+  readonly pickConnectionPlaceholder: string;
+  readonly pickGroupPlaceholder: string;
+  readonly promptRenameConnection: string;
+  readonly promptNewGroup: string;
+  readonly promptRenameGroup: string;
+  readonly promptPasswordFor: (name: string) => string;
+  readonly promptNewPasswordFor: (name: string) => string;
+  readonly updateSavedPasswordYes: string;
+  readonly updateSavedPasswordNo: string;
+  readonly authFailedEnterPassword: string;
+  readonly copiedMasked: string;
+  readonly noCurrentOrigin: string;
+  readonly originMissing: string;
+  readonly originChanged: (name: string) => string;
+  readonly originContinue: string;
+  readonly noActiveDiagram: string;
+}
+
+export const SAVED_CONN_TEXT_PT: SavedConnectionsText = {
+  panelEmpty: 'Nenhuma conexão salva ainda.',
+  panelNew: 'Nova conexão',
+  groupNone: 'Sem grupo',
+  groupNew: 'Novo grupo…',
+  itemInUse: 'em uso',
+  itemWeakTls: 'TLS fraco',
+  itemPasswordSaved: 'Senha salva no cofre',
+  itemNoPassword: 'Senha não salva',
+  dlgName: 'Nome da conexão',
+  dlgNamePlaceholder: (suggested) => `Sugestão: ${suggested} (deixe vazio para usar)`,
+  dlgGroup: 'Grupo',
+  dlgSavePw: 'Salvar senha no cofre do sistema?',
+  dlgSavePwYes: 'Salvar senha no cofre do sistema',
+  dlgSavePwNo: 'Não salvar senha',
+  dlgSave: 'Salvar',
+  dlgSaveAsNew: 'Salvar como nova',
+  dlgSaveModePlaceholder: 'Como deseja salvar as alterações?',
+  dlgSaved: (groupName) => `Salvo em ${groupName}`,
+  dlgEditTitle: (name) => `Editar conexão · ${name}`,
+  toastSaveAfter: (name) => `Conectado a ${name}. Salvar conexão?`,
+  toastSaveAction: 'Salvar',
+  toastDeleted: (name) => `Conexão ${name} apagada`,
+  toastGroupDeleted: (groupName, movedCount) => `Grupo ${groupName} apagado · ${movedCount} conexões em Sem grupo`,
+  toastUndo: 'Desfazer',
+  undoNothing: 'Nenhuma ação de conexões para desfazer.',
+  undoConflict: 'A conexão foi alterada em outro lugar; não foi possível desfazer.',
+  actConnectTo: 'Conectar a…',
+  actSaveCurrent: 'Salvar conexão atual',
+  actMoveTo: 'Mover para grupo…',
+  errVault: 'Cofre de senhas do sistema indisponível',
+  errPwMissing: 'Senha salva não encontrada no cofre',
+  errPwUpdate: 'Atualizar senha salva',
+  errTargetChanged: 'O destino mudou desde que a senha foi salva',
+  warnDup: (name) => `Já existe "${name}" com estes dados`,
+  warnDupOpen: 'Abrir',
+  warnDupContinue: 'Continuar mesmo assim',
+  warnNameRepeat: (name) => `Já existe "${name}" neste grupo`,
+  warnWeakTlsIndicator: 'TLS fraco em host remoto',
+  warnWeakTlsSave: 'Atenção: esta conexão remota usa TLS fraco (sem verificação ou sem criptografia). Quem confirmar assume o risco.',
+  warnWeakTlsConnect: (name, host) =>
+    `A conexão "${name}" (${host}) usa TLS fraco em host remoto; a senha pode trafegar sem verificação ou em texto claro. Conectar mesmo assim?`,
+  warnWeakTlsConfirmAction: 'Conectar mesmo assim',
+  pickConnectionPlaceholder: 'Escolha uma conexão salva',
+  pickGroupPlaceholder: 'Escolha o grupo',
+  promptRenameConnection: 'Novo nome da conexão',
+  promptNewGroup: 'Nome do novo grupo',
+  promptRenameGroup: 'Novo nome do grupo',
+  promptPasswordFor: (name) => `Senha para ${name}`,
+  promptNewPasswordFor: (name) => `Nova senha para ${name}`,
+  updateSavedPasswordYes: 'Atualizar senha salva',
+  updateSavedPasswordNo: 'Usar só desta vez',
+  authFailedEnterPassword: 'Informar nova senha',
+  copiedMasked: 'String de conexão mascarada copiada.',
+  noCurrentOrigin: 'O diagrama ativo não possui conexão de origem não salva.',
+  originMissing: 'A conexão de origem deste documento foi apagada.',
+  originChanged: (name) => `A conexão "${name}" foi alterada desde a última importação. Continuar?`,
+  originContinue: 'Continuar',
+  noActiveDiagram: 'Abra um diagrama DBML primeiro.',
+};
+
+export const SAVED_CONN_TEXT_EN: SavedConnectionsText = {
+  panelEmpty: 'No saved connections yet.',
+  panelNew: 'New connection',
+  groupNone: 'Ungrouped',
+  groupNew: 'New group…',
+  itemInUse: 'in use',
+  itemWeakTls: 'weak TLS',
+  itemPasswordSaved: 'Password saved in keychain',
+  itemNoPassword: 'Password not saved',
+  dlgName: 'Connection name',
+  dlgNamePlaceholder: (suggested) => `Suggested: ${suggested} (leave empty to use)`,
+  dlgGroup: 'Group',
+  dlgSavePw: 'Save password in system keychain?',
+  dlgSavePwYes: 'Save password in system keychain',
+  dlgSavePwNo: 'Do not save password',
+  dlgSave: 'Save',
+  dlgSaveAsNew: 'Save as new',
+  dlgSaveModePlaceholder: 'How do you want to save changes?',
+  dlgSaved: (groupName) => `Saved to ${groupName}`,
+  dlgEditTitle: (name) => `Edit connection · ${name}`,
+  toastSaveAfter: (name) => `Connected to ${name}. Save connection?`,
+  toastSaveAction: 'Save',
+  toastDeleted: (name) => `Connection ${name} deleted`,
+  toastGroupDeleted: (groupName, movedCount) => `Group ${groupName} deleted · ${movedCount} connections moved to Ungrouped`,
+  toastUndo: 'Undo',
+  undoNothing: 'Nothing to undo in connections.',
+  undoConflict: 'The connection changed elsewhere; could not undo.',
+  actConnectTo: 'Connect to…',
+  actSaveCurrent: 'Save current connection',
+  actMoveTo: 'Move to group…',
+  errVault: 'System keychain unavailable',
+  errPwMissing: 'Saved password not found in keychain',
+  errPwUpdate: 'Update saved password',
+  errTargetChanged: 'Connection target changed since the password was saved',
+  warnDup: (name) => `"${name}" already uses these details`,
+  warnDupOpen: 'Open',
+  warnDupContinue: 'Continue anyway',
+  warnNameRepeat: (name) => `"${name}" already exists in this group`,
+  warnWeakTlsIndicator: 'Weak TLS on remote host',
+  warnWeakTlsSave: 'Warning: this remote connection uses weak TLS (unverified or unencrypted). Connecting assumes the risk.',
+  warnWeakTlsConnect: (name, host) =>
+    `Connection "${name}" (${host}) uses weak TLS on a remote host; credentials may be exposed. Connect anyway?`,
+  warnWeakTlsConfirmAction: 'Connect anyway',
+  pickConnectionPlaceholder: 'Choose a saved connection',
+  pickGroupPlaceholder: 'Choose a group',
+  promptRenameConnection: 'New connection name',
+  promptNewGroup: 'New group name',
+  promptRenameGroup: 'New group name',
+  promptPasswordFor: (name) => `Password for ${name}`,
+  promptNewPasswordFor: (name) => `New password for ${name}`,
+  updateSavedPasswordYes: 'Update saved password',
+  updateSavedPasswordNo: 'Use this time only',
+  authFailedEnterPassword: 'Enter new password',
+  copiedMasked: 'Masked connection string copied.',
+  noCurrentOrigin: 'The active diagram has no unsaved origin connection.',
+  originMissing: 'The origin connection for this document was deleted.',
+  originChanged: (name) => `Connection "${name}" changed since the last import. Continue?`,
+  originContinue: 'Continue',
+  noActiveDiagram: 'Open a DBML diagram first.',
+};
+
+/** Devolve os textos de conexões salvas no idioma do VS Code (`pt-*` → pt-BR, senão inglês). */
+export function savedConnectionsText(language?: string): SavedConnectionsText {
+  return language?.toLowerCase().startsWith(LOCALE_PREFIX_PT) ? SAVED_CONN_TEXT_PT : SAVED_CONN_TEXT_EN;
+}
 
 /** Formatos do comando Exportar. */
 export const EXPORT_FORMAT = {

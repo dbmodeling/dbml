@@ -391,6 +391,10 @@ impl Shell {
             collab_relay_secret: self.collab_relay_secret.clone(),
             collab_p2p_allow_as_guest: self.collab_p2p.allow_as_guest,
             collab_p2p_stun_servers: self.collab_p2p.stun_servers.clone(),
+            rail_side: self.bars.rail_side,
+            tools_dock: self.bars.tools_dock,
+            tools_collapsed: self.bars.tools_collapsed,
+            rail_hidden: self.bars.rail_hidden.clone(),
         });
     }
 

@@ -8,6 +8,7 @@ import {
   DEFAULT_EDITOR_MODE,
   DIAGRAM_ACTION_COMMAND,
   NATIVE_FLOW_COMMAND,
+  SAVED_CONNECTION_COMMAND,
   TREE_COMMAND,
   TREE_CONTEXT_VALUE,
   VIEW_ID,
@@ -103,18 +104,33 @@ describe('manifesto da extensão', () => {
       expect(connections).toContain(`command:${NATIVE_FLOW_COMMAND.CONNECT_DATABASE}`);
     });
 
-    it('Connections: "+" conectar no título e, em cada conexão, conectar e esquecer inline', () => {
+    it('Connections: "+" nova conexão, novo grupo e conectar a… no título; ações de item e grupo no menu de contexto', () => {
       const title = manifest.contributes.menus['view/title'].filter((m: { when: string }) => m.when.includes(VIEW_ID.CONNECTIONS));
-      expect(title.map((m: { command: string }) => m.command)).toEqual([NATIVE_FLOW_COMMAND.CONNECT_DATABASE]);
-      const item = manifest.contributes.menus['view/item/context'].filter((m: { when: string }) => m.when.includes(VIEW_ID.CONNECTIONS));
-      expect(item.map((m: { command: string }) => m.command)).toEqual([
-        NATIVE_FLOW_COMMAND.CONNECT_DATABASE,
-        TREE_COMMAND.FORGET_CONNECTION,
+      expect(title.map((m: { command: string }) => m.command)).toEqual([
+        SAVED_CONNECTION_COMMAND.NEW_CONNECTION,
+        SAVED_CONNECTION_COMMAND.NEW_GROUP,
+        SAVED_CONNECTION_COMMAND.CONNECT_TO_SAVED,
       ]);
-      for (const m of item) {
+      const item = manifest.contributes.menus['view/item/context'].filter((m: { when: string }) => m.when.includes(VIEW_ID.CONNECTIONS));
+      const inline = item.filter((m: { group?: string }) => m.group?.startsWith('inline'));
+      expect(inline.map((m: { command: string }) => m.command)).toEqual([
+        NATIVE_FLOW_COMMAND.CONNECT_DATABASE,
+        SAVED_CONNECTION_COMMAND.DELETE_CONNECTION,
+      ]);
+      for (const m of inline) {
         expect(m.when).toContain(`viewItem == ${TREE_CONTEXT_VALUE.CONNECTION}`);
-        expect(m.group).toMatch(/^inline/);
       }
+      expect(item.map((m: { command: string }) => m.command)).toEqual(
+        expect.arrayContaining([
+          SAVED_CONNECTION_COMMAND.EDIT_CONNECTION,
+          SAVED_CONNECTION_COMMAND.RENAME_CONNECTION,
+          SAVED_CONNECTION_COMMAND.MOVE_TO_GROUP,
+          SAVED_CONNECTION_COMMAND.DUPLICATE_CONNECTION,
+          SAVED_CONNECTION_COMMAND.COPY_CONNECTION_STRING,
+          SAVED_CONNECTION_COMMAND.RENAME_GROUP,
+          SAVED_CONNECTION_COMMAND.DELETE_GROUP,
+        ])
+      );
     });
 
     it('toda view tem ícone codicon', () => {

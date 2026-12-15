@@ -4,9 +4,11 @@
  */
 
 import type { ActionController } from './action-controller';
+import type { BarsController } from './bars-controller';
 import type { CanvasController } from './canvas-controller';
 import type { ChromeView } from './chrome-view';
 import type { CollabController } from './collab-controller';
+import type { ConnectionsController } from './connections-controller';
 import type { ConnectDbDialog } from './connect-dialog';
 import type { DiffController } from './diff-controller';
 import type { DocumentController, HistoryStack } from './document-controller';
@@ -30,6 +32,7 @@ export interface WorkbenchContext {
   readonly sessions: SessionStore;
   readonly doc: DocumentController;
   readonly history: HistoryStack;
+  readonly bars: BarsController;
   readonly canvas: CanvasController;
   readonly render: RenderLoop;
   readonly world: WorldView;
@@ -43,6 +46,7 @@ export interface WorkbenchContext {
   readonly guide: GuideController;
   readonly diffs: DiffController;
   readonly collab: CollabController;
+  readonly connections: ConnectionsController;
   readonly actions: ActionController;
   readonly input: InputController;
   readonly edit: TableEditController;

@@ -1,6 +1,10 @@
 //! View-model for the "Conectar ao banco…" modal (parity with `connect-db.ts` on the web).
 
-use db_introspect::{ConnectionParams, Dialect, Options, TlsMode, UrlErrorCode, mask_url};
+use db_introspect::saved::{
+    ConnectionId, GroupId, SavedConnection, SavedConnections, find_duplicate, has_name_clash,
+    needs_weak_tls_warning, suggest_name,
+};
+use db_introspect::{ConnectionParams, Dialect, Options, Secret, TlsMode, UrlErrorCode, mask_url};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -59,7 +63,7 @@ pub struct FormFields {
 pub struct StringApplied {
     /// `None`: keep the password field (the string had the `***` marker or is a SQLite path);
     /// `Some(p)`: write `p` into it. Handed straight to the widget, never stored in the model.
-    pub password: Option<String>,
+    pub password: Option<Secret>,
 }
 
 /// One entry of the engine dropdown.
@@ -171,6 +175,32 @@ pub struct ConnectModel {
     pub string_edit_seq: u64,
     /// Technical driver error details expanded in the dialog.
     pub show_error_details: bool,
+    /// When editing an existing saved connection, its identifier.
+    pub editing_id: Option<ConnectionId>,
+    /// Optimistic-concurrency revision of the saved connection being edited.
+    pub editing_rev: u64,
+    /// User-typed display name (empty falls back to live `suggest_name`).
+    pub name: String,
+    /// Selected group id (`None` = Ungrouped / "Sem grupo").
+    pub group_id: Option<GroupId>,
+    /// Whether the user opted in to store the password in the OS keychain (unchecked by default).
+    pub save_password: bool,
+    /// Cached availability of the OS keychain in this session.
+    pub keychain_available: bool,
+    /// Group dropdown open state.
+    pub group_menu_open: bool,
+    /// Inline "New group…" input visible inside the dialog.
+    pub creating_group: bool,
+    /// Inline confirmation shown after saving (`Salvo em {grupo}`).
+    pub saved_notice: Option<String>,
+    /// D5: `password_saved` was true, but the vault had no entry for this connection.
+    pub password_missing_notice: bool,
+    /// Ticket 12: destination changed after password was saved, so the old secret was invalidated.
+    pub target_changed_notice: bool,
+    /// Authentication failed on a saved connection: offer "Atualizar senha salva".
+    pub password_rejected: bool,
+    /// Checkbox "Atualizar senha salva" checked (only writes to vault after connect succeeds).
+    pub update_saved_password: bool,
 }
 
 impl ConnectModel {
@@ -201,7 +231,181 @@ impl ConnectModel {
             engine_menu_open: false,
             string_edit_seq: 0,
             show_error_details: false,
+            editing_id: None,
+            editing_rev: 0,
+            name: String::new(),
+            group_id: None,
+            save_password: false,
+            keychain_available: true,
+            group_menu_open: false,
+            creating_group: false,
+            saved_notice: None,
+            password_missing_notice: false,
+            target_changed_notice: false,
+            password_rejected: false,
+            update_saved_password: false,
         }
+    }
+
+    /// Initializes a dialog model in edit mode from a [`SavedConnection`].
+    #[must_use]
+    pub fn from_saved(conn: &SavedConnection, compare: bool, keychain_available: bool) -> Self {
+        let mut m = Self::new(conn.dialect);
+        m.compare = compare;
+        m.editing_id = Some(conn.id.clone());
+        m.editing_rev = conn.rev;
+        m.name.clone_from(&conn.name);
+        m.group_id.clone_from(&conn.group);
+        m.save_password = conn.password_saved && keychain_available;
+        m.keychain_available = keychain_available;
+        m.trust_cert = conn.trust_server_certificate;
+        m.tls = conn.tls;
+        m.fields = FormFields {
+            host: conn.host.clone(),
+            port: conn.port.map_or_else(String::new, |p| p.to_string()),
+            database: conn.database.clone(),
+            user: conn.user.clone(),
+            path: conn.path.clone(),
+        };
+        let _ = m.refresh_url("");
+        m
+    }
+
+    /// Initializes a dialog model prefilled from an unsaved [`ConnectionParams`] (e.g. post-connect
+    /// toast or "Salvar conexão atual").
+    #[must_use]
+    pub fn from_unsaved_params(params: &ConnectionParams, keychain_available: bool) -> Self {
+        let mut m = Self::new(params.dialect);
+        m.keychain_available = keychain_available;
+        m.trust_cert = params.trust_server_certificate;
+        m.tls = params.tls;
+        m.fields = FormFields {
+            host: params.host.clone(),
+            port: params.port.map_or_else(String::new, |p| p.to_string()),
+            database: params.database.clone(),
+            user: params.user.clone(),
+            path: params.path.clone(),
+        };
+        let _ = m.refresh_url("");
+        m
+    }
+
+    /// Returns `true` when the dialog is editing an existing saved connection.
+    #[must_use]
+    pub const fn is_edit_mode(&self) -> bool {
+        self.editing_id.is_some()
+    }
+
+    /// Live suggested name computed from current form fields (`user@host/db` or SQLite file name).
+    #[must_use]
+    pub fn suggested_name(&self) -> String {
+        suggest_name(&self.params(""))
+    }
+
+    /// Effective name to persist: user-entered name if non-empty, otherwise [`Self::suggested_name`].
+    #[must_use]
+    pub fn resolved_name(&self) -> String {
+        let trimmed = self.name.trim();
+        if trimmed.is_empty() {
+            let suggested = self.suggested_name();
+            if suggested.trim().is_empty() {
+                engine_label(self.dialect).to_owned()
+            } else {
+                suggested
+            }
+        } else {
+            trimmed.to_owned()
+        }
+    }
+
+    /// Dialog title respecting edit mode vs compare vs connect (D9/D10).
+    #[must_use]
+    pub fn dialog_title(&self) -> String {
+        if self.is_edit_mode() {
+            crate::i18n::t("Editar conexão · {}").replace("{}", &self.resolved_name())
+        } else if self.compare {
+            crate::i18n::t("Comparar com banco de dados").to_owned()
+        } else {
+            crate::i18n::t("Conectar ao banco").to_owned()
+        }
+    }
+
+    /// Builds a [`SavedConnection`] snapshot from the current form fields (never stores password).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`db_introspect::saved::SavedError`] if the selected dialect cannot be saved (Oracle).
+    pub fn to_saved_connection(
+        &self,
+        id: ConnectionId,
+        schemas: Vec<String>,
+        password_saved: bool,
+    ) -> Result<SavedConnection, db_introspect::saved::SavedError> {
+        let mut conn = SavedConnection::from_params(
+            &self.params(""),
+            id,
+            self.resolved_name(),
+            self.group_id.clone(),
+        )?;
+        conn.schemas = schemas;
+        conn.password_saved = password_saved && self.dialect != Dialect::Sqlite;
+        conn.rev = self.editing_rev;
+        Ok(conn)
+    }
+
+    /// Transitions the dialog into edit mode after a successful Save / Save as new (D9).
+    pub fn mark_saved(&mut self, id: ConnectionId, rev: u64, group_label: &str) {
+        self.editing_id = Some(id);
+        self.editing_rev = rev;
+        self.saved_notice = Some(crate::i18n::t("Salvo em {}").replace("{}", group_label));
+    }
+
+    /// Non-blocking duplicate detection against `saved` (excluding the connection being edited).
+    #[must_use]
+    pub fn duplicate_in<'a>(&self, saved: &'a SavedConnections) -> Option<&'a SavedConnection> {
+        find_duplicate(saved, &self.params(""), self.editing_id.as_ref())
+    }
+
+    /// Non-blocking name repeat warning inside the currently chosen group.
+    #[must_use]
+    pub fn has_name_clash_in(&self, saved: &SavedConnections) -> bool {
+        let trimmed = self.name.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        has_name_clash(
+            saved,
+            trimmed,
+            self.group_id.as_ref(),
+            self.editing_id.as_ref(),
+        )
+    }
+
+    /// Returns `true` when the current form points to a remote host with weak TLS (ticket 14).
+    #[must_use]
+    pub fn needs_weak_tls_warning(&self) -> bool {
+        let Ok(candidate) =
+            self.to_saved_connection(ConnectionId::new("preview"), Vec::new(), self.save_password)
+        else {
+            return false;
+        };
+        needs_weak_tls_warning(&candidate)
+    }
+
+    /// Detects whether an error message represents an authentication/password rejection.
+    #[must_use]
+    pub fn is_auth_rejection(message: &str) -> bool {
+        let lower = message.to_ascii_lowercase();
+        [
+            "authenticat",
+            "login failed",
+            "access denied for user",
+            "password",
+            "28p01",
+            "18456",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
     }
 
     /// Engine picked in the dropdown: keeps every typed value and hides the password again.
@@ -236,7 +440,7 @@ impl ConnectModel {
         p.port = self.fields.port.trim().parse().ok();
         p.database.clone_from(&self.fields.database);
         p.user.clone_from(&self.fields.user);
-        password.clone_into(&mut p.password);
+        p.password = Secret::new(password);
         p.path.clone_from(&self.fields.path);
         p.trust_server_certificate = self.trust_cert;
         p.tls = self.tls;

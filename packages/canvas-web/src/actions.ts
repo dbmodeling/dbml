@@ -11,6 +11,7 @@ export type ActionId =
   | 'Redo'
   | 'ShowFiles'
   | 'ShowSchema'
+  | 'ShowConnections'
   | 'ShowProblems'
   | 'ToggleTheme'
   | 'ThemeLight' | 'ThemeDark' | 'LanguagePortuguese' | 'LanguageEnglish'
@@ -88,11 +89,61 @@ export type ActionId =
   | 'ExportSqlOracle'
   | 'ImportSqlDdl'
   | 'ConnectDatabase'
+  | 'ConnectToConnection'
+  | 'SaveCurrentConnection'
+  | 'NewConnection'
+  | 'NewConnectionGroup'
+  | 'ReimportFromOrigin'
+  | 'CompareWithOrigin'
   | 'ToggleConnectPassword'
   | 'AddPresetUuidPk'
   | 'AddPresetBigIntPk'
   | 'AddPresetTimestamps'
-  | 'AddPresetSoftDelete';
+  | 'AddPresetSoftDelete'
+  | 'RailMoveLeft' | 'RailMoveRight'
+  | 'ToolsDockLeft' | 'ToolsDockRight' | 'ToolsDockTop' | 'ToolsDockBottom'
+  | 'ToolsToggleCollapsed'
+  | 'RestoreBarsLayout'
+  | RailToggleActionId;
+
+/** Ações de mostrar/ocultar cada botão do rail (`Rail: mostrar/ocultar <botão>`). */
+export type RailToggleActionId =
+  | 'RailToggleFiles' | 'RailToggleSchema' | 'RailToggleProblems' | 'RailToggleEditor' | 'RailToggleDiff'
+  | 'RailToggleConnect' | 'RailToggleImport' | 'RailToggleExportDbml' | 'RailToggleExportCode'
+  | 'RailToggleExportImage' | 'RailToggleAgent' | 'RailToggleTheme' | 'RailToggleShortcuts';
+
+export const RAIL_TOGGLE_ACTION: Record<RailHideableId, RailToggleActionId> = {
+  [RAIL_BUTTON.FILES]: 'RailToggleFiles',
+  [RAIL_BUTTON.SCHEMA]: 'RailToggleSchema',
+  [RAIL_BUTTON.PROBLEMS]: 'RailToggleProblems',
+  [RAIL_BUTTON.EDITOR]: 'RailToggleEditor',
+  [RAIL_BUTTON.DIFF]: 'RailToggleDiff',
+  [RAIL_BUTTON.CONNECT]: 'RailToggleConnect',
+  [RAIL_BUTTON.IMPORT]: 'RailToggleImport',
+  [RAIL_BUTTON.EXPORT_DBML]: 'RailToggleExportDbml',
+  [RAIL_BUTTON.EXPORT_CODE]: 'RailToggleExportCode',
+  [RAIL_BUTTON.EXPORT_IMAGE]: 'RailToggleExportImage',
+  [RAIL_BUTTON.AGENT]: 'RailToggleAgent',
+  [RAIL_BUTTON.THEME]: 'RailToggleTheme',
+  [RAIL_BUTTON.SHORTCUTS]: 'RailToggleShortcuts',
+};
+
+/** Inverso de `RAIL_TOGGLE_ACTION`: botão do rail de uma ação de mostrar/ocultar. */
+export function railButtonOfAction(id: ActionId): RailHideableId | undefined {
+  return RAIL_HIDEABLE.find((b) => RAIL_TOGGLE_ACTION[b] === id);
+}
+
+export const RAIL_SIDE_ACTION: Record<RailSide, ActionId> = {
+  [RAIL_SIDE.LEFT]: 'RailMoveLeft',
+  [RAIL_SIDE.RIGHT]: 'RailMoveRight',
+};
+
+export const TOOLS_DOCK_ACTION: Record<ToolsDock, ActionId> = {
+  [TOOLS_DOCK.LEFT]: 'ToolsDockLeft',
+  [TOOLS_DOCK.RIGHT]: 'ToolsDockRight',
+  [TOOLS_DOCK.TOP]: 'ToolsDockTop',
+  [TOOLS_DOCK.BOTTOM]: 'ToolsDockBottom',
+};
 
 /** Presets de coluna: ação → id do preset e rótulo (iguais a `ColumnPreset` em `dbml-edit`). */
 export const COLUMN_PRESET_ACTIONS: { action: ActionId; preset: ColumnPresetId; label: string }[] = [
@@ -103,8 +154,10 @@ export const COLUMN_PRESET_ACTIONS: { action: ActionId; preset: ColumnPresetId; 
 ];
 
 import type { ArrangeHow, ColumnPresetId } from './types';
-import { COLLAB_PALETTE } from './constants';
+import { COLLAB_PALETTE, RAIL_BUTTON, RAIL_BUTTON_LABEL, RAIL_HIDEABLE, TOOLS_DOCK, RAIL_SIDE } from './constants';
+import type { RailHideableId, RailSide, ToolsDock } from './constants';
 import { t } from './i18n';
+import { formatShortcutKeys } from './platform';
 
 /** Ações de alinhar/distribuir: `how` do `arrange_cards` do núcleo. */
 export const ARRANGE_ACTIONS: Partial<Record<ActionId, ArrangeHow>> = {
@@ -155,7 +208,7 @@ export function catalog(): ActionEntry[] {
   ): ActionEntry => {
     const context: KeyContext =
       key.startsWith('ctrl') || key.startsWith('alt') ? 'Shell' : 'Canvas';
-    return { id, key, displayKeys, group: t(group), label: t(label), context };
+    return { id, key, displayKeys: formatShortcutKeys(displayKeys), group: t(group), label: t(label), context };
   };
 
   return [
@@ -164,12 +217,19 @@ export function catalog(): ActionEntry[] {
     e('', [], 'ExportDbml', 'Arquivo', 'Exportar DBML (.dbml)'),
     e('', [], 'ImportSqlDdl', 'Arquivo', 'Importar SQL DDL…'),
     e('', [], 'ConnectDatabase', 'Arquivo', 'Conectar ao banco…'),
+    e('', [], 'ConnectToConnection', 'Arquivo', 'Conectar a…'),
+    e('', [], 'SaveCurrentConnection', 'Arquivo', 'Salvar conexão atual'),
+    e('', [], 'NewConnection', 'Arquivo', 'Nova conexão…'),
+    e('', [], 'NewConnectionGroup', 'Arquivo', 'Novo grupo…'),
+    e('', [], 'ReimportFromOrigin', 'Arquivo', 'Reimportar do banco'),
+    e('', [], 'CompareWithOrigin', 'Exibir', 'Comparar com banco de origem'),
     e('', [], 'ToggleConnectPassword', 'Arquivo', 'Mostrar/ocultar senha da conexão'),
     ...COLUMN_PRESET_ACTIONS.map((p) => e('', [], p.action, 'Editar', t('Adicionar predefinição de coluna: {}', p.label))),
     e('ctrl-z', ['Ctrl', 'Z'], 'Undo', 'Editar', 'Desfazer'),
     e('ctrl-shift-z', ['Ctrl', 'Shift', 'Z'], 'Redo', 'Editar', 'Refazer'),
     e('ctrl-shift-e', ['Ctrl', 'Shift', 'E'], 'ShowFiles', 'Exibir', 'Mostrar arquivos do projeto'),
     e('ctrl-shift-d', ['Ctrl', 'Shift', 'D'], 'ShowSchema', 'Exibir', 'Mostrar esquema (tabelas)'),
+    e('ctrl-shift-o', ['Ctrl', 'Shift', 'O'], 'ShowConnections', 'Exibir', 'Mostrar conexões'),
     e('ctrl-shift-m', ['Ctrl', 'Shift', 'M'], 'ShowProblems', 'Exibir', 'Mostrar problemas'),
     e('', [], 'ThemeLight', 'Aparência', 'Tema: Claro'),
     e('', [], 'ThemeDark', 'Aparência', 'Tema: Escuro'),
@@ -247,6 +307,15 @@ export function catalog(): ActionEntry[] {
       'Exibir',
       'Recolher inspetor automaticamente sem seleção'
     ),
+    e('', [], 'RailMoveLeft', 'Exibir', 'Rail: mover para a esquerda'),
+    e('', [], 'RailMoveRight', 'Exibir', 'Rail: mover para a direita'),
+    e('', [], 'ToolsDockLeft', 'Exibir', 'Ferramentas: mover para a esquerda'),
+    e('', [], 'ToolsDockRight', 'Exibir', 'Ferramentas: mover para a direita'),
+    e('', [], 'ToolsDockTop', 'Exibir', 'Ferramentas: mover para o topo'),
+    e('', [], 'ToolsDockBottom', 'Exibir', 'Ferramentas: mover para a base'),
+    e('', [], 'ToolsToggleCollapsed', 'Exibir', 'Ferramentas: recolher/expandir'),
+    ...RAIL_HIDEABLE.map((b) => e('', [], RAIL_TOGGLE_ACTION[b], 'Exibir', t('Rail: mostrar/ocultar {}', t(RAIL_BUTTON_LABEL[b])))),
+    e('', [], 'RestoreBarsLayout', 'Exibir', 'Layout: restaurar padrão'),
     e('alt-shift-f', ['Alt', 'Shift', 'F'], 'FormatDocument', 'Editor', 'Formatar documento'),
     e('alt-up', ['Alt', '↑'], 'MoveLineUp', 'Editor', 'Mover linha para cima'),
     e('alt-down', ['Alt', '↓'], 'MoveLineDown', 'Editor', 'Mover linha para baixo'),

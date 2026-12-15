@@ -53,7 +53,12 @@ pub(super) fn dialog_close(g: &Glass) -> Stateful<Div> {
 }
 
 /// Cabeçalho dos diálogos: título 15px semibold, subtítulo 12.5px e X à direita.
-pub(super) fn dialog_header(g: &Glass, title: &'static str, subtitle: &'static str) -> Div {
+pub(super) fn dialog_header(
+    g: &Glass,
+    title: impl Into<SharedString>,
+    subtitle: &'static str,
+) -> Div {
+    let title: SharedString = title.into();
     div()
         .flex()
         .items_start()

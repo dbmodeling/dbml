@@ -3,12 +3,41 @@
  */
 
 import { qualifiedTableName } from '../types';
+import {
+  BARS_ACT,
+  BARS_SUB,
+  CANVAS_EDIT,
+  RAIL_ALWAYS_VISIBLE,
+  RAIL_ALWAYS_VISIBLE_HINT,
+  RAIL_BUTTON_LABEL,
+  RAIL_HIDEABLE,
+  RAIL_SIDE,
+  TOOLS_DOCK,
+  TOOLS_ISLAND,
+  type BarsSub,
+} from '../constants';
 import { IconName } from '../icons';
-import { ActionId, GROUP_EXPORT_CODE, GROUP_EXPORT_IMAGE, SHORTCUT_HINTS, catalog } from '../actions';
+import {
+  ActionId, GROUP_EXPORT_CODE, GROUP_EXPORT_IMAGE, RAIL_SIDE_ACTION, RAIL_TOGGLE_ACTION, SHORTCUT_HINTS, TOOLS_DOCK_ACTION, catalog,
+} from '../actions';
 import { t, t as translate } from '../i18n';
 import { MOTION, noMotion } from '../motion';
-import { esc, ICON, UI_STEPS, ACTION_ICON, MAIN_MENU, EXPORT_CODE_ROWS, EXPORT_IMAGE_ROWS } from './shared';
+import { formatShortcutKeys } from '../platform';
+import { formatConnectionTarget, sortedSavedConnectionsView } from '../saved-model';
+import { esc, ICON, UI_STEPS, ACTION_ICON, MAIN_MENU, MAIN_MENU_VIEW, KEEP_MENU_ATTR, EXPORT_CODE_ROWS, EXPORT_IMAGE_ROWS } from './shared';
 import { WorkbenchPart } from './part';
+
+function fuzzyMatch(haystack: string, needleLower: string): boolean {
+  if (!needleLower) return true;
+  let i = 0;
+  for (const ch of haystack.toLowerCase()) {
+    if (ch === needleLower[i]) {
+      i++;
+      if (i >= needleLower.length) return true;
+    }
+  }
+  return i >= needleLower.length;
+}
 
 export class OverlayController extends WorkbenchPart {
   // ───────────────────────── menus / paleta / atalhos ─────────────────────────
@@ -32,8 +61,17 @@ export class OverlayController extends WorkbenchPart {
     m.innerHTML = html;
     this.s.wb.appendChild(m);
     const r = anchor.getBoundingClientRect();
-    m.style.top = Math.min(r.bottom + 6, window.innerHeight - m.offsetHeight - 8) + 'px';
-    m.style.left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8)) + 'px';
+    const gap = TOOLS_ISLAND.EDGE_GAP_PX / 2;
+    const margin = CANVAS_EDIT.MENU_EDGE_GAP;
+    if (anchor.closest('.rail')) {
+      // botão do rail: o menu abre para dentro da janela (ao lado do rail), alinhado ao botão
+      const room = this.s.prefs.railSide === RAIL_SIDE.RIGHT ? r.left - gap - width : r.right + gap;
+      m.style.left = Math.max(margin, Math.min(room, window.innerWidth - width - margin)) + 'px';
+      m.style.top = Math.max(margin, Math.min(r.top, window.innerHeight - m.offsetHeight - margin)) + 'px';
+      return;
+    }
+    m.style.top = Math.min(r.bottom + gap, window.innerHeight - m.offsetHeight - margin) + 'px';
+    m.style.left = Math.max(margin, Math.min(r.right - width, window.innerWidth - width - margin)) + 'px';
   }
 
   private keysOf(id: ActionId): string {
@@ -44,17 +82,24 @@ export class OverlayController extends WorkbenchPart {
     return `<button class="mi" data-act="${id}">${ICON(ACTION_ICON[id] || 'Command', 14)}${esc(label)}<span class="k">${esc(this.keysOf(id))}</span></button>`;
   }
 
-  /** Menu principal: lista de seções à esquerda e submenu da seção ativa ao lado. */
+  /** Menu principal: seções à esquerda, itens da ativa ao lado e, em Exibir, o submenu Aparência em cascata. */
   mainMenu(): void {
-    this.closeMenus();
+    // reabrir após um clique dentro dele (ex.: marcar uma opção): troca no lugar, sem animar de novo
+    const reopen = !!this.s.wb.querySelector('.menus:not(.out)');
+    this.closeMenus(reopen);
     const labels = new Map(catalog().map((e) => [e.id, e.label]));
     const root = MAIN_MENU.map(
       ([name, icon]) =>
         `<button class="mi ${name === this.s.menuSub ? 'on' : ''}" data-act="menu-sub" data-sub="${name}">${ICON(icon, 14)}${t(name)}<span class="k">${ICON('ChevronRight', 13)}</span></button>`
     ).join('');
+    const exibir = this.s.menuSub === MAIN_MENU_VIEW;
+    const barsRow = exibir
+      ? `<button class="mi ${this.s.menuBars ? 'on' : ''}" data-act="${BARS_ACT.OPEN_MENU}" aria-haspopup="menu" aria-expanded="${this.s.menuBars}">${ICON('SlidersHorizontal', 14)}${t('Aparência')}<span class="k">${ICON('ChevronRight', 13)}</span></button><hr>`
+      : '';
     const items = (MAIN_MENU.find((m) => m[0] === this.s.menuSub) || MAIN_MENU[0])[2]
       .map((id) => this.miHtml(id, labels.get(id) || id))
       .join('');
+    const bars = exibir && this.s.menuBars ? this.barsMenuHtml() : '';
     const m = document.createElement('div');
     m.className = 'menus';
     m.innerHTML = `<div class="menu" style="width:220px">${root}<hr>
@@ -62,8 +107,50 @@ export class OverlayController extends WorkbenchPart {
         <button class="mi" data-act="ShowShortcuts">${ICON('Keyboard', 14)}${t('Atalhos de teclado')}<span class="k">Ctrl /</span></button>
         <button class="mi" data-act="ShowTour">${ICON('Info', 14)}${t('Tour guiado')}</button>
         <button class="mi" data-act="ShowWhatsNew">${ICON('WandSparkles', 14)}${t('O que há de novo')}</button></div>
-      <div class="menu" style="width:280px">${items}</div>`;
+      <div class="menu" style="width:280px">${barsRow}${items}</div>${bars}`;
+    if (reopen) m.querySelectorAll('.menu').forEach((n) => n.classList.add('noanim'));
     this.s.wb.appendChild(m);
+  }
+
+  /** Item de rádio/caixa do submenu Aparência: `aria-checked` reflete a preferência atual. */
+  private checkItem(act: string, label: string, checked: boolean, radio: boolean, extra = ''): string {
+    return `<button class="mi" role="${radio ? 'menuitemradio' : 'menuitemcheckbox'}" aria-checked="${checked}" data-act="${act}"${extra}><span class="mk" aria-hidden="true">${checked ? (radio ? '•' : '✓') : ''}</span>${esc(label)}</button>`;
+  }
+
+  private subRow(sub: BarsSub, label: string): string {
+    const on = this.s.menuBarsSub === sub;
+    return `<button class="mi ${on ? 'on' : ''}" data-act="${BARS_ACT.OPEN_SUB}" data-sub3="${sub}" aria-haspopup="menu" aria-expanded="${on}">${esc(label)}<span class="k">${ICON('ChevronRight', 13)}</span></button>`;
+  }
+
+  /** Exibir → Aparência: lado do rail, borda das ferramentas, recolher, botões do rail e restaurar. */
+  private barsMenuHtml(): string {
+    const p = this.s.prefs;
+    const radio = (act: ActionId, label: string, checked: boolean) => this.checkItem(act, label, checked, true, KEEP_MENU_ATTR);
+    let third = '';
+    if (this.s.menuBarsSub === BARS_SUB.RAIL_SIDE) {
+      third = [
+        radio(RAIL_SIDE_ACTION[RAIL_SIDE.LEFT], t('Esquerda'), p.railSide === RAIL_SIDE.LEFT),
+        radio(RAIL_SIDE_ACTION[RAIL_SIDE.RIGHT], t('Direita'), p.railSide === RAIL_SIDE.RIGHT),
+      ].join('');
+    } else if (this.s.menuBarsSub === BARS_SUB.TOOLS_DOCK) {
+      third = ([
+        [TOOLS_DOCK.LEFT, 'Esquerda'], [TOOLS_DOCK.RIGHT, 'Direita'], [TOOLS_DOCK.TOP, 'Topo'], [TOOLS_DOCK.BOTTOM, 'Base'],
+      ] as const).map(([dock, label]) => radio(TOOLS_DOCK_ACTION[dock], t(label), p.toolsDock === dock)).join('');
+    } else if (this.s.menuBarsSub === BARS_SUB.RAIL_BUTTONS) {
+      const hidden = p.railHidden as readonly string[];
+      third = RAIL_HIDEABLE
+        .map((id) => this.checkItem(RAIL_TOGGLE_ACTION[id], t(RAIL_BUTTON_LABEL[id]), !hidden.includes(id), false, KEEP_MENU_ATTR))
+        .join('') + '<hr>' + RAIL_ALWAYS_VISIBLE
+        .map((id) => `<button class="mi" role="menuitemcheckbox" aria-checked="true" aria-disabled="true" disabled data-rail-fixed="${id}"><span class="mk" aria-hidden="true">✓</span>${esc(t(RAIL_BUTTON_LABEL[id]))}<span class="k">${esc(t(RAIL_ALWAYS_VISIBLE_HINT))}</span></button>`)
+        .join('');
+    }
+    return `<div class="menu" style="width:250px" role="menu" aria-label="${esc(t('Aparência'))}">
+        ${this.subRow(BARS_SUB.RAIL_SIDE, t('Posição da barra de atividades'))}
+        ${this.subRow(BARS_SUB.TOOLS_DOCK, t('Posição das ferramentas'))}
+        ${this.checkItem('ToolsToggleCollapsed', t('Recolher ferramentas'), p.toolsCollapsed, false, KEEP_MENU_ATTR)}<hr>
+        ${this.subRow(BARS_SUB.RAIL_BUTTONS, t('Botões da barra de atividades'))}<hr>
+        <button class="mi" data-act="RestoreBarsLayout"${KEEP_MENU_ATTR}>${ICON('RefreshCw', 14)}${t('Restaurar layout padrão')}</button>
+      </div>${third ? `<div class="menu" style="width:230px" role="menu">${third}</div>` : ''}`;
   }
 
   appearanceMenu(): void {
@@ -187,6 +274,7 @@ export class OverlayController extends WorkbenchPart {
   }
 
   openPalette(): void {
+    this.ctx.connections.ensureLoaded();
     this.s.paletteQuery = '';
     this.s.paletteIdx = 0;
     const bg = this.modal(
@@ -205,7 +293,9 @@ export class OverlayController extends WorkbenchPart {
         .map((a, i) => {
           const head = a.group !== last ? `<div class="grp">${esc(a.group)}</div>` : '';
           last = a.group;
-          return `${head}<div class="it ${i === this.s.paletteIdx ? 'on' : ''}" data-act="palette-run" data-index="${i}">${ICON(a.table ? 'Table2' : ACTION_ICON[a.id] || 'Command', 14)}<span>${esc(a.label)}</span><span class="keys">${a.displayKeys.map((k) => `<kbd>${k}</kbd>`).join('')}</span></div>`;
+          const ic: IconName = a.connectionId ? 'Server' : a.table ? 'Table2' : ACTION_ICON[a.id] || 'Command';
+          const detail = a.detail ? `<span class="mono" style="margin-left:auto;font-size:11px;color:var(--faint)">${esc(a.detail)}</span>` : '';
+          return `${head}<div class="it ${i === this.s.paletteIdx ? 'on' : ''}" data-act="palette-run" data-index="${i}">${ICON(ic, 14)}<span>${esc(a.label)}</span>${detail}<span class="keys">${a.displayKeys.map((k) => `<kbd>${k}</kbd>`).join('')}</span></div>`;
         })
         .join('');
       (bg.querySelector('#pal-n') as HTMLElement).textContent = `${t('{} resultados', items.length)}`;
@@ -223,26 +313,129 @@ export class OverlayController extends WorkbenchPart {
     q.focus();
   }
 
-  paletteItems() {
-    const q = this.s.paletteQuery.trim().toLowerCase();
-    const fuzzy = (s: string): boolean => {
-      let i = 0;
-      for (const ch of s.toLowerCase()) if (ch === q[i]) i++;
-      return i >= q.length;
+  /** Picker dedicado "Conectar a…" com busca fuzzy por nome, grupo e host. */
+  openConnectToPalette(): void {
+    this.ctx.connections.ensureLoaded();
+    let query = '';
+    let idx = 0;
+    const bg = this.modal(
+      `<div class="mbar">${ICON('PlugZap', 15)}<input id="pal-conn-q" placeholder="${translate('Conectar a…')}" autocomplete="off"><span class="esc">Esc</span></div>
+       <div class="list" id="pal-conn-list"></div>
+       <div class="mfoot"><span>${translate("↑↓ navegar")}</span><span>${translate("↵ executar")}</span><span>${translate("Esc fechar")}</span><span class="grow"></span><span id="pal-conn-n"></span></div>`,
+      '', '', false
+    );
+    this.s.paletteOpen = true;
+    const q = bg.querySelector('#pal-conn-q') as HTMLInputElement;
+    const filtered = () => this.connectToPaletteItems(query);
+    const draw = () => {
+      const items = filtered();
+      idx = Math.min(idx, Math.max(items.length - 1, 0));
+      const listEl = bg.querySelector('#pal-conn-list') as HTMLElement;
+      listEl.innerHTML = items.length
+        ? items
+            .map(
+              (it, i) => `<div class="it ${i === idx ? 'on' : ''}" data-conn-pick="${i}">
+                ${ICON('Server', 14)}
+                <span>${esc(it.name)}</span>
+                ${it.groupName ? `<span class="pill">${esc(it.groupName)}</span>` : ''}
+                <span class="mono" style="margin-left:auto;font-size:11px;color:var(--faint)">${esc(it.target)}</span>
+              </div>`
+            )
+            .join('')
+        : `<div class="pempty">${esc(t('Nenhuma conexão salva ainda.'))}</div>`;
+      listEl.querySelectorAll<HTMLElement>('[data-conn-pick]').forEach((row) => {
+        row.addEventListener('click', () => {
+          const picked = items[Number(row.dataset.connPick)];
+          this.closeModal();
+          if (picked) void this.ctx.connections.connectSavedConnection(picked.id);
+        });
+      });
+      (bg.querySelector('#pal-conn-n') as HTMLElement).textContent = `${t('{} resultados', items.length)}`;
+      (bg.querySelector('.it.on') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
     };
-    const commands = catalog().filter((a) => (this.s.selectedRef || (a.id !== 'ToggleEdgeStraight' && a.id !== 'ResetEdgeCurve')) && a.id !== 'OpenPalette' && (a.id !== 'ToggleConnectPassword' || !!this.ctx.connectDb.connectDialogOpen()) && (!q || fuzzy(a.label) || fuzzy(a.group)));
-    const tables = q ? this.s.schema.tables.flatMap((table) => {
-      const name = qualifiedTableName(table);
-      const items = [{ label: name, group: translate('Tabelas'), table: name },
-        ...table.columns.map((col) => ({ label: `${name}.${col.name}`, group: translate('Colunas'), table: name }))];
-      return items.filter((item) => fuzzy(item.label)).map((item) => ({ ...item, id: '' as ActionId, displayKeys: [] as string[] }));
-    }) : [];
-    return [...commands.map((a) => ({ ...a, table: '' })), ...tables];
+    q.addEventListener('input', () => { query = q.value; idx = 0; draw(); });
+    q.addEventListener('keydown', (e) => {
+      const items = filtered();
+      if (e.key === 'ArrowDown') { idx = Math.min(idx + 1, items.length - 1); draw(); e.preventDefault(); }
+      else if (e.key === 'ArrowUp') { idx = Math.max(idx - 1, 0); draw(); e.preventDefault(); }
+      else if (e.key === 'Enter') { const picked = items[idx]; this.closeModal(); if (picked) void this.ctx.connections.connectSavedConnection(picked.id); e.preventDefault(); }
+      else if (e.key === 'Escape') { this.closeModal(); e.stopPropagation(); }
+    });
+    draw();
+    q.focus();
   }
 
-  runPaletteItem(item: { id: ActionId; table: string }): void {
-    if (item.table) { this.s.selectedEnum = null; this.ctx.canvas.focusTable(item.table); }
-    else this.ctx.actions.runAction(item.id);
+  connectToPaletteItems(query: string): Array<{ id: string; name: string; groupName: string; target: string }> {
+    const q = query.trim().toLowerCase();
+    const view = sortedSavedConnectionsView(this.s.wasm, this.s.connectionsData);
+    const all: Array<{ id: string; name: string; groupName: string; target: string }> = [];
+    for (const g of view.groups) {
+      for (const c of g.connections) {
+        all.push({ id: c.id, name: c.name, groupName: g.group.name, target: formatConnectionTarget(c) });
+      }
+    }
+    for (const c of view.ungrouped) {
+      all.push({ id: c.id, name: c.name, groupName: '', target: formatConnectionTarget(c) });
+    }
+    if (!q) return all;
+    return all.filter(
+      (it) => fuzzyMatch(it.name, q) || (it.groupName && fuzzyMatch(it.groupName, q)) || fuzzyMatch(it.target, q)
+    );
+  }
+
+  paletteItems() {
+    const q = this.s.paletteQuery.trim().toLowerCase();
+    const hasUnsavedOrigin = !!this.s.docOrigin?.unsavedParams;
+    const hasSavedOrigin = !!this.s.docOrigin?.connectionId;
+    const commands = catalog().filter(
+      (a) =>
+        (this.s.selectedRef || (a.id !== 'ToggleEdgeStraight' && a.id !== 'ResetEdgeCurve')) &&
+        a.id !== 'OpenPalette' &&
+        (a.id !== 'ToggleConnectPassword' || !!this.ctx.connectDb.connectDialogOpen()) &&
+        (a.id !== 'SaveCurrentConnection' || hasUnsavedOrigin) &&
+        (a.id !== 'ReimportFromOrigin' || hasSavedOrigin) &&
+        (a.id !== 'CompareWithOrigin' || hasSavedOrigin) &&
+        (!q || fuzzyMatch(a.label, q) || fuzzyMatch(a.group, q))
+    );
+    const tables = q
+      ? this.s.schema.tables.flatMap((table) => {
+          const name = qualifiedTableName(table);
+          const items = [
+            { label: name, group: translate('Tabelas'), table: name },
+            ...table.columns.map((col) => ({ label: `${name}.${col.name}`, group: translate('Colunas'), table: name })),
+          ];
+          return items
+            .filter((item) => fuzzyMatch(item.label, q))
+            .map((item) => ({ ...item, id: '' as ActionId, displayKeys: [] as string[], connectionId: '', detail: '' }));
+        })
+      : [];
+    const savedConns = q
+      ? this.connectToPaletteItems(q).map((c) => ({
+          id: '' as ActionId,
+          table: '',
+          connectionId: c.id,
+          label: c.name,
+          group: translate('Conexões'),
+          displayKeys: [] as string[],
+          detail: c.groupName ? `${c.groupName} · ${c.target}` : c.target,
+        }))
+      : [];
+    return [
+      ...commands.map((a) => ({ ...a, table: '', connectionId: '', detail: '' })),
+      ...savedConns,
+      ...tables,
+    ];
+  }
+
+  runPaletteItem(item: { id: ActionId; table: string; connectionId?: string }): void {
+    if (item.connectionId) {
+      void this.ctx.connections.connectSavedConnection(item.connectionId);
+    } else if (item.table) {
+      this.s.selectedEnum = null;
+      this.ctx.canvas.focusTable(item.table);
+    } else {
+      this.ctx.actions.runAction(item.id);
+    }
   }
 
   openQuickSearch(): void {
@@ -361,7 +554,11 @@ export class OverlayController extends WorkbenchPart {
       const groups = new Map<string, string>();
       const entries = [
         ...catalog(),
-        ...SHORTCUT_HINTS.map((h) => ({ group: translate(h.group), label: translate(h.label), displayKeys: h.displayKeys })),
+        ...SHORTCUT_HINTS.map((h) => ({
+          group: translate(h.group),
+          label: translate(h.label),
+          displayKeys: formatShortcutKeys(h.displayKeys),
+        })),
       ];
       for (const a of entries) {
         if (!a.displayKeys.length || (q && !a.label.toLowerCase().includes(q) && !a.group.toLowerCase().includes(q))) continue;

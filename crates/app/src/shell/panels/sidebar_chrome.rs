@@ -10,9 +10,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let content = match self.pane {
-            Pane::Files => self.files_pane(g, window, cx),
-            Pane::Schema => self.schema_pane(g, cx),
-            Pane::Problems => self.problems_pane(g, cx),
+            Pane::Files => self.files_pane(g, window, cx).into_any_element(),
+            Pane::Schema => self.schema_pane(g, cx).into_any_element(),
+            Pane::Problems => self.problems_pane(g, cx).into_any_element(),
+            Pane::Connections => self.connections_pane(g, window, cx).into_any_element(),
         };
         div()
             .id("sidebar")
@@ -22,7 +23,14 @@ impl Shell {
             .flex()
             .flex_col()
             .bg(g.sidebar)
-            .border_r_1()
+            // borda do lado do canvas (troca com o rail à direita)
+            .map(|d| {
+                if self.bars.rail_side.is_right() {
+                    d.border_l_1()
+                } else {
+                    d.border_r_1()
+                }
+            })
             .border_color(g.edge_soft)
             .child(content)
     }

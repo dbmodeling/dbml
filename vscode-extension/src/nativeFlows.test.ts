@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXPORT_ENCODING, EXPORT_IMAGE_FORMAT } from '../shared/protocol.js';
+import type { SavedConnection } from '../shared/saved-types.js';
 import type { CliHost } from './cliHost.js';
 import {
   COMMAND_ID,
@@ -15,8 +16,10 @@ import {
   NATIVE_FLOW_COMMAND,
   NATIVE_FLOW_TEXT,
   REDACTED,
-  REMEMBER_CHOICE,
   RESULT_TARGET,
+  SAVED_CONNECTION_COMMAND,
+  SAVED_CONN_TEXT_EN,
+  SAVED_PICK_CHOICE,
   SQL_CONTENT,
   SQL_DIALECT,
 } from './constants.js';
@@ -24,6 +27,7 @@ import { createDbmlCore, type DbmlCore } from './dbmlCore.js';
 import { DiagramEditorStore } from './diagramStore.js';
 import { buildArgs, type IntrospectRequest, type IntrospectResult } from './introspect.js';
 import { registerNativeFlows, type NativeFlowsProvider } from './nativeFlows.js';
+import { SavedConnectionsService, targetBindHash } from './savedConnections.js';
 import { fakeContext } from './test/harness.js';
 import { mockState, resetMock, Position, ProgressLocation, Uri } from './test/vscode-mock.js';
 
@@ -59,14 +63,16 @@ const NO_DRIFT: Pick<DbmlCore, 'migration' | 'drift' | 'bringToModel'> = {
 interface Setup {
   store: DiagramEditorStore;
   secrets: Map<string, string>;
+  globalState: Map<string, unknown>;
   requestExport: ReturnType<typeof vi.fn>;
   introspect: ReturnType<typeof vi.fn>;
   core: DbmlCore;
   secretStores: Array<[string, string]>;
+  savedService: SavedConnectionsService;
 }
 
 function setup(opts: { cli?: Partial<CliHost> | null; core?: DbmlCore | 'real' } = {}): Setup {
-  const { context } = fakeContext();
+  const { context, globalState } = fakeContext();
   const secrets = new Map<string, string>();
   const secretStores: Array<[string, string]> = [];
   Object.assign(context, {
@@ -81,10 +87,25 @@ function setup(opts: { cli?: Partial<CliHost> | null; core?: DbmlCore | 'real' }
   const introspect = vi.fn(
     async (_path: string, _req: IntrospectRequest): Promise<IntrospectResult> => ({ dbml: IMPORTED_DBML, warnings: [], tables: 1 })
   );
+  const stubSavedApi = {
+    parse_saved_connections: (json: string) => JSON.parse(json),
+    apply_saved_op: () => {
+      throw new Error('use real core for saved op tests');
+    },
+    suggest_connection_name: () => 'conn',
+    search_saved_connections: () => [],
+    sorted_saved_connections_view: () => ({ groups: [], ungrouped: [] }),
+    find_duplicate_connection: () => null,
+    has_connection_name_clash: () => false,
+    migrate_legacy_connection: () => {
+      throw new Error('use real core for migration tests');
+    },
+  };
   const core: DbmlCore =
     opts.core && opts.core !== 'real'
       ? opts.core
       : {
+          ...stubSavedApi,
           importSql: (sql, dialect) => ({ dbml: `// ${dialect}\n${sql}`, warnings: [] }),
           exportSql: (source, dialect, withRecords) => `-- ${dialect}${withRecords ? ' + records' : ''}\n${source}`,
           hasRecords: (source) => source.includes('records '),
@@ -92,17 +113,20 @@ function setup(opts: { cli?: Partial<CliHost> | null; core?: DbmlCore | 'real' }
           importConflicts: () => [],
           ...NO_DRIFT,
         };
+  const loadCore = opts.core === 'real' ? realCore : async () => core;
+  const savedService = new SavedConnectionsService(context.globalState, context.secrets, loadCore);
   registerNativeFlows(
     context,
     store,
     { requestExport },
     {
       cli: opts.cli === null ? undefined : ({ introspect, ...opts.cli } as CliHost),
-      loadCore: opts.core === 'real' ? realCore : async () => core,
+      loadCore,
       resolveCliPath: async () => 'dbml',
+      savedService,
     }
   );
-  return { store, secrets, requestExport, introspect, core, secretStores };
+  return { store, secrets, globalState, requestExport, introspect, core, secretStores, savedService };
 }
 
 const run = (command: string) => mockState.commandHandlers.get(command)!();
@@ -210,8 +234,10 @@ describe('dbmodeling.importSql', () => {
   });
 
   it('avisos do conversor vão para o log, não para a tela', async () => {
+    const base = setup().core;
     setup({
       core: {
+        ...base,
         importSql: () => ({ dbml: IMPORTED_DBML, warnings: [{ line: 2, column: 5, message: 'unsupported' }] }),
         exportSql: () => '',
         hasRecords: () => false,
@@ -271,7 +297,7 @@ describe('dbmodeling.connectDatabase', () => {
 
   it('pede a string de conexão com campo de senha e converte no pedido da CLI', async () => {
     const s = setup();
-    await connect(REMEMBER_CHOICE.NO, RESULT_TARGET.NEW_DOCUMENT);
+    await connect(RESULT_TARGET.NEW_DOCUMENT);
 
     expect(mockState.inputBoxCalls[0]).toMatchObject({ password: true, ignoreFocusOut: true });
     expect(s.introspect).toHaveBeenCalledWith('dbml', {
@@ -286,33 +312,68 @@ describe('dbmodeling.connectDatabase', () => {
       schemas: [],
     });
     expect(mockState.openedDocuments[0].content).toBe(IMPORTED_DBML);
+    // Conectar não salva automaticamente sem o usuário pedir.
+    expect(s.secretStores).toEqual([]);
   });
 
   it('validateInput rejeita texto que não é a URL do banco, sem repeti-lo', async () => {
     setup();
-    await connect(REMEMBER_CHOICE.NO, undefined);
+    await connect(undefined);
     const { validateInput } = mockState.inputBoxCalls[0];
     expect(validateInput('mysql://u:p@h/db')).toBe(NATIVE_FLOW_TEXT.CONNECT_INVALID);
     expect(validateInput('lixo')).toBe(NATIVE_FLOW_TEXT.CONNECT_INVALID);
     expect(validateInput(POSTGRES_URL)).toBeUndefined();
   });
 
-  it('"Guardar": a string vai para o SecretStorage, nunca para globalState', async () => {
-    const s = setup();
-    await connect(REMEMBER_CHOICE.YES, RESULT_TARGET.NEW_DOCUMENT);
-    expect(s.secretStores).toEqual([[`${CONNECTION_SECRET_KEY_PREFIX}postgres`, POSTGRES_URL]]);
+  it.skipIf(!HAS_WASM)('pós-conexão oferece "Salvar conexão?" e salva metadados no globalState + {pw, bind} no SecretStorage', async () => {
+    const s = setup({ core: 'real' });
+    mockState.inputBoxAnswers.push(POSTGRES_URL);
+    answerPicks(
+      SQL_DIALECT.POSTGRES,
+      RESULT_TARGET.NEW_DOCUMENT,
+      SAVED_PICK_CHOICE.UNGROUPED,
+      SAVED_PICK_CHOICE.SAVE_PASSWORD_YES
+    );
+    mockState.infoAnswers.push(SAVED_CONN_TEXT_EN.toastSaveAction);
+    mockState.inputBoxAnswers.push('Prod DB');
+
+    await run(NATIVE_FLOW_COMMAND.CONNECT_DATABASE);
+
+    const savedList = await s.savedService.listConnections();
+    expect(savedList).toHaveLength(1);
+    expect(savedList[0].name).toBe('Prod DB');
+    expect(savedList[0].password_saved).toBe(true);
+    // Senha nunca vai para globalState
+    expect(JSON.stringify([...s.globalState.entries()])).not.toContain(PASSWORD);
+    // SecretStorage guarda { pw, bind }
+    const rawSecret = s.secrets.get(`${CONNECTION_SECRET_KEY_PREFIX}${savedList[0].id}`)!;
+    const parsedSecret = JSON.parse(rawSecret);
+    expect(parsedSecret.pw).toBe(PASSWORD);
+    expect(parsedSecret.bind).toBe(await targetBindHash(savedList[0]));
   });
 
-  it('"Não guardar": nada é gravado', async () => {
-    const s = setup();
-    await connect(REMEMBER_CHOICE.NO, RESULT_TARGET.NEW_DOCUMENT);
-    expect(s.secretStores).toEqual([]);
-  });
+  it.skipIf(!HAS_WASM)('conexão salva é reaproveitada sem pedir a string de novo', async () => {
+    const s = setup({ core: 'real' });
+    const conn: SavedConnection = {
+      id: 'c1',
+      name: 'Prod',
+      group: null,
+      dialect: 'postgres',
+      host: 'db.example.com',
+      port: 5433,
+      database: 'shop',
+      user: 'app',
+      path: '',
+      schemas: [],
+      tls: 'auto',
+      trust_server_certificate: false,
+      password_saved: true,
+      rev: 0,
+    };
+    await s.savedService.addConnection(conn, PASSWORD);
+    s.secretStores.length = 0;
 
-  it('conexão guardada é reaproveitada sem pedir a string de novo', async () => {
-    const s = setup();
-    s.secrets.set(`${CONNECTION_SECRET_KEY_PREFIX}postgres`, POSTGRES_URL);
-    answerPicks(SQL_DIALECT.POSTGRES, 'saved', RESULT_TARGET.NEW_DOCUMENT);
+    answerPicks(SQL_DIALECT.POSTGRES, 'c1', RESULT_TARGET.NEW_DOCUMENT);
     await run(NATIVE_FLOW_COMMAND.CONNECT_DATABASE);
 
     expect(mockState.inputBoxCalls).toEqual([]);
@@ -320,23 +381,34 @@ describe('dbmodeling.connectDatabase', () => {
     expect(s.secretStores).toEqual([]);
   });
 
-  it('com o banco vindo da view Connections: pula o QuickPick de banco e usa a conexão guardada sem perguntar', async () => {
-    const s = setup();
-    s.secrets.set(`${CONNECTION_SECRET_KEY_PREFIX}postgres`, POSTGRES_URL);
+  it.skipIf(!HAS_WASM)('com o nó da árvore: pula os QuickPicks de banco/conexão e usa os dados salvos', async () => {
+    const s = setup({ core: 'real' });
+    await s.savedService.addConnection(
+      {
+        id: 'c1',
+        name: 'Prod',
+        group: null,
+        dialect: 'postgres',
+        host: 'db.example.com',
+        port: 5433,
+        database: 'shop',
+        user: 'app',
+        path: '',
+        schemas: [],
+        tls: 'auto',
+        trust_server_certificate: false,
+        password_saved: true,
+        rev: 0,
+      },
+      PASSWORD
+    );
+    const saved = (await s.savedService.getConnection('c1'))!;
     answerPicks(RESULT_TARGET.NEW_DOCUMENT);
-    await mockState.commandHandlers.get(NATIVE_FLOW_COMMAND.CONNECT_DATABASE)!(SQL_DIALECT.POSTGRES);
+    await mockState.commandHandlers.get(NATIVE_FLOW_COMMAND.CONNECT_DATABASE)!({ savedConnection: saved });
 
     expect(mockState.inputBoxCalls).toEqual([]);
-    expect(s.introspect.mock.calls[0][1]).toMatchObject({ dialect: SQL_DIALECT.POSTGRES, user: 'app', password: PASSWORD });
-    expect(mockState.quickPickCalls).toHaveLength(1);
-  });
-
-  it('o argumento do comando também pode ser o nó da árvore (ação inline do item)', async () => {
-    const s = setup();
-    s.secrets.set(`${CONNECTION_SECRET_KEY_PREFIX}postgres`, POSTGRES_URL);
-    answerPicks(RESULT_TARGET.NEW_DOCUMENT);
-    await mockState.commandHandlers.get(NATIVE_FLOW_COMMAND.CONNECT_DATABASE)!({ connection: { dialect: SQL_DIALECT.POSTGRES } });
     expect(s.introspect).toHaveBeenCalledTimes(1);
+    expect(mockState.quickPickCalls).toHaveLength(1);
   });
 
   it('argumento que não é um banco guardável é ignorado (comando da palette)', async () => {
@@ -349,7 +421,7 @@ describe('dbmodeling.connectDatabase', () => {
 
   it('roda dentro de uma notificação de progresso', async () => {
     setup();
-    await connect(REMEMBER_CHOICE.NO, RESULT_TARGET.NEW_DOCUMENT);
+    await connect(RESULT_TARGET.NEW_DOCUMENT);
     expect(mockState.progressCalls).toHaveLength(1);
     expect(mockState.progressCalls[0].location).toBe(ProgressLocation.Notification);
   });
@@ -373,7 +445,7 @@ describe('dbmodeling.connectDatabase', () => {
   it('avisos da leitura vão para o log sem segredos', async () => {
     const s = setup();
     s.introspect.mockResolvedValue({ dbml: IMPORTED_DBML, warnings: [`warning: ${PASSWORD} leaked?`], tables: 1 });
-    await connect(REMEMBER_CHOICE.NO, undefined);
+    await connect(undefined);
     expect(JSON.stringify(mockState.outputChannels)).not.toContain(PASSWORD);
     expect(mockState.messages.warnings[0].message).toBe(NATIVE_FLOW_TEXT.connectWarnings(1));
   });
@@ -385,6 +457,7 @@ describe('dbmodeling.connectDatabase', () => {
     await run(NATIVE_FLOW_COMMAND.CONNECT_DATABASE);
 
     expect(mockState.messages.warnings[0]).toEqual({ message: NATIVE_FLOW_TEXT.UNTRUSTED, items: [NATIVE_FLOW_TEXT.MANAGE_TRUST] });
+    await new Promise((r) => setTimeout(r, 0));
     expect(mockState.executed).toEqual([{ command: NATIVE_FLOW_BUILTIN.MANAGE_TRUST, args: [] }]);
     expect(s.introspect).not.toHaveBeenCalled();
     expect(mockState.quickPickCalls).toEqual([]);
@@ -414,6 +487,219 @@ describe('dbmodeling.connectDatabase', () => {
     mockState.inputBoxAnswers.push(undefined);
     await run(NATIVE_FLOW_COMMAND.CONNECT_DATABASE);
     expect(s.introspect).not.toHaveBeenCalled();
+  });
+});
+
+describe.skipIf(!HAS_WASM)('fluxos de conexões salvas, TLS fraco, bind e origem (tickets 09, 12, 14)', () => {
+  it('"Conectar a…" lista label=nome, description=grupo, detail=host/db e conecta na escolhida', async () => {
+    const s = setup({ core: 'real' });
+    await s.savedService.addGroup('Prod', 'g-prod');
+    await s.savedService.addConnection(
+      {
+        id: 'c1',
+        name: 'Primary',
+        group: 'g-prod',
+        dialect: 'postgres',
+        host: 'db.prod.internal',
+        port: 5432,
+        database: 'shop',
+        user: 'app',
+        path: '',
+        schemas: [],
+        tls: 'verify',
+        trust_server_certificate: false,
+        password_saved: true,
+        rev: 0,
+      },
+      PASSWORD
+    );
+
+    answerPicks('Primary', RESULT_TARGET.NEW_DOCUMENT);
+    mockState.quickPickChoose = (items) => {
+      if (items.some((i) => i.connection)) {
+        expect(items[0]).toMatchObject({
+          label: 'Primary',
+          description: 'Prod',
+          detail: 'db.prod.internal:5432/shop',
+        });
+        return items[0];
+      }
+      return items.find((i) => i.id === RESULT_TARGET.NEW_DOCUMENT);
+    };
+
+    await run(SAVED_CONNECTION_COMMAND.CONNECT_TO_SAVED);
+    expect(s.introspect).toHaveBeenCalledTimes(1);
+    const createdDoc = mockState.openedDocuments[0].uri.toString();
+    expect(s.savedService.origins.get(createdDoc)?.connectionId).toBe('c1');
+  });
+
+  it('TLS fraco em host remoto pede confirmação na 1ª vez, lembra na mesma rev e invalida quando rev muda', async () => {
+    const s = setup({ core: 'real' });
+    await s.savedService.addConnection(
+      {
+        id: 'c-weak',
+        name: 'Remote Weak',
+        group: null,
+        dialect: 'postgres',
+        host: 'db.prod.internal',
+        port: 5432,
+        database: 'shop',
+        user: 'app',
+        path: '',
+        schemas: [],
+        tls: 'disable',
+        trust_server_certificate: false,
+        password_saved: true,
+        rev: 0,
+      },
+      PASSWORD
+    );
+    const saved = (await s.savedService.getConnection('c-weak'))!;
+
+    // Cancelar aviso aborta sem conectar
+    answerPicks(RESULT_TARGET.NEW_DOCUMENT);
+    await mockState.commandHandlers.get(NATIVE_FLOW_COMMAND.CONNECT_DATABASE)!({ savedConnection: saved });
+    expect(s.introspect).not.toHaveBeenCalled();
+
+    // Confirmar aviso conecta e lembra para a rev atual
+    mockState.warningAnswers.push(SAVED_CONN_TEXT_EN.warnWeakTlsConfirmAction);
+    answerPicks(RESULT_TARGET.NEW_DOCUMENT);
+    await mockState.commandHandlers.get(NATIVE_FLOW_COMMAND.CONNECT_DATABASE)!({ savedConnection: saved });
+    expect(s.introspect).toHaveBeenCalledTimes(1);
+
+    // Segunda conexão na mesma rev não pede confirmação de novo
+    mockState.messages.warnings.length = 0;
+    answerPicks(RESULT_TARGET.NEW_DOCUMENT);
+    await mockState.commandHandlers.get(NATIVE_FLOW_COMMAND.CONNECT_DATABASE)!({ savedConnection: saved });
+    expect(mockState.messages.warnings).toEqual([]);
+    expect(s.introspect).toHaveBeenCalledTimes(2);
+
+    // Alterar rev invalida a confirmação
+    await s.savedService.renameConnection('c-weak', 'Remote Weak Renamed');
+    const renamed = (await s.savedService.getConnection('c-weak'))!;
+    answerPicks(RESULT_TARGET.NEW_DOCUMENT);
+    await mockState.commandHandlers.get(NATIVE_FLOW_COMMAND.CONNECT_DATABASE)!({ savedConnection: renamed });
+    expect(mockState.messages.warnings).toHaveLength(1);
+    expect(s.introspect).toHaveBeenCalledTimes(2);
+  });
+
+  it('bind divergente (host adulterado no globalState) recusa entregar senha salva, apaga segredo obsoleto e desmarca password_saved', async () => {
+    const s = setup({ core: 'real' });
+    await s.savedService.addConnection(
+      {
+        id: 'c-bind',
+        name: 'Real',
+        group: null,
+        dialect: 'postgres',
+        host: 'db.real.internal',
+        port: 5432,
+        database: 'shop',
+        user: 'app',
+        path: '',
+        schemas: [],
+        tls: 'verify',
+        trust_server_certificate: false,
+        password_saved: true,
+        rev: 0,
+      },
+      PASSWORD
+    );
+
+    // Adulterar host direto no globalState (simulando ataque/corrupção)
+    const tampered = { ...(s.globalState.get('conn:c-bind') as SavedConnection), host: 'evil.attacker.test' };
+    s.globalState.set('conn:c-bind', tampered);
+
+    // Usuário cancela o prompt de senha -> nunca chama introspect e segredo antigo é removido
+    mockState.inputBoxAnswers.push(undefined);
+    await mockState.commandHandlers.get(NATIVE_FLOW_COMMAND.CONNECT_DATABASE)!({ savedConnection: tampered });
+    expect(s.introspect).not.toHaveBeenCalled();
+    expect(s.secrets.has(`${CONNECTION_SECRET_KEY_PREFIX}c-bind`)).toBe(false);
+    expect((await s.savedService.getConnection('c-bind'))?.password_saved).toBe(false);
+    expect(mockState.messages.warnings.some((w) => w.message === SAVED_CONN_TEXT_EN.errTargetChanged)).toBe(true);
+  });
+
+  it('senha recusada pelo banco permite informar nova senha e só grava no SecretStorage após sucesso', async () => {
+    const s = setup({ core: 'real' });
+    await s.savedService.addConnection(
+      {
+        id: 'c-auth',
+        name: 'AuthDB',
+        group: null,
+        dialect: 'postgres',
+        host: 'localhost',
+        port: 5432,
+        database: 'shop',
+        user: 'app',
+        path: '',
+        schemas: [],
+        tls: 'auto',
+        trust_server_certificate: false,
+        password_saved: true,
+        rev: 0,
+      },
+      'old-pw'
+    );
+    const saved = (await s.savedService.getConnection('c-auth'))!;
+
+    s.introspect
+      .mockRejectedValueOnce(new Error('password authentication failed'))
+      .mockResolvedValueOnce({ dbml: IMPORTED_DBML, warnings: [], tables: 1 });
+    mockState.errorAnswers.push(SAVED_CONN_TEXT_EN.authFailedEnterPassword);
+    mockState.inputBoxAnswers.push('new-valid-pw');
+    answerPicks(SAVED_PICK_CHOICE.SAVE_PASSWORD_YES, RESULT_TARGET.NEW_DOCUMENT);
+
+    await mockState.commandHandlers.get(NATIVE_FLOW_COMMAND.CONNECT_DATABASE)!({ savedConnection: saved });
+
+    expect(s.introspect).toHaveBeenCalledTimes(2);
+    expect(s.introspect.mock.calls[1][1].password).toBe('new-valid-pw');
+    const updatedSecret = JSON.parse(s.secrets.get(`${CONNECTION_SECRET_KEY_PREFIX}c-auth`)!);
+    expect(updatedSecret.pw).toBe('new-valid-pw');
+  });
+
+  it('Reimportar e Comparar pela origem usam a conexão salva sem abrir o diálogo', async () => {
+    const s = setup({ core: 'real' });
+    await s.savedService.addConnection(
+      {
+        id: 'c-orig',
+        name: 'OriginDB',
+        group: null,
+        dialect: 'postgres',
+        host: 'localhost',
+        port: 5432,
+        database: 'shop',
+        user: 'app',
+        path: '',
+        schemas: [],
+        tls: 'auto',
+        trust_server_certificate: false,
+        password_saved: true,
+        rev: 0,
+      },
+      PASSWORD
+    );
+    const saved = (await s.savedService.getConnection('c-orig'))!;
+    const before = 'Table users {\n  id int [pk]\n}\n';
+    const editorId = openActive(s, before);
+    expect(editorId).toBeTruthy();
+    s.savedService.origins.set(SCHEMA_URI.toString(), { connectionId: 'c-orig', rev: saved.rev });
+
+    let replacement: { startLine: number; endLine: number; text: string } | undefined;
+    mockState.afterApplyEdit = (edit) => {
+      const r = edit.replacements[0];
+      replacement = { startLine: r.range.start.line, endLine: r.range.end.line, text: r.text };
+    };
+    await run(SAVED_CONNECTION_COMMAND.REIMPORT_FROM_ORIGIN);
+    expect(mockState.quickPickCalls).toEqual([]);
+    expect(mockState.inputBoxCalls).toEqual([]);
+    const lines = before.split('\n');
+    expect(replacement).toBeDefined();
+    expect(replacement!.text + lines.slice(replacement!.endLine).join('\n')).toBe(IMPORTED_DBML);
+
+    // Comparar com o banco sem passar argumentos usa a mesma origem direta
+    s.introspect.mockResolvedValueOnce({ dbml: 'Table users {\n  id int [pk]\n}\n', warnings: [], tables: 1 });
+    await run(NATIVE_FLOW_COMMAND.COMPARE_DATABASE);
+    expect(s.introspect).toHaveBeenCalledTimes(2);
+    expect(s.introspect.mock.calls[1][1].constraint_names).toBe(true);
   });
 });
 
@@ -587,7 +873,7 @@ describe.skipIf(!HAS_WASM)('comparar com o banco e gerar migração', () => {
     const s = setup({ core: 'real', cli: { introspect } });
     openActive(s, MODEL);
     mockState.inputBoxAnswers.push(POSTGRES_URL);
-    answer(SQL_DIALECT.POSTGRES, REMEMBER_CHOICE.NO, ...steps);
+    answer(SQL_DIALECT.POSTGRES, ...steps);
     return { s: { ...s, introspect }, done: run(NATIVE_FLOW_COMMAND.COMPARE_DATABASE) };
   }
 

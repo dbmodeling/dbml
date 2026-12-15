@@ -197,6 +197,28 @@ const fn disconnect_notice(reason: DisconnectReason) -> Option<&'static str> {
     }
 }
 
+/// `true` quando a aba `doc_id` pertence a uma sala ao vivo e este Desktop é convidado
+/// (Editor ou Viewer — nunca o Host).
+pub(super) const fn is_collab_guest(
+    room_active: bool,
+    bound_doc: Option<u64>,
+    doc_id: Option<u64>,
+    is_host: bool,
+) -> bool {
+    matches!((bound_doc, doc_id), (Some(b), Some(d)) if room_active && !is_host && b == d)
+}
+
+/// `true` quando a aba ativa pode disparar Reimportar ou Comparar drift contra um banco:
+/// exige documento ativo e proíbe convidado de sala ao vivo (M9 / ticket 16).
+pub(super) const fn collab_allows_reimport_or_compare(
+    room_active: bool,
+    bound_doc: Option<u64>,
+    doc_id: Option<u64>,
+    is_host: bool,
+) -> bool {
+    doc_id.is_some() && !is_collab_guest(room_active, bound_doc, doc_id, is_host)
+}
+
 /// Persistência é só do Host (ADR 0013): a aba ligada à sala não grava em disco no convidado.
 pub(super) const fn collab_blocks_disk(
     room_active: bool,
@@ -204,7 +226,7 @@ pub(super) const fn collab_blocks_disk(
     doc_id: u64,
     is_host: bool,
 ) -> bool {
-    room_active && !is_host && matches!(bound_doc, Some(id) if id == doc_id)
+    is_collab_guest(room_active, bound_doc, Some(doc_id), is_host)
 }
 
 impl Shell {
@@ -285,6 +307,26 @@ impl Shell {
             self.collab_bridge.is_active(),
             self.collab_doc_id,
             doc_id,
+            self.collab_bridge.is_host(),
+        )
+    }
+
+    /// `true` quando a aba ativa está ligada a uma sala ao vivo como convidado (não Host).
+    pub(super) fn is_collab_guest(&self) -> bool {
+        is_collab_guest(
+            self.collab_bridge.is_active(),
+            self.collab_doc_id,
+            self.doc().map(|d| d.id),
+            self.collab_bridge.is_host(),
+        )
+    }
+
+    /// `true` quando a aba ativa pode disparar Reimportar ou Comparar drift.
+    pub(super) fn can_reimport_or_compare_drift(&self) -> bool {
+        collab_allows_reimport_or_compare(
+            self.collab_bridge.is_active(),
+            self.collab_doc_id,
+            self.doc().map(|d| d.id),
             self.collab_bridge.is_host(),
         )
     }
@@ -947,10 +989,10 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::{
-        JoinLinkError, collab_blocks_disk, disconnect_notice, guest_tab_title,
-        initial_display_name, join_display_name, layout_from_positions, normalize_relay_secret,
-        normalize_relay_url, parse_join_link, peer_role_label, positions_from_layout,
-        room_exit_button, style_of,
+        JoinLinkError, collab_allows_reimport_or_compare, collab_blocks_disk, disconnect_notice,
+        guest_tab_title, initial_display_name, is_collab_guest, join_display_name,
+        layout_from_positions, normalize_relay_secret, normalize_relay_url, parse_join_link,
+        peer_role_label, positions_from_layout, room_exit_button, style_of,
     };
     use crate::collab_bridge::DisconnectReason;
     use crate::constants::{
@@ -1056,6 +1098,44 @@ mod tests {
         assert!(!collab_blocks_disk(true, Some(7), 7, true));
         assert!(!collab_blocks_disk(false, Some(7), 7, false));
         assert!(!collab_blocks_disk(true, None, 7, false));
+    }
+
+    #[::core::prelude::v1::test]
+    fn collab_guest_cannot_trigger_reimport_or_compare_drift() {
+        // convidado na aba ligada à sala: bloqueado para Reimportar e Comparar drift
+        assert!(is_collab_guest(true, Some(7), Some(7), false));
+        assert!(!collab_allows_reimport_or_compare(
+            true,
+            Some(7),
+            Some(7),
+            false
+        ));
+
+        // Host na aba da sala, convidado em outra aba local, ou sem sala ativa: liberado
+        assert!(!is_collab_guest(true, Some(7), Some(7), true));
+        assert!(collab_allows_reimport_or_compare(
+            true,
+            Some(7),
+            Some(7),
+            true
+        ));
+        assert!(!is_collab_guest(true, Some(7), Some(8), false));
+        assert!(collab_allows_reimport_or_compare(
+            true,
+            Some(7),
+            Some(8),
+            false
+        ));
+        assert!(!is_collab_guest(false, Some(7), Some(7), false));
+        assert!(collab_allows_reimport_or_compare(
+            false,
+            Some(7),
+            Some(7),
+            false
+        ));
+
+        // sem aba ativa não há documento para reimportar/comparar
+        assert!(!collab_allows_reimport_or_compare(false, None, None, false));
     }
 
     #[::core::prelude::v1::test]

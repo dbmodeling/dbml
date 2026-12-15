@@ -1,10 +1,16 @@
 //! Connection target parsing and secret masking.
 
-use crate::{Error, constants::PASSWORD_MASK};
+use crate::{
+    Error,
+    constants::{PASSWORD_MASK, SECRET_PARAM_KEYS},
+};
+#[cfg(any(feature = "drivers", test))]
+use percent_encoding::percent_decode_str;
 use std::fmt::Write as _;
 
 /// Database engine behind a connection target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Dialect {
     /// PostgreSQL.
     Postgres,
@@ -41,23 +47,123 @@ pub fn detect_dialect(target: &str) -> Result<Dialect, Error> {
     }
 }
 
-/// Replaces the `user:password@` part of a URL with `user:***@` so it is safe to show or log.
+/// Replaces the `user:password@` part and any `password=`/`pwd=` query parameters of a URL with
+/// [`PASSWORD_MASK`] so it is safe to show or log. Handles raw passwords containing `/`, `@` and `:`.
 #[must_use]
 pub fn mask_url(target: &str) -> String {
     let Some((scheme, rest)) = target.split_once("://") else {
         return target.to_owned();
     };
-    let (authority, tail) = rest.split_once('/').map_or((rest, ""), |(a, t)| (a, t));
-    let Some((userinfo, host)) = authority.rsplit_once('@') else {
-        return target.to_owned();
+    let (before_params, sep, after_params) = split_params(rest);
+    let masked_before = match before_params.rsplit_once('@') {
+        Some((userinfo, host_and_path)) => {
+            let user = userinfo.split_once(':').map_or(userinfo, |(u, _)| u);
+            format!("{user}:{PASSWORD_MASK}@{host_and_path}")
+        }
+        None => before_params.to_owned(),
     };
-    let user = userinfo.split_once(':').map_or(userinfo, |(u, _)| u);
-    let sep = if tail.is_empty() && !rest.contains('/') {
-        ""
+    if let Some(sep_char) = sep {
+        let masked_after = mask_params_tail(after_params);
+        format!("{scheme}://{masked_before}{sep_char}{masked_after}")
     } else {
-        "/"
+        format!("{scheme}://{masked_before}")
+    }
+}
+
+/// Splits `rest` (after `scheme://`) at the first `?`, `;` or `#`.
+fn split_params(rest: &str) -> (&str, Option<char>, &str) {
+    match rest.find(['?', ';', '#']) {
+        Some(idx) => {
+            let sep = rest[idx..].chars().next();
+            let next_idx = idx + sep.map_or(0, char::len_utf8);
+            (&rest[..idx], sep, &rest[next_idx..])
+        }
+        None => (rest, None, ""),
+    }
+}
+
+/// Masks `password=` / `pwd=` values in a query or semicolon parameter tail (before any `#` fragment).
+fn mask_params_tail(tail: &str) -> String {
+    let (params, frag) = match tail.split_once('#') {
+        Some((p, f)) => (p, Some(f)),
+        None => (tail, None),
     };
-    format!("{scheme}://{user}:{PASSWORD_MASK}@{host}{sep}{tail}")
+    let mut out = String::with_capacity(tail.len());
+    let mut start = 0;
+    for (idx, ch) in params.char_indices() {
+        if ch == '&' || ch == ';' {
+            push_masked_param(&mut out, &params[start..idx]);
+            out.push(ch);
+            start = idx + ch.len_utf8();
+        }
+    }
+    push_masked_param(&mut out, &params[start..]);
+    if let Some(f) = frag {
+        out.push('#');
+        out.push_str(f);
+    }
+    out
+}
+
+fn push_masked_param(out: &mut String, pair: &str) {
+    if let Some((key, _value)) = pair.split_once('=')
+        && SECRET_PARAM_KEYS
+            .iter()
+            .any(|secret_key| key.trim().eq_ignore_ascii_case(secret_key))
+    {
+        out.push_str(key);
+        out.push('=');
+        out.push_str(PASSWORD_MASK);
+        return;
+    }
+    out.push_str(pair);
+}
+
+/// Extracts raw and percent-decoded passwords from `target` (authority and query/semicolon params)
+/// so error sanitizers can scrub driver errors that echo the password.
+#[cfg(any(feature = "drivers", test))]
+pub(crate) fn extract_passwords(target: &str) -> Vec<String> {
+    let Some((_, rest)) = target.split_once("://") else {
+        return Vec::new();
+    };
+    let mut secrets = Vec::new();
+    let mut push_secret = |raw: &str| {
+        if raw.is_empty() || raw == PASSWORD_MASK {
+            return;
+        }
+        if !secrets.iter().any(|s: &String| s == raw) {
+            secrets.push(raw.to_owned());
+        }
+        if let Ok(decoded) = percent_decode_str(raw).decode_utf8()
+            && !decoded.is_empty()
+            && decoded != PASSWORD_MASK
+            && !secrets.iter().any(|s| s == decoded.as_ref())
+        {
+            secrets.push(decoded.into_owned());
+        }
+    };
+
+    let (before_params, sep, after_params) = split_params(rest);
+    if let Some((userinfo, _)) = before_params.rsplit_once('@')
+        && let Some((_, pw)) = userinfo.split_once(':')
+    {
+        push_secret(pw);
+    }
+    if matches!(sep, Some('?' | ';')) {
+        let params = after_params
+            .split_once('#')
+            .map_or(after_params, |(p, _)| p);
+        for pair in params.split(['&', ';']) {
+            if let Some((key, value)) = pair.split_once('=')
+                && SECRET_PARAM_KEYS
+                    .iter()
+                    .any(|secret_key| key.trim().eq_ignore_ascii_case(secret_key))
+            {
+                push_secret(value);
+            }
+        }
+    }
+    secrets
 }
 
 /// Connection parameters that carry a secret.
@@ -168,6 +274,22 @@ mod tests {
         assert_eq!(
             mask_url("postgres://localhost/app"),
             "postgres://localhost/app"
+        );
+        assert_eq!(
+            mask_url("postgres://admin:p/a@s:s@localhost:5432/app"),
+            "postgres://admin:***@localhost:5432/app"
+        );
+        assert_eq!(
+            mask_url("sqlserver://sa@h:1433/db?pwd=my/secret&encrypt=true"),
+            "sqlserver://sa:***@h:1433/db?pwd=***&encrypt=true"
+        );
+        assert_eq!(
+            mask_url("sqlserver://sa:x@h:1433/db;password=y"),
+            "sqlserver://sa:***@h:1433/db;password=***"
+        );
+        assert_eq!(
+            mask_url("postgres://h/db?password=a@b&sslmode=require"),
+            "postgres://h/db?password=***&sslmode=require"
         );
     }
 

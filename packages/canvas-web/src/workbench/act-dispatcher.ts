@@ -3,7 +3,17 @@
  * coluna, índice) tem seu tratador; o que nenhum reconhece vira uma ação do catálogo (`ActionId`).
  */
 
-import { COLUMN_MOVE_ACT, DBML_2026_UI, DIFF_ACT, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
+import {
+  BARS_ACT,
+  COLUMN_MOVE_ACT,
+  CONNECTIONS_UI,
+  DBML_2026_UI,
+  DIFF_ACT,
+  JUNCTION_ACTION,
+  JUNCTION_INPUT_ID,
+  TOOLS_ISLAND,
+  type BarsSub,
+} from '../constants';
 import { CARD_W, Mode } from '../glass';
 import { ActionId } from '../actions';
 import { Language, setLanguage, t } from '../i18n';
@@ -31,8 +41,15 @@ export class ActDispatcher extends WorkbenchPart {
       this.ctx.render.scheduleRender();
       return;
     }
+    if (d.keepMain) {
+      // opção do submenu Aparência: aplica e redesenha o menu no lugar, já refletindo a mudança
+      this.ctx.actions.runAction(act as ActionId);
+      this.ctx.overlays.mainMenu();
+      return;
+    }
     if (
       this.handleMenuAct(act, el) ||
+      this.handleConnectionsAct(act, el) ||
       this.handleNavAct(act, d) ||
       this.handleEnumAct(act, d) ||
       this.handleRefAct(act, d) ||
@@ -59,16 +76,23 @@ export class ActDispatcher extends WorkbenchPart {
     const d = el.dataset;
     switch (act) {
       case 'menu:appearance': this.ctx.overlays.appearanceMenu(); return true;
-      case 'menu:overflow':
-        this.ctx.overlays.openMenu(el, [
-          this.ctx.overlays.miHtml('ExportDbml', t('Exportar DBML')),
-          `<button class="mi" data-act="menu:export-code">${t('Exportar código')}</button>`,
-          `<button class="mi" data-act="menu:export-image">${t('Exportar imagem')}</button>`,
-          this.ctx.overlays.miHtml('ToggleTheme', t('Alternar tema claro/escuro')),
-        ].join(''), Math.min(230, window.innerWidth - 16));
+      case 'menu:main': this.s.menuBars = false; this.s.menuBarsSub = ''; this.ctx.overlays.mainMenu(); return true;
+      case 'menu-sub':
+        if (this.s.menuSub !== d.sub) { this.s.menuBars = false; this.s.menuBarsSub = ''; }
+        this.s.menuSub = d.sub!;
+        this.ctx.overlays.mainMenu();
         return true;
-      case 'menu:main': this.ctx.overlays.mainMenu(); return true;
-      case 'menu-sub': this.s.menuSub = d.sub!; this.ctx.overlays.mainMenu(); return true;
+      case BARS_ACT.OPEN_MENU:
+        this.s.menuBars = !this.s.menuBars;
+        if (!this.s.menuBars) this.s.menuBarsSub = '';
+        this.ctx.overlays.mainMenu();
+        return true;
+      case BARS_ACT.OPEN_SUB:
+        this.s.menuBarsSub = this.s.menuBarsSub === d.sub3 ? '' : (d.sub3 as BarsSub);
+        this.ctx.overlays.mainMenu();
+        return true;
+      // a alça da ilha só reage a arrasto, duplo clique e teclado (o clique simples não faz nada)
+      case TOOLS_ISLAND.GRIP_ACT: return true;
       case 'menu:export-code': this.ctx.overlays.exportMenu(el, 'code'); return true;
       case 'menu:export-image': this.ctx.overlays.exportMenu(el, 'image'); return true;
       case 'menu:table-group': this.ctx.overlays.tableGroupMenu(el, d.table!); return true;
@@ -93,6 +117,107 @@ export class ActDispatcher extends WorkbenchPart {
       this.s.collapsed.add(k);
     }
     this.ctx.render.renderChrome();
+  }
+
+  private handleConnectionsAct(act: string, el: HTMLElement): boolean {
+    const connId = el.getAttribute(CONNECTIONS_UI.DATA_CONN_ID) ?? '';
+    const groupId = el.getAttribute(CONNECTIONS_UI.DATA_GROUP_ID) ?? '';
+    switch (act) {
+      case CONNECTIONS_UI.ACT_SEARCH_TOGGLE:
+        this.s.connectionsSearchOpen = !this.s.connectionsSearchOpen;
+        if (!this.s.connectionsSearchOpen) this.s.connectionsSearch = '';
+        this.ctx.sidebar.renderSidebar();
+        if (this.s.connectionsSearchOpen) {
+          this.s.els['sidebar'].querySelector<HTMLInputElement>(`#${CONNECTIONS_UI.SEARCH_INPUT_ID}`)?.focus();
+        }
+        return true;
+      case CONNECTIONS_UI.ACT_SEARCH_CLEAR:
+        this.s.connectionsSearch = '';
+        this.ctx.sidebar.renderSidebar();
+        this.s.els['sidebar'].querySelector<HTMLInputElement>(`#${CONNECTIONS_UI.SEARCH_INPUT_ID}`)?.focus();
+        return true;
+      case CONNECTIONS_UI.ACT_NEW_CONN:
+        this.ctx.overlays.closeMenus();
+        this.ctx.connectDb.openConnectDbModal(false, { focusField: 'name' });
+        return true;
+      case CONNECTIONS_UI.ACT_NEW_GROUP:
+        this.ctx.overlays.closeMenus();
+        this.s.connectionsNewGroupOpen = true;
+        this.ctx.sidebar.renderSidebar();
+        return true;
+      case CONNECTIONS_UI.ACT_RETRY_LOAD:
+        void this.ctx.connections.reload('init');
+        return true;
+      case CONNECTIONS_UI.ACT_CONNECT:
+        this.ctx.overlays.closeMenus();
+        if (connId) void this.ctx.connections.connectSavedConnection(connId);
+        return true;
+      case CONNECTIONS_UI.ACT_MENU:
+        this.ctx.sidebar.connectionsPanel.openRowContextMenu(el);
+        return true;
+      case CONNECTIONS_UI.ACT_WEAK_TLS_CONFIRM:
+        if (connId) void this.ctx.connections.confirmWeakTlsAndConnect(connId);
+        return true;
+      case CONNECTIONS_UI.ACT_WEAK_TLS_CANCEL:
+        this.ctx.connections.cancelWeakTlsPrompt(connId || undefined);
+        return true;
+      case CONNECTIONS_UI.ACT_EDIT: {
+        this.ctx.overlays.closeMenus();
+        const conn = this.s.connectionsData.connections.find((c) => c.id === connId);
+        if (conn) this.ctx.connectDb.openSavedConnectionDialog(conn);
+        return true;
+      }
+      case CONNECTIONS_UI.ACT_RENAME:
+        this.ctx.overlays.closeMenus();
+        if (connId) this.ctx.sidebar.connectionsPanel.startInlineRename('connection', connId);
+        return true;
+      case CONNECTIONS_UI.ACT_GROUP_RENAME:
+        this.ctx.overlays.closeMenus();
+        if (groupId) this.ctx.sidebar.connectionsPanel.startInlineRename('group', groupId);
+        return true;
+      case CONNECTIONS_UI.ACT_MOVE_TO_GROUP:
+        if (connId) this.ctx.sidebar.connectionsPanel.openMoveToGroupMenu(connId);
+        return true;
+      case CONNECTIONS_UI.ACT_ASSIGN_GROUP:
+        this.ctx.overlays.closeMenus();
+        if (connId) {
+          const targetGroup = !groupId || groupId === CONNECTIONS_UI.UNGROUPED_KEY ? null : groupId;
+          void this.ctx.connections.moveConnectionToGroup(connId, targetGroup);
+        }
+        return true;
+      case CONNECTIONS_UI.ACT_CREATE_AND_MOVE_GROUP: {
+        const gName = (el.dataset.groupName ?? '').trim();
+        if (!gName) {
+          const inp = this.s.wb.querySelector<HTMLInputElement>(`#${CONNECTIONS_UI.MOVE_SEARCH_ID}`);
+          if (inp) {
+            inp.placeholder = t('Nome do grupo');
+            inp.focus();
+          }
+          return true;
+        }
+        this.ctx.overlays.closeMenus();
+        if (connId) void this.ctx.connections.createGroupAndMove(gName, connId);
+        return true;
+      }
+      case CONNECTIONS_UI.ACT_DUPLICATE:
+        this.ctx.overlays.closeMenus();
+        if (connId) void this.ctx.connections.duplicateConnection(connId);
+        return true;
+      case CONNECTIONS_UI.ACT_COPY_MASKED:
+        this.ctx.overlays.closeMenus();
+        if (connId) void this.ctx.connections.copyMasked(connId);
+        return true;
+      case CONNECTIONS_UI.ACT_DELETE:
+        this.ctx.overlays.closeMenus();
+        if (connId) void this.ctx.connections.deleteConnection(connId);
+        return true;
+      case CONNECTIONS_UI.ACT_GROUP_DELETE:
+        this.ctx.overlays.closeMenus();
+        if (groupId) void this.ctx.connections.deleteGroup(groupId);
+        return true;
+      default:
+        return false;
+    }
   }
 
   /** Arquivos, diff, foco em tabela/enum e saltos para diagnósticos. */

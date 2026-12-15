@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use acp_client::{AgentProfile, ConnectionState, DiscoveredAgent, SavedAcpSession};
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::acp_bridge::{AcpBridge, ChatRole, build_schema_context, profile_from_settings};
@@ -522,7 +523,13 @@ impl Shell {
             .w(px(ACP_PANEL_W_PX))
             .h_full()
             .bg(g.surface)
-            .border_l_1()
+            .map(|d| {
+                if self.bars.rail_side.is_right() {
+                    d.border_r_1()
+                } else {
+                    d.border_l_1()
+                }
+            })
             .border_color(g.edge)
             .flex()
             .flex_col()

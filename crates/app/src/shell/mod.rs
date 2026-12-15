@@ -6,6 +6,7 @@
 
 mod acp_markdown;
 mod agent_panel;
+mod bars_actions;
 mod basic_edit;
 #[cfg(test)]
 mod basic_edit_tests;
@@ -198,6 +199,10 @@ pub struct Shell {
     collab_doc_id: Option<u64>,
     /// Tentativa de reconexão em andamento (exibida no popover).
     collab_reconnecting: Option<u32>,
+    /// Disposição das barras (lado do rail, borda e recolhimento da ilha, botões ocultos).
+    bars: crate::bars::BarsLayout,
+    /// Estado e controlador do painel Conexões Salvas (tickets 06, 07, 14, 20).
+    connections: panels::ConnectionsUiState,
 }
 
 impl Focusable for Shell {
@@ -291,6 +296,14 @@ impl Render for Shell {
             cx,
         );
         let rail = self.rail(&g, cx);
+        // rail à direita = layout espelhado: inspector | canvas | painel lateral/editor | rail
+        let mirrored = self.bars.rail_side.is_right();
+        let tools_layout = (self.bars.tools_dock, self.bars.tools_collapsed);
+        let (rail_lead, rail_trail) = if mirrored {
+            (None, Some(rail))
+        } else {
+            (Some(rail), None)
+        };
         // o canvas primeiro: ele aplica o ajuste à tela que a barra de status exibe
         let canvas = self.doc().map(|d| d.diagram.clone()).inspect(|e| {
             e.update(cx, |d, cx| {
@@ -300,6 +313,7 @@ impl Render for Shell {
                     d.glass = Some(g);
                     cx.notify();
                 }
+                d.set_tools_layout(tools_layout, cx);
             });
         });
         let canvas_id = canvas.as_ref().map(Entity::entity_id);
@@ -324,6 +338,17 @@ impl Render for Shell {
             self.git_branch = (origin, branch);
         }
         let statusbar = self.statusbar(&g, width < 1000., cx);
+        // puxadores trocam de borda junto com o lado do painel
+        let (panel_edge, inspector_edge) = if mirrored {
+            (HandleEdge::Leading, HandleEdge::Trailing)
+        } else {
+            (HandleEdge::Trailing, HandleEdge::Leading)
+        };
+        let agent_w = if self.agent_open {
+            crate::constants::ACP_PANEL_W_PX
+        } else {
+            0.
+        };
         let handle = |id: &'static str, edge: HandleEdge, target: ResizeEdge| {
             resize_handle(id, Axis::Horizontal)
                 .inside(edge)
@@ -332,6 +357,91 @@ impl Render for Shell {
                     cx.new(|_| ResizeDrag)
                 })
         };
+        // ordem horizontal derivada do lado do rail (espelhada à direita)
+        let mut panes: Vec<AnyElement> = Vec::new();
+        if sidebar_progress > 0. {
+            panes.push(
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(px(self.widths.0 * sidebar_progress))
+                    .h_full()
+                    .overflow_hidden()
+                    .opacity(sidebar_progress)
+                    .child(div().w(px(self.widths.0)).h_full().child(sidebar))
+                    .child(guide_ui::track_tour_anchor(
+                        crate::guide::TourTarget::Sidebar,
+                        self.tour_bounds.clone(),
+                    ))
+                    .child(handle("resize-sidebar", panel_edge, ResizeEdge::Sidebar))
+                    .into_any_element(),
+            );
+        }
+        if editor_progress > 0. {
+            panes.push(
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(px(editor_width * editor_progress))
+                    .h_full()
+                    .overflow_hidden()
+                    .opacity(editor_progress)
+                    .child(div().w(px(editor_width)).h_full().child(editor))
+                    .when(!code_view, |d| {
+                        d.child(handle("resize-editor", panel_edge, ResizeEdge::Editor))
+                    })
+                    .into_any_element(),
+            );
+        }
+        if code_progress < 1. || !code_view {
+            panes.push(match canvas {
+                Some(canvas) => div()
+                    .id("canvas")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .bg(g.surface)
+                    .child(canvas)
+                    .with_animation(
+                        ("canvas-file", self.canvas_epoch),
+                        motion::animation(motion::BASE),
+                        Styled::opacity,
+                    )
+                    .into_any_element(),
+                None => div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(self.empty_state(&g, cx))
+                    .into_any_element(),
+            });
+        }
+        if inspector_progress > 0. {
+            panes.push(
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(px(self.widths.2 * inspector_progress))
+                    .h_full()
+                    .overflow_hidden()
+                    .opacity(inspector_progress)
+                    .child(div().w(px(self.widths.2)).h_full().child(inspector))
+                    .child(guide_ui::track_tour_anchor(
+                        crate::guide::TourTarget::Inspector,
+                        self.tour_bounds.clone(),
+                    ))
+                    .child(handle(
+                        "resize-inspector",
+                        inspector_edge,
+                        ResizeEdge::Inspector,
+                    ))
+                    .into_any_element(),
+            );
+        }
+        panes.extend(agent_panel);
+        if mirrored {
+            panes.reverse();
+        }
         let work = div()
             .id("work")
             .size_full()
@@ -341,9 +451,15 @@ impl Render for Shell {
                     let x = f32::from(e.event.position.x);
                     let left = f32::from(e.bounds.left());
                     let right = f32::from(e.bounds.right());
+                    // distância até a borda externa (lado do rail) ou até a oposta (inspector)
+                    let (from_panel_edge, from_inspector_edge) = if mirrored {
+                        (right - x, x - left)
+                    } else {
+                        (x - left, right - x)
+                    };
                     match *e.drag(cx) {
                         ResizeEdge::Sidebar => {
-                            let w = (x - left).clamp(180., 440.);
+                            let w = from_panel_edge.clamp(180., 440.);
                             if (this.widths.0 - w).abs() >= 0.5 {
                                 this.widths.0 = w;
                                 this.save_prefs();
@@ -351,8 +467,8 @@ impl Render for Shell {
                             }
                         }
                         ResizeEdge::Editor => {
-                            let start = left + if show_sidebar { this.widths.0 } else { 0. };
-                            let w = (x - start).clamp(280., 900.);
+                            let sidebar = if show_sidebar { this.widths.0 } else { 0. };
+                            let w = (from_panel_edge - sidebar).clamp(280., 900.);
                             if (this.widths.1 - w).abs() >= 0.5 {
                                 this.widths.1 = w;
                                 this.save_prefs();
@@ -360,7 +476,8 @@ impl Render for Shell {
                             }
                         }
                         ResizeEdge::Inspector => {
-                            let w = (right - x).clamp(240., 800.);
+                            // o painel do agente fica entre o inspector e a borda
+                            let w = (from_inspector_edge - agent_w).clamp(240., 800.);
                             if (this.widths.2 - w).abs() >= 0.5 {
                                 this.widths.2 = w;
                                 this.save_prefs();
@@ -370,91 +487,7 @@ impl Render for Shell {
                     }
                 }),
             )
-            .when(sidebar_progress > 0., |d| {
-                d.child(
-                    div()
-                        .relative()
-                        .flex_none()
-                        .w(px(self.widths.0 * sidebar_progress))
-                        .h_full()
-                        .overflow_hidden()
-                        .opacity(sidebar_progress)
-                        .child(div().w(px(self.widths.0)).h_full().child(sidebar))
-                        .child(guide_ui::track_tour_anchor(
-                            crate::guide::TourTarget::Sidebar,
-                            self.tour_bounds.clone(),
-                        ))
-                        .child(handle(
-                            "resize-sidebar",
-                            HandleEdge::Trailing,
-                            ResizeEdge::Sidebar,
-                        )),
-                )
-            })
-            .when(editor_progress > 0., |d| {
-                d.child(
-                    div()
-                        .relative()
-                        .flex_none()
-                        .w(px(editor_width * editor_progress))
-                        .h_full()
-                        .overflow_hidden()
-                        .opacity(editor_progress)
-                        .child(div().w(px(editor_width)).h_full().child(editor))
-                        .when(!code_view, |d| {
-                            d.child(handle(
-                                "resize-editor",
-                                HandleEdge::Trailing,
-                                ResizeEdge::Editor,
-                            ))
-                        }),
-                )
-            })
-            .when(code_progress < 1. || !code_view, |d| {
-                d.child(match canvas {
-                    Some(canvas) => div()
-                        .id("canvas")
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .bg(g.surface)
-                        .child(canvas)
-                        .with_animation(
-                            ("canvas-file", self.canvas_epoch),
-                            motion::animation(motion::BASE),
-                            Styled::opacity,
-                        )
-                        .into_any_element(),
-                    None => div()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .child(self.empty_state(&g, cx))
-                        .into_any_element(),
-                })
-            })
-            .when(inspector_progress > 0., |d| {
-                d.child(
-                    div()
-                        .relative()
-                        .flex_none()
-                        .w(px(self.widths.2 * inspector_progress))
-                        .h_full()
-                        .overflow_hidden()
-                        .opacity(inspector_progress)
-                        .child(div().w(px(self.widths.2)).h_full().child(inspector))
-                        .child(guide_ui::track_tour_anchor(
-                            crate::guide::TourTarget::Inspector,
-                            self.tour_bounds.clone(),
-                        ))
-                        .child(handle(
-                            "resize-inspector",
-                            HandleEdge::Leading,
-                            ResizeEdge::Inspector,
-                        )),
-                )
-            })
-            .children(agent_panel)
+            .children(panes)
             .into_any_element();
         div()
             .id("shell")
@@ -472,6 +505,13 @@ impl Render for Shell {
             .on_action(cx.listener(Self::show_files))
             .on_action(cx.listener(Self::show_schema))
             .on_action(cx.listener(Self::show_problems))
+            .on_action(cx.listener(Self::show_connections))
+            .on_action(cx.listener(Self::open_connect_to_saved))
+            .on_action(cx.listener(Self::save_current_connection))
+            .on_action(cx.listener(Self::reimport_from_saved))
+            .on_action(cx.listener(Self::compare_drift_with_saved))
+            .on_action(cx.listener(Self::start_new_connection_group))
+            .on_action(cx.listener(Self::focus_connections_search))
             .on_action(cx.listener(Self::quit))
             .on_action(cx.listener(Self::format_document))
             .on_action(cx.listener(Self::move_line_up))
@@ -555,6 +595,11 @@ impl Render for Shell {
             .on_action(cx.listener(Self::check_for_updates))
             .on_action(cx.listener(Self::restart_to_update))
             .on_action(cx.listener(Self::toggle_auto_update))
+            .on_action(cx.listener(Self::move_rail))
+            .on_action(cx.listener(Self::move_tools))
+            .on_action(cx.listener(Self::toggle_tools_collapsed))
+            .on_action(cx.listener(Self::toggle_rail_button))
+            .on_action(cx.listener(Self::reset_bars_layout))
             .size_full()
             .font_family(FONT)
             .text_color(g.text)
@@ -567,10 +612,12 @@ impl Render for Shell {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .child(rail)
-                    .child(div().flex_1().min_w_0().h_full().child(work)),
+                    .children(rail_lead)
+                    .child(div().flex_1().min_w_0().h_full().child(work))
+                    .children(rail_trail),
             )
             .child(statusbar)
+            .children(self.render_connections_toast(&g, cx))
             .children(self.render_collab_popover(&g, cx))
             .children(self.render_tour_overlay(&g, window, cx))
     }
@@ -710,6 +757,11 @@ mod tests {
             "Self::reveal_in_dbml",
             "Self::theme_light",
             "Self::theme_dark",
+            "Self::move_rail",
+            "Self::move_tools",
+            "Self::toggle_tools_collapsed",
+            "Self::toggle_rail_button",
+            "Self::reset_bars_layout",
         ] {
             assert!(
                 src.contains(&format!(".on_action(cx.listener({handler}))")),

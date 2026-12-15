@@ -114,7 +114,10 @@ fn pasting_a_full_string_fills_the_fields_engine_and_tls() {
     assert_eq!(m.dialect, Dialect::Postgres);
     assert_eq!(m.fields, fields("h", "5433", "db", "u"));
     assert_eq!(m.tls, TlsMode::Require);
-    assert_eq!(applied.password.as_deref(), Some("p@ss"));
+    assert_eq!(
+        applied.password.as_ref().map(db_introspect::Secret::expose),
+        Some("p@ss")
+    );
     assert_eq!(m.origin, EditOrigin::String);
     assert_eq!(m.url_error, None);
     assert_eq!(m.url, "postgres://u:***@h:5433/db?sslmode=require");
@@ -168,7 +171,10 @@ fn masked_marker_keeps_the_password_and_a_real_one_replaces_it() {
     assert_eq!(m.fields.database, "other");
     assert!(m.url.contains(":***@"));
     let typed = m.edit_string("postgres://u:n3w@h:5432/other").unwrap();
-    assert_eq!(typed.password.as_deref(), Some("n3w"));
+    assert_eq!(
+        typed.password.as_ref().map(db_introspect::Secret::expose),
+        Some("n3w")
+    );
     assert!(!m.url.contains("n3w"));
 }
 
@@ -183,7 +189,10 @@ fn round_trip_keeps_every_field() {
     assert_eq!(m.fields, original);
     assert_eq!(m.dialect, Dialect::SqlServer);
     assert_eq!(m.tls, TlsMode::Verify);
-    assert_eq!(applied.password.as_deref(), Some("p@ss/:%"));
+    assert_eq!(
+        applied.password.as_ref().map(db_introspect::Secret::expose),
+        Some("p@ss/:%")
+    );
 }
 
 #[test]
@@ -243,7 +252,7 @@ fn params_combine_fields_and_the_password_given_by_the_widget() {
     m.edit_fields(fields("h", "5433", "db", "u"), "pw");
     let p = m.params("pw");
     assert_eq!(
-        (p.host.as_str(), p.port, p.password.as_str()),
+        (p.host.as_str(), p.port, p.password.expose()),
         ("h", Some(5433), "pw")
     );
     assert!(!format!("{m:?}").contains("pw@"));
@@ -284,4 +293,49 @@ fn missing_user_is_reported_before_any_network_call() {
     let p = ConnectionParams::new(Dialect::Postgres);
     let err = introspect_blocking(&p, vec![], false).unwrap_err();
     assert!(err.contains("user is required"), "{err}");
+}
+
+#[test]
+fn connect_model_saved_flows_duplicate_name_clash_and_weak_tls() {
+    use db_introspect::TlsMode;
+    use db_introspect::saved::{ConnectionId, SavedConnections};
+
+    let mut m = ConnectModel::new(Dialect::Postgres);
+    m.edit_fields(fields("db.remote.example", "5432", "prod", "admin"), "");
+    m.tls = TlsMode::Disable;
+
+    // Live suggested name and weak TLS warning on remote + Disable
+    assert_eq!(m.suggested_name(), "admin@db.remote.example/prod");
+    assert!(m.needs_weak_tls_warning());
+
+    // Saving transitions to edit mode without testing
+    let id = ConnectionId::new("c1");
+    let saved_conn = m.to_saved_connection(id.clone(), vec![], false).unwrap();
+    let mut store = SavedConnections::default();
+    store.connections.push(saved_conn.clone());
+
+    // New dialog with same details detects duplicate (non-blocking)
+    assert_eq!(m.duplicate_in(&store).map(|c| c.id.as_str()), Some("c1"));
+
+    // Name clash in same group
+    m.name = saved_conn.name.clone();
+    assert!(m.has_name_clash_in(&store));
+
+    // After marking saved (edit mode), own id is excluded from duplicate/name clash
+    m.mark_saved(id, 1, "Sem grupo");
+    assert!(m.is_edit_mode());
+    assert!(
+        m.saved_notice
+            .as_deref()
+            .is_some_and(|s| s.contains("Sem grupo"))
+    );
+    assert!(m.duplicate_in(&store).is_none());
+    assert!(!m.has_name_clash_in(&store));
+    assert!(m.dialog_title().contains(&saved_conn.name));
+
+    // Auth rejection detection
+    assert!(ConnectModel::is_auth_rejection(
+        "FATAL: password authentication failed"
+    ));
+    assert!(!ConnectModel::is_auth_rejection("connection refused"));
 }

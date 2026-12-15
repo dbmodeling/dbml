@@ -2,11 +2,14 @@
 //! envio/recepção de cada socket.
 
 use super::{MAX_WS_PAYLOAD_BYTES, acp_ws::handle_acp_ws_command};
+use crate::constants::{
+    WS_AUTH_TIMEOUT_MS, WS_CLOSE_UNAUTHORIZED, WS_MSG_AUTH, WS_REASON_UNAUTHORIZED,
+};
 use crate::state::{AppState, StaleVersion};
 use axum::{
     extract::{
         State,
-        ws::{Message, WebSocket, WebSocketUpgrade},
+        ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
     },
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -14,11 +17,32 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
+
+#[derive(Deserialize)]
+struct AuthMessage {
+    #[serde(rename = "type")]
+    kind: String,
+    payload: AuthPayload,
+}
+
+#[derive(Deserialize)]
+struct AuthPayload {
+    token: String,
+}
 
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type", content = "payload")]
 enum ClientMessage {
+    #[serde(rename = "auth")]
+    Auth {
+        #[expect(
+            dead_code,
+            reason = "payload field accepted if sent in --public-demo mode"
+        )]
+        token: String,
+    },
     #[serde(rename = "apply_patch")]
     ApplyPatch {
         /// Versão do documento em que o patch foi calculado (obrigatória).
@@ -77,9 +101,61 @@ pub(super) async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppStat
         })
 }
 
-async fn handle_socket(socket: WebSocket, state: AppState) {
-    let (mut sender, mut receiver) = socket.split();
+/// Exige a primeira mensagem JSON `{"type":"auth","payload":{"token":"..."}}` dentro de
+/// [`WS_AUTH_TIMEOUT_MS`] antes de enviar qualquer estado do documento. Em `--public-demo`, libera
+/// imediatamente.
+async fn authenticate_socket(
+    socket: &mut WebSocket,
+    state: &AppState,
+    shutdown: &mut tokio::sync::watch::Receiver<bool>,
+) -> bool {
+    if state.public_demo {
+        return true;
+    }
+    let timeout = Duration::from_millis(WS_AUTH_TIMEOUT_MS);
+    let auth_fut = async {
+        while let Some(frame) = socket.recv().await {
+            let Ok(frame) = frame else {
+                return false;
+            };
+            let text = match frame {
+                Message::Text(text) => text,
+                Message::Ping(_) | Message::Pong(_) => continue,
+                Message::Close(_) | Message::Binary(_) => return false,
+            };
+            if text.len() > MAX_WS_PAYLOAD_BYTES {
+                return false;
+            }
+            let Ok(msg) = serde_json::from_str::<AuthMessage>(&text) else {
+                return false;
+            };
+            return msg.kind == WS_MSG_AUTH
+                && super::auth::token_matches(state.token(), &msg.payload.token);
+        }
+        false
+    };
+    tokio::select! {
+        ok = tokio::time::timeout(timeout, auth_fut) => ok.unwrap_or(false),
+        _ = shutdown.changed() => false,
+    }
+}
+
+async fn handle_socket(mut socket: WebSocket, state: AppState) {
     let mut shutdown = state.lifecycle.subscribe();
+    if *shutdown.borrow() {
+        return;
+    }
+    if !authenticate_socket(&mut socket, &state, &mut shutdown).await {
+        let _ = socket
+            .send(Message::Close(Some(CloseFrame {
+                code: WS_CLOSE_UNAUTHORIZED,
+                reason: WS_REASON_UNAUTHORIZED.into(),
+            })))
+            .await;
+        return;
+    }
+
+    let (mut sender, mut receiver) = socket.split();
 
     // Subscribe before reading the initial snapshot so file changes are not missed.
     let mut rx = state.tx.subscribe();
@@ -146,6 +222,10 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                     continue;
                 }
             };
+            // `auth` já foi validada na abertura (ou dispensada em `--public-demo`).
+            if matches!(client_msg, ClientMessage::Auth { .. }) {
+                continue;
+            }
             // Pedido de leitura com resposta própria (`git_base_result`), sem `result`/versão.
             if let ClientMessage::GitBase { expected_file } = &client_msg {
                 let _ = reply_tx.send(state.git_base_message(&id, expected_file).await);
@@ -234,7 +314,9 @@ async fn handle_client_message(
             state.switch_file(std::path::PathBuf::from(path)).await?;
             Ok(None)
         }
-        // Tratado antes, em `handle_socket` (resposta própria).
-        ClientMessage::GitBase { .. } | ClientMessage::AcpCommand(_) => Ok(None),
+        // Tratado antes, em `handle_socket` (resposta própria / autenticação).
+        ClientMessage::Auth { .. }
+        | ClientMessage::GitBase { .. }
+        | ClientMessage::AcpCommand(_) => Ok(None),
     }
 }

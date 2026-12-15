@@ -1,5 +1,8 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DIAGRAM_EVENT, ELEMENT_KIND, type DiagramOutline, type HostToDiagram } from '../shared/protocol.js';
+import type { SavedConnection } from '../shared/saved-types.js';
 import {
   ACTION_ID,
   BUILTIN_COMMAND,
@@ -8,6 +11,9 @@ import {
   CONTEXT_KEY,
   DEFAULT_TEXT_EDITOR_ID,
   PROBLEM_ICON,
+  SAVED_CONNECTION_COMMAND,
+  SAVED_CONN_TEXT_EN,
+  SAVED_PICK_CHOICE,
   TREE_COMMAND,
   TREE_CONTEXT_VALUE,
   TREE_ICON,
@@ -15,10 +21,14 @@ import {
   TREE_TEXT,
   VIEW_ID,
 } from './constants.js';
+import { createSavedConnectionsApi } from './dbmlCore.js';
 import { DiagramEditorStore, STORE_CHANGE } from './diagramStore.js';
+import { SavedConnectionsService } from './savedConnections.js';
 import {
+  DataTransfer,
   Diagnostic,
   DiagnosticSeverity,
+  fireWindowFocus,
   languages,
   mockState,
   Range,
@@ -30,6 +40,9 @@ import {
 } from './test/vscode-mock.js';
 import type { TreeNode } from './treeModel.js';
 import { registerTreeViews } from './treeViews.js';
+
+const WASM_PATH = fileURLToPath(new URL('../../packages/canvas-web/src/wasm/dbml_wasm_bg.wasm', import.meta.url));
+const HAS_WASM = existsSync(WASM_PATH);
 
 const outline: DiagramOutline = {
   groups: [{ name: 'billing', tables: ['orders'] }],
@@ -49,18 +62,29 @@ interface Setup {
   relationships: MockTreeView;
   problems: MockTreeView;
   connections: MockTreeView;
-  /** Coleção de diagnósticos que o provider do editor expõe. */
   diagnostics: ReturnType<typeof languages.createDiagnosticCollection>;
-  /** `SecretStorage` falso e o disparo do `onDidChange`. */
   secrets: Map<string, string>;
+  globalState: Map<string, unknown>;
+  service: SavedConnectionsService;
   fireSecretsChange(): void;
 }
 
-function fakeContext(secrets: Map<string, string>, changeListeners: Array<() => void>) {
+function fakeContext(
+  secrets: Map<string, string>,
+  globalState: Map<string, unknown>,
+  changeListeners: Array<() => void>
+) {
   return {
+    extensionUri: Uri.file('/ext'),
     subscriptions: [] as Array<{ dispose(): void }>,
+    globalState: {
+      get: (k: string, d?: unknown) => (globalState.has(k) ? globalState.get(k) : d),
+      update: async (k: string, v: unknown) => void (v === undefined ? globalState.delete(k) : globalState.set(k, v)),
+      keys: () => [...globalState.keys()],
+    },
     secrets: {
       get: async (k: string) => secrets.get(k),
+      store: async (k: string, v: string) => void secrets.set(k, v),
       delete: async (k: string) => void secrets.delete(k),
       onDidChange: (l: () => void) => {
         changeListeners.push(l);
@@ -70,19 +94,29 @@ function fakeContext(secrets: Map<string, string>, changeListeners: Array<() => 
   } as any;
 }
 
-function setup(): Setup {
+function setup(initialSecrets?: Record<string, string>): Setup {
   const store = new DiagramEditorStore();
   const posts: Setup['posts'] = [];
-  const secrets = new Map<string, string>();
+  const secrets = new Map<string, string>(Object.entries(initialSecrets ?? {}));
+  const globalState = new Map<string, unknown>();
   const changeListeners: Array<() => void> = [];
   const diagnostics = languages.createDiagnosticCollection('dbmodeling');
-  registerTreeViews(fakeContext(secrets, changeListeners), store, {
-    diagnostics,
-    postToEditor: async (editorId: string, message: HostToDiagram) => {
-      posts.push({ editorId, message });
-      return true;
-    },
-  } as any);
+  const ctx = fakeContext(secrets, globalState, changeListeners);
+  const service = new SavedConnectionsService(ctx.globalState, ctx.secrets, async () =>
+    createSavedConnectionsApi(readFileSync(WASM_PATH))
+  );
+  registerTreeViews(
+    ctx,
+    store,
+    {
+      diagnostics,
+      postToEditor: async (editorId: string, message: HostToDiagram) => {
+        posts.push({ editorId, message });
+        return true;
+      },
+    } as any,
+    service
+  );
   const view = (id: string) => mockState.treeViews.find((v) => v.id === id)!;
   return {
     store,
@@ -93,6 +127,8 @@ function setup(): Setup {
     connections: view(VIEW_ID.CONNECTIONS),
     diagnostics,
     secrets,
+    globalState,
+    service,
     fireSecretsChange: () => changeListeners.forEach((l) => l()),
   };
 }
@@ -322,9 +358,12 @@ describe('registerTreeViews', () => {
   });
 
   it('dispose remove a assinatura do store', () => {
-    const context = fakeContext(new Map(), []);
+    const context = fakeContext(new Map(), new Map(), []);
     const store = new DiagramEditorStore();
-    registerTreeViews(context, store, { postToEditor: async () => true });
+    const service = new SavedConnectionsService(context.globalState, context.secrets, async () =>
+      createSavedConnectionsApi(readFileSync(WASM_PATH))
+    );
+    registerTreeViews(context, store, { postToEditor: async () => true }, service);
     const before = mockState.treeViews.length;
     context.subscriptions.forEach((d: { dispose(): void }) => d.dispose());
     const id = store.register('file:///z.dbml');
@@ -389,18 +428,47 @@ describe('registerTreeViews', () => {
     });
   });
 
-  describe('Connections', () => {
+  describe.skipIf(!HAS_WASM)('Connections', () => {
     const POSTGRES = 'postgres://app:s3cret@db.local:5432/shop';
-    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-    const children = (s: Setup) => Promise.resolve(provider(s.connections).getChildren());
+    const MYSQL = 'mysql://root:pw@127.0.0.1:3306/erp';
+    const children = (s: Setup, node?: TreeNode) => Promise.resolve(provider(s.connections).getChildren(node));
 
-    it('lista as conexões guardadas pelo fluxo Conectar (uma por banco), sem expor a senha', async () => {
-      const s = setup();
-      s.secrets.set(`${CONNECTION_SECRET_KEY_PREFIX}postgres`, POSTGRES);
+    const makeSaved = (overrides: Partial<SavedConnection> = {}): SavedConnection => ({
+      id: 'c1',
+      name: 'Local',
+      group: null,
+      dialect: 'postgres',
+      host: 'localhost',
+      port: 5432,
+      database: 'shop',
+      user: 'app',
+      path: '',
+      schemas: [],
+      tls: 'auto',
+      trust_server_certificate: false,
+      password_saved: false,
+      rev: 0,
+      ...overrides,
+    });
+
+    it('migra duas chaves legadas na ativação, preserva senhas vinculadas e não expõe senhas no globalState', async () => {
+      const s = setup({
+        [`${CONNECTION_SECRET_KEY_PREFIX}postgres`]: POSTGRES,
+        [`${CONNECTION_SECRET_KEY_PREFIX}mysql`]: MYSQL,
+      });
       const nodes = await children(s);
-      expect(nodes.map((n) => [n.label, n.description])).toEqual([['PostgreSQL', 'app@db.local:5432/shop']]);
+      expect(nodes.map((n) => n.label)).toEqual(['app@db.local/shop', 'root@127.0.0.1/erp']);
+      expect(s.secrets.has(`${CONNECTION_SECRET_KEY_PREFIX}postgres`)).toBe(false);
+      expect(s.secrets.has(`${CONNECTION_SECRET_KEY_PREFIX}mysql`)).toBe(false);
+      expect(s.secrets.has(`${CONNECTION_SECRET_KEY_PREFIX}legacy-postgres`)).toBe(true);
+      expect(s.secrets.has(`${CONNECTION_SECRET_KEY_PREFIX}legacy-mysql`)).toBe(true);
+
+      // Senhas nunca vão para globalState nem para os TreeItems
+      const serializedState = JSON.stringify([...s.globalState.entries()]);
+      expect(serializedState).not.toContain('s3cret');
+      expect(serializedState).not.toContain('pw');
       const item = provider(s.connections).getTreeItem(nodes[0]);
-      expect(item.iconPath).toEqual(new ThemeIcon(TREE_ICON[TREE_NODE_KIND.CONNECTION]));
+      expect(item.iconPath).toEqual(new ThemeIcon(TREE_ICON.CONNECTION_LOCKED));
       expect(item.contextValue).toBe(TREE_CONTEXT_VALUE.CONNECTION);
       expect(JSON.stringify(item)).not.toContain('s3cret');
     });
@@ -410,36 +478,136 @@ describe('registerTreeViews', () => {
       expect(await children(s)).toEqual([]);
     });
 
-    it('atualiza quando o SecretStorage muda', () => {
+    it('atualiza quando o SecretStorage muda ou a janela ganha foco', () => {
       const s = setup();
       let fired = 0;
       provider(s.connections).onDidChangeTreeData(() => fired++);
       s.fireSecretsChange();
-      expect(fired).toBe(1);
+      fireWindowFocus(false);
+      fireWindowFocus(true);
+      expect(fired).toBe(2);
     });
 
-    it('Esquecer pede confirmação (sem modal) e só então apaga o segredo', async () => {
+    it('mostra ordem alfabética natural, grupos colapsáveis persistidos, "em uso" e TLS fraco', async () => {
       const s = setup();
-      s.secrets.set(`${CONNECTION_SECRET_KEY_PREFIX}postgres`, POSTGRES);
+      await s.service.addGroup('Prod', 'g-prod');
+      await s.service.addGroup('Dev', 'g-dev');
+      await s.service.addConnection(makeSaved({ id: 'c-10', name: 'db-10', group: 'g-dev' }));
+      await s.service.addConnection(makeSaved({ id: 'c-2', name: 'db-2', group: 'g-dev' }));
+      await s.service.addConnection(
+        makeSaved({ id: 'c-prod', name: 'Main', group: 'g-prod', host: 'db.prod.internal', tls: 'disable' }),
+        'secret-prod'
+      );
+      await s.service.addConnection(makeSaved({ id: 'c-loose', name: 'Loose', group: null }));
+
+      const editorId = s.store.register('file:///model.dbml');
+      s.store.setActive(editorId);
+      s.service.origins.set('file:///model.dbml', { connectionId: 'c-prod', rev: 1 });
+
+      const roots = await children(s);
+      expect(roots.map((r) => r.label)).toEqual(['Dev', 'Prod', SAVED_CONN_TEXT_EN.groupNone]);
+
+      const devChildren = await children(s, roots[0]);
+      expect(devChildren.map((c) => c.label)).toEqual(['db-2', 'db-10']);
+
+      const prodChildren = await children(s, roots[1]);
+      expect(prodChildren[0].inUse).toBe(true);
+      expect(prodChildren[0].weakTls).toBe(true);
+      expect(prodChildren[0].description).toContain(SAVED_CONN_TEXT_EN.itemInUse);
+      expect(prodChildren[0].description).toContain(SAVED_CONN_TEXT_EN.itemWeakTls);
+      expect(provider(s.connections).getTreeItem(prodChildren[0]).iconPath).toEqual(
+        new ThemeIcon(TREE_ICON.CONNECTION_LOCKED)
+      );
+
+      // Colapso persistido
+      s.connections.collapse(roots[0]);
+      await new Promise((r) => setTimeout(r, 0));
+      const updatedRoots = await children(s);
+      expect(provider(s.connections).getTreeItem(updatedRoots[0]).collapsibleState).toBe(
+        TreeItemCollapsibleState.Collapsed
+      );
+    });
+
+    it('ações da árvore: Renomear, Mover para grupo (Novo grupo…), Duplicar, Copiar mascarada, Apagar + Desfazer com senha', async () => {
+      const s = setup();
+      await s.service.addConnection(
+        makeSaved({ id: 'c1', name: 'Local', host: 'db.local', user: 'app', database: 'shop' }),
+        's3cret'
+      );
       const [node] = await children(s);
-      const forget = mockState.commandHandlers.get(TREE_COMMAND.FORGET_CONNECTION)!;
 
-      await forget(node);
-      expect(mockState.messages.warnings[0].items).toEqual([TREE_TEXT.FORGET_ACTION]);
-      expect(s.secrets.size).toBe(1);
+      // Renomear (vazio mantém anterior; não vazio renomeia)
+      mockState.inputBoxAnswers.push('   ');
+      await mockState.commandHandlers.get(SAVED_CONNECTION_COMMAND.RENAME_CONNECTION)!(node);
+      expect((await children(s))[0].label).toBe('Local');
 
-      mockState.warningAnswers.push(TREE_TEXT.FORGET_ACTION);
-      await forget(node);
-      await tick();
-      expect(s.secrets.size).toBe(0);
+      mockState.inputBoxAnswers.push('Local (docker)');
+      await mockState.commandHandlers.get(SAVED_CONNECTION_COMMAND.RENAME_CONNECTION)!(node);
+      expect((await children(s))[0].label).toBe('Local (docker)');
+
+      // Copiar string mascarada (nunca inclui a senha real)
+      await mockState.commandHandlers.get(SAVED_CONNECTION_COMMAND.COPY_CONNECTION_STRING)!(node);
+      expect(mockState.clipboardText).toBe('postgres://app:***@db.local:5432/shop');
+      expect(mockState.clipboardText).not.toContain('s3cret');
+
+      // Duplicar (sem senha salva na cópia)
+      await mockState.commandHandlers.get(SAVED_CONNECTION_COMMAND.DUPLICATE_CONNECTION)!(node);
+      expect((await children(s)).map((n) => n.label)).toEqual(['Local (docker)', 'Local (docker) (2)']);
+
+      // Mover para grupo… criando Novo grupo…
+      mockState.quickPickChoose = (items) => items.find((i) => i.id === SAVED_PICK_CHOICE.NEW_GROUP);
+      mockState.inputBoxAnswers.push('Staging');
+      await mockState.commandHandlers.get(SAVED_CONNECTION_COMMAND.MOVE_TO_GROUP)!(node);
+      const rootsAfterMove = await children(s);
+      expect(rootsAfterMove.map((r) => r.label)).toEqual(['Staging', SAVED_CONN_TEXT_EN.groupNone]);
+
+      // Apagar sem confirmação modal, limpando SecretStorage e restaurando tudo (inclusive senha) no Desfazer
+      const stagingNodes = await children(s, rootsAfterMove[0]);
+      mockState.infoAnswers.push(SAVED_CONN_TEXT_EN.toastUndo);
+      await mockState.commandHandlers.get(SAVED_CONNECTION_COMMAND.DELETE_CONNECTION)!(stagingNodes[0]);
+      expect(mockState.messages.warnings).toEqual([]);
+      expect(mockState.messages.infos.some((m) => m.includes('Local (docker)'))).toBe(true);
+      expect(s.secrets.has(`${CONNECTION_SECRET_KEY_PREFIX}c1`)).toBe(true);
+      const restored = await s.service.getConnection('c1');
+      expect(restored?.password_saved).toBe(true);
     });
 
-    it('Esquecer ignora argumento que não é um nó de conexão', async () => {
+    it('Apagar grupo move conexões para Sem grupo e Desfazer restaura grupo e vínculos', async () => {
       const s = setup();
-      s.secrets.set(`${CONNECTION_SECRET_KEY_PREFIX}postgres`, POSTGRES);
-      await mockState.commandHandlers.get(TREE_COMMAND.FORGET_CONNECTION)!(undefined);
-      expect(mockState.messages.warnings).toEqual([]);
-      expect(s.secrets.size).toBe(1);
+      await s.service.addGroup('Dev', 'g1');
+      await s.service.addConnection(makeSaved({ id: 'c1', name: 'One', group: 'g1' }));
+      await s.service.addConnection(makeSaved({ id: 'c2', name: 'Two', group: 'g1' }));
+      const [groupNode] = await children(s);
+
+      mockState.infoAnswers.push(SAVED_CONN_TEXT_EN.toastUndo);
+      await mockState.commandHandlers.get(SAVED_CONNECTION_COMMAND.DELETE_GROUP)!(groupNode);
+      expect(mockState.messages.infos.some((m) => m.includes('Dev') && m.includes('2'))).toBe(true);
+
+      const roots = await children(s);
+      expect(roots.map((r) => r.label)).toEqual(['Dev']);
+      expect((await children(s, roots[0])).map((c) => c.label)).toEqual(['One', 'Two']);
+    });
+
+    it('drag-and-drop move conexões entre grupos', async () => {
+      const s = setup();
+      await s.service.addGroup('Alpha', 'g-a');
+      await s.service.addGroup('Beta', 'g-b');
+      await s.service.addConnection(makeSaved({ id: 'c1', name: 'One', group: 'g-a' }));
+
+      const roots = await children(s);
+      const alphaNodes = await children(s, roots[0]);
+      const betaGroup = roots[1];
+
+      const dnd = s.connections.options.dragAndDropController as {
+        handleDrag(source: TreeNode[], dt: DataTransfer, token: unknown): void;
+        handleDrop(target: TreeNode | undefined, dt: DataTransfer, token: unknown): Promise<void>;
+      };
+      const dt = new DataTransfer();
+      dnd.handleDrag([alphaNodes[0]], dt, {});
+      await dnd.handleDrop(betaGroup, dt, {});
+
+      const moved = await s.service.getConnection('c1');
+      expect(moved?.group).toBe('g-b');
     });
   });
 });

@@ -34,7 +34,13 @@ impl Shell {
             .flex()
             .flex_col()
             .bg(g.editor)
-            .border_r_1()
+            .map(|d| {
+                if self.bars.rail_side.is_right() {
+                    d.border_l_1()
+                } else {
+                    d.border_r_1()
+                }
+            })
             .border_color(g.edge_soft)
             .child(
                 div()

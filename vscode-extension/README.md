@@ -32,6 +32,12 @@ New to DBML? Run **Help: Get Started** and pick **Get Started with DB Modeling**
 
 In untrusted workspaces, **Connect to Database** (which runs the `dbml` CLI) is disabled; the diagram and the DBML editor keep working. In virtual workspaces and VS Code for the Web (vscode.dev), the diagram and editing work too, but **Connect to Database** is unavailable.
 
+## Saved connections and Linux keyring
+
+Connection metadata (names, groups, host, port, database, user, TLS mode) is stored per entry in `globalState` without Settings Sync (`setKeysForSync` is never used). Passwords are stored exclusively in VS Code `SecretStorage`, bound to the target hash (`{ pw, bind }`).
+
+On Linux, VS Code's `SecretStorage` delegates to the OS Secret Service keyring (`gnome-keyring` / `kwallet`). If no keyring is available or unlocked, VS Code may fall back to `basic` plain-text storage. To ensure encrypted storage, configure `"password-store"` (for example `"gnome-libsecret"` or `"kwallet6"`) in VS Code's `argv.json` (`Preferences: Configure Runtime Arguments`).
+
 ## Also available
 
 DB Modeling is also a desktop app for Windows, macOS and Linux, and a local web server (`dbml run`). See the [project page](https://github.com/dbmodeling/dbml) for downloads.

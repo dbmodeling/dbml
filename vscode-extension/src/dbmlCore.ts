@@ -1,4 +1,16 @@
 import * as glue from 'dbml-wasm-glue';
+import type {
+  ApplySavedOpResult,
+  ConnectionCandidate,
+  ConnectionId,
+  GroupId,
+  LegacyMigrationResult,
+  SavedConnection,
+  SavedConnections,
+  SavedConnectionsWasmApi,
+  SavedOp,
+  SortedConnectionsView,
+} from '../shared/saved-types.js';
 import { MERMAID_DOC_TITLE, MERMAID_FENCE, type SqlDialect } from './constants.js';
 import type { SchemaDiff } from './driftItems.js';
 
@@ -39,7 +51,7 @@ export interface MigrationResult {
 }
 
 /** O que o host precisa do núcleo DBML (o mesmo `dbml-wasm` do diagrama). */
-export interface DbmlCore {
+export interface DbmlCore extends SavedConnectionsWasmApi {
   importSql(sql: string, dialect: SqlDialect): SqlImportResult;
   /** DDL; `withRecords` acrescenta `INSERT` dos blocos `Records`. */
   exportSql(source: string, dialect: SqlDialect, withRecords: boolean): string;
@@ -70,13 +82,38 @@ export function extractMermaid(markdown: string): string {
 
 let initialized = false;
 
-/** Instancia o Wasm uma única vez por processo e devolve o núcleo. */
-export function createDbmlCore(wasmBytes: Uint8Array): DbmlCore {
+/** Subconjunto de `DbmlCore` com a ponte Wasm de conexões salvas. */
+export function createSavedConnectionsApi(wasmBytes: Uint8Array): SavedConnectionsWasmApi {
   if (!initialized) {
     glue.initSync({ module: wasmBytes });
     initialized = true;
   }
   return {
+    parse_saved_connections: (json: string) => glue.parse_saved_connections(json) as SavedConnections,
+    apply_saved_op: (stateJson: string, op: SavedOp) => glue.apply_saved_op(stateJson, op) as ApplySavedOpResult,
+    suggest_connection_name: (conn: ConnectionCandidate) => glue.suggest_connection_name(conn),
+    search_saved_connections: (state: SavedConnections, query: string) =>
+      glue.search_saved_connections(state, query) as SavedConnection[],
+    sorted_saved_connections_view: (state: SavedConnections) =>
+      glue.sorted_saved_connections_view(state) as SortedConnectionsView,
+    find_duplicate_connection: (state: SavedConnections, candidate: ConnectionCandidate) =>
+      (glue.find_duplicate_connection(state, candidate) as SavedConnection | null) ?? null,
+    has_connection_name_clash: (
+      state: SavedConnections,
+      name: string,
+      groupId?: GroupId | null,
+      excludeId?: ConnectionId | null
+    ) => glue.has_connection_name_clash(state, name, groupId ?? undefined, excludeId ?? undefined),
+    migrate_legacy_connection: (dialect: string, connectionString: string, id: ConnectionId, name?: string | null) =>
+      glue.migrate_legacy_connection(dialect, connectionString, id, name ?? undefined) as LegacyMigrationResult,
+  };
+}
+
+/** Instancia o Wasm uma única vez por processo e devolve o núcleo. */
+export function createDbmlCore(wasmBytes: Uint8Array): DbmlCore {
+  const savedApi = createSavedConnectionsApi(wasmBytes);
+  return {
+    ...savedApi,
     importSql: (sql, dialect) => glue.import_sql_ddl(sql, dialect) as SqlImportResult,
     exportSql: (source, dialect, withRecords) => glue.export_sql_with_records(source, dialect, withRecords),
     hasRecords: (source) => {

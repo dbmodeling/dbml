@@ -5,6 +5,201 @@ use super::super::*;
 use super::ConnectWidgets;
 use crate::connect_db::{ConnectModel, Status, introspect_blocking, parse_schemas, test_blocking};
 use crate::constants as k;
+use crate::saved_connections::DocumentOrigin;
+use zeroize::Zeroizing;
+
+/// Botão "Salvar" (secundário; não exige teste nem fecha o diálogo).
+pub(super) fn save_btn(
+    w: &ConnectWidgets,
+    shell_entity: &Entity<Shell>,
+    g: &Glass,
+    st: &ConnectModel,
+    connecting: bool,
+) -> Stateful<Div> {
+    let w = w.clone();
+    let shell_entity = shell_entity.clone();
+    let enabled = !connecting && st.dialect != db_introspect::Dialect::Oracle;
+    let b = dialog_btn(
+        g,
+        k::ID_DB_SAVE,
+        crate::i18n::t("Salvar"),
+        None,
+        false,
+        true,
+        enabled,
+    );
+    if !enabled {
+        return b;
+    }
+    b.on_click(move |_, window, cx| {
+        w.save_connection(&shell_entity, false, window, cx);
+    })
+}
+
+/// Botão "Salvar como nova" (exibido no modo edição).
+pub(super) fn save_as_new_btn(
+    w: &ConnectWidgets,
+    shell_entity: &Entity<Shell>,
+    g: &Glass,
+    connecting: bool,
+) -> Stateful<Div> {
+    let w = w.clone();
+    let shell_entity = shell_entity.clone();
+    let b = dialog_btn(
+        g,
+        k::ID_DB_SAVE_AS_NEW,
+        crate::i18n::t("Salvar como nova"),
+        None,
+        false,
+        true,
+        !connecting,
+    );
+    if connecting {
+        return b;
+    }
+    b.on_click(move |_, window, cx| {
+        w.save_connection(&shell_entity, true, window, cx);
+    })
+}
+
+/// Dispara Testar ou Conectar/Comparar (reutilizado pelo botão e por `secondary-enter`).
+#[expect(
+    clippy::too_many_lines,
+    reason = "Async connect/test handler coordinating secret update, origin tracking, and diff."
+)]
+pub(super) fn trigger_connect(
+    w: &ConnectWidgets,
+    shell_entity: &Entity<Shell>,
+    test: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let compare = w.compare;
+    w.flush_string(window, cx);
+    let pw_for_update = w.password_text(cx);
+    let params = w.model.read(cx).params(&pw_for_update);
+    let filter = parse_schemas(&w.schemas.read(cx).value());
+    let editing_info = {
+        let m = w.model.read(cx);
+        (
+            m.editing_id.clone(),
+            m.editing_rev,
+            m.password_rejected && m.update_saved_password,
+        )
+    };
+    w.model.update(cx, |m, cx| {
+        m.reset_result();
+        m.status = Status::Connecting;
+        cx.notify();
+    });
+    let w = w.clone();
+    let shell_entity = shell_entity.clone();
+    window
+        .spawn(cx, async move |cx| {
+            let exec = cx.background_executor().clone();
+            if test {
+                let result = exec
+                    .spawn(async move { test_blocking(&params, filter) })
+                    .await;
+                cx.update(|_, cx| {
+                    w.model.update(cx, |m, cx| {
+                        m.finish_test(result);
+                        cx.notify();
+                    });
+                })
+                .ok();
+            } else {
+                let result = exec
+                    .spawn({
+                        let (params, filter) = (params.clone(), filter.clone());
+                        async move { introspect_blocking(&params, filter, compare) }
+                    })
+                    .await;
+                cx.update(|window, cx| {
+                    let is_err_auth = result
+                        .as_ref()
+                        .err()
+                        .is_some_and(|e| ConnectModel::is_auth_rejection(e));
+                    w.model.update(cx, |m, cx| {
+                        m.finish(result);
+                        if is_err_auth && m.is_edit_mode() {
+                            m.password_rejected = true;
+                        } else if m.can_apply() {
+                            m.password_rejected = false;
+                            m.password_missing_notice = false;
+                            m.target_changed_notice = false;
+                        }
+                        cx.notify();
+                    });
+                    if is_err_auth && w.model.read(cx).is_edit_mode() {
+                        w.password
+                            .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+                        let handle = w.password.read(cx).focus_handle(cx);
+                        window.focus(&handle, cx);
+                    }
+                    // conectou: a senha volta a ficar oculta
+                    if !w.model.read(cx).revealed {
+                        w.password.update(cx, |s, cx| {
+                            s.set_masked(true, window, cx);
+                        });
+                        w.refresh(window, cx);
+                    }
+                    let (can_apply, dbml, warnings) = {
+                        let model = w.model.read(cx);
+                        (
+                            model.can_apply(),
+                            model.dbml.clone(),
+                            model.warnings.join("\n"),
+                        )
+                    };
+                    if can_apply {
+                        let (editing_id, editing_rev, should_update_pw) = editing_info;
+                        if let Some(cid) = editing_id {
+                            shell_entity.update(cx, |s, cx| {
+                                if let Some(ctrl) = s.connections.controller.as_mut() {
+                                    ctrl.state_mut().set_document_origin(Some(DocumentOrigin {
+                                        connection_id: cid.clone(),
+                                        rev: editing_rev,
+                                    }));
+                                    if should_update_pw
+                                        && !pw_for_update.is_empty()
+                                        && let Some(prev) = ctrl.state().connection(&cid).cloned()
+                                    {
+                                        let mut updated = prev.clone();
+                                        updated.password_saved = true;
+                                        let _ = ctrl.update_connection(
+                                            &prev,
+                                            updated,
+                                            Some(Zeroizing::new(pw_for_update.clone())),
+                                        );
+                                    }
+                                }
+                                cx.notify();
+                            });
+                        } else {
+                            let filter_clone = filter.clone();
+                            shell_entity.update(cx, |s, cx| {
+                                s.record_unsaved_connection_success(&params, filter_clone, cx);
+                            });
+                        }
+                    }
+                    if compare && can_apply {
+                        let database = database_source(&params, filter);
+                        shell_entity.update(cx, |s, cx| {
+                            s.start_database_diff(&dbml, database, cx);
+                        });
+                        w.model.update(cx, |m, _| m.close());
+                        window.close_dialog(cx);
+                        if !warnings.is_empty() {
+                            window.push_notification(warnings, cx);
+                        }
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
+}
 
 /// Botão de ação: `test` só confere as credenciais e lista os schemas.
 pub(super) fn action_btn(
@@ -37,67 +232,7 @@ pub(super) fn action_btn(
         return b;
     }
     b.on_click(move |_, window, cx| {
-        w.flush_string(window, cx);
-        let params = w.model.read(cx).params(&w.password_text(cx));
-        let filter = parse_schemas(&w.schemas.read(cx).value());
-        w.model.update(cx, |m, cx| {
-            m.reset_result();
-            m.status = Status::Connecting;
-            cx.notify();
-        });
-        let w = w.clone();
-        let shell_entity = shell_entity.clone();
-        window
-            .spawn(cx, async move |cx| {
-                let exec = cx.background_executor().clone();
-                if test {
-                    let result = exec
-                        .spawn(async move { test_blocking(&params, filter) })
-                        .await;
-                    cx.update(|_, cx| {
-                        w.model.update(cx, |m, cx| {
-                            m.finish_test(result);
-                            cx.notify();
-                        });
-                    })
-                    .ok();
-                } else {
-                    let result = exec
-                        .spawn({
-                            let (params, filter) = (params.clone(), filter.clone());
-                            async move { introspect_blocking(&params, filter, compare) }
-                        })
-                        .await;
-                    cx.update(|window, cx| {
-                        w.model.update(cx, |m, cx| {
-                            m.finish(result);
-                            cx.notify();
-                        });
-                        // conectou: a senha volta a ficar oculta
-                        if !w.model.read(cx).revealed {
-                            w.password.update(cx, |s, cx| {
-                                s.set_masked(true, window, cx);
-                            });
-                            w.refresh(window, cx);
-                        }
-                        let model = w.model.read(cx);
-                        if compare && model.can_apply() {
-                            let (dbml, warnings) = (model.dbml.clone(), model.warnings.join("\n"));
-                            let database = database_source(&params, filter);
-                            shell_entity.update(cx, |s, cx| {
-                                s.start_database_diff(&dbml, database, cx);
-                            });
-                            w.model.update(cx, |m, _| m.close());
-                            window.close_dialog(cx);
-                            if !warnings.is_empty() {
-                                window.push_notification(warnings, cx);
-                            }
-                        }
-                    })
-                    .ok();
-                }
-            })
-            .detach();
+        trigger_connect(&w, &shell_entity, test, window, cx);
     })
 }
 
@@ -337,9 +472,11 @@ pub(super) fn warnings_list(warnings: &[String]) -> Stateful<Div> {
     list
 }
 
-/// Rodapé: testar, cancelar, conectar e, com resultado aplicável, substituir/inserir.
+/// Rodapé: testar à esquerda; cancelar, salvar, salvar como nova (edição), conectar e substituir/inserir à direita.
 pub(super) fn footer(
     test_btn: Stateful<Div>,
+    save_btn: Stateful<Div>,
+    save_as_new_btn: Option<Stateful<Div>>,
     connect_btn: Stateful<Div>,
     apply: &ApplyButtons<'_>,
     replace_label: String,
@@ -368,6 +505,8 @@ pub(super) fn footer(
                 window.close_dialog(cx);
             })
         })
+        .child(save_btn)
+        .children(save_as_new_btn)
         .child(connect_btn)
         .when(apply.can_apply, |d| {
             d.child(apply.button(k::ID_DB_REPLACE, replace_label, true, false))

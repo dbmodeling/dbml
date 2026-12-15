@@ -1,6 +1,6 @@
 //! Barra de título: nome do projeto, abas, alternador de vista e botões de janela.
 
-use super::menus::{export_dropdown, main_menu_items};
+use super::menus::main_menu_items;
 use super::*;
 
 impl Shell {
@@ -69,15 +69,10 @@ impl Shell {
                         button,
                         Anchor::TopLeft,
                         self.focus.clone(),
-                        main_menu_items,
+                        main_menu_items(self.bars.clone()),
                     )
                 }),
         );
-        let theme_icon = if self.mode == Mode::Dark {
-            IconName::Moon
-        } else {
-            IconName::Sun
-        };
         let divider = || div().flex_none().w(px(1.)).h(px(18.)).bg(g.edge_soft);
         let diag_active = has_file && !self.editor_open;
         let split_active = self.editor_open && !self.code_only;
@@ -218,82 +213,6 @@ impl Shell {
             )
             .child(divider().mx(px(6.)))
             .child(Self::render_view_switcher(g, diag_active, split_active, cx))
-            // quatro ações: DBML, código, imagem, tema
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
-                    .ml(px(4.))
-                    .child(
-                        div()
-                            .relative()
-                            .flex()
-                            .items_center()
-                            .gap(px(2.))
-                            .child(
-                                Button::new("save-dbml-btn")
-                                    .ghost()
-                                    .small()
-                                    .w(px(28.))
-                                    .h(px(28.))
-                                    .rounded(px(7.))
-                                    .icon(
-                                        Icon::new(IconName::FileDown)
-                                            .size(px(15.))
-                                            .text_color(g.text_faint),
-                                    )
-                                    .tooltip_with_action(
-                                        crate::i18n::t("Exportar DBML"),
-                                        &SaveFile,
-                                        Some(actions::CTX),
-                                    )
-                                    .on_click(|_, window, cx| {
-                                        window.dispatch_action(Box::new(SaveFile), cx);
-                                    }),
-                            )
-                            .child(export_dropdown(
-                                g,
-                                &self.focus,
-                                "export-code-btn",
-                                IconName::DatabaseZap,
-                                crate::i18n::t("Exportar código (SQL / Mermaid)…"),
-                                actions::GROUP_EXPORT_CODE,
-                                self.export_sql_records,
-                            ))
-                            .child(export_dropdown(
-                                g,
-                                &self.focus,
-                                "export-image-btn",
-                                IconName::ImageDown,
-                                crate::i18n::t("Exportar imagem (PNG / JPEG / SVG)…"),
-                                actions::GROUP_EXPORT_IMAGE,
-                                self.export_sql_records,
-                            ))
-                            .child(crate::shell::guide_ui::track_tour_anchor(
-                                crate::guide::TourTarget::ExportBtn,
-                                self.tour_bounds.clone(),
-                            )),
-                    )
-                    .child(
-                        Button::new("theme-toggle")
-                            .ghost()
-                            .small()
-                            .w(px(28.))
-                            .h(px(28.))
-                            .rounded(px(7.))
-                            .icon(Icon::new(theme_icon).size(px(15.)).text_color(g.text_faint))
-                            .tooltip_with_action(
-                                crate::i18n::t("Alternar tema"),
-                                &ToggleTheme,
-                                Some(actions::CTX),
-                            )
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(Box::new(ToggleTheme), cx);
-                            }),
-                    ),
-            )
             .child(
                 div()
                     .id("title-inspector")

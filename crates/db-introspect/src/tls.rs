@@ -14,7 +14,8 @@ use crate::constants::{
 use std::borrow::Cow;
 
 /// How a network connection must protect its traffic.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum TlsMode {
     /// Encrypted TLS for non-loopback hosts (works with cloud private CAs); driver default for loopback.
     #[default]

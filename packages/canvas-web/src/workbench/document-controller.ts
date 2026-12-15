@@ -2,7 +2,7 @@
  * Documento DBML: análise/cena via Wasm, patches textuais, autosave e layout (`DocumentController`) e histórico de desfazer/refazer (`HistoryStack`).
  */
 
-import { MAX_WASM_RECOVERY_ATTEMPTS } from '../constants';
+import { CONNECTIONS_PANE_ID, MAX_WASM_RECOVERY_ATTEMPTS } from '../constants';
 import {
   Command,
   Diagnostic,
@@ -83,7 +83,12 @@ export class DocumentController extends WorkbenchPart {
       this.s.redoStack = [];
       const session = meta?.session ?? this.ctx.sessions.loadDocSession();
       if (session) {
-        if (session.pane === 'files' || session.pane === 'schema' || session.pane === 'problems') {
+        if (
+          session.pane === 'files' ||
+          session.pane === 'schema' ||
+          session.pane === CONNECTIONS_PANE_ID ||
+          session.pane === 'problems'
+        ) {
           this.s.pane = session.pane;
         }
         if (typeof session.editorOpen === 'boolean') {

@@ -1379,3 +1379,476 @@ fn golden_v1_compact_sdp_vectors() {
     assert_eq!(opened.sdp, answer);
     assert_eq!(opened.upgrade_id, golden.offer.upgrade_id);
 }
+
+// ---- Ticket 16 (M9): isolamento de conexões salvas e origem no collab ----
+
+const FORBIDDEN_CONNECTION_KEYS: &[&str] = &[
+    "connection_id",
+    "password_saved",
+    "target_bind",
+    "saved_connections",
+    "host",
+    "db_host",
+    "port",
+    "database",
+    "user",
+    "username",
+    "password",
+    "password_hash",
+    "password_bind",
+    "origin",
+    "doc_origin",
+    "source_connection",
+    "connection_string",
+    "trust_server_certificate",
+    "dialect",
+    "tls",
+    "schemas",
+    "keychain_available",
+];
+
+const FORBIDDEN_RAW_TOKENS: &[&str] = &[
+    "connection_id",
+    "password_saved",
+    "target_bind",
+    "saved_connections",
+    "doc_origin",
+    "source_connection",
+    "connection_string",
+    "trust_server_certificate",
+    "password_bind",
+    "keychain_available",
+    "db_host",
+    "db_user",
+    "db_password",
+];
+
+fn assert_no_forbidden_json_keys(val: &serde_json::Value, ctx: &str) {
+    match val {
+        serde_json::Value::Object(map) => {
+            for (k, v) in map {
+                let lower = k.to_ascii_lowercase();
+                assert!(
+                    !FORBIDDEN_CONNECTION_KEYS.contains(&lower.as_str()),
+                    "{ctx}: forbidden saved-connection/origin key `{k}` found in serialized JSON: {val}"
+                );
+                assert_no_forbidden_json_keys(v, ctx);
+            }
+        }
+        serde_json::Value::Array(arr) => {
+            for item in arr {
+                assert_no_forbidden_json_keys(item, ctx);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn assert_json_keys_subset(val: &serde_json::Value, allowed: &[&str], ctx: &str) {
+    if let serde_json::Value::Object(map) = val {
+        for (k, v) in map {
+            assert!(
+                allowed.contains(&k.as_str()),
+                "{ctx}: unexpected key `{k}` outside protocol allowlist: {val}"
+            );
+            if v.is_object() {
+                assert_json_keys_subset(v, allowed, ctx);
+            }
+        }
+    }
+}
+
+fn assert_no_forbidden_raw_tokens(bytes: &[u8], ctx: &str) {
+    let text = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+    for token in FORBIDDEN_RAW_TOKENS {
+        assert!(
+            !text.contains(token),
+            "{ctx}: forbidden token `{token}` found in serialized payload"
+        );
+    }
+}
+
+#[test]
+fn collab_doc_and_sidecar_never_serialize_connection_or_origin_fields() {
+    let polluted_sidecar = r##"{
+        "tables": { "users": { "x": 12.5, "y": 40.0 } },
+        "colors": { "users": "#f97316" },
+        "groups": { "core": { "color": "#22c55e", "collapsed": true } },
+        "connection_id": "conn_prod_1",
+        "password_saved": true,
+        "target_bind": "deadbeef",
+        "saved_connections": [{ "host": "prod.db.internal", "user": "admin" }],
+        "host": "prod.db.internal",
+        "port": 5432,
+        "database": "app_prod",
+        "user": "admin",
+        "password": "s3cr3t-password",
+        "origin": "saved"
+    }"##;
+    let snapshot = SidecarLayoutSnapshot::from_json_str(polluted_sidecar).expect("parse sidecar");
+    let clean_json = snapshot.to_json_pretty().expect("pretty sidecar");
+    let parsed: serde_json::Value = serde_json::from_str(&clean_json).expect("json value");
+    assert_no_forbidden_json_keys(&parsed, "SidecarLayoutSnapshot");
+    assert_no_forbidden_raw_tokens(clean_json.as_bytes(), "SidecarLayoutSnapshot");
+
+    let doc = CollabDoc::from_initial("Table users {\n  id int [pk]\n}\n", &snapshot)
+        .expect("seed CollabDoc");
+    let patch_upd = doc.apply_text_patch(0, 0, "// model\n", ORIGIN_LOCAL);
+    let pos_upd = doc
+        .set_table_pos("orders", 100.0, 200.0, ORIGIN_LOCAL)
+        .expect("pos");
+    let color_upd = doc.set_table_color("orders", Some("#3b82f6"), ORIGIN_LOCAL);
+    let grp_color_upd = doc.set_group_color("core", Some("#ef4444"), ORIGIN_LOCAL);
+    let grp_col_upd = doc.set_group_collapsed("core", false, ORIGIN_LOCAL);
+
+    let guest = CollabDoc::with_client_id(99);
+    let step1 = guest.encode_sync_step1();
+    let step2 = doc.handle_sync_step1(&step1).expect("sync step2");
+
+    let nonces = NonceGenerator::from_parts([7; 8], 1);
+    let key = RoomKey::from_bytes(GOLDEN_KEY_BYTES);
+
+    for (label, payload, tag) in [
+        ("sync_step1", step1.as_slice(), FRAME_SYNC_STEP1),
+        ("sync_step2", step2.as_slice(), FRAME_SYNC_UPDATE),
+        ("patch_upd", patch_upd.as_slice(), FRAME_SYNC_UPDATE),
+        ("pos_upd", pos_upd.as_slice(), FRAME_SYNC_UPDATE),
+        ("color_upd", color_upd.as_slice(), FRAME_SYNC_UPDATE),
+        ("grp_color_upd", grp_color_upd.as_slice(), FRAME_SYNC_UPDATE),
+        ("grp_col_upd", grp_col_upd.as_slice(), FRAME_SYNC_UPDATE),
+    ] {
+        assert_no_forbidden_raw_tokens(payload, label);
+        let plain_frame =
+            encode_data_frame(tag, GOLDEN_ROOM_ID, payload, None, &nonces).expect("plain frame");
+        assert_no_forbidden_raw_tokens(&plain_frame, label);
+        let enc_frame = encode_data_frame(tag, GOLDEN_ROOM_ID, payload, Some(&key), &nonces)
+            .expect("enc frame");
+        if tag == FRAME_SYNC_UPDATE {
+            let DecodedFrame::SyncUpdate(decoded) =
+                decode_frame(&enc_frame, GOLDEN_ROOM_ID, Some(&key)).expect("decode")
+            else {
+                panic!("expected SyncUpdate");
+            };
+            assert_no_forbidden_raw_tokens(&decoded, label);
+        }
+    }
+
+    guest.apply_sync_update(&step2).expect("hydrate guest");
+    let exported = guest.export_layout();
+    let exported_json = exported.to_json_pretty().expect("exported json");
+    let exported_val: serde_json::Value =
+        serde_json::from_str(&exported_json).expect("exported json val");
+    assert_no_forbidden_json_keys(&exported_val, "hydrated SidecarLayoutSnapshot");
+    assert_no_forbidden_raw_tokens(exported_json.as_bytes(), "hydrated SidecarLayoutSnapshot");
+}
+
+#[test]
+fn awareness_control_and_invite_never_serialize_connection_or_origin_fields() {
+    const AWARENESS_ALLOWLIST: &[&str] = &[
+        "peer_id",
+        "display_name",
+        "color",
+        "role",
+        "seq",
+        "cursor",
+        "x",
+        "y",
+        "selected_table",
+        "dragging_table",
+        "viewport",
+        "pan_x",
+        "pan_y",
+        "zoom",
+    ];
+    let key = RoomKey::from_bytes(GOLDEN_KEY_BYTES);
+    let nonces = NonceGenerator::from_parts([8; 8], 1);
+
+    for role in [PeerRole::Host, PeerRole::Editor, PeerRole::Viewer] {
+        let awareness = PeerAwareness {
+            peer_id: "peer-1".to_string(),
+            display_name: clamp_display_name("Alice"),
+            color: "#f97316".to_string(),
+            role,
+            seq: 42,
+            cursor: Some(PeerCursor { x: 10.0, y: 20.0 }),
+            selected_table: Some("users".to_string()),
+            dragging_table: Some("orders".to_string()),
+            viewport: Some(PeerViewport {
+                pan_x: 100.0,
+                pan_y: -50.0,
+                zoom: 1.25,
+            }),
+        };
+        let val = serde_json::to_value(&awareness).expect("awareness json");
+        assert_no_forbidden_json_keys(&val, "PeerAwareness");
+        assert_json_keys_subset(&val, AWARENESS_ALLOWLIST, "PeerAwareness");
+
+        let frame = encode_awareness_frame(&awareness, GOLDEN_ROOM_ID, Some(&key), &nonces)
+            .expect("encode awareness");
+        let DecodedFrame::Awareness(decoded) =
+            decode_frame(&frame, GOLDEN_ROOM_ID, Some(&key)).expect("decode awareness")
+        else {
+            panic!("expected Awareness");
+        };
+        let decoded_val = serde_json::to_value(&decoded).expect("decoded awareness json");
+        assert_no_forbidden_json_keys(&decoded_val, "decoded PeerAwareness");
+        assert_json_keys_subset(&decoded_val, AWARENESS_ALLOWLIST, "decoded PeerAwareness");
+    }
+
+    let peer = crate::protocol::PeerInfo {
+        peer_id: "peer-1".to_string(),
+        display_name: "Bob".to_string(),
+        color: "#3b82f6".to_string(),
+        role: PeerRole::Editor,
+        capabilities: vec![crate::constants::CAP_P2P_V1.to_string()],
+    };
+    let controls = [
+        ControlMessage::ClientHello {
+            protocol_version: PROTOCOL_VERSION,
+            token: "tok-secret".to_string(),
+            display_name: "Bob".to_string(),
+            capabilities: vec![crate::constants::CAP_P2P_V1.to_string()],
+        },
+        ControlMessage::Welcome {
+            peer_id: "peer-1".to_string(),
+            role: PeerRole::Editor,
+            color: "#3b82f6".to_string(),
+            room_id: GOLDEN_ROOM_ID.to_string(),
+            peers: vec![peer.clone()],
+            host_connected: true,
+        },
+        ControlMessage::PeerJoined { peer },
+        ControlMessage::PeerLeft {
+            peer_id: "peer-1".to_string(),
+        },
+        ControlMessage::HostDisconnected,
+        ControlMessage::HostReconnected,
+        ControlMessage::TransportSwitched {
+            via: crate::protocol::TransportVia::Rtc,
+        },
+        ControlMessage::RoomClosed {
+            reason: "Host stopped".to_string(),
+        },
+        ControlMessage::Error {
+            code: "unauthorized".to_string(),
+            message: "Invalid token".to_string(),
+        },
+    ];
+    for msg in &controls {
+        let val = serde_json::to_value(msg).expect("control json");
+        assert_no_forbidden_json_keys(&val, "ControlMessage");
+        let frame = encode_control_frame(msg).expect("encode control");
+        assert_no_forbidden_raw_tokens(&frame, "ControlMessage frame");
+    }
+
+    let invite = InviteLink {
+        base_url: "http://127.0.0.1:4100".to_string(),
+        room_id: GOLDEN_ROOM_ID.to_string(),
+        token: "tok-editor".to_string(),
+        key: Some(key.to_base64url()),
+        relay: Some("wss://relay.example.com".to_string()),
+        host_key: Some("hostpub".to_string()),
+        offer: Some("sealedoffer".to_string()),
+        offer_sig: Some("sig".to_string()),
+    };
+    assert_no_forbidden_raw_tokens(invite.to_url().as_bytes(), "InviteLink::to_url");
+}
+
+#[test]
+fn signal_and_compact_sdp_never_serialize_connection_or_origin_fields() {
+    use crate::compact_sdp::{
+        CandidateKind, CompactCandidate, CompactIp, CompactSdp, CompactSetup, DirectAnswer,
+        DirectOffer, SdpKind,
+    };
+    use crate::signal::{
+        AbortReason, HostIdentity, SignalMessage, decode_signal_frame, encode_signal_frame,
+    };
+    use std::net::Ipv4Addr;
+
+    let key = RoomKey::from_bytes(GOLDEN_KEY_BYTES);
+    let nonces = NonceGenerator::from_parts([9; 8], 1);
+    let signals = [
+        SignalMessage::Offer {
+            upgrade_id: "upg-1".to_string(),
+            sdp: "v=0\r\n".to_string(),
+        },
+        SignalMessage::Answer {
+            upgrade_id: "upg-1".to_string(),
+            sdp: "v=0\r\n".to_string(),
+            sig: "sig-b64".to_string(),
+        },
+        SignalMessage::Ice {
+            upgrade_id: "upg-1".to_string(),
+            candidate: "candidate:1 1 udp 2130706431 127.0.0.1 5000 typ host".to_string(),
+            sdp_mid: Some("0".to_string()),
+            sdp_mline_index: Some(0),
+        },
+        SignalMessage::IceEnd {
+            upgrade_id: "upg-1".to_string(),
+        },
+        SignalMessage::Abort {
+            upgrade_id: "upg-1".to_string(),
+            reason: AbortReason::Busy,
+        },
+    ];
+    for sig in &signals {
+        let val = serde_json::to_value(sig).expect("signal json");
+        assert_no_forbidden_json_keys(&val, "SignalMessage");
+        let frame = encode_signal_frame(sig, GOLDEN_ROOM_ID, &key, &nonces).expect("encode signal");
+        let decoded = decode_signal_frame(&frame, GOLDEN_ROOM_ID, &key).expect("decode signal");
+        let decoded_val = serde_json::to_value(&decoded).expect("decoded signal json");
+        assert_no_forbidden_json_keys(&decoded_val, "decoded SignalMessage");
+    }
+
+    let compact = CompactSdp {
+        version: crate::constants::COMPACT_SDP_VERSION,
+        ice_ufrag: "ufrag".to_string(),
+        ice_pwd: "icepasswordsecretvalue".to_string(),
+        mid: "0".to_string(),
+        fingerprint: [0x11; 32],
+        setup: CompactSetup::Actpass,
+        candidates: vec![CompactCandidate {
+            kind: CandidateKind::Host,
+            ip: CompactIp::V4(Ipv4Addr::LOCALHOST.octets()),
+            port: 5000,
+            priority: 1000,
+        }],
+    };
+    assert_no_forbidden_raw_tokens(
+        &compact.to_postcard().expect("postcard"),
+        "CompactSdp postcard",
+    );
+    assert_no_forbidden_raw_tokens(
+        compact.to_sdp(SdpKind::Offer).expect("sdp").as_bytes(),
+        "CompactSdp::to_sdp",
+    );
+    let identity = HostIdentity::from_bytes(&[0x42; 32]).expect("identity");
+    let direct_offer =
+        DirectOffer::seal(&compact, &identity, GOLDEN_ROOM_ID, &key, &nonces).expect("seal offer");
+    assert_no_forbidden_raw_tokens(
+        direct_offer.sealed_b64.as_bytes(),
+        "DirectOffer::sealed_b64",
+    );
+    let answer_sdp = CompactSdp {
+        setup: CompactSetup::Active,
+        ..compact
+    };
+    let answer_code = DirectAnswer {
+        upgrade_id: direct_offer.upgrade_id,
+        sdp: answer_sdp,
+    }
+    .seal_code(GOLDEN_ROOM_ID, &key, &nonces)
+    .expect("seal answer");
+    assert_no_forbidden_raw_tokens(answer_code.as_bytes(), "DirectAnswer::seal_code");
+}
+
+#[test]
+fn hub_frames_never_serialize_connection_or_origin_fields() {
+    use crate::hub::{CollabHub, HostHubConfig, OutboundFrame, PeerSink, SinkError};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Instant;
+
+    #[derive(Clone, Default)]
+    struct CaptureSink(Rc<RefCell<Vec<Vec<u8>>>>);
+    impl PeerSink for CaptureSink {
+        fn try_send(&mut self, frame: OutboundFrame) -> Result<(), SinkError> {
+            if let OutboundFrame::Binary { bytes, .. } = frame {
+                self.0.borrow_mut().push(bytes);
+            }
+            Ok(())
+        }
+    }
+
+    let key = RoomKey::from_bytes(GOLDEN_KEY_BYTES);
+    let nonces = NonceGenerator::from_parts([9; 8], 1);
+    let doc = CollabDoc::from_initial(
+        "Table accounts {\n  id int [pk]\n}\n",
+        &SidecarLayoutSnapshot {
+            tables: BTreeMap::from([("accounts".to_string(), TablePos { x: 1.0, y: 2.0 })]),
+            colors: BTreeMap::new(),
+            groups: BTreeMap::new(),
+        },
+    )
+    .expect("doc");
+    let tokens = crate::hub::RoomTokenHashes::from_plaintext("h", "e", "v");
+    let now = Instant::now();
+    let hub_nonces = NonceGenerator::from_parts([10; 8], 1);
+    let mut hub = CollabHub::new_host(
+        HostHubConfig::desktop(GOLDEN_ROOM_ID, "Host"),
+        doc,
+        key.clone(),
+        hub_nonces,
+        now,
+    );
+    let sink = CaptureSink::default();
+    let hello = encode_control_frame(&ControlMessage::ClientHello {
+        protocol_version: PROTOCOL_VERSION,
+        token: "e".to_string(),
+        display_name: "Ed".to_string(),
+        capabilities: vec![crate::constants::CAP_P2P_V1.to_string()],
+    })
+    .expect("hello");
+    let join = hub
+        .admit_direct_link(
+            &hello,
+            &tokens,
+            now,
+            now,
+            CaptureSink::default(),
+            sink.clone(),
+        )
+        .expect("admit");
+    let peer_id = join.reply.peer_info.peer_id;
+
+    let guest_doc = CollabDoc::with_client_id(55);
+    let step1_frame = encode_data_frame(
+        FRAME_SYNC_STEP1,
+        GOLDEN_ROOM_ID,
+        &guest_doc.encode_sync_step1(),
+        Some(&key),
+        &nonces,
+    )
+    .expect("step1");
+    let _ = hub.inbound_rtc_frame(&peer_id, &step1_frame, now);
+
+    let aw_frame = encode_awareness_frame(
+        &PeerAwareness {
+            peer_id,
+            display_name: "Ed".to_string(),
+            color: "#3b82f6".to_string(),
+            role: PeerRole::Editor,
+            seq: 1,
+            cursor: Some(PeerCursor { x: 5.0, y: 6.0 }),
+            selected_table: None,
+            dragging_table: None,
+            viewport: None,
+        },
+        GOLDEN_ROOM_ID,
+        Some(&key),
+        &nonces,
+    )
+    .expect("aw");
+    let _ = hub.inbound_rtc_frame("peer-1", &aw_frame, now);
+
+    for raw in sink.0.borrow().iter() {
+        let decoded = decode_frame(raw, GOLDEN_ROOM_ID, Some(&key)).expect("decode hub frame");
+        match decoded {
+            DecodedFrame::Control(msg) => {
+                let val = serde_json::to_value(&msg).expect("ctrl json");
+                assert_no_forbidden_json_keys(&val, "CollabHub ControlMessage");
+            }
+            DecodedFrame::Awareness(aw) => {
+                let val = serde_json::to_value(&aw).expect("aw json");
+                assert_no_forbidden_json_keys(&val, "CollabHub PeerAwareness");
+            }
+            DecodedFrame::SyncStep1(bytes) | DecodedFrame::SyncUpdate(bytes) => {
+                assert_no_forbidden_raw_tokens(&bytes, "CollabHub Sync payload");
+            }
+            DecodedFrame::Signal(sig) => {
+                let val = serde_json::to_value(&sig).expect("sig json");
+                assert_no_forbidden_json_keys(&val, "CollabHub SignalMessage");
+            }
+        }
+    }
+}

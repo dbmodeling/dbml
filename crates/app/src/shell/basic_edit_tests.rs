@@ -20,6 +20,7 @@ impl Fixture {
         gpui_kit::init(cx);
         cx.set_reduce_motion(true);
         cx.bind_keys(actions::catalog().into_iter().filter_map(|e| e.binding));
+        cx.bind_keys(actions::tools_grip_bindings());
         // sem rede nem tour: o updater fica desligado na configuração isolada dos testes
         let prefs = crate::settings::Settings {
             auto_update: false,
@@ -139,7 +140,61 @@ fn canvas_basic_editing() {
         detail_and_rename(f, cx);
         keyboard_menu(f, cx);
         viewer_is_read_only(f, cx);
+        configurable_bars(f, cx);
     });
+}
+
+/// Barras configuráveis: comandos salvam `settings.txt`, a alça focada aceita `Shift+Setas` e
+/// `Enter`, e nada disso toca o DBML.
+fn configurable_bars(f: &Fixture, cx: &mut App) {
+    use crate::bars::{BarsLayout, RailButton, RailSide, ToolsDock};
+    let text = f.text(cx);
+    let disk = std::fs::read_to_string(&f.dbml).unwrap();
+    let dispatch = |cx: &mut App, action: Box<dyn Action>| {
+        f.update(cx, |_, window, cx| window.dispatch_action(action, cx));
+        f.draw(cx);
+    };
+    f.focus_canvas(cx);
+    dispatch(cx, Box::new(MoveRail(RailSide::Right)));
+    dispatch(cx, Box::new(MoveTools(ToolsDock::Bottom)));
+    dispatch(cx, Box::new(ToggleRailButton(RailButton::Import)));
+    let saved = crate::settings::load();
+    assert_eq!(saved.rail_side, RailSide::Right);
+    assert_eq!(saved.tools_dock, ToolsDock::Bottom);
+    assert_eq!(saved.rail_hidden, vec![RailButton::Import]);
+    let diagram = |cx: &App| f.shell.read(cx).doc().unwrap().diagram.clone();
+    assert_eq!(
+        diagram(cx).read(cx).tools_layout_for_test(),
+        (ToolsDock::Bottom, false)
+    );
+
+    // alça focada: Shift+↑ leva ao topo e Enter recolhe
+    f.update(cx, |shell, window, cx| {
+        let d = shell.doc().unwrap().diagram.clone();
+        let grip = d.read(cx).tools_grip_focus_for_test();
+        window.focus(&grip, cx);
+    });
+    f.draw(cx);
+    f.keys(cx, "shift-up");
+    assert_eq!(f.shell.read(cx).bars.tools_dock, ToolsDock::Top);
+    f.keys(cx, "enter");
+    assert!(f.shell.read(cx).bars.tools_collapsed);
+    assert_eq!(
+        diagram(cx).read(cx).tools_layout_for_test(),
+        (ToolsDock::Top, true)
+    );
+    // o foco fica no botão recolhido: Enter expande de novo
+    f.keys(cx, "enter");
+    assert!(!f.shell.read(cx).bars.tools_collapsed);
+
+    dispatch(cx, Box::new(ResetBarsLayout));
+    assert_eq!(f.shell.read(cx).bars, BarsLayout::default());
+    let saved = crate::settings::load();
+    assert_eq!(saved.rail_side, RailSide::Left);
+    assert!(saved.rail_hidden.is_empty() && !saved.tools_collapsed);
+    // preferências de layout nunca tocam o documento
+    assert_eq!(f.text(cx), text);
+    assert_eq!(std::fs::read_to_string(&f.dbml).unwrap(), disk);
 }
 
 fn duplicate_and_paste(f: &Fixture, cx: &mut App) {

@@ -11,4 +11,5 @@ export {
   isRoomOnlyShell,
   parseGitBaseResult,
   reconnectDelay,
+  resolveSessionToken,
 } from './transport/index';

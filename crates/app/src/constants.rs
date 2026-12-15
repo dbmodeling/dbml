@@ -201,9 +201,6 @@ pub const MIGRATION_WARNINGS_MAX_H_PX: f32 = 140.0;
 pub const ID_DIFF_GHOST_PREFIX: &str = "canvas-diff-ghost";
 /// Botão do modo Comparar na ilha de ferramentas do canvas.
 pub const ID_TOOL_DIFF: &str = "tool-diff";
-/// Deslocamento vertical da ilha de ferramentas a partir do meio do canvas (px de tela; ≈ metade
-/// da altura da ilha, para centralizá-la).
-pub const TOOL_ISLAND_OFFSET_Y_PX: f32 = -146.0;
 /// Opacidade dos cartões fantasma no minimapa.
 pub const DIFF_MINIMAP_GHOST_ALPHA: f32 = 0.5;
 
@@ -222,6 +219,10 @@ pub const ARG_RELAUNCH_AFTER: &str = "--relaunch-after";
 /// Intervalo entre as conferências de "o PID antigo ainda existe?" no processo de relançamento.
 #[cfg(unix)]
 pub const RELAUNCH_POLL_INTERVAL_MS: u64 = 100;
+/// Tempo de espera curto após iniciar o helper `--relaunch-after` para detectar morte imediata
+/// (ex.: `SIGKILL` por assinatura inválida/Gatekeeper no macOS) antes de fechar o app atual.
+#[cfg(unix)]
+pub const RELAUNCH_HELPER_GRACE_MS: u64 = 150;
 /// Quanto o processo de relançamento espera o app antigo sair antes de desistir (o app antigo
 /// travado não deve ganhar uma segunda janela).
 #[cfg(unix)]
@@ -341,12 +342,19 @@ pub const PROC_STAT_FILE: &str = "stat";
 /// Marcador de processo zumbi em `/proc/<pid>/stat`.
 #[cfg(any(target_os = "linux", test))]
 pub const PROC_STATE_ZOMBIE: &str = "Z";
-/// Comando que testa se um PID existe (`kill -0 <pid>`), usado no macOS (sem `/proc`).
+/// Comando que testa se um PID existe (`/bin/kill -0 <pid>`), usado no macOS (sem `/proc`).
+/// Caminho absoluto para não depender do `PATH` mínimo do `LaunchServices`.
 #[cfg(target_os = "macos")]
-pub const KILL_BIN: &str = "kill";
+pub const KILL_BIN: &str = "/bin/kill";
 /// Argumento de `kill` que só testa a existência do processo.
 #[cfg(target_os = "macos")]
 pub const KILL_PROBE_SIGNAL: &str = "-0";
+/// Comando do macOS para reabrir um bundle `.app` via `LaunchServices` (`/usr/bin/open -n <bundle>`).
+#[cfg(any(target_os = "macos", test))]
+pub const MACOS_OPEN_BIN: &str = "/usr/bin/open";
+/// Flag de `open` que força uma nova instância do bundle `.app` após o encerramento do processo antigo.
+#[cfg(any(target_os = "macos", test))]
+pub const MACOS_OPEN_NEW_INSTANCE_FLAG: &str = "-n";
 /// Instalador do macOS (`install_macos/`, ticket 06): comandos, argumentos e marcadores da saída
 /// de `hdiutil`/`codesign`. Compilado no macOS e nos testes (a lógica é pura e roda no Linux).
 #[cfg(any(target_os = "macos", test))]
@@ -385,6 +393,10 @@ pub mod macos_update {
     pub const PLIST_STRING_CLOSE: &str = "</string>";
     /// Tamanho máximo do texto de `stderr` copiado para a mensagem de erro (caracteres).
     pub const STDERR_MAX_CHARS: usize = 400;
+    /// Padrões (minúsculos) no `stderr` do `rsync` que indicam recusa de permissão (dono `root`
+    /// não previsto ou TCC "App Management" no macOS 13+).
+    pub const RSYNC_PERMISSION_PATTERNS: [&str; 2] =
+        ["permission denied", "operation not permitted"];
 }
 /// Uso correto do argumento interno (mensagem de `--relaunch-after` sem PID válido).
 pub const RELAUNCH_USAGE: &str = "Uso interno: db-modeling --relaunch-after <pid>";
@@ -757,3 +769,163 @@ pub const LINEAGE_DASH_GAP_PX: f32 = 4.0;
 pub const LINEAGE_EDGE_W_PX: f32 = 1.6;
 pub const LINEAGE_ARROW_PX: f32 = 6.0;
 pub const LINEAGE_ROUTE_GAP_PX: f32 = 18.0;
+
+// ---------------------------------------------------------------------------------------------
+// Barras configuráveis (rail e ilha de ferramentas): `openspec/changes/barras-configuraveis`.
+
+/// Chaves de `settings.txt` da disposição das barras.
+pub const SETTING_RAIL_SIDE: &str = "rail_side";
+pub const SETTING_TOOLS_DOCK: &str = "tools_dock";
+pub const SETTING_TOOLS_COLLAPSED: &str = "tools_collapsed";
+pub const SETTING_RAIL_HIDDEN: &str = "rail_hidden";
+/// Separador da lista `rail_hidden` no arquivo.
+pub const RAIL_HIDDEN_SEPARATOR: char = ',';
+
+/// Valores de borda/lado (os mesmos da Web).
+pub const SIDE_LEFT: &str = "left";
+pub const SIDE_RIGHT: &str = "right";
+pub const SIDE_TOP: &str = "top";
+pub const SIDE_BOTTOM: &str = "bottom";
+
+/// IDs estáveis dos botões do rail (os mesmos da Web). `palette` e `appearance` nunca ocultam.
+pub const RAIL_ID_FILES: &str = "files";
+pub const RAIL_ID_SCHEMA: &str = "schema";
+pub const RAIL_ID_PROBLEMS: &str = "problems";
+pub const RAIL_ID_EDITOR: &str = "editor";
+pub const RAIL_ID_CONNECT: &str = "connect";
+pub const RAIL_ID_IMPORT: &str = "import";
+pub const RAIL_ID_EXPORT_DBML: &str = "export-dbml";
+pub const RAIL_ID_EXPORT_CODE: &str = "export-code";
+pub const RAIL_ID_EXPORT_IMAGE: &str = "export-image";
+pub const RAIL_ID_AGENT: &str = "agent";
+pub const RAIL_ID_THEME: &str = "theme";
+pub const RAIL_ID_SHORTCUTS: &str = "shortcuts";
+pub const RAIL_ID_PALETTE: &str = "palette";
+pub const RAIL_ID_APPEARANCE: &str = "appearance";
+
+/// IDs de elemento dos botões do rail (acessibilidade e harness).
+pub const ID_RAIL_FILES: &str = "rail-files";
+pub const ID_RAIL_SCHEMA: &str = "rail-schema";
+pub const ID_RAIL_PROBLEMS: &str = "rail-problems";
+pub const ID_RAIL_EDITOR: &str = "rail-editor";
+pub const ID_RAIL_CONNECT: &str = "rail-connect";
+pub const ID_RAIL_IMPORT: &str = "rail-import";
+pub const ID_RAIL_EXPORT_DBML: &str = "rail-export-dbml";
+pub const ID_RAIL_EXPORT_CODE: &str = "rail-export-code";
+pub const ID_RAIL_EXPORT_IMAGE: &str = "rail-export-image";
+pub const ID_RAIL_THEME: &str = "rail-theme";
+pub const ID_RAIL_SHORTCUTS: &str = "rail-keys";
+pub const ID_RAIL_PALETTE: &str = "rail-palette";
+
+/// Botão do rail: lado, raio, ícone, barrinha de ativo e divisor do grupo de exportação.
+pub const RAIL_BTN_PX: f32 = 34.0;
+pub const RAIL_BTN_RADIUS_PX: f32 = 9.0;
+pub const RAIL_ICON_PX: f32 = 17.0;
+pub const RAIL_ACTIVE_BAR_TOP_PX: f32 = 9.0;
+pub const RAIL_ACTIVE_BAR_W_PX: f32 = 2.0;
+pub const RAIL_ACTIVE_BAR_H_PX: f32 = 16.0;
+pub const RAIL_DIVIDER_W_PX: f32 = 20.0;
+pub const RAIL_DIVIDER_MY_PX: f32 = 4.0;
+pub const RAIL_DIVIDER_H_PX: f32 = 1.0;
+/// Larguras mínimas dos submenus Exibir → Aparência e Botões da barra de atividades.
+pub const APPEARANCE_MENU_W_PX: f32 = 260.0;
+pub const RAIL_BUTTONS_MENU_W_PX: f32 = 240.0;
+
+/// Ilha de ferramentas: distância até a borda do canvas.
+pub const TOOLS_DOCK_MARGIN_PX: f32 = 12.0;
+/// No topo, quanto a ilha desce para não cobrir a barra do Modo Foco / sala ao vivo.
+pub const TOOLS_TOP_BAR_CLEARANCE_PX: f32 = 48.0;
+/// Largura e altura reservadas para a ilha de zoom no canto inferior direito.
+pub const TOOLS_ZOOM_ISLAND_W_PX: f32 = 216.0;
+pub const TOOLS_ZOOM_ISLAND_H_PX: f32 = 40.0;
+/// Espaço mínimo no eixo da borda para a ilha expandida; abaixo disso ela recolhe sozinha
+/// (sem mudar a preferência salva).
+pub const TOOLS_MIN_SPAN_PX: f32 = 400.0;
+/// Lado dos botões da ilha de ferramentas.
+pub const TOOLS_BTN_PX: f32 = 32.0;
+/// Alça de arrasto da ilha (espessura e ícone).
+pub const TOOLS_GRIP_PX: f32 = 20.0;
+pub const TOOLS_GRIP_ICON_PX: f32 = 14.0;
+/// Raio da alça e do botão recolhido.
+pub const TOOLS_BTN_RADIUS_PX: f32 = 7.0;
+/// Botão recolhido: ícone da ferramenta ativa e espaço até o chevron.
+pub const TOOLS_COLLAPSED_ICON_PX: f32 = 16.0;
+pub const TOOLS_COLLAPSED_GAP_PX: f32 = 2.0;
+/// Prévia do arrasto: contorno que segue o ponteiro.
+pub const TOOLS_PREVIEW_THICK_PX: f32 = 40.0;
+pub const TOOLS_PREVIEW_LEN_PX: f32 = 160.0;
+/// Zonas de encaixe destacadas durante o arrasto (espessura e opacidade).
+pub const TOOLS_DROP_ZONE_PX: f32 = 56.0;
+pub const TOOLS_DROP_ZONE_ALPHA: f32 = 0.10;
+pub const TOOLS_DROP_ZONE_ACTIVE_ALPHA: f32 = 0.24;
+/// Contexto de teclado da alça focada (Shift+Setas, Enter e Esc).
+pub const TOOLS_GRIP_CTX: &str = "ToolsGrip";
+/// IDs de UI da ilha de ferramentas.
+pub const ID_TOOLS_ISLAND: &str = "canvas-tools";
+pub const ID_TOOLS_GRIP: &str = "tools-grip";
+pub const ID_TOOLS_COLLAPSED: &str = "tools-collapsed";
+/// Grupo do catálogo dos comandos de disposição das barras.
+pub const GROUP_VIEW: &str = "Exibir";
+
+/// Limite máximo da pilha de desfazer do painel de conexões salvas (D6 / ticket 20).
+pub const SAVED_CONNECTIONS_UNDO_LIMIT: usize = 50;
+/// Nome da thread serial que executa operações de `connections.json` no processo Desktop.
+pub const SAVED_CONNECTIONS_WORKER_NAME: &str = "saved-connections-worker";
+/// Microcopy de conflito de revisão otimista (ticket 21; usado pelos painéis da Onda 4).
+pub const SAVED_CONNECTIONS_CONFLICT_PT: &str = "Alterada em outro lugar";
+#[allow(dead_code)]
+pub const SAVED_CONNECTIONS_CONFLICT_EN: &str = "Changed elsewhere";
+/// Microcopy de aviso e confirmação inline para TLS fraco em host remoto (ticket 14; Onda 4).
+pub const SAVED_CONNECTIONS_WEAK_TLS_WARN_PT: &str =
+    "Conexão remota sem verificação de certificado TLS";
+#[allow(dead_code)]
+pub const SAVED_CONNECTIONS_WEAK_TLS_WARN_EN: &str =
+    "Remote connection without TLS certificate verification";
+pub const SAVED_CONNECTIONS_WEAK_TLS_CONFIRM_PT: &str = "Conectar mesmo assim?";
+#[allow(dead_code)]
+pub const SAVED_CONNECTIONS_WEAK_TLS_CONFIRM_EN: &str = "Connect anyway?";
+
+// ---------------------------------------------------------------------------
+// Painel Conexões e Diálogo de Conexões Salvas (Onda 4: tickets 06, 07, 14)
+// ---------------------------------------------------------------------------
+
+/// Altura padrão de uma linha no painel Conexões (paridade com a sidebar de esquema).
+pub const SAVED_CONN_ROW_H_PX: f32 = 24.0;
+/// Duração do toast de desfazer no painel Conexões (D9: 8 s).
+pub const SAVED_CONN_UNDO_TOAST_MS: u64 = 8_000;
+/// Duração do toast pós-conexão "Salvar conexão?" (D9: 10 s).
+pub const SAVED_CONN_POST_TOAST_MS: u64 = 10_000;
+/// Intervalo de drenagem dos eventos da fila de conexões salvas na UI.
+pub const SAVED_CONN_POLL_MS: u64 = 120;
+
+/// IDs de elementos do painel Conexões e rail.
+pub const ID_RAIL_CONNECTIONS: &str = "rail-connections";
+pub const ID_CONNECTIONS_PANE: &str = "connections-pane";
+pub const ID_CONNECTIONS_BODY: &str = "connections-body";
+pub const ID_CONNECTIONS_SEARCH: &str = "connections-search";
+pub const ID_CONNECTIONS_SEARCH_BTN: &str = "connections-search-btn";
+pub const ID_CONNECTIONS_NEW_BTN: &str = "connections-new-btn";
+pub const ID_CONNECTIONS_NEW_GROUP_BTN: &str = "connections-new-group-btn";
+pub const ID_CONNECTIONS_CLOSE_BTN: &str = "connections-close-btn";
+pub const ID_CONNECTIONS_EMPTY_NEW: &str = "connections-empty-new";
+pub const ID_CONNECTIONS_REVEAL_FILE: &str = "connections-reveal-file";
+pub const ID_CONNECTIONS_TOAST: &str = "connections-toast";
+pub const ID_CONNECTIONS_TOAST_ACTION: &str = "connections-toast-action";
+pub const ID_CONNECTIONS_TOAST_DISMISS: &str = "connections-toast-dismiss";
+pub const ID_CONNECTIONS_NEW_GROUP_INPUT: &str = "connections-new-group-input";
+
+/// IDs dos novos campos e botões do diálogo "Conectar ao banco".
+pub const ID_DB_NAME: &str = "db-conn-name";
+pub const ID_DB_GROUP: &str = "db-conn-group";
+pub const ID_DB_GROUP_MENU: &str = "db-conn-group-menu";
+pub const ID_DB_SAVE_PW: &str = "db-conn-save-pw";
+pub const ID_DB_UPDATE_PW: &str = "db-conn-update-pw";
+pub const ID_DB_SAVE: &str = "db-conn-save";
+pub const ID_DB_SAVE_AS_NEW: &str = "db-conn-save-as-new";
+pub const ID_DB_DUP_OPEN: &str = "db-conn-dup-open";
+pub const ID_DB_WEAK_TLS_BANNER: &str = "db-conn-weak-tls";
+pub const ID_DB_SAVED_NOTICE: &str = "db-conn-saved-notice";
+pub const ID_DB_MISSING_PW_NOTICE: &str = "db-conn-missing-pw";
+
+/// Prefixo de ação na área de transferência / contexto de teclado do painel Conexões.
+pub const CTX_CONNECTIONS_PANEL: &str = "ConnectionsPanel";

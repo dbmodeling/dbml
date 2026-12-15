@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RECONNECT_MAX_MS, WebSocketTransport, reconnectDelay } from '../src/transport';
+import { SESSION_TOKEN, TRANSPORT_COMMAND, TRANSPORT_HTTP } from '../src/constants';
+import { RECONNECT_MAX_MS, WebSocketTransport, reconnectDelay, resolveSessionToken } from '../src/transport';
 import type { DocumentMetadata, TextPatch } from '../src/types';
 
 class FakeSocket {
@@ -9,7 +10,7 @@ class FakeSocket {
   readyState = 0;
   sent: Array<{ type: string; payload: Record<string, unknown>; id: number }> = [];
   onopen: (() => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((e?: CloseEvent) => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   constructor(public url: string) {
     FakeSocket.instances.push(this);
@@ -21,9 +22,9 @@ class FakeSocket {
   receive(msg: unknown) {
     this.onmessage?.({ data: JSON.stringify(msg) });
   }
-  close() {
+  close(code?: number) {
     this.readyState = 3;
-    this.onclose?.();
+    this.onclose?.(code === undefined ? undefined : ({ code } as CloseEvent));
   }
   open() {
     this.readyState = 1;
@@ -241,6 +242,91 @@ describe('WebSocketTransport fila offline (#75)', () => {
     ws2.receive({ type: 'init', source: 'Table external { id int }', version: 2, documentId: 'f.dbml' });
 
     await expect(p).rejects.toThrow(/changed while offline/i);
+    t.close();
+  });
+});
+
+describe('WebSocketTransport autenticação de sessão (#13)', () => {
+  const clearToken = () => {
+    delete (window as unknown as Record<string, unknown>)[SESSION_TOKEN.GLOBAL_NAME];
+    sessionStorage.removeItem(SESSION_TOKEN.STORAGE_KEY);
+    window.history.replaceState(null, '', '/');
+  };
+
+  beforeEach(() => {
+    FakeSocket.instances = [];
+    vi.useFakeTimers();
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.spyOn(Math, 'random').mockReturnValue(1);
+    setHidden(false);
+    clearToken();
+  });
+  afterEach(() => {
+    clearToken();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('lê ?token= da URL inicial uma vez, salva em memória/sessionStorage e limpa via replaceState', () => {
+    window.history.replaceState(null, '', '/?foo=1&token=segredo123#sec');
+    expect(resolveSessionToken()).toBe('segredo123');
+    expect(window.location.search).toBe('?foo=1');
+    expect(window.location.hash).toBe('#sec');
+    expect(sessionStorage.getItem(SESSION_TOKEN.STORAGE_KEY)).toBe('segredo123');
+    expect((window as unknown as Record<string, unknown>)[SESSION_TOKEN.GLOBAL_NAME]).toBe('segredo123');
+  });
+
+  it('abre /ws sem ?token= e envia auth como primeira mensagem em onopen e ao reconectar', () => {
+    window.history.replaceState(null, '', '/?token=tok-abc');
+    const t = new WebSocketTransport('ws://127.0.0.1:3000/ws');
+    const ws1 = FakeSocket.instances[0];
+    expect(ws1.url).toBe('ws://127.0.0.1:3000/ws');
+    expect(ws1.sent).toHaveLength(0);
+
+    ws1.open();
+    expect(ws1.sent[0]).toEqual({
+      type: TRANSPORT_COMMAND.AUTH,
+      payload: { token: 'tok-abc' },
+    });
+
+    ws1.close();
+    vi.advanceTimersByTime(1000);
+    const ws2 = FakeSocket.instances[1];
+    expect(ws2.url).toBe('ws://127.0.0.1:3000/ws');
+    ws2.open();
+    expect(ws2.sent[0]).toEqual({
+      type: TRANSPORT_COMMAND.AUTH,
+      payload: { token: 'tok-abc' },
+    });
+    t.close();
+  });
+
+  it('não tenta reconectar quando o servidor fecha com 4401 (Unauthorized)', () => {
+    const t = new WebSocketTransport('ws://127.0.0.1:3000/ws', 'tok-errado');
+    const ws = FakeSocket.instances[0];
+    ws.open();
+    ws.close(SESSION_TOKEN.WS_CLOSE_UNAUTHORIZED);
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.instances).toHaveLength(1);
+    t.close();
+  });
+
+  it('envia X-DBML-Token no cabeçalho de /api/* sem pôr token na URL', async () => {
+    sessionStorage.setItem(SESSION_TOKEN.STORAGE_KEY, 'tok-api');
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ server: 'Postgres', schemas: [] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const t = new WebSocketTransport('ws://127.0.0.1:3000/ws');
+    await t.testConnection({ dialect: 'postgres' } as never);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(TRANSPORT_HTTP.INTROSPECT_TEST_URL);
+    expect(url).not.toContain('token=');
+    expect((init.headers as Record<string, string>)[SESSION_TOKEN.HEADER_NAME]).toBe('tok-api');
     t.close();
   });
 });

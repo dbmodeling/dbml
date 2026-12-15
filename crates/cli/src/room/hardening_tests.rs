@@ -66,6 +66,7 @@ fn watcher_state(dir: &std::path::Path, active: &std::path::Path, hub: &RoomHub)
         tx: changes_tx,
         lifecycle: Arc::default(),
         rooms: hub.clone(),
+        connections: crate::connections::ConnectionsRuntime::new(),
     }
 }
 

@@ -93,18 +93,20 @@ pub struct SessionState {
     pub viewports: BTreeMap<PathBuf, ViewportState>,
 }
 
-/// Pasta de configuração do app (`~/.config/db-modeling`, `%APPDATA%\db-modeling`...).
+/// Pasta de configuração do app (`~/.config/db-modeling`, `%APPDATA%\db-modeling`..., ou
+/// `$DBML_CONFIG_DIR` quando definido).
 pub fn config_dir() -> Option<PathBuf> {
+    if std::env::var_os(db_introspect::saved::store::CONFIG_DIR_ENV_VAR)
+        .is_some_and(|v| !v.is_empty())
+    {
+        return db_introspect::saved::store::config_dir();
+    }
     // os testes montam o shell inteiro: nunca leem nem gravam a configuração do usuário
     if cfg!(test) {
         let name = format!("db-modeling-test-{}", std::process::id());
         return Some(std::env::temp_dir().join(name));
     }
-    let base = std::env::var_os("APPDATA")
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(base.join("db-modeling"))
+    db_introspect::saved::store::config_dir()
 }
 
 fn path() -> Option<PathBuf> {

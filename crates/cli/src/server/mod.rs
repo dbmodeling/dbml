@@ -9,9 +9,12 @@ pub use auth::{allowed_hosts, allowed_hosts_with_extra, request_allowed};
 
 use crate::assets::static_handler;
 use crate::constants::{
-    CONTENT_TYPE_JSON, HEALTH_BODY_OK, HEALTH_ROUTE, ROUTE_API_ROOM_DIRECT_ACCEPT,
-    ROUTE_API_ROOM_DIRECT_INVITE, ROUTE_API_ROOM_DIRECT_START, ROUTE_API_ROOM_START,
-    ROUTE_API_ROOM_STATUS, ROUTE_API_ROOM_STOP, ROUTE_WS_ROOM,
+    CONTENT_TYPE_JSON, HEALTH_BODY_OK, HEALTH_ROUTE, ROUTE_API_CONNECTION,
+    ROUTE_API_CONNECTION_GROUP, ROUTE_API_CONNECTION_GROUPS, ROUTE_API_CONNECTION_RESTORE,
+    ROUTE_API_CONNECTIONS, ROUTE_API_INTROSPECT, ROUTE_API_INTROSPECT_TEST,
+    ROUTE_API_ROOM_DIRECT_ACCEPT, ROUTE_API_ROOM_DIRECT_INVITE, ROUTE_API_ROOM_DIRECT_START,
+    ROUTE_API_ROOM_START, ROUTE_API_ROOM_STATUS, ROUTE_API_ROOM_STOP, ROUTE_WS_CLASSIC,
+    ROUTE_WS_ROOM,
 };
 use crate::state::AppState;
 use axum::{
@@ -20,7 +23,7 @@ use axum::{
     http::{StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 
 /// Tamanho máximo de uma mensagem/frame WebSocket (aplicado pelo protocolo, antes da alocação).
@@ -69,9 +72,47 @@ pub fn create_router_with_connect_info(state: AppState, allowed: Vec<String>) ->
     build_router(state, allowed, true)
 }
 
+/// Returns `true` only when the server is strictly local: bound to a loopback IP, with no extra
+/// `DBML_ALLOWED_HOSTS` entries, and not running in `--public-demo` mode.
+#[must_use]
+pub fn connections_api_allowed(
+    bind_ip: std::net::IpAddr,
+    extra_allowed_hosts: &[String],
+    public_demo: bool,
+) -> bool {
+    let has_extra = extra_allowed_hosts.iter().any(|s| !s.trim().is_empty());
+    bind_ip.is_loopback() && !has_extra && !public_demo
+}
+
+fn host_entry_is_loopback(entry: &str) -> bool {
+    let lower = entry.trim().to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix('[') {
+        let Some(end) = rest.find(']') else {
+            return false;
+        };
+        return rest[..end]
+            .parse::<std::net::Ipv6Addr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    }
+    let host = lower.split(':').next().unwrap_or("");
+    if host == "localhost" {
+        return true;
+    }
+    host.parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn allowed_hosts_are_loopback_only(allowed: &[String]) -> bool {
+    !allowed.is_empty() && allowed.iter().all(|h| host_entry_is_loopback(h))
+}
+
 fn build_router(state: AppState, allowed: Vec<String>, use_connect_info: bool) -> Router {
-    let protected = Router::new()
-        .route("/ws", get(ws::ws_handler))
+    let mount_connections = state.connections.api_enabled()
+        && !state.public_demo
+        && allowed_hosts_are_loopback_only(&allowed);
+    let state = state.with_connections_api_enabled(mount_connections);
+
+    let mut protected = Router::new()
         .route(
             ROUTE_API_ROOM_START,
             post(crate::room::http::start_room_handler),
@@ -97,18 +138,51 @@ fn build_router(state: AppState, allowed: Vec<String>, use_connect_info: bool) -
             get(crate::room::http::room_status_handler),
         )
         .route(
-            "/api/introspect",
+            ROUTE_API_INTROSPECT,
             post(crate::introspect_api::handler).layer(DefaultBodyLimit::max(MAX_API_BODY_BYTES)),
         )
         .route(
-            "/api/introspect/test",
+            ROUTE_API_INTROSPECT_TEST,
             post(crate::introspect_api::test_handler)
                 .layer(DefaultBodyLimit::max(MAX_API_BODY_BYTES)),
-        )
-        .route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth::require_token,
-        ));
+        );
+
+    if mount_connections {
+        protected = protected
+            .route(
+                ROUTE_API_CONNECTIONS,
+                get(crate::connections::http::list_connections)
+                    .post(crate::connections::http::create_connection)
+                    .layer(DefaultBodyLimit::max(MAX_API_BODY_BYTES)),
+            )
+            .route(
+                ROUTE_API_CONNECTION,
+                patch(crate::connections::http::update_connection)
+                    .delete(crate::connections::http::delete_connection)
+                    .layer(DefaultBodyLimit::max(MAX_API_BODY_BYTES)),
+            )
+            .route(
+                ROUTE_API_CONNECTION_RESTORE,
+                post(crate::connections::http::restore_connection)
+                    .layer(DefaultBodyLimit::max(MAX_API_BODY_BYTES)),
+            )
+            .route(
+                ROUTE_API_CONNECTION_GROUPS,
+                post(crate::connections::http::create_group)
+                    .layer(DefaultBodyLimit::max(MAX_API_BODY_BYTES)),
+            )
+            .route(
+                ROUTE_API_CONNECTION_GROUP,
+                patch(crate::connections::http::update_group)
+                    .delete(crate::connections::http::delete_group)
+                    .layer(DefaultBodyLimit::max(MAX_API_BODY_BYTES)),
+            );
+    }
+
+    let protected = protected.route_layer(middleware::from_fn_with_state(
+        state.clone(),
+        auth::require_token,
+    ));
 
     // Room WebSocket authenticates via first-message `ClientHello` bearer token (not CLI session token).
     let room_ws_route = if use_connect_info {
@@ -120,7 +194,10 @@ fn build_router(state: AppState, allowed: Vec<String>, use_connect_info: bool) -
         .route(ROUTE_WS_ROOM, room_ws_route)
         .with_state(state.rooms.clone());
 
+    // `/ws` autentica na primeira mensagem JSON (`auth`) em `ws::handle_socket`, mantendo aqui o
+    // `auth::guard` de `Host`/`Origin` contra CSRF.
     let app = Router::new()
+        .route(ROUTE_WS_CLASSIC, get(ws::ws_handler))
         .merge(protected)
         .merge(room_ws_router)
         .fallback(static_handler)

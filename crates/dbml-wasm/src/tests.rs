@@ -58,7 +58,7 @@ fn parse_connection_url_impl_names_every_dialect_and_tls_mode() {
 fn parse_connection_url_impl_flags_masked_password() {
     let parsed = parse_connection_url_impl("mysql://app:***@h:3306/shop").expect("ok");
     assert!(parsed.password_masked);
-    assert_eq!(parsed.password, "");
+    assert_eq!(parsed.password.expose(), "");
 }
 
 #[test]
@@ -681,4 +681,474 @@ fn move_column_command_swaps_rows() {
         patch.updated_source.as_deref(),
         Some("Table a {\n  n int\n  id int\n}\n")
     );
+}
+
+#[test]
+fn parse_saved_connections_impl_parses_valid_tolerates_unknown_and_rejects_errors() {
+    let raw = r#"{
+        "version": 1,
+        "extra_root": "ignored",
+        "groups": [{ "id": "grp_1", "name": "Prod", "collapsed": false, "rev": 1 }],
+        "connections": [{
+            "id": "conn_1",
+            "name": "Primary",
+            "group": "grp_1",
+            "dialect": "postgres",
+            "host": "db.internal",
+            "port": 5432,
+            "database": "app",
+            "user": "admin",
+            "path": "",
+            "schemas": ["public"],
+            "tls": "require",
+            "trust_server_certificate": false,
+            "password_saved": true,
+            "rev": 2,
+            "extra_conn": 42
+        }]
+    }"#;
+    let parsed = parse_saved_connections_impl(raw).unwrap();
+    assert_eq!(parsed.version, 1);
+    assert_eq!(parsed.groups.len(), 1);
+    assert_eq!(parsed.connections.len(), 1);
+    assert_eq!(parsed.connections[0].name, "Primary");
+    assert!(parsed.connections[0].password_saved);
+
+    let malformed = parse_saved_connections_impl("{invalid").unwrap_err();
+    assert_eq!(malformed.code, constants::SAVED_ERR_MALFORMED_JSON);
+
+    let future =
+        parse_saved_connections_impl(r#"{"version": 99, "groups": [], "connections": []}"#)
+            .unwrap_err();
+    assert_eq!(future.code, constants::SAVED_ERR_FUTURE_VERSION);
+}
+
+#[test]
+fn apply_saved_op_impl_applies_undoes_reports_noop_conflict_and_rejects_oracle() {
+    use db_introspect::Dialect;
+    use db_introspect::saved::{
+        Applied, ConnectionGroup, ConnectionId, GroupId, Op, SavedConnection, SavedConnections,
+    };
+
+    let empty_json = SavedConnections::default().to_json().unwrap();
+    let grp = ConnectionGroup::new(GroupId::new("g1"), "Dev");
+    let res1 = apply_saved_op_impl(&empty_json, &Op::add_group(grp)).unwrap();
+    assert!(matches!(res1.applied, Applied::Applied { .. }));
+    assert_eq!(res1.state.groups.len(), 1);
+    assert_eq!(res1.state.groups[0].rev, 1);
+
+    let conn = SavedConnection {
+        id: ConnectionId::new("c1"),
+        name: "Local".to_owned(),
+        group: Some(GroupId::new("g1")),
+        dialect: Dialect::Postgres,
+        host: "localhost".to_owned(),
+        port: Some(5432),
+        database: "app".to_owned(),
+        user: "postgres".to_owned(),
+        path: String::new(),
+        schemas: Vec::new(),
+        tls: db_introspect::TlsMode::Auto,
+        trust_server_certificate: false,
+        password_saved: false,
+        rev: 0,
+    };
+
+    let state1_json = res1.state.to_json().unwrap();
+    let res2 = apply_saved_op_impl(
+        &state1_json,
+        &Op::AddConnection {
+            connection: conn.clone(),
+        },
+    )
+    .unwrap();
+    let inverse = res2.applied.inverse().expect("inverse op").clone();
+    assert_eq!(res2.state.connections.len(), 1);
+    assert_eq!(res2.state.connections[0].rev, 1);
+
+    // Undo restores prior state.
+    let state2_json = res2.state.to_json().unwrap();
+    let undone = apply_saved_op_impl(&state2_json, &inverse).unwrap();
+    assert_eq!(undone.state.connections.len(), 0);
+    assert!(matches!(undone.applied, Applied::Applied { .. }));
+
+    // Rename + conflict with stale rev.
+    let renamed = apply_saved_op_impl(
+        &state2_json,
+        &Op::Rename {
+            id: ConnectionId::new("c1"),
+            name: "Local 2".to_owned(),
+            expected_rev: 1,
+        },
+    )
+    .unwrap();
+    assert_eq!(renamed.state.connections[0].rev, 2);
+
+    let renamed_json = renamed.state.to_json().unwrap();
+    let conflict = apply_saved_op_impl(
+        &renamed_json,
+        &Op::Rename {
+            id: ConnectionId::new("c1"),
+            name: "Stale".to_owned(),
+            expected_rev: 1,
+        },
+    )
+    .unwrap();
+    assert_eq!(conflict.applied, Applied::Conflict);
+    assert_eq!(conflict.state.connections[0].name, "Local 2");
+
+    // Noop on missing id.
+    let noop = apply_saved_op_impl(
+        &renamed_json,
+        &Op::RemoveConnection {
+            id: ConnectionId::new("missing"),
+            expected_rev: 1,
+        },
+    )
+    .unwrap();
+    assert_eq!(noop.applied, Applied::Noop);
+    assert_eq!(noop.state, renamed.state);
+
+    // JSON wire shape of { state, applied }.
+    let serialized = serde_json::to_value(&renamed).unwrap();
+    assert_eq!(serialized["applied"]["status"], "applied");
+    assert_eq!(serialized["applied"]["inverse"]["op"], "rename");
+
+    // Oracle rejected.
+    let mut oracle_conn = conn;
+    oracle_conn.id = ConnectionId::new("oracle_1");
+    oracle_conn.dialect = Dialect::Oracle;
+    let err = apply_saved_op_impl(
+        &empty_json,
+        &Op::AddConnection {
+            connection: oracle_conn,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code, constants::SAVED_ERR_UNSUPPORTED_DIALECT);
+
+    // Malformed / future state rejected.
+    assert_eq!(
+        apply_saved_op_impl(
+            "{bad",
+            &Op::Duplicate {
+                id: ConnectionId::new("c1"),
+                new_id: ConnectionId::new("c2"),
+                new_name: None,
+            }
+        )
+        .unwrap_err()
+        .code,
+        constants::SAVED_ERR_MALFORMED_JSON
+    );
+    assert_eq!(
+        apply_saved_op_impl(
+            r#"{"version": 99, "groups": [], "connections": []}"#,
+            &Op::Duplicate {
+                id: ConnectionId::new("c1"),
+                new_id: ConnectionId::new("c2"),
+                new_name: None,
+            }
+        )
+        .unwrap_err()
+        .code,
+        constants::SAVED_ERR_FUTURE_VERSION
+    );
+}
+
+#[test]
+fn suggest_connection_name_impl_formats_network_and_sqlite_and_ignores_password() {
+    use crate::types::ConnectionCandidate;
+
+    let raw_with_password = serde_json::json!({
+        "dialect": "postgres",
+        "host": "db.prod.internal",
+        "port": 5432,
+        "database": "billing",
+        "user": "svc",
+        "password": "DoNotLeakThisPassword!"
+    });
+    let candidate: ConnectionCandidate = serde_json::from_value(raw_with_password).unwrap();
+    assert!(!format!("{candidate:?}").contains("DoNotLeakThisPassword!"));
+    assert_eq!(
+        suggest_connection_name_impl(&candidate),
+        "svc@db.prod.internal/billing"
+    );
+
+    let sqlite_candidate: ConnectionCandidate = serde_json::from_value(serde_json::json!({
+        "dialect": "sqlite",
+        "path": "/var/lib/db/inventory.sqlite"
+    }))
+    .unwrap();
+    assert_eq!(
+        suggest_connection_name_impl(&sqlite_candidate),
+        "inventory.sqlite"
+    );
+}
+
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Comprehensive saved-connections query integration test."
+)]
+fn search_sorted_view_duplicate_and_name_clash_impl_match_core_rules() {
+    use crate::types::ConnectionCandidate;
+    use db_introspect::Dialect;
+    use db_introspect::saved::{
+        ConnectionGroup, ConnectionId, GroupId, SavedConnection, SavedConnections,
+    };
+
+    let state = SavedConnections {
+        version: 1,
+        groups: vec![
+            ConnectionGroup::new(GroupId::new("g10"), "Shard 10"),
+            ConnectionGroup::new(GroupId::new("g2"), "shard 2"),
+        ],
+        connections: vec![
+            SavedConnection {
+                id: ConnectionId::new("c_none"),
+                name: "Standalone".to_owned(),
+                group: None,
+                dialect: Dialect::Sqlite,
+                host: String::new(),
+                port: None,
+                database: String::new(),
+                user: String::new(),
+                path: "/srv/data/local.db".to_owned(),
+                schemas: Vec::new(),
+                tls: db_introspect::TlsMode::Auto,
+                trust_server_certificate: false,
+                password_saved: false,
+                rev: 1,
+            },
+            SavedConnection {
+                id: ConnectionId::new("c10"),
+                name: "db-10".to_owned(),
+                group: Some(GroupId::new("g2")),
+                dialect: Dialect::Postgres,
+                host: String::new(),
+                port: None,
+                database: "analytics".to_owned(),
+                user: "reader".to_owned(),
+                path: String::new(),
+                schemas: Vec::new(),
+                tls: db_introspect::TlsMode::Verify,
+                trust_server_certificate: false,
+                password_saved: true,
+                rev: 1,
+            },
+            SavedConnection {
+                id: ConnectionId::new("c2"),
+                name: "db-2".to_owned(),
+                group: Some(GroupId::new("g2")),
+                dialect: Dialect::Mysql,
+                host: "mysql.internal".to_owned(),
+                port: Some(3306),
+                database: "shop".to_owned(),
+                user: "app".to_owned(),
+                path: String::new(),
+                schemas: Vec::new(),
+                tls: db_introspect::TlsMode::Require,
+                trust_server_certificate: false,
+                password_saved: false,
+                rev: 1,
+            },
+        ],
+    };
+
+    // Search
+    assert_eq!(search_saved_connections_impl(&state, "SHARD 2").len(), 2);
+    assert_eq!(
+        search_saved_connections_impl(&state, "local.db")[0]
+            .id
+            .as_str(),
+        "c_none"
+    );
+    assert_eq!(
+        search_saved_connections_impl(&state, "mysql.internal")[0]
+            .id
+            .as_str(),
+        "c2"
+    );
+    assert_eq!(search_saved_connections_impl(&state, "missing").len(), 0);
+
+    // Sorted view
+    let view = sorted_saved_connections_view_impl(&state);
+    let group_names: Vec<&str> = view.groups.iter().map(|g| g.group.name.as_str()).collect();
+    assert_eq!(group_names, ["shard 2", "Shard 10"]);
+    let shard2_names: Vec<&str> = view.groups[0]
+        .connections
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(shard2_names, ["db-2", "db-10"]);
+    assert_eq!(view.ungrouped.len(), 1);
+    assert_eq!(view.ungrouped[0].name, "Standalone");
+
+    // Duplicate detection (localhost + default port equivalence + exclude_id/id fallback)
+    let dup_query: ConnectionCandidate = serde_json::from_value(serde_json::json!({
+        "dialect": "postgres",
+        "host": "LOCALHOST",
+        "port": 5432,
+        "database": "analytics",
+        "user": "reader"
+    }))
+    .unwrap();
+    assert_eq!(
+        find_duplicate_connection_impl(&state, &dup_query).map(|c| c.id.as_str().to_owned()),
+        Some("c10".to_owned())
+    );
+
+    let dup_excluded: ConnectionCandidate = serde_json::from_value(serde_json::json!({
+        "dialect": "postgres",
+        "host": "LOCALHOST",
+        "port": 5432,
+        "database": "analytics",
+        "user": "reader",
+        "exclude_id": "c10"
+    }))
+    .unwrap();
+    assert!(find_duplicate_connection_impl(&state, &dup_excluded).is_none());
+
+    let dup_self_id: ConnectionCandidate = serde_json::from_value(serde_json::json!({
+        "id": "c10",
+        "dialect": "postgres",
+        "host": "LOCALHOST",
+        "port": 5432,
+        "database": "analytics",
+        "user": "reader"
+    }))
+    .unwrap();
+    assert!(find_duplicate_connection_impl(&state, &dup_self_id).is_none());
+
+    // Name clash
+    assert!(has_connection_name_clash_impl(
+        &state,
+        " DB-2 ",
+        Some("g2"),
+        None
+    ));
+    assert!(!has_connection_name_clash_impl(
+        &state,
+        "DB-2",
+        Some("g2"),
+        Some("c2")
+    ));
+    assert!(!has_connection_name_clash_impl(&state, "DB-2", None, None));
+}
+
+#[test]
+fn migrate_legacy_connection_impl_separates_password_and_never_leaks_secrets() {
+    use db_introspect::{Dialect, TlsMode};
+
+    let secret = "L3gacy_S3cret/P@ss!";
+    let url = "postgres://app:L3gacy_S3cret%2FP%40ss%21@db.example.com:6543/shop?sslmode=require";
+    let res = migrate_legacy_connection_impl("postgres", url, "legacy-postgres", None).unwrap();
+
+    assert_eq!(res.connection.id.as_str(), "legacy-postgres");
+    assert_eq!(res.connection.name, "app@db.example.com/shop");
+    assert_eq!(res.connection.dialect, Dialect::Postgres);
+    assert_eq!(res.connection.host, "db.example.com");
+    assert_eq!(res.connection.port, Some(6543));
+    assert_eq!(res.connection.database, "shop");
+    assert_eq!(res.connection.user, "app");
+    assert_eq!(res.connection.tls, TlsMode::Require);
+    assert!(res.connection.password_saved);
+    assert_eq!(
+        res.password.as_ref().map(db_introspect::Secret::expose),
+        Some(secret)
+    );
+
+    // Debug formatting and serialized `connection` NEVER contain the password.
+    assert!(!format!("{res:?}").contains(secret));
+    let conn_json = serde_json::to_value(&res.connection).unwrap();
+    assert!(conn_json.get("password").is_none());
+    assert!(!conn_json.to_string().contains(secret));
+
+    let full_json = serde_json::to_value(&res).unwrap();
+    assert_eq!(full_json["password"], secret);
+    assert!(full_json["connection"].get("password").is_none());
+
+    // SQL Server with trustServerCertificate and explicit name.
+    let mssql = migrate_legacy_connection_impl(
+        "sqlserver",
+        "sqlserver://sa:MssqlSecret99@sql.corp:1433/core?encrypt=true&trustServerCertificate=true",
+        "legacy-sqlserver",
+        Some("Corp SQL"),
+    )
+    .unwrap();
+    assert_eq!(mssql.connection.name, "Corp SQL");
+    assert_eq!(mssql.connection.dialect, Dialect::SqlServer);
+    assert_eq!(mssql.connection.tls, TlsMode::Require);
+    assert!(mssql.connection.trust_server_certificate);
+    assert!(mssql.connection.password_saved);
+    assert_eq!(
+        mssql.password.as_ref().map(db_introspect::Secret::expose),
+        Some("MssqlSecret99")
+    );
+
+    // Masked or missing password -> password = None, password_saved = false.
+    let masked = migrate_legacy_connection_impl(
+        "mysql",
+        "mysql://reader:***@mysql.corp:3306/orders?ssl-mode=VERIFY_IDENTITY",
+        "legacy-mysql",
+        None,
+    )
+    .unwrap();
+    assert_eq!(masked.connection.dialect, Dialect::Mysql);
+    assert_eq!(masked.connection.tls, TlsMode::Verify);
+    assert!(!masked.connection.password_saved);
+    assert!(masked.password.is_none());
+
+    // Error cases NEVER leak passwords.
+    let leak_secret = "TopSecretShouldNeverLeak99";
+    for (dialect, bad_url, expected_code) in [
+        (
+            "postgres",
+            format!("mysql://user:{leak_secret}@host:3306/db"),
+            constants::SAVED_ERR_DIALECT_MISMATCH,
+        ),
+        (
+            "postgres",
+            format!("postgres://user:{leak_secret}@host:99999/db"),
+            "invalid_port",
+        ),
+        (
+            "postgres",
+            format!("ftp://user:{leak_secret}@host/db"),
+            "unknown_scheme",
+        ),
+        (
+            "postgres",
+            format!("postgres://user:{leak_secret}@:5432/db"),
+            "missing_host",
+        ),
+        (
+            "oracle",
+            format!("oracle://user:{leak_secret}@host:1521/xe"),
+            constants::SAVED_ERR_UNSUPPORTED_DIALECT,
+        ),
+        ("postgres", String::new(), "empty"),
+    ] {
+        let err = migrate_legacy_connection_impl(dialect, &bad_url, "legacy-id", None).unwrap_err();
+        assert_eq!(err.code, expected_code, "url={bad_url}");
+        assert!(
+            !err.message.contains(leak_secret),
+            "leaked secret in {err:?}"
+        );
+        assert!(
+            !err.to_string().contains(leak_secret),
+            "leaked secret in {err}"
+        );
+    }
+
+    let empty_id_err = migrate_legacy_connection_impl(
+        "postgres",
+        &format!("postgres://user:{leak_secret}@host/db"),
+        "   ",
+        None,
+    )
+    .unwrap_err();
+    assert_eq!(empty_id_err.code, constants::SAVED_ERR_INVALID_ID);
+    assert!(!empty_id_err.to_string().contains(leak_secret));
 }
