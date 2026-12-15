@@ -6,7 +6,7 @@ mod form;
 mod status;
 
 use super::*;
-use crate::connect_db::{ConnectModel, FormFields, Status, parse_schemas};
+use crate::connect_db::{ConnectModel, FormFields, Status};
 use crate::constants as k;
 use crate::saved_connections::{LastUnsavedConnection, new_connection_id, new_group};
 use db_introspect::Dialect;
@@ -145,9 +145,8 @@ impl ConnectWidgets {
             .update(cx, |s, cx| s.set_value(conn.user.clone(), window, cx));
         self.path
             .update(cx, |s, cx| s.set_value(conn.path.clone(), window, cx));
-        self.schemas.update(cx, |s, cx| {
-            s.set_value(conn.schemas.join(", "), window, cx);
-        });
+        self.schemas
+            .update(cx, |s, cx| s.set_value(String::new(), window, cx));
         self.password
             .update(cx, |s, cx| s.set_value(String::new(), window, cx));
         self.refresh(window, cx);
@@ -164,7 +163,8 @@ impl ConnectWidgets {
         self.flush_string(window, cx);
         let name_text = self.name.read(cx).value().to_string();
         self.model.update(cx, |m, _| m.name = name_text);
-        let schemas = parse_schemas(&self.schemas.read(cx).value());
+        self.commit_schema_text(window, cx);
+        let schemas = self.model.read(cx).schemas.clone();
         let pw_text = self.password_text(cx);
         let st = self.model.read(cx).clone();
         let wants_pw = st.save_password && st.keychain_available && st.dialect != Dialect::Sqlite;
@@ -214,6 +214,49 @@ impl ConnectWidgets {
 
         self.model.update(cx, |m, cx| {
             m.mark_saved(target_id, next_rev, &group_label);
+            cx.notify();
+        });
+    }
+
+    /// Texto pendente no campo Schemas vira chip (ao salvar/conectar sem apertar Enter).
+    fn commit_schema_text(&self, window: &mut Window, cx: &mut App) {
+        let text = self.schemas.read(cx).value().to_string();
+        let added = self.model.update(cx, |m, cx| {
+            cx.notify();
+            m.add_schema_text(&text)
+        });
+        if added {
+            self.schemas
+                .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+        }
+    }
+
+    /// Enter no campo Schemas: alterna o item destacado ou transforma o texto em chip.
+    fn schema_enter(&self, window: &mut Window, cx: &mut App) {
+        let text = self.schemas.read(cx).value().to_string();
+        let clear = self.model.update(cx, |m, cx| {
+            cx.notify();
+            m.commit_schema_input(&text)
+        });
+        if clear && !text.is_empty() {
+            self.schemas
+                .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+        }
+    }
+
+    /// Texto do campo Schemas mudou: a vírgula fecha um chip; o resto filtra o dropdown.
+    fn schema_text_changed(&self, window: &mut Window, cx: &mut App) {
+        let text = self.schemas.read(cx).value().to_string();
+        if let Some((done, rest)) = text.rsplit_once(',') {
+            let rest = rest.trim_start().to_owned();
+            self.model.update(cx, |m, _| {
+                m.add_schema_text(done);
+            });
+            self.schemas
+                .update(cx, |s, cx| s.set_value(rest, window, cx));
+        }
+        self.model.update(cx, |m, cx| {
+            m.schema_query_changed();
             cx.notify();
         });
     }
@@ -384,7 +427,7 @@ impl Shell {
             keychain_available,
             ..ConnectModel::new(Dialect::Postgres)
         });
-        self.open_connect_dialog_with_model(&model, None, false, false, window, cx);
+        self.open_connect_dialog_with_model(&model, false, false, window, cx);
     }
 
     pub(super) fn open_connect_dialog_for_saved(
@@ -396,7 +439,6 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let keychain_available = self.connections.keychain_available;
-        let schemas = conn.schemas.clone();
         let focus_password = notice != SavedOpenNotice::None;
         let model = cx.new(|_| {
             let mut m = ConnectModel::from_saved(conn, compare, keychain_available);
@@ -411,14 +453,7 @@ impl Shell {
             }
             m
         });
-        self.open_connect_dialog_with_model(
-            &model,
-            Some(schemas),
-            false,
-            focus_password,
-            window,
-            cx,
-        );
+        self.open_connect_dialog_with_model(&model, false, focus_password, window, cx);
     }
 
     pub(super) fn open_connect_dialog_for_unsaved(
@@ -428,10 +463,11 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let keychain_available = self.connections.keychain_available;
-        let schemas = unsaved.schemas;
-        let model =
-            cx.new(|_| ConnectModel::from_unsaved_params(&unsaved.params, keychain_available));
-        self.open_connect_dialog_with_model(&model, Some(schemas), true, false, window, cx);
+        let model = cx.new(|_| ConnectModel {
+            schemas: unsaved.schemas,
+            ..ConnectModel::from_unsaved_params(&unsaved.params, keychain_available)
+        });
+        self.open_connect_dialog_with_model(&model, true, false, window, cx);
     }
 
     #[expect(
@@ -441,7 +477,6 @@ impl Shell {
     fn open_connect_dialog_with_model(
         &mut self,
         model: &Entity<ConnectModel>,
-        initial_schemas: Option<Vec<String>>,
         focus_name: bool,
         focus_password: bool,
         window: &mut Window,
@@ -467,7 +502,6 @@ impl Shell {
         } else {
             suggested
         };
-        let schemas_val = initial_schemas.unwrap_or_default().join(", ");
         let w = ConnectWidgets {
             model: model.clone(),
             compare,
@@ -492,7 +526,7 @@ impl Shell {
                 window,
                 cx,
                 crate::i18n::t("todos os schemas (ou: public, sales)"),
-                &schemas_val,
+                "",
             ),
             conn: input(
                 window,
@@ -560,6 +594,25 @@ impl Shell {
                     }
                 }),
             );
+        }
+        {
+            let w = w.clone();
+            subs.push(cx.subscribe_in(
+                &w.schemas.clone(),
+                window,
+                move |_, _, ev: &InputEvent, window, cx| match ev {
+                    InputEvent::Change => w.schema_text_changed(window, cx),
+                    InputEvent::PressEnter { .. } => w.schema_enter(window, cx),
+                    InputEvent::Focus => w.model.update(cx, |m, cx| {
+                        m.open_schema_menu();
+                        cx.notify();
+                    }),
+                    InputEvent::Blur => w.model.update(cx, |m, cx| {
+                        m.close_schema_menu();
+                        cx.notify();
+                    }),
+                },
+            ));
         }
         {
             let w = w.clone();
@@ -692,6 +745,7 @@ fn render_connect_body(
         duplicate,
         name_clash,
         weak_tls,
+        &w.schemas.read(cx).value(),
     );
 
     let save_btn = status::save_btn(w, shell_entity, g, &st, connecting);

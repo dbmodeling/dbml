@@ -41,6 +41,14 @@ export const diffStatusClass = (status: DiffStatus): string => `diff-${status}`;
 
 const STATUS_WORD: Record<DiffStatus, string> = { added: 'adicionado', modified: 'modificado', removed: 'removido' };
 
+/** O que "trazer" faz com o item no DBML, pelo lado em que ele falta (`{}` = item). */
+const BRING_HINT: Record<DiffStatus, string> = {
+  // só no modelo: trazer o banco remove do DBML
+  added: 'Remover {} do modelo (não existe no banco)',
+  removed: 'Trazer {} do banco para o modelo',
+  modified: 'Igualar {} no modelo ao banco',
+};
+
 const GROUP_TITLE: Record<DiffGroup, string> = {
   tables: 'TABELAS',
   columns: 'COLUNAS',
@@ -83,7 +91,7 @@ const row = (item: DiffItem, database?: DatabaseSource): string => {
   const focus = `<button type="button" class="trow diff-row ${diffStatusClass(item.status)}" data-act="${DIFF_ACT.FOCUS}" data-diff-id="${escHtml(item.id)}" aria-label="${escHtml(`${word}: ${item.label}`)}">
     ${mark(item.status)}<span class="nm">${escHtml(item.label)}</span><span class="grow"></span>${detail}</button>`;
   if (!database) return focus;
-  const bring = t('Trazer {} para o modelo', item.label);
+  const bring = t(BRING_HINT[item.status], item.label);
   return `<div class="diff-line">${focus}<button type="button" class="ib sm" data-act="${DIFF_ACT.BRING}" data-diff-id="${escHtml(item.id)}" title="${escHtml(bring)}" aria-label="${escHtml(bring)}">${iconSvg('Download', 13)}</button></div>`;
 };
 
@@ -103,7 +111,7 @@ const note = (iconHtml: string, text: string, extra = ''): string =>
 /** Quem tem o quê na comparação com um banco, e qual banco é. */
 const databaseLegend = (database?: DatabaseSource): string =>
   database
-    ? `<div class="sub diff-legend"><div class="diff-detail">${escHtml(database.label)}</div>${escHtml(t('+ só no modelo · − só no banco'))}</div>`
+    ? `<div class="sub diff-legend"><div class="diff-detail">${escHtml(database.label)}</div>${escHtml(t('+ falta no banco · − falta no modelo'))}</div>`
     : '';
 
 const diffActions = (database?: DatabaseSource): string =>

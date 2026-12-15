@@ -331,8 +331,20 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "The database matches the model.",
     ),
     (
-        "+ só no modelo · − só no banco",
-        "+ only in the model · − only in the database",
+        "+ falta no banco · − falta no modelo",
+        "+ missing in the database · − missing in the model",
+    ),
+    (
+        "Remover {} do modelo (não existe no banco)",
+        "Remove {} from the model (not in the database)",
+    ),
+    (
+        "Trazer {} do banco para o modelo",
+        "Bring {} from the database into the model",
+    ),
+    (
+        "Igualar {} no modelo ao banco",
+        "Match {} in the model to the database",
     ),
     ("Trazer {} para o modelo", "Bring {} to the model"),
     ("Trazer tudo para o modelo", "Bring everything to the model"),
@@ -853,12 +865,13 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ),
     ("Conectado a {}.", "Connected to {}."),
     (
-        "Conectado a {}. Schemas: {} (+{} a mais).",
-        "Connected to {}. Schemas: {} (+{} more).",
+        "Conectado a {} · {} schemas",
+        "Connected to {} · {} schemas",
     ),
+    ("Remover schema {}", "Remove schema {}"),
     (
-        "Conectado a {}. Schemas: {}.",
-        "Connected to {}. Schemas: {}.",
+        "Nenhum schema encontrado. Enter adiciona o texto.",
+        "No schema found. Press Enter to add the text.",
     ),
     (
         "sidecar de layout não é um objeto JSON",

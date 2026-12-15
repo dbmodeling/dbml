@@ -3,7 +3,7 @@
 
 use super::super::*;
 use super::ConnectWidgets;
-use crate::connect_db::{ConnectModel, Status, introspect_blocking, parse_schemas, test_blocking};
+use crate::connect_db::{ConnectModel, Status, introspect_blocking, test_blocking};
 use crate::constants as k;
 use crate::saved_connections::DocumentOrigin;
 use zeroize::Zeroizing;
@@ -78,7 +78,8 @@ pub(super) fn trigger_connect(
     w.flush_string(window, cx);
     let pw_for_update = w.password_text(cx);
     let params = w.model.read(cx).params(&pw_for_update);
-    let filter = parse_schemas(&w.schemas.read(cx).value());
+    w.commit_schema_text(window, cx);
+    let filter = w.model.read(cx).schemas.clone();
     let editing_info = {
         let m = w.model.read(cx);
         (
@@ -502,14 +503,14 @@ pub(super) fn footer(
     apply: &ApplyButtons<'_>,
     replace_label: String,
 ) -> Div {
-    div()
+    // ações à direita quebram linha quando não cabem (ex.: "Substituir documento?" + Inserir)
+    let actions = div()
         .flex()
+        .flex_1()
+        .flex_wrap()
+        .justify_end()
         .items_center()
         .gap(SP_SM)
-        .px(px(k::DB_FORM_PAD_X_PX))
-        .py(px(k::DB_FOOTER_PAD_Y_PX))
-        .child(test_btn)
-        .child(div().flex_1())
         .child({
             let model = apply.model.clone();
             dialog_btn(
@@ -538,5 +539,13 @@ pub(super) fn footer(
                     false,
                     true,
                 ))
-        })
+        });
+    div()
+        .flex()
+        .items_start()
+        .gap(SP_SM)
+        .px(px(k::DB_FORM_PAD_X_PX))
+        .py(px(k::DB_FOOTER_PAD_Y_PX))
+        .child(test_btn)
+        .child(actions)
 }

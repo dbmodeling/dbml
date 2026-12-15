@@ -888,7 +888,7 @@ export const NATIVE_FLOW_TEXT = {
   COMPARE_MIGRATE: 'Gerar migração SQL',
   COMPARE_MIGRATE_DETAIL: 'O banco passa a ter o que está no modelo',
   COMPARE_ITEMS_PLACEHOLDER: 'Marque o que trazer do banco para o modelo',
-  CHANGE_LABEL: { added: 'só no modelo', removed: 'só no banco', modified: 'diferente' },
+  CHANGE_LABEL: { added: 'falta no banco', removed: 'falta no modelo', modified: 'diferente' },
   COMPARE_NOTHING_APPLIED: 'Não foi possível trazer só esta escolha. Inclua a tabela ou a coluna de que ela depende.',
   COMPARE_OLD_CLI: 'A CLI dbml instalada não sabe ler os nomes das constraints. Atualize o app DB Modeling (a CLI vem com ele).',
   IMAGE_NOT_DELIVERED: 'O diagrama não recebeu o pedido de exportação.',

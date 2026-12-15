@@ -407,6 +407,8 @@ export interface IntrospectResult {
   dbml: string;
   warnings: string[];
   tables: number;
+  /** Schemas do servidor (campo aditivo; ausente em CLI antiga e vazio no SQLite). */
+  availableSchemas?: string[];
 }
 
 export interface TestConnectionResult {

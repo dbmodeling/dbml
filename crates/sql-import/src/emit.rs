@@ -219,7 +219,8 @@ fn dbml_type(ty: &str, dialect: SqlDialect, enum_names: &[String]) -> String {
             |(_, dbml)| (*dbml).to_owned(),
         );
     let full = format!("{mapped}{suffix}");
-    if full.contains(char::is_whitespace) {
+    // espaço ou colchete de array: sem aspas, `text[]` vira bloco de settings vazio no DBML
+    if full.contains(|c: char| c.is_whitespace() || c == '[' || c == ']') {
         format!("\"{full}\"")
     } else {
         full

@@ -74,6 +74,9 @@ pub struct IntrospectResponse {
     pub dbml: String,
     pub warnings: Vec<String>,
     pub tables: usize,
+    /// Every user schema on the server (ignores the `schemas` filter); empty for SQLite.
+    #[serde(rename = "availableSchemas")]
+    pub available_schemas: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -223,6 +226,7 @@ async fn run_url(url: &str, options: &Options) -> Result<IntrospectResponse, (St
         dbml: outcome.dbml,
         warnings: outcome.warnings,
         tables,
+        available_schemas: outcome.available_schemas,
     })
 }
 
@@ -504,6 +508,22 @@ mod tests {
         .unwrap();
         assert_eq!(status, StatusCode::BAD_GATEWAY);
         assert!(!msg.contains("pw-secret-xyz"), "{msg}");
+    }
+
+    #[test]
+    fn introspect_response_lists_available_schemas_in_camel_case() {
+        let json = serde_json::to_value(IntrospectResponse {
+            dbml: String::new(),
+            warnings: Vec::new(),
+            tables: 0,
+            available_schemas: vec!["public".into(), "sales".into()],
+        })
+        .unwrap();
+        assert_eq!(
+            json["availableSchemas"],
+            serde_json::json!(["public", "sales"])
+        );
+        assert!(json.get("available_schemas").is_none(), "{json}");
     }
 
     #[tokio::test]

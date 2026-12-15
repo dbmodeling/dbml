@@ -5,6 +5,7 @@ import {
   nextEnabledOption,
   urlErrorMessage,
   type ConnectFields,
+  type ConnectTextField,
   type UrlParser,
 } from '../src/connect-db';
 import { CONNECT_URL_ERROR, EDIT_ORIGIN, PASSWORD_MASK, TLS_MODE } from '../src/constants';
@@ -13,12 +14,12 @@ import type { ParsedConnectionUrl } from '../src/types';
 import { fakeParser } from './helpers/url-parser';
 
 const fields = (over: Partial<ConnectFields> = {}): ConnectFields => ({
-  host: 'h', port: '5433', database: 'db', user: 'u', password: 'p@ss', path: '', schemas: '', ...over,
+  host: 'h', port: '5433', database: 'db', user: 'u', password: 'p@ss', path: '', schemas: [], ...over,
 });
 
 const filled = (parser: UrlParser = fakeParser): ConnectDbModel => {
   const m = new ConnectDbModel('postgres', parser);
-  for (const [name, value] of Object.entries(fields())) m.setField(name as keyof ConnectFields, value);
+  for (const [name, value] of Object.entries(fields())) if (name !== 'schemas') m.setField(name as ConnectTextField, value as string);
   return m;
 };
 
@@ -109,10 +110,10 @@ describe('sincronia string <-> campos', () => {
 
   it('o esquema troca o banco e mantém o que não pertence à string', () => {
     const m = filled();
-    m.fields.schemas = 'public, sales';
+    m.addSchemas('public, sales');
     m.setUrl('mysql://root@db:3306/shop');
     expect(m.engine).toBe('mysql');
-    expect(m.fields).toMatchObject({ host: 'db', port: '3306', user: 'root', database: 'shop', schemas: 'public, sales' });
+    expect(m.fields).toMatchObject({ host: 'db', port: '3306', user: 'root', database: 'shop', schemas: ['public', 'sales'] });
   });
 
   it('um caminho de arquivo escolhe SQLite sem apagar os campos de rede', () => {

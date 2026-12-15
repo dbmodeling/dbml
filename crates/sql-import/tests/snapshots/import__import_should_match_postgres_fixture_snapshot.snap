@@ -15,7 +15,7 @@ Table users {
   balance numeric(10,2) [not null, default: 0.00]
   active boolean [default: true]
   created_at timestamptz [not null, default: `now()`]
-  tags text[]
+  tags "text[]"
   uid uuid [default: `gen_random_uuid()`]
   indexes {
     email [unique, name: 'users_email_key']

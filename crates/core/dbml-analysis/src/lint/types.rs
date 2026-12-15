@@ -132,6 +132,22 @@ pub(super) fn collect_enums(text: &str) -> HashSet<String> {
     enums
 }
 
+/// Tipo-base de um array entre aspas: `"text[]"` → `text`, `"character varying(255)[]"` →
+/// `character varying`. Sem `[]` no fim, devolve o tipo como veio.
+fn array_element_type(base: &str) -> String {
+    let mut elem = base.trim();
+    if !elem.ends_with("[]") {
+        return base.to_owned();
+    }
+    while let Some(rest) = elem.strip_suffix("[]") {
+        elem = rest.trim_end();
+    }
+    if let Some((head, _)) = elem.split_once('(') {
+        elem = head.trim_end();
+    }
+    elem.to_owned()
+}
+
 pub(super) fn check_column_type(
     cname: &str,
     ty_toks: &[SyntaxToken],
@@ -154,6 +170,7 @@ pub(super) fn check_column_type(
     } else {
         (unquote(base_tok.text()).to_ascii_lowercase(), &ty_toks[1..])
     };
+    let base = array_element_type(&base);
     let is_known = KNOWN_TYPES.contains(&base.as_str()) || enums.contains(&base);
     if !is_known {
         let msg = match suggest_type(&base) {

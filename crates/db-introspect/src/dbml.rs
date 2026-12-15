@@ -318,7 +318,8 @@ fn dbml_type(ty: &str) -> String {
         return "text".to_owned();
     }
     let lower = ty.to_ascii_lowercase();
-    if lower.contains(char::is_whitespace) {
+    // espaço ("double precision") ou colchete de array ("text[]", que sem aspas vira bloco de settings)
+    if lower.contains(|c: char| c.is_whitespace() || c == '[' || c == ']') {
         format!("\"{lower}\"")
     } else {
         lower
@@ -481,6 +482,18 @@ mod tests {
             comment: None,
             primary_key_name: None,
         }
+    }
+
+    #[test]
+    fn array_types_are_quoted_so_brackets_are_not_a_settings_block() {
+        assert_eq!(dbml_type("text[]"), "\"text[]\"");
+        assert_eq!(dbml_type("_int4[]"), "\"_int4[]\"");
+        assert_eq!(
+            dbml_type("character varying(255)[]"),
+            "\"character varying(255)[]\""
+        );
+        assert_eq!(dbml_type("uuid"), "uuid");
+        assert_eq!(dbml_type("numeric(10,2)"), "numeric(10,2)");
     }
 
     #[test]
