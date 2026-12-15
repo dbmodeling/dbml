@@ -174,7 +174,7 @@ impl Diagram {
                 .role(Role::Region)
                 .aria_label(crate::i18n::t("Minimapa"))
                 .absolute()
-                .bottom(px(56.))
+                .bottom(px(crate::canvas_geom::MINIMAP_BOTTOM_PX))
                 .right(px(12.))
                 .w(px(map_w))
                 .h(px(map_h))

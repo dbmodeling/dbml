@@ -19,7 +19,12 @@ impl Shell {
         let on_open = shell.clone();
         let epoch = self.popover_epoch;
         Popover::new("rail-appearance-pop")
-            .anchor(Anchor::BottomLeft)
+            // abre para dentro da janela: à esquerda do rail quando ele está à direita
+            .anchor(if self.bars.rail_side.is_right() {
+                Anchor::BottomRight
+            } else {
+                Anchor::BottomLeft
+            })
             .offset(px(8.))
             .appearance(false)
             .on_open_change(move |open, _, cx| {

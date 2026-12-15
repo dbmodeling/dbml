@@ -2,10 +2,20 @@
  * Preferências de aparência (`PrefsStore`) e snapshots de sessão por documento em `localStorage` (`SessionStore`).
  */
 
-import { COLLAB_P2P_SETTINGS, DIFF_PANE_ID, LOCAL_SESSION_PREFIX, MAX_LOCAL_SESSIONS } from '../constants';
+import {
+  BARS_DEFAULT,
+  COLLAB_P2P_SETTINGS,
+  DIFF_PANE_ID,
+  LOCAL_SESSION_PREFIX,
+  MAX_LOCAL_SESSIONS,
+  type RailHideableId,
+  type RailSide,
+  type ToolsDock,
+} from '../constants';
 import { SessionSnapshot } from '../types';
 import { Mode } from '../glass';
 import { Language, systemLanguage } from '../i18n';
+import { parseRailHidden, parseRailSide, parseToolsDock } from './bars-layout';
 import { normalizeStunServers } from './collab-p2p';
 import { UI_STEPS } from './shared';
 import { WorkbenchPart } from './part';
@@ -26,6 +36,14 @@ export interface Prefs {
   collabP2pAllowAsGuest: boolean;
   /** `collab.p2p.stunServers`: no máximo 2 públicos por padrão; `[]` desliga o STUN. */
   collabStunServers: string[];
+  /** Lado do rail; o painel lateral anda junto e o inspector vai para o lado oposto. */
+  railSide: RailSide;
+  /** Borda do canvas onde a ilha de ferramentas fica encaixada. */
+  toolsDock: ToolsDock;
+  /** Ilha de ferramentas recolhida ao botão da ferramenta ativa. */
+  toolsCollapsed: boolean;
+  /** Botões do rail ocultos (nunca `palette` nem `appearance`). */
+  railHidden: RailHideableId[];
 }
 
 export function loadPrefs(): Prefs {
@@ -42,6 +60,10 @@ export function loadPrefs(): Prefs {
     sqlRecords: false,
     collabP2pAllowAsGuest: COLLAB_P2P_SETTINGS.ALLOW_AS_GUEST_DEFAULT,
     collabStunServers: [...COLLAB_P2P_SETTINGS.STUN_SERVERS_DEFAULT],
+    railSide: BARS_DEFAULT.RAIL_SIDE,
+    toolsDock: BARS_DEFAULT.TOOLS_DOCK,
+    toolsCollapsed: BARS_DEFAULT.TOOLS_COLLAPSED,
+    railHidden: [],
   };
   try {
     const { glass: _legacyGlass, glassLevel: _legacyLevel, translucent_cards: _legacyCards, ...saved } = JSON.parse(localStorage.getItem('dbmodeling.prefs') || '{}');
@@ -53,6 +75,11 @@ export function loadPrefs(): Prefs {
       collabP2pAllowAsGuest:
         typeof saved.collabP2pAllowAsGuest === 'boolean' ? saved.collabP2pAllowAsGuest : d.collabP2pAllowAsGuest,
       collabStunServers: normalizeStunServers(saved.collabStunServers),
+      // layout das barras: valor desconhecido ou de versão futura cai no padrão, sem quebrar o resto
+      railSide: parseRailSide(saved.railSide),
+      toolsDock: parseToolsDock(saved.toolsDock),
+      toolsCollapsed: saved.toolsCollapsed === true,
+      railHidden: parseRailHidden(saved.railHidden),
     };
   } catch {
     return d;

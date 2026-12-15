@@ -2,7 +2,7 @@
  * Ligação de eventos DOM, delegação de `data-act` e atalhos de teclado.
  */
 
-import { CANVAS_EDIT, JUNCTION_INPUT_ID } from '../constants';
+import { CANVAS_EDIT, JUNCTION_INPUT_ID, RAIL_SIDE } from '../constants';
 import { CLIPBOARD_ACTIONS, TEXT_FIELD_YIELD_ACTIONS, catalog } from '../actions';
 import { MINIMAP_H, MINIMAP_W } from '../minimap';
 import { WorkbenchPart } from './part';
@@ -24,6 +24,7 @@ export class InputController extends WorkbenchPart {
 
   bind(): void {
     this.bindDelegatedClicks();
+    this.ctx.bars.bind();
     this.bindMinimap();
     this.bindSurface();
     this.bindPanelResize();
@@ -108,6 +109,8 @@ export class InputController extends WorkbenchPart {
     const wb = this.s.wb;
     for (const handle of wb.querySelectorAll<HTMLButtonElement>('[data-resize]')) {
       const isLeft = handle.dataset.resize === 'left';
+      // rail à direita: o layout é espelhado, então o painel cresce para o lado oposto do ponteiro
+      const mirror = () => (this.s.prefs.railSide === RAIL_SIDE.RIGHT ? -1 : 1);
       const panel = () => this.s.els[isLeft ? (this.s.editorOpen ? 'editor' : 'sidebar') : 'inspector'];
       const resize = (el: HTMLElement, width: number) => {
         const scale = Number(getComputedStyle(el).zoom) || 1;
@@ -119,7 +122,7 @@ export class InputController extends WorkbenchPart {
         const el = panel();
         const x = e.clientX;
         const width = el.getBoundingClientRect().width;
-        const move = (move: PointerEvent) => resize(el, width + (move.clientX - x) * (isLeft ? 1 : -1));
+        const move = (move: PointerEvent) => resize(el, width + (move.clientX - x) * (isLeft ? 1 : -1) * mirror());
         handle.setPointerCapture(e.pointerId);
         handle.addEventListener('pointermove', move);
         handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', move), { once: true });
@@ -129,7 +132,7 @@ export class InputController extends WorkbenchPart {
         e.preventDefault();
         e.stopPropagation();
         const el = panel();
-        const grow = (e.key === 'ArrowRight') === isLeft;
+        const grow = (e.key === 'ArrowRight') === isLeft === (mirror() === 1);
         resize(el, el.getBoundingClientRect().width + (grow ? 24 : -24));
       });
     }

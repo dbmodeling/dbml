@@ -2,8 +2,8 @@
 
 use crate::actions::{self, *};
 use crate::constants::{
-    COLLAB_MAX_VISIBLE_AVATARS, ID_COLLAB_BAR, ID_TOOL_COLLAB, ID_TOOL_DIFF,
-    TOOL_ISLAND_OFFSET_Y_PX,
+    COLLAB_MAX_VISIBLE_AVATARS, ID_COLLAB_BAR, ID_TOOL_COLLAB, ID_TOOL_DIFF, ID_TOOLS_ISLAND,
+    TOOLS_BTN_PX,
 };
 use crate::glass::{FONT_MONO, Glass, TEXT_XS, elevation};
 use crate::motion;
@@ -36,6 +36,14 @@ impl Diagram {
             window,
             cx,
         );
+        // ilha de ferramentas: borda, alça ou botão recolhido e zonas de encaixe do arrasto
+        let tools_view = self.tools_view();
+        let tools_lead = if tools_view.collapsed {
+            self.tools_collapsed_button(g, tools_view)
+        } else {
+            self.tools_grip(g, tools_view, cx)
+        };
+        let drop_zones = self.tools_drop_zones(g);
         // botão de ferramenta: a ativa ganha o fundo `sel`; desabilitado = esmaecido, sem clique
         let mut tool_btn = |id: &'static str,
                             icon: IconName,
@@ -133,43 +141,45 @@ impl Diagram {
         let vsep = || div().w(px(1.)).h(px(14.)).mx(px(2.)).bg(g.edge_soft);
         let mut out = Vec::new();
 
-        // Ferramentas à esquerda.
+        // Ferramentas: encaixadas numa borda; vertical nas laterais, horizontal no topo e na base.
+        out.extend(drop_zones);
         let n_sel = usize::from(self.selected.is_some()) + self.multi.len();
-        let mut tools = island("canvas-tools", crate::i18n::t("Ferramentas"), g).flex_col();
-        for (id, icon, tip, action, sep) in tool_items() {
-            let on = match id {
-                "tool-select" => self.tool == Tool::Select,
-                "tool-hand" => self.tool == Tool::Hand,
-                "tool-focus" => self.focus_mode(),
-                ID_TOOL_DIFF => self.diff_active(),
-                "tool-editor" => g.editor_open,
-                ID_TOOL_COLLAB => self.collab_active,
-                _ => false,
-            };
-            let enabled = match id {
-                "tool-group" => n_sel >= 2,
-                "tool-focus" => n_sel >= 1 || self.focus_mode,
-                _ => true,
-            };
-            tools = tools
-                .when(sep, |d| d.child(hsep()))
-                .child(tool_btn(id, icon, tip, action, on, enabled, 32.));
+        let mut tools = island(ID_TOOLS_ISLAND, crate::i18n::t("Ferramentas"), g)
+            .when(!tools_view.horizontal, Styled::flex_col)
+            .child(tools_lead);
+        if !tools_view.collapsed {
+            for (id, icon, tip, action, sep) in tool_items() {
+                let on = match id {
+                    "tool-select" => self.tool == Tool::Select,
+                    "tool-hand" => self.tool == Tool::Hand,
+                    "tool-focus" => self.focus_mode(),
+                    ID_TOOL_DIFF => self.diff_active(),
+                    "tool-editor" => g.editor_open,
+                    ID_TOOL_COLLAB => self.collab_active,
+                    _ => false,
+                };
+                let enabled = match id {
+                    "tool-group" => n_sel >= 2,
+                    "tool-focus" => n_sel >= 1 || self.focus_mode,
+                    _ => true,
+                };
+                tools = tools
+                    .when(sep && tools_view.horizontal, |d| d.child(vsep()))
+                    .when(sep && !tools_view.horizontal, |d| d.child(hsep()))
+                    .child(tool_btn(id, icon, tip, action, on, enabled, TOOLS_BTN_PX));
+            }
         }
-        out.push(
-            div()
-                .absolute()
-                .left(px(12.))
-                .top(relative(0.5))
-                .mt(px(TOOL_ISLAND_OFFSET_Y_PX))
-                .child(tools)
-                .when_some(self.tour_bounds.clone(), |d, map| {
-                    d.child(crate::shell::guide_ui::track_tour_anchor(
-                        crate::guide::TourTarget::TopbarAdd,
-                        map,
-                    ))
-                })
-                .into_any_element(),
-        );
+        let tools = div()
+            .relative()
+            .child(tools)
+            .when_some(self.tour_bounds.clone(), |d, map| {
+                d.child(crate::shell::guide_ui::track_tour_anchor(
+                    crate::guide::TourTarget::TopbarAdd,
+                    map,
+                ))
+            })
+            .into_any_element();
+        out.push(self.dock_tools_island(tools_view, tools));
         if self.focus_mode() {
             out.push(self.focus_bar(g));
         }

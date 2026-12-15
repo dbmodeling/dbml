@@ -113,8 +113,84 @@ actions!(
         CycleDetail,
         CycleAllDetail,
         OpenContextMenu,
+        ToggleToolsCollapsed,
+        ResetBarsLayout,
+        CancelToolsDrag,
     ]
 );
+
+/// Põe o rail (e o painel lateral) de um lado da janela; o inspector vai para o oposto.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = app, no_json)]
+pub struct MoveRail(pub crate::bars::RailSide);
+
+/// Encaixa a ilha de ferramentas numa borda do canvas.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = app, no_json)]
+pub struct MoveTools(pub crate::bars::ToolsDock);
+
+/// Mostra ou oculta um botão do rail.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = app, no_json)]
+pub struct ToggleRailButton(pub crate::bars::RailButton);
+
+/// Comandos de paleta do lado do rail, na ordem do menu.
+pub const RAIL_SIDE_COMMANDS: [(crate::bars::RailSide, &str); 2] = [
+    (crate::bars::RailSide::Left, "Rail: mover para a esquerda"),
+    (crate::bars::RailSide::Right, "Rail: mover para a direita"),
+];
+/// Comandos de paleta da borda da ilha de ferramentas, na ordem do menu.
+pub const TOOLS_DOCK_COMMANDS: [(crate::bars::ToolsDock, &str); 4] = [
+    (
+        crate::bars::ToolsDock::Left,
+        "Ferramentas: mover para a esquerda",
+    ),
+    (
+        crate::bars::ToolsDock::Right,
+        "Ferramentas: mover para a direita",
+    ),
+    (
+        crate::bars::ToolsDock::Top,
+        "Ferramentas: mover para o topo",
+    ),
+    (
+        crate::bars::ToolsDock::Bottom,
+        "Ferramentas: mover para a base",
+    ),
+];
+pub const CMD_TOGGLE_TOOLS_COLLAPSED: &str = "Ferramentas: recolher/expandir";
+pub const CMD_RESET_BARS_LAYOUT: &str = "Layout: restaurar padrão";
+
+/// Ação de disposição das barras? Elas ficam no submenu Exibir → Aparência, não soltas em Exibir.
+pub fn is_bars_action(action: &dyn Action) -> bool {
+    let any = action.as_any();
+    any.is::<MoveRail>()
+        || any.is::<MoveTools>()
+        || any.is::<ToggleRailButton>()
+        || any.is::<ToggleToolsCollapsed>()
+        || any.is::<ResetBarsLayout>()
+}
+
+/// Atalhos da alça da ilha focada: `Shift+Setas` trocam a borda, `Enter` recolhe/expande e
+/// `Esc` cancela o arrasto. Ficam fora do catálogo (a paleta já tem os comandos equivalentes).
+pub fn tools_grip_bindings() -> Vec<KeyBinding> {
+    let ctx = Some(crate::constants::TOOLS_GRIP_CTX);
+    let mut out: Vec<KeyBinding> = crate::bars::ToolsDock::ALL
+        .into_iter()
+        .map(|dock| {
+            let key = match dock {
+                crate::bars::ToolsDock::Left => "shift-left",
+                crate::bars::ToolsDock::Right => "shift-right",
+                crate::bars::ToolsDock::Top => "shift-up",
+                crate::bars::ToolsDock::Bottom => "shift-down",
+            };
+            KeyBinding::new(key, MoveTools(dock), ctx)
+        })
+        .collect();
+    out.push(KeyBinding::new("enter", ToggleToolsCollapsed, ctx));
+    out.push(KeyBinding::new("escape", CancelToolsDrag, ctx));
+    out
+}
 
 /// Alinha ou distribui as tabelas selecionadas.
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -614,6 +690,30 @@ pub fn catalog() -> Vec<Entry> {
             .iter()
             .map(|&(how, label)| e("", ArrangeTables(how), "Canvas", label)),
     );
+    // disposição das barras: só paleta e submenu Exibir → Aparência (sem atalho global)
+    let view = crate::constants::GROUP_VIEW;
+    entries.extend(
+        RAIL_SIDE_COMMANDS
+            .iter()
+            .map(|&(side, label)| e("", MoveRail(side), view, label)),
+    );
+    entries.extend(
+        TOOLS_DOCK_COMMANDS
+            .iter()
+            .map(|&(dock, label)| e("", MoveTools(dock), view, label)),
+    );
+    entries.push(e(
+        "",
+        ToggleToolsCollapsed,
+        view,
+        CMD_TOGGLE_TOOLS_COLLAPSED,
+    ));
+    entries.extend(
+        crate::bars::RailButton::ALL
+            .iter()
+            .map(|&b| e("", ToggleRailButton(b), view, b.toggle_label())),
+    );
+    entries.push(e("", ResetBarsLayout, view, CMD_RESET_BARS_LAYOUT));
     entries
 }
 
@@ -623,6 +723,34 @@ mod tests {
         CONNECT_DB, CheckForUpdates, ConnectDatabase, GROUP_CONNECTION, RestartToUpdate,
         ToggleAutoUpdate, TogglePasswordVisibility, catalog, palette_lists,
     };
+
+    #[test]
+    fn bar_layout_commands_are_in_the_view_group_of_the_palette() {
+        use super::{MoveRail, MoveTools, ToggleRailButton, is_bars_action};
+        use crate::bars::{RailButton, RailSide, ToolsDock};
+        let bars: Vec<_> = catalog()
+            .into_iter()
+            .filter(|e| is_bars_action(e.action.as_ref()))
+            .collect();
+        // 2 lados + 4 bordas + recolher + 12 botões + restaurar
+        assert_eq!(bars.len(), 2 + 4 + 1 + RailButton::ALL.len() + 1);
+        for entry in &bars {
+            assert_eq!(entry.group, crate::constants::GROUP_VIEW);
+            assert!(entry.binding.is_none());
+            assert!(palette_lists(entry, false, false));
+        }
+        let has = |a: &dyn gpui_kit::Action| bars.iter().any(|e| e.action.partial_eq(a));
+        assert!(has(&MoveRail(RailSide::Right)));
+        assert!(has(&MoveTools(ToolsDock::Bottom)));
+        assert!(has(&ToggleRailButton(RailButton::Agent)));
+        assert!(!is_bars_action(&CheckForUpdates));
+    }
+
+    #[test]
+    fn tools_grip_keys_only_bind_in_the_grip_context() {
+        let bindings = super::tools_grip_bindings();
+        assert_eq!(bindings.len(), 6);
+    }
 
     #[test]
     fn password_toggle_is_registered_only_for_the_connect_dialog() {

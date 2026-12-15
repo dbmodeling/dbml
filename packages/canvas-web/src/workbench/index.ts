@@ -14,6 +14,7 @@ import { setLanguage, t } from '../i18n';
 import type { HostTransport, WasmApi } from '../types';
 import { WORKBENCH_CSS } from '../workbench-css';
 import { ActionController } from './action-controller';
+import { BarsController } from './bars-controller';
 import { ContextMenuController } from './context-menu';
 import { TableEditController } from './table-edit-controller';
 import { CanvasController } from './canvas-controller';
@@ -44,6 +45,7 @@ export class WorkbenchParts implements WorkbenchContext {
   readonly sessions: SessionStore = new SessionStore(this);
   readonly doc: DocumentController = new DocumentController(this);
   readonly history: HistoryStack = new HistoryStack(this);
+  readonly bars: BarsController = new BarsController(this);
   readonly canvas: CanvasController = new CanvasController(this);
   readonly render: RenderLoop = new RenderLoop(this);
   readonly world: WorldView = new WorldView(this);
@@ -185,6 +187,7 @@ export class Workbench {
       this.s.els[id] = this.s.wb.querySelector('#' + id) as HTMLElement;
     }
     this.ctx.chrome.applyTheme();
+    this.ctx.bars.applyLayout();
   }
 
   // ───────────────────────── API pública ─────────────────────────

@@ -3,10 +3,10 @@
  * coluna, índice) tem seu tratador; o que nenhum reconhece vira uma ação do catálogo (`ActionId`).
  */
 
-import { COLUMN_MOVE_ACT, DBML_2026_UI, DIFF_ACT, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
+import { BARS_ACT, COLUMN_MOVE_ACT, DBML_2026_UI, DIFF_ACT, JUNCTION_ACTION, JUNCTION_INPUT_ID, TOOLS_ISLAND, type BarsSub } from '../constants';
 import { CARD_W, Mode } from '../glass';
 import { ActionId } from '../actions';
-import { Language, setLanguage, t } from '../i18n';
+import { Language, setLanguage } from '../i18n';
 import type { MigrationDirection } from '../diff/migration';
 import { actSelector } from '../motion';
 import { qualifiedEndpointTable, qualifiedTableName, type IndexDef, type IndexType, type RefAction, type RefKind, type SqlDialectId } from '../types';
@@ -29,6 +29,12 @@ export class ActDispatcher extends WorkbenchPart {
       this.ctx.overlays.closeMenus();
       this.ctx.prefsStore.savePrefs();
       this.ctx.render.scheduleRender();
+      return;
+    }
+    if (d.keepMain) {
+      // opção do submenu Aparência: aplica e redesenha o menu no lugar, já refletindo a mudança
+      this.ctx.actions.runAction(act as ActionId);
+      this.ctx.overlays.mainMenu();
       return;
     }
     if (
@@ -59,16 +65,23 @@ export class ActDispatcher extends WorkbenchPart {
     const d = el.dataset;
     switch (act) {
       case 'menu:appearance': this.ctx.overlays.appearanceMenu(); return true;
-      case 'menu:overflow':
-        this.ctx.overlays.openMenu(el, [
-          this.ctx.overlays.miHtml('ExportDbml', t('Exportar DBML')),
-          `<button class="mi" data-act="menu:export-code">${t('Exportar código')}</button>`,
-          `<button class="mi" data-act="menu:export-image">${t('Exportar imagem')}</button>`,
-          this.ctx.overlays.miHtml('ToggleTheme', t('Alternar tema claro/escuro')),
-        ].join(''), Math.min(230, window.innerWidth - 16));
+      case 'menu:main': this.s.menuBars = false; this.s.menuBarsSub = ''; this.ctx.overlays.mainMenu(); return true;
+      case 'menu-sub':
+        if (this.s.menuSub !== d.sub) { this.s.menuBars = false; this.s.menuBarsSub = ''; }
+        this.s.menuSub = d.sub!;
+        this.ctx.overlays.mainMenu();
         return true;
-      case 'menu:main': this.ctx.overlays.mainMenu(); return true;
-      case 'menu-sub': this.s.menuSub = d.sub!; this.ctx.overlays.mainMenu(); return true;
+      case BARS_ACT.OPEN_MENU:
+        this.s.menuBars = !this.s.menuBars;
+        if (!this.s.menuBars) this.s.menuBarsSub = '';
+        this.ctx.overlays.mainMenu();
+        return true;
+      case BARS_ACT.OPEN_SUB:
+        this.s.menuBarsSub = this.s.menuBarsSub === d.sub3 ? '' : (d.sub3 as BarsSub);
+        this.ctx.overlays.mainMenu();
+        return true;
+      // a alça da ilha só reage a arrasto, duplo clique e teclado (o clique simples não faz nada)
+      case TOOLS_ISLAND.GRIP_ACT: return true;
       case 'menu:export-code': this.ctx.overlays.exportMenu(el, 'code'); return true;
       case 'menu:export-image': this.ctx.overlays.exportMenu(el, 'image'); return true;
       case 'menu:table-group': this.ctx.overlays.tableGroupMenu(el, d.table!); return true;
