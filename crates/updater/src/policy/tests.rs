@@ -222,6 +222,30 @@ fn macos_em_app_translocation_desativa() {
 }
 
 #[test]
+fn macos_app_translocation_ignora_caixa() {
+    let env = FakeEnv::new(TargetOs::MacOs)
+        .app("/private/var/folders/ab/xyz/T/apptranslocation/8A1B/d/DB Modeling.app");
+    assert_eq!(
+        disabled_reason(&env),
+        Some(DisabledReason::AppTranslocation)
+    );
+}
+
+#[test]
+fn macos_app_translocation_via_canonicalize_desativa() {
+    let env = FakeEnv::new(TargetOs::MacOs)
+        .app("/Users/ana/Downloads/DB Modeling.app")
+        .canonical(
+            "/Users/ana/Downloads/DB Modeling.app",
+            "/private/var/folders/ab/xyz/T/AppTranslocation/8A1B/d/DB Modeling.app",
+        );
+    assert_eq!(
+        disabled_reason(&env),
+        Some(DisabledReason::AppTranslocation)
+    );
+}
+
+#[test]
 fn macos_sem_escrita_desativa_e_sonda_o_pai_do_bundle() {
     let env = FakeEnv::new(TargetOs::MacOs)
         .app("/Applications/DB Modeling.app")
@@ -555,10 +579,27 @@ fn entrada_diretorio_sem_escrita_bloqueia_mesmo_sendo_do_usuario() {
 
 #[cfg(unix)]
 #[test]
-fn entrada_arquivo_nao_exige_escrita_nem_dono() {
-    // O `rsync` troca arquivos pelo diretório que os contém; só as flags importam.
+fn entrada_arquivo_do_usuario_somente_leitura_nao_bloqueia() {
+    // O `rsync` troca arquivos do próprio usuário criando temporário e renomeando no diretório pai.
     assert!(!unix_fs::entry_blocks_update(
-        OTHER_UID, TEST_UID, false, false, 0
+        TEST_UID, TEST_UID, false, false, 0
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn entrada_arquivo_de_outro_dono_bloqueia() {
+    // `rsync -a` aplica `utimes`/`chmod` em arquivos preservados, falhando com EPERM se forem de root.
+    assert!(unix_fs::entry_blocks_update(
+        OTHER_UID, TEST_UID, false, true, 0
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn entrada_arquivo_de_outro_dono_nao_bloqueia_para_root() {
+    assert!(!unix_fs::entry_blocks_update(
+        TEST_UID, OTHER_UID, false, true, 0
     ));
 }
 

@@ -76,7 +76,8 @@ pub const KEY_UNKNOWN_LOCATION: &str =
 pub const KEY_PROGRAM_FILES: &str =
     "Instalado para todos os usuários; atualize baixando o instalador novo";
 pub const KEY_TRANSLOCATION: &str = "Mova o app para a pasta Aplicativos para atualizar";
-pub const KEY_NOT_WRITABLE: &str = "Sem permissão de escrita na pasta do app; atualize manualmente";
+pub const KEY_NOT_WRITABLE: &str =
+    "Sem permissão de escrita na pasta do app; atualize baixando o instalador";
 pub const KEY_SYSTEM_MANAGED: &str = "Instalado por outro usuário ou pelo pacote .pkg; instale o .pkg novo ou reinstale pelo .dmg para atualizar sozinho";
 /// Linux: instalação por pacote, mas sem `pkexec` para instalar a atualização.
 #[cfg(target_os = "linux")]

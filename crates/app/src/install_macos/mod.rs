@@ -48,6 +48,8 @@ use crate::constants::macos_update::{
 pub enum MacosInstallError {
     /// App Translocation, sem escrita ou fora de um bundle: só a explicação (nada é montado).
     NotUpdatable(DisabledReason),
+    /// O bundle de destino não existe mais ou não é um diretório (nada é montado).
+    MissingBundle(PathBuf),
     /// Não foi possível criar a pasta privada de montagem.
     MountRoot(io::Error),
     /// Não foi possível executar um programa (`hdiutil`, `codesign` ou `rsync`).
@@ -68,6 +70,8 @@ pub enum MacosInstallError {
         expected: String,
         found: Option<String>,
     },
+    /// `rsync` foi bloqueado por permissão (ex.: TCC "App Management" ou dono diferente).
+    PermissionDenied(String),
     /// `rsync` saiu com erro: o bundle pode estar inconsistente (ver "Risco conhecido").
     Rsync(String),
 }
@@ -76,6 +80,9 @@ impl std::fmt::Display for MacosInstallError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NotUpdatable(reason) => write!(f, "bundle não atualizável: {reason:?}"),
+            Self::MissingBundle(path) => {
+                write!(f, "bundle de destino não existe: {}", path.display())
+            }
             Self::MountRoot(error) => write!(f, "pasta de montagem: {error}"),
             Self::Spawn { program, source } => write!(f, "executar {program}: {source}"),
             Self::Attach(detail) => write!(f, "hdiutil attach: {detail}"),
@@ -87,11 +94,31 @@ impl std::fmt::Display for MacosInstallError {
                 "Team ID do app ({}) diverge do manifesto ({expected}); nada foi copiado",
                 found.as_deref().unwrap_or(TEAM_ID_NOT_SET)
             ),
+            Self::PermissionDenied(detail) => write!(
+                f,
+                "permissão negada ao atualizar o bundle (atualize baixando o instalador): {detail}"
+            ),
             Self::Rsync(detail) => write!(
                 f,
                 "rsync falhou, o bundle pode estar inconsistente (reinstale pelo .dmg): {detail}"
             ),
         }
+    }
+}
+
+/// Converte [`MacosInstallError`] em [`crate::update_install::InstallError`]: bloqueios de
+/// política ou de permissão viram `InstallError::Disabled` (aviso com link para baixar o
+/// instalador em vez de tentar novamente em loop).
+#[must_use]
+pub fn map_install_error(error: MacosInstallError) -> crate::update_install::InstallError {
+    match error {
+        MacosInstallError::NotUpdatable(reason) => {
+            crate::update_install::InstallError::Disabled(reason)
+        }
+        MacosInstallError::PermissionDenied(_) => {
+            crate::update_install::InstallError::Disabled(DisabledReason::NotWritable)
+        }
+        other => crate::update_install::InstallError::Failed(other.to_string()),
     }
 }
 
@@ -219,6 +246,9 @@ fn verify_mounted_app(
     };
     verify_signature(host, app)?;
     let output = run_program(host, CODESIGN_BIN, &identity_args(app))?;
+    if !output.success {
+        return Err(MacosInstallError::SignatureInvalid(describe(&output)));
+    }
     // `codesign -d` escreve a identidade em stderr; junta os dois para não depender disso
     let found = parse_team_identifier(&format!("{}\n{}", output.stderr, output.stdout));
     match check_team(Some(expected), found.as_deref()) {
@@ -250,6 +280,9 @@ fn install_from_volume(
 
     let output = run_program(host, RSYNC_BIN, &rsync_args(&mounted_app, plan.bundle))?;
     if !output.success {
+        if is_permission_denied(&output.stderr) {
+            return Err(MacosInstallError::PermissionDenied(describe(&output)));
+        }
         return Err(MacosInstallError::Rsync(describe(&output)));
     }
     if plan.team_id.is_some() {
@@ -264,6 +297,9 @@ fn install_from_volume(
 /// # Errors
 /// [`MacosInstallError`]; depois de [`MacosInstallError::Rsync`] o bundle pode estar inconsistente.
 pub fn run_install(host: &dyn Host, plan: &InstallPlan<'_>) -> Result<(), MacosInstallError> {
+    if !host.is_dir(plan.bundle) {
+        return Err(MacosInstallError::MissingBundle(plan.bundle.to_path_buf()));
+    }
     host.create_private_dir(plan.mount_root)
         .map_err(MacosInstallError::MountRoot)?;
     let result = attach_and_install(host, plan);
@@ -338,8 +374,7 @@ impl crate::update_install::Installer for MacosInstaller {
         &self,
         update: &updater_net::round::VerifiedUpdate,
     ) -> Result<(), crate::update_install::InstallError> {
-        install_update(update)
-            .map_err(|error| crate::update_install::InstallError::Failed(error.to_string()))
+        install_update(update).map_err(map_install_error)
     }
 }
 

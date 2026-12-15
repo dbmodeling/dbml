@@ -26,7 +26,9 @@ use crate::constants::ARG_RELAUNCH_AFTER;
 #[cfg(any(unix, test))]
 use crate::constants::DELETED_EXE_SUFFIX;
 #[cfg(unix)]
-use crate::constants::{RELAUNCH_POLL_INTERVAL_MS, RELAUNCH_WAIT_TIMEOUT_SECS};
+use crate::constants::{
+    RELAUNCH_HELPER_GRACE_MS, RELAUNCH_POLL_INTERVAL_MS, RELAUNCH_WAIT_TIMEOUT_SECS,
+};
 
 /// Resultado de interpretar os argumentos do processo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +82,10 @@ pub enum RelaunchError {
     Unsupported,
     /// Não foi possível localizar o executável ou iniciar o processo.
     Io(std::io::Error),
+    /// O processo curto `--relaunch-after` encerrou antes de o app atual sair (ex.: `SIGKILL` por
+    /// assinatura inválida/Gatekeeper no macOS). O app atual permanece aberto.
+    #[cfg(any(unix, test))]
+    HelperExited(Option<i32>),
 }
 
 impl std::fmt::Display for RelaunchError {
@@ -87,6 +93,14 @@ impl std::fmt::Display for RelaunchError {
         match self {
             Self::Unsupported => f.write_str("relançamento não suportado nesta plataforma"),
             Self::Io(error) => write!(f, "relançamento: {error}"),
+            #[cfg(any(unix, test))]
+            Self::HelperExited(Some(code)) => {
+                write!(f, "relançamento: processo auxiliar encerrou com código {code}")
+            }
+            #[cfg(any(unix, test))]
+            Self::HelperExited(None) => {
+                f.write_str("relançamento: processo auxiliar encerrado por sinal")
+            }
         }
     }
 }
@@ -157,19 +171,58 @@ pub fn pid_alive(pid: u32) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+/// Confirma que o processo curto `--relaunch-after` continuou vivo após o arranque: como ele
+/// espera o PID do processo atual sair, encerrar imediatamente indica falha (ex.: `SIGKILL` por
+/// assinatura inválida/Gatekeeper no macOS).
+#[cfg(unix)]
+fn verify_helper_alive(
+    child: &mut std::process::Child,
+    grace: Duration,
+) -> Result<(), RelaunchError> {
+    if !grace.is_zero() {
+        std::thread::sleep(grace);
+    }
+    match child.try_wait() {
+        Ok(None) => Ok(()),
+        Ok(Some(status)) => Err(RelaunchError::HelperExited(status.code())),
+        Err(error) => Err(RelaunchError::Io(error)),
+    }
+}
+
+/// Comando para reabrir o app no macOS a partir do helper: quando o executável está dentro de um
+/// bundle `.app`, usa `/usr/bin/open -n <bundle>` para passar pelo `LaunchServices` (Dock, foco,
+/// identidade de bundle no TCC/Keychain); fora de um bundle, executa o binário diretamente.
+#[cfg(any(target_os = "macos", test))]
+#[must_use]
+pub fn macos_launch_command(exe: &Path) -> (std::ffi::OsString, Vec<std::ffi::OsString>) {
+    if let Some(bundle) = updater::policy::macos_bundle_from_exe(exe) {
+        (
+            std::ffi::OsString::from(crate::constants::MACOS_OPEN_BIN),
+            vec![
+                std::ffi::OsString::from(crate::constants::MACOS_OPEN_NEW_INSTANCE_FLAG),
+                bundle.into_os_string(),
+            ],
+        )
+    } else {
+        (exe.as_os_str().to_owned(), Vec::new())
+    }
+}
+
 /// Lado do app que sai: inicia `<exe> --relaunch-after <pid>`, destacado do app (sem stdio e em
-/// outro grupo de processos, para não morrer junto). Chamar **depois** de gravar a sessão e
-/// **antes** de `cx.quit()`.
+/// outro grupo de processos, para não morrer junto). Confere brevemente se o helper não morreu
+/// logo no arranque (ex.: `SIGKILL` por codesign/Gatekeeper) antes de liberar `cx.quit()`.
+/// Chamar **depois** de gravar a sessão e **antes** de `cx.quit()`.
 ///
 /// # Errors
-/// [`RelaunchError::Io`] se o executável não for localizado ou o processo não iniciar.
+/// [`RelaunchError::Io`] se o executável não for localizado ou o processo não iniciar;
+/// [`RelaunchError::HelperExited`] se o helper morreu antes de o app atual sair.
 #[cfg(unix)]
 pub fn relaunch_current() -> Result<(), RelaunchError> {
     use std::os::unix::process::CommandExt as _;
     use std::process::{Command, Stdio};
 
     let exe = clean_exe_path(&std::env::current_exe().map_err(RelaunchError::Io)?);
-    Command::new(exe)
+    let mut child = Command::new(exe)
         .arg(ARG_RELAUNCH_AFTER)
         .arg(std::process::id().to_string())
         .stdin(Stdio::null())
@@ -177,8 +230,8 @@ pub fn relaunch_current() -> Result<(), RelaunchError> {
         .stderr(Stdio::null())
         .process_group(0)
         .spawn()
-        .map(drop)
-        .map_err(RelaunchError::Io)
+        .map_err(RelaunchError::Io)?;
+    verify_helper_alive(&mut child, Duration::from_millis(RELAUNCH_HELPER_GRACE_MS))
 }
 
 /// Windows: o relançamento é do `auto_update_helper` (ticket 05): inicia
@@ -216,6 +269,20 @@ pub fn run_helper(pid: u32) -> bool {
     let started = std::env::current_exe()
         .map(|exe| clean_exe_path(&exe))
         .and_then(|exe| {
+            #[cfg(target_os = "macos")]
+            {
+                let (program, args) = macos_launch_command(&exe);
+                let via_open = Command::new(&program)
+                    .args(&args)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .process_group(0)
+                    .spawn();
+                if via_open.is_ok() {
+                    return via_open;
+                }
+            }
             Command::new(exe)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -344,5 +411,49 @@ mod tests {
     fn processo_atual_esta_vivo_e_pid_enorme_nao() {
         assert!(pid_alive(std::process::id()));
         assert!(!pid_alive(u32::MAX));
+    }
+
+    #[test]
+    fn macos_launch_usa_open_para_bundle_e_binario_direto_fora_dele() {
+        let in_bundle = Path::new("/Applications/DB Modeling.app/Contents/MacOS/db-modeling");
+        let (program, args) = macos_launch_command(in_bundle);
+        assert_eq!(program, std::ffi::OsStr::new("/usr/bin/open"));
+        assert_eq!(
+            args,
+            vec![
+                std::ffi::OsString::from("-n"),
+                std::ffi::OsString::from("/Applications/DB Modeling.app"),
+            ]
+        );
+
+        let standalone = Path::new("/usr/local/bin/db-modeling");
+        let (program, args) = macos_launch_command(standalone);
+        assert_eq!(program, std::ffi::OsStr::new("/usr/local/bin/db-modeling"));
+        assert_eq!(args.len(), 0);
+    }
+
+    #[test]
+    fn mensagem_de_helper_exited_e_legivel() {
+        assert!(
+            RelaunchError::HelperExited(Some(137))
+                .to_string()
+                .contains("137")
+        );
+        assert!(
+            RelaunchError::HelperExited(None)
+                .to_string()
+                .contains("sinal")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn helper_que_morre_imediatamente_retorna_erro_em_vez_de_ok() {
+        let mut child = std::process::Command::new("false")
+            .spawn()
+            .expect("spawn false");
+        let err = verify_helper_alive(&mut child, Duration::from_millis(50))
+            .expect_err("helper que saiu imediatamente deve falhar");
+        assert!(matches!(err, RelaunchError::HelperExited(Some(1))), "{err}");
     }
 }
