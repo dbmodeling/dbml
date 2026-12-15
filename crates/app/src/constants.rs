@@ -219,6 +219,10 @@ pub const ARG_RELAUNCH_AFTER: &str = "--relaunch-after";
 /// Intervalo entre as conferências de "o PID antigo ainda existe?" no processo de relançamento.
 #[cfg(unix)]
 pub const RELAUNCH_POLL_INTERVAL_MS: u64 = 100;
+/// Tempo de espera curto após iniciar o helper `--relaunch-after` para detectar morte imediata
+/// (ex.: `SIGKILL` por assinatura inválida/Gatekeeper no macOS) antes de fechar o app atual.
+#[cfg(unix)]
+pub const RELAUNCH_HELPER_GRACE_MS: u64 = 150;
 /// Quanto o processo de relançamento espera o app antigo sair antes de desistir (o app antigo
 /// travado não deve ganhar uma segunda janela).
 #[cfg(unix)]
@@ -338,12 +342,19 @@ pub const PROC_STAT_FILE: &str = "stat";
 /// Marcador de processo zumbi em `/proc/<pid>/stat`.
 #[cfg(any(target_os = "linux", test))]
 pub const PROC_STATE_ZOMBIE: &str = "Z";
-/// Comando que testa se um PID existe (`kill -0 <pid>`), usado no macOS (sem `/proc`).
+/// Comando que testa se um PID existe (`/bin/kill -0 <pid>`), usado no macOS (sem `/proc`).
+/// Caminho absoluto para não depender do `PATH` mínimo do LaunchServices.
 #[cfg(target_os = "macos")]
-pub const KILL_BIN: &str = "kill";
+pub const KILL_BIN: &str = "/bin/kill";
 /// Argumento de `kill` que só testa a existência do processo.
 #[cfg(target_os = "macos")]
 pub const KILL_PROBE_SIGNAL: &str = "-0";
+/// Comando do macOS para reabrir um bundle `.app` via `LaunchServices` (`/usr/bin/open -n <bundle>`).
+#[cfg(any(target_os = "macos", test))]
+pub const MACOS_OPEN_BIN: &str = "/usr/bin/open";
+/// Flag de `open` que força uma nova instância do bundle `.app` após o encerramento do processo antigo.
+#[cfg(any(target_os = "macos", test))]
+pub const MACOS_OPEN_NEW_INSTANCE_FLAG: &str = "-n";
 /// Instalador do macOS (`install_macos/`, ticket 06): comandos, argumentos e marcadores da saída
 /// de `hdiutil`/`codesign`. Compilado no macOS e nos testes (a lógica é pura e roda no Linux).
 #[cfg(any(target_os = "macos", test))]
@@ -382,6 +393,10 @@ pub mod macos_update {
     pub const PLIST_STRING_CLOSE: &str = "</string>";
     /// Tamanho máximo do texto de `stderr` copiado para a mensagem de erro (caracteres).
     pub const STDERR_MAX_CHARS: usize = 400;
+    /// Padrões (minúsculos) no `stderr` do `rsync` que indicam recusa de permissão (dono `root`
+    /// não previsto ou TCC "App Management" no macOS 13+).
+    pub const RSYNC_PERMISSION_PATTERNS: [&str; 2] =
+        ["permission denied", "operation not permitted"];
 }
 /// Uso correto do argumento interno (mensagem de `--relaunch-after` sem PID válido).
 pub const RELAUNCH_USAGE: &str = "Uso interno: db-modeling --relaunch-after <pid>";
@@ -851,3 +866,66 @@ pub const ID_TOOLS_GRIP: &str = "tools-grip";
 pub const ID_TOOLS_COLLAPSED: &str = "tools-collapsed";
 /// Grupo do catálogo dos comandos de disposição das barras.
 pub const GROUP_VIEW: &str = "Exibir";
+
+/// Limite máximo da pilha de desfazer do painel de conexões salvas (D6 / ticket 20).
+pub const SAVED_CONNECTIONS_UNDO_LIMIT: usize = 50;
+/// Nome da thread serial que executa operações de `connections.json` no processo Desktop.
+pub const SAVED_CONNECTIONS_WORKER_NAME: &str = "saved-connections-worker";
+/// Microcopy de conflito de revisão otimista (ticket 21; usado pelos painéis da Onda 4).
+pub const SAVED_CONNECTIONS_CONFLICT_PT: &str = "Alterada em outro lugar";
+#[allow(dead_code)]
+pub const SAVED_CONNECTIONS_CONFLICT_EN: &str = "Changed elsewhere";
+/// Microcopy de aviso e confirmação inline para TLS fraco em host remoto (ticket 14; Onda 4).
+pub const SAVED_CONNECTIONS_WEAK_TLS_WARN_PT: &str =
+    "Conexão remota sem verificação de certificado TLS";
+#[allow(dead_code)]
+pub const SAVED_CONNECTIONS_WEAK_TLS_WARN_EN: &str =
+    "Remote connection without TLS certificate verification";
+pub const SAVED_CONNECTIONS_WEAK_TLS_CONFIRM_PT: &str = "Conectar mesmo assim?";
+#[allow(dead_code)]
+pub const SAVED_CONNECTIONS_WEAK_TLS_CONFIRM_EN: &str = "Connect anyway?";
+
+// ---------------------------------------------------------------------------
+// Painel Conexões e Diálogo de Conexões Salvas (Onda 4: tickets 06, 07, 14)
+// ---------------------------------------------------------------------------
+
+/// Altura padrão de uma linha no painel Conexões (paridade com a sidebar de esquema).
+pub const SAVED_CONN_ROW_H_PX: f32 = 24.0;
+/// Duração do toast de desfazer no painel Conexões (D9: 8 s).
+pub const SAVED_CONN_UNDO_TOAST_MS: u64 = 8_000;
+/// Duração do toast pós-conexão "Salvar conexão?" (D9: 10 s).
+pub const SAVED_CONN_POST_TOAST_MS: u64 = 10_000;
+/// Intervalo de drenagem dos eventos da fila de conexões salvas na UI.
+pub const SAVED_CONN_POLL_MS: u64 = 120;
+
+/// IDs de elementos do painel Conexões e rail.
+pub const ID_RAIL_CONNECTIONS: &str = "rail-connections";
+pub const ID_CONNECTIONS_PANE: &str = "connections-pane";
+pub const ID_CONNECTIONS_BODY: &str = "connections-body";
+pub const ID_CONNECTIONS_SEARCH: &str = "connections-search";
+pub const ID_CONNECTIONS_SEARCH_BTN: &str = "connections-search-btn";
+pub const ID_CONNECTIONS_NEW_BTN: &str = "connections-new-btn";
+pub const ID_CONNECTIONS_NEW_GROUP_BTN: &str = "connections-new-group-btn";
+pub const ID_CONNECTIONS_CLOSE_BTN: &str = "connections-close-btn";
+pub const ID_CONNECTIONS_EMPTY_NEW: &str = "connections-empty-new";
+pub const ID_CONNECTIONS_REVEAL_FILE: &str = "connections-reveal-file";
+pub const ID_CONNECTIONS_TOAST: &str = "connections-toast";
+pub const ID_CONNECTIONS_TOAST_ACTION: &str = "connections-toast-action";
+pub const ID_CONNECTIONS_TOAST_DISMISS: &str = "connections-toast-dismiss";
+pub const ID_CONNECTIONS_NEW_GROUP_INPUT: &str = "connections-new-group-input";
+
+/// IDs dos novos campos e botões do diálogo "Conectar ao banco".
+pub const ID_DB_NAME: &str = "db-conn-name";
+pub const ID_DB_GROUP: &str = "db-conn-group";
+pub const ID_DB_GROUP_MENU: &str = "db-conn-group-menu";
+pub const ID_DB_SAVE_PW: &str = "db-conn-save-pw";
+pub const ID_DB_UPDATE_PW: &str = "db-conn-update-pw";
+pub const ID_DB_SAVE: &str = "db-conn-save";
+pub const ID_DB_SAVE_AS_NEW: &str = "db-conn-save-as-new";
+pub const ID_DB_DUP_OPEN: &str = "db-conn-dup-open";
+pub const ID_DB_WEAK_TLS_BANNER: &str = "db-conn-weak-tls";
+pub const ID_DB_SAVED_NOTICE: &str = "db-conn-saved-notice";
+pub const ID_DB_MISSING_PW_NOTICE: &str = "db-conn-missing-pw";
+
+/// Prefixo de ação na área de transferência / contexto de teclado do painel Conexões.
+pub const CTX_CONNECTIONS_PANEL: &str = "ConnectionsPanel";

@@ -126,7 +126,7 @@ pub fn report(message: &str) -> ! {
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let message = format!("panic: {info}");
+        let message = crate::logging::redact_sensitive(&format!("panic: {info}"));
         append_log(&message);
         // abas com edições não salvas viram cópias de recuperação antes do abort
         crate::recovery::dump_live_for_panic();

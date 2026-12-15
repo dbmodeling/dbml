@@ -105,6 +105,7 @@ impl Shell {
                 Pane::Files => "files",
                 Pane::Schema => "schema",
                 Pane::Problems => "problems",
+                Pane::Connections => "connections",
             }
             .to_string(),
         );

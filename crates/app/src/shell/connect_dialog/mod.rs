@@ -6,11 +6,14 @@ mod form;
 mod status;
 
 use super::*;
-use crate::connect_db::{ConnectModel, FormFields, Status};
+use crate::connect_db::{ConnectModel, FormFields, Status, parse_schemas};
 use crate::constants as k;
+use crate::saved_connections::{LastUnsavedConnection, new_connection_id, new_group};
 use db_introspect::Dialect;
+use db_introspect::saved::{SavedConnection, SavedConnections};
 use std::rc::Rc;
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 /// Widgets do modal; clonável para os callbacks.
 #[derive(Clone)]
@@ -18,6 +21,8 @@ pub(super) struct ConnectWidgets {
     model: Entity<ConnectModel>,
     /// Compara em vez de importar.
     compare: bool,
+    name: Entity<InputState>,
+    new_group: Entity<InputState>,
     host: Entity<InputState>,
     port: Entity<InputState>,
     database: Entity<InputState>,
@@ -95,9 +100,117 @@ impl ConnectWidgets {
     }
 
     fn sync_port_placeholder(&self, window: &mut Window, cx: &mut App) {
-        let ph = self.model.read(cx).port_placeholder();
+        let (ph, name_ph) = {
+            let m = self.model.read(cx);
+            (m.port_placeholder(), m.suggested_name())
+        };
         self.port
             .update(cx, |s, cx| s.set_placeholder(ph, window, cx));
+        let fallback = if name_ph.trim().is_empty() {
+            crate::i18n::t("Nome").to_owned()
+        } else {
+            name_ph
+        };
+        self.name
+            .update(cx, |s, cx| s.set_placeholder(fallback, window, cx));
+    }
+
+    /// Carrega uma conexão salva existente no formulário (usado pelo aviso "Abrir" de duplicata).
+    pub(super) fn load_saved(
+        &self,
+        conn: &SavedConnection,
+        keychain_available: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let compare = self.compare;
+        self.model.update(cx, |m, cx| {
+            *m = ConnectModel::from_saved(conn, compare, keychain_available);
+            cx.notify();
+        });
+        self.name
+            .update(cx, |s, cx| s.set_value(conn.name.clone(), window, cx));
+        self.host
+            .update(cx, |s, cx| s.set_value(conn.host.clone(), window, cx));
+        self.port.update(cx, |s, cx| {
+            s.set_value(
+                conn.port.map_or_else(String::new, |p| p.to_string()),
+                window,
+                cx,
+            );
+        });
+        self.database
+            .update(cx, |s, cx| s.set_value(conn.database.clone(), window, cx));
+        self.user
+            .update(cx, |s, cx| s.set_value(conn.user.clone(), window, cx));
+        self.path
+            .update(cx, |s, cx| s.set_value(conn.path.clone(), window, cx));
+        self.schemas.update(cx, |s, cx| {
+            s.set_value(conn.schemas.join(", "), window, cx);
+        });
+        self.password
+            .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+        self.refresh(window, cx);
+    }
+
+    /// Salva a conexão atual (nova, atualização ou "Salvar como nova") sem exigir teste nem fechar.
+    pub(super) fn save_connection(
+        &self,
+        shell_entity: &Entity<Shell>,
+        save_as_new: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.flush_string(window, cx);
+        let name_text = self.name.read(cx).value().to_string();
+        self.model.update(cx, |m, _| m.name = name_text);
+        let schemas = parse_schemas(&self.schemas.read(cx).value());
+        let pw_text = self.password_text(cx);
+        let st = self.model.read(cx).clone();
+        let wants_pw = st.save_password && st.keychain_available && st.dialect != Dialect::Sqlite;
+        let pw_opt = (wants_pw && !pw_text.is_empty()).then(|| Zeroizing::new(pw_text));
+
+        let is_update = !save_as_new && st.editing_id.is_some();
+        let target_id = if is_update {
+            st.editing_id.clone().unwrap_or_else(new_connection_id)
+        } else {
+            new_connection_id()
+        };
+
+        let Ok(conn) = st.to_saved_connection(
+            target_id.clone(),
+            schemas,
+            wants_pw && (pw_opt.is_some() || is_update),
+        ) else {
+            return;
+        };
+
+        let mut group_label = crate::i18n::t("Sem grupo").to_owned();
+        let next_rev = if is_update { st.editing_rev + 1 } else { 0 };
+        shell_entity.update(cx, |s, cx| {
+            if let Some(ctrl) = s.connections.controller.as_mut() {
+                if let Some(gid) = &conn.group
+                    && let Some(g) = ctrl.state().connections.groups.iter().find(|g| g.id == *gid)
+                {
+                    group_label.clone_from(&g.name);
+                }
+                if is_update {
+                    if let Some(prev) = ctrl.state().connection(&target_id).cloned() {
+                        let _ = ctrl.update_connection(&prev, conn, pw_opt);
+                    } else {
+                        let _ = ctrl.add_connection(conn, pw_opt);
+                    }
+                } else {
+                    let _ = ctrl.add_connection(conn, pw_opt);
+                }
+            }
+            cx.notify();
+        });
+
+        self.model.update(cx, |m, cx| {
+            m.mark_saved(target_id, next_rev, &group_label);
+            cx.notify();
+        });
     }
 
     /// Um campo mudou: a string é reescrita a partir dos campos.
@@ -152,7 +265,7 @@ impl ConnectWidgets {
         }
         if let Some(pw) = applied.password {
             self.password
-                .update(cx, |s, cx| s.set_value(pw, window, cx));
+                .update(cx, |s, cx| s.set_value(pw.expose().to_owned(), window, cx));
         }
         self.sync_port_placeholder(window, cx);
     }
@@ -190,6 +303,15 @@ impl ConnectWidgets {
             self.apply_string(window, cx);
         }
     }
+}
+
+/// Aviso inicial ao abrir o diálogo para uma conexão salva (D5, ticket 12, senha recusada).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::shell) enum SavedOpenNotice {
+    None,
+    PasswordMissing,
+    TargetChanged,
+    PasswordRejected,
 }
 
 impl Shell {
@@ -233,43 +355,144 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.doc().is_some() {
-            self.open_connect_dialog(true, window, cx);
+        if !self.can_reimport_or_compare_drift() {
+            if self.is_collab_guest() {
+                window.push_notification(
+                    crate::i18n::t("Na sala ao vivo, só o Host compara com o banco"),
+                    cx,
+                );
+            }
+            return;
         }
+        self.open_connect_dialog(true, window, cx);
     }
 
-    fn open_connect_dialog(&mut self, compare: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_connect_dialog(
+        &mut self,
+        compare: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keychain_available = self.connections.keychain_available;
         let model = cx.new(|_| ConnectModel {
             compare,
+            keychain_available,
             ..ConnectModel::new(Dialect::Postgres)
         });
-        let input = |window: &mut Window, cx: &mut Context<Self>, ph: &str| {
+        self.open_connect_dialog_with_model(&model, None, false, false, window, cx);
+    }
+
+    pub(super) fn open_connect_dialog_for_saved(
+        &mut self,
+        conn: &SavedConnection,
+        compare: bool,
+        notice: SavedOpenNotice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keychain_available = self.connections.keychain_available;
+        let schemas = conn.schemas.clone();
+        let focus_password = notice != SavedOpenNotice::None;
+        let model = cx.new(|_| {
+            let mut m = ConnectModel::from_saved(conn, compare, keychain_available);
+            m.password_missing_notice = notice == SavedOpenNotice::PasswordMissing;
+            m.target_changed_notice = notice == SavedOpenNotice::TargetChanged;
+            m.password_rejected = notice == SavedOpenNotice::PasswordRejected;
+            if matches!(
+                notice,
+                SavedOpenNotice::PasswordMissing | SavedOpenNotice::TargetChanged
+            ) {
+                m.save_password = false;
+            }
+            m
+        });
+        self.open_connect_dialog_with_model(
+            &model,
+            Some(schemas),
+            false,
+            focus_password,
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn open_connect_dialog_for_unsaved(
+        &mut self,
+        unsaved: LastUnsavedConnection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keychain_available = self.connections.keychain_available;
+        let schemas = unsaved.schemas;
+        let model = cx.new(|_| ConnectModel::from_unsaved_params(&unsaved.params, keychain_available));
+        self.open_connect_dialog_with_model(&model, Some(schemas), true, false, window, cx);
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Modal initialization wiring inputs and subscriptions cleanly in one place."
+    )]
+    fn open_connect_dialog_with_model(
+        &mut self,
+        model: &Entity<ConnectModel>,
+        initial_schemas: Option<Vec<String>>,
+        focus_name: bool,
+        focus_password: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let init = model.read(cx).clone();
+        let compare = init.compare;
+        let input = |window: &mut Window, cx: &mut Context<Self>, ph: &str, initial: &str| {
             let ph = SharedString::from(ph.to_owned());
-            cx.new(|cx| InputState::new(window, cx).placeholder(ph))
+            let initial = initial.to_owned();
+            cx.new(|cx| {
+                let mut s = InputState::new(window, cx).placeholder(ph);
+                if !initial.is_empty() {
+                    s.set_value(initial, window, cx);
+                }
+                s
+            })
         };
-        let default_port = model.read(cx).port_placeholder();
+        let default_port = init.port_placeholder();
+        let suggested = init.suggested_name();
+        let name_ph = if suggested.trim().is_empty() {
+            crate::i18n::t("Nome").to_owned()
+        } else {
+            suggested
+        };
+        let schemas_val = initial_schemas.unwrap_or_default().join(", ");
         let w = ConnectWidgets {
             model: model.clone(),
             compare,
-            host: input(window, cx, "localhost"),
-            port: input(window, cx, &default_port),
-            database: input(window, cx, crate::i18n::t("nome do banco")),
-            user: input(window, cx, crate::i18n::t("usuário")),
+            name: input(window, cx, &name_ph, &init.name),
+            new_group: input(window, cx, crate::i18n::t("Nome do grupo"), ""),
+            host: input(window, cx, "localhost", &init.fields.host),
+            port: input(window, cx, &default_port, &init.fields.port),
+            database: input(
+                window,
+                cx,
+                crate::i18n::t("nome do banco"),
+                &init.fields.database,
+            ),
+            user: input(window, cx, crate::i18n::t("usuário"), &init.fields.user),
             password: cx.new(|cx| {
                 InputState::new(window, cx)
                     .placeholder(crate::i18n::t("senha"))
                     .masked(true)
             }),
-            path: input(window, cx, "/path/to/database.sqlite"),
+            path: input(window, cx, "/path/to/database.sqlite", &init.fields.path),
             schemas: input(
                 window,
                 cx,
                 crate::i18n::t("todos os schemas (ou: public, sales)"),
+                &schemas_val,
             ),
             conn: input(
                 window,
                 cx,
                 crate::i18n::t("postgres://usuário:senha@host:5432/banco"),
+                "",
             ),
         };
         w.refresh(window, cx);
@@ -277,6 +500,51 @@ impl Shell {
 
         // assinaturas presas ao modal: somem (e soltam o model) quando ele fecha
         let mut subs = Vec::new();
+        {
+            let w_name = w.clone();
+            subs.push(cx.subscribe_in(
+                &w.name.clone(),
+                window,
+                move |_, ed, ev: &InputEvent, _, cx| {
+                    if matches!(ev, InputEvent::Change) {
+                        let val = ed.read(cx).value().to_string();
+                        w_name.model.update(cx, |m, cx| {
+                            m.name = val;
+                            cx.notify();
+                        });
+                    }
+                },
+            ));
+        }
+        {
+            let w_grp = w.clone();
+            let shell_e = cx.entity();
+            subs.push(cx.subscribe_in(
+                &w.new_group.clone(),
+                window,
+                move |_, ed, ev: &InputEvent, window, cx| {
+                    if matches!(ev, InputEvent::PressEnter { .. }) {
+                        let name = ed.read(cx).value().trim().to_owned();
+                        if !name.is_empty() {
+                            let grp = new_group(name);
+                            let gid = grp.id.clone();
+                            shell_e.update(cx, |s, cx| {
+                                if let Some(ctrl) = s.connections.controller.as_mut() {
+                                    let _ = ctrl.add_group(grp);
+                                }
+                                cx.notify();
+                            });
+                            w_grp.model.update(cx, |m, cx| {
+                                m.group_id = Some(gid);
+                                m.creating_group = false;
+                                cx.notify();
+                            });
+                            ed.update(cx, |s, cx| s.set_value(String::new(), window, cx));
+                        }
+                    }
+                },
+            ));
+        }
         for field in [&w.host, &w.port, &w.database, &w.user, &w.password, &w.path] {
             let w = w.clone();
             subs.push(
@@ -307,6 +575,13 @@ impl Shell {
             .doc()
             .is_some_and(|d| !d.editor.read(cx).value().trim().is_empty());
         let g = Glass::of_scaled(self.mode, self.translucent, self.ui_scale);
+        let focus_target = if focus_password {
+            Some(w.password.clone())
+        } else if focus_name {
+            Some(w.name.clone())
+        } else {
+            None
+        };
 
         window.open_dialog(cx, move |dialog, _, _| {
             let _keep_alive = &subs;
@@ -326,10 +601,20 @@ impl Shell {
                     ))
                 })
         });
+        if let Some(target) = focus_target {
+            window.defer(cx, move |window, cx| {
+                let handle = target.read(cx).focus_handle(cx);
+                window.focus(&handle, cx);
+            });
+        }
     }
 }
 
 /// Corpo do modal: cabeçalho, formulário, status, detalhes do erro, avisos e rodapé.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Declarative GPUI dialog body wiring actions, form, notices, and footer."
+)]
 fn render_connect_body(
     w: &ConnectWidgets,
     g: &Glass,
@@ -382,10 +667,42 @@ fn render_connect_body(
         && st.tls != db_introspect::TlsMode::Require
         && failed_raw.as_deref().is_some_and(is_tls_cert_error);
 
+    let saved_snapshot: SavedConnections = shell_entity
+        .read(cx)
+        .connections
+        .controller
+        .as_ref()
+        .map(|c| c.state().connections.clone())
+        .unwrap_or_default();
+    let duplicate = st.duplicate_in(&saved_snapshot).cloned();
+    let name_clash = st.has_name_clash_in(&saved_snapshot);
+    let weak_tls = st.needs_weak_tls_warning();
     let status_line = status::status_line(&st, failed_hint);
-    let form = form::render_form(w, &st, g, menu_focus, connecting);
+    let form = form::render_form(
+        w,
+        &st,
+        &saved_snapshot,
+        g,
+        menu_focus,
+        connecting,
+        duplicate,
+        name_clash,
+        weak_tls,
+    );
+
+    let save_btn = status::save_btn(w, shell_entity, g, &st, connecting);
+    let save_as_new_btn = st
+        .is_edit_mode()
+        .then(|| status::save_as_new_btn(w, shell_entity, g, connecting));
 
     let toggle_w = w.clone();
+    let save_w = w.clone();
+    let save_shell = shell_entity.clone();
+    let save_new_w = w.clone();
+    let save_new_shell = shell_entity.clone();
+    let conn_w = w.clone();
+    let conn_shell = shell_entity.clone();
+    let title = st.dialog_title();
     div()
         .flex()
         .flex_col()
@@ -400,13 +717,20 @@ fn render_connect_body(
                 cx,
             );
         })
+        .on_action(move |_: &SaveConnectionInDialog, window, cx| {
+            save_w.save_connection(&save_shell, false, window, cx);
+        })
+        .on_action(move |_: &SaveConnectionAsNewInDialog, window, cx| {
+            save_new_w.save_connection(&save_new_shell, true, window, cx);
+        })
+        .on_action(move |_: &ConnectInDialog, window, cx| {
+            if conn_w.model.read(cx).status != Status::Connecting {
+                status::trigger_connect(&conn_w, &conn_shell, false, window, cx);
+            }
+        })
         .child(dialog_header(
             g,
-            crate::i18n::t(if st.compare {
-                "Comparar com banco de dados"
-            } else {
-                "Conectar ao banco"
-            }),
+            title,
             crate::i18n::t(if st.compare {
                 "Mostra o que difere entre o modelo e o banco. Somente leitura no banco."
             } else {
@@ -438,7 +762,14 @@ fn render_connect_body(
         .when(!st.warnings.is_empty(), |d| {
             d.child(status::warnings_list(&st.warnings))
         })
-        .child(status::footer(test_btn, connect_btn, &apply, replace_label))
+        .child(status::footer(
+            test_btn,
+            save_btn,
+            save_as_new_btn,
+            connect_btn,
+            &apply,
+            replace_label,
+        ))
 }
 
 pub(super) fn is_tls_cert_error(message: &str) -> bool {

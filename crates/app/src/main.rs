@@ -41,6 +41,7 @@ mod motion;
 mod platform;
 mod recovery;
 mod relaunch;
+mod saved_connections;
 mod session;
 mod settings;
 mod shell;

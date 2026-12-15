@@ -8,10 +8,13 @@ mod inspector;
 mod menus;
 mod rail;
 mod sidebar_chrome;
+mod sidebar_connections;
 mod sidebar_schema;
 mod titlebar;
 mod titlebar_parts;
 mod workspace_chrome;
+
+pub(in crate::shell) use sidebar_connections::ConnectionsUiState;
 
 impl Shell {
     /// Cabeçalho de seção de painel lateral (30px): chevron 13px, título 11px semibold e pílula de contagem.

@@ -19,7 +19,10 @@ dbml-analysis.workspace = true
 rust-embed = { workspace = true, features = ["debug-embed"] }
 dbml-edit.workspace = true
 sql-import.workspace = true
-db-introspect.workspace = true
+db-introspect = { workspace = true, features = ["store", "keychain"] }
+getrandom.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
 updater = { workspace = true }
 updater-net.workspace = true
 acp-client.workspace = true
