@@ -127,7 +127,7 @@ export class ChromeView extends WorkbenchPart {
     this.s.els['rail-left'].innerHTML = `
       ${rb(RAIL_BUTTON.FILES, 'ShowFiles', 'Folder', formatShortcutLabel('Arquivos · Ctrl+Shift+E'), left === 'files')}
       ${rb(RAIL_BUTTON.SCHEMA, 'ShowSchema', 'Table2', formatShortcutLabel('Tabelas · Ctrl+Shift+D'), left === 'schema')}
-      <button class="rbtn ${left === CONNECTIONS_PANE_ID ? 'on' : ''}" data-act="ShowConnections" title="${esc(t(formatShortcutLabel('Conexões · Ctrl+Shift+O')))}" aria-label="${esc(t('Conexões'))}">${ICON('Server', 16)}</button>
+      ${visible(RAIL_BUTTON.CONNECT) ? `<button class="rbtn ${left === CONNECTIONS_PANE_ID ? 'on' : ''}" data-act="ShowConnections" title="${esc(t(formatShortcutLabel('Conexões · Ctrl+Shift+O')))}" aria-label="${esc(t('Conexões'))}">${ICON('Server', 16)}</button>` : ''}
       ${rb(RAIL_BUTTON.PROBLEMS, 'ShowProblems', 'TriangleAlert', formatShortcutLabel('Problemas · Ctrl+Shift+M'), left === 'problems', errs ? `<span class="rbadge">${errs}</span>` : '')}
       ${rb(RAIL_BUTTON.EDITOR, 'ToggleEditor', 'Braces', 'Editor DBML · Ctrl+E', left === 'dbml')}
       ${rb(RAIL_BUTTON.DIFF, 'ToggleDiff', 'GitCompare', 'Comparar com o git HEAD · D', this.s.diff.status !== 'off')}

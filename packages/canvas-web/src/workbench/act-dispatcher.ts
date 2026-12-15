@@ -16,7 +16,7 @@ import {
 } from '../constants';
 import { CARD_W, Mode } from '../glass';
 import { ActionId } from '../actions';
-import { Language, setLanguage } from '../i18n';
+import { Language, setLanguage, t } from '../i18n';
 import type { MigrationDirection } from '../diff/migration';
 import { actSelector } from '../motion';
 import { qualifiedEndpointTable, qualifiedTableName, type IndexDef, type IndexType, type RefAction, type RefKind, type SqlDialectId } from '../types';
