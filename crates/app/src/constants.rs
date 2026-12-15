@@ -343,7 +343,7 @@ pub const PROC_STAT_FILE: &str = "stat";
 #[cfg(any(target_os = "linux", test))]
 pub const PROC_STATE_ZOMBIE: &str = "Z";
 /// Comando que testa se um PID existe (`/bin/kill -0 <pid>`), usado no macOS (sem `/proc`).
-/// Caminho absoluto para não depender do `PATH` mínimo do LaunchServices.
+/// Caminho absoluto para não depender do `PATH` mínimo do `LaunchServices`.
 #[cfg(target_os = "macos")]
 pub const KILL_BIN: &str = "/bin/kill";
 /// Argumento de `kill` que só testa a existência do processo.
