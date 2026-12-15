@@ -212,6 +212,10 @@ macro_rules! forward_actions {
     };
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Flat global action dispatch table combining all shell actions."
+)]
 pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: &mut App) {
     forward_actions!(cx, win, shell;
         NewFile => new_file,
