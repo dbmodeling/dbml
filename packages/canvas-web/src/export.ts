@@ -249,7 +249,7 @@ export function exportToSvg(
     }
     parts.push(text(36, 23, fitText(table.name, titleRight - 36, 13, F, 600), 'header-title middle'),
       text(countX, 23, table.columns.length, 'count middle', 'text-anchor="end"'));
-    const indexed = new Set(table.indexes?.flatMap(ix => ix.columns.filter(ic => ic.kind === 'column').map(ic => ic.value)));
+    const indexed = new Set(table.indexes?.filter(ix => !ix.pk).flatMap(ix => ix.columns.filter(ic => ic.kind === 'column').map(ic => ic.value)));
     visibleColumns(table.columns, visual).forEach((col, i) => {
       const y = 1 + HEADER_H + 4 + (i + .5) * ROW_H;
       const fk = col.fk || (visual ? visual.fk_columns.includes(col.name) : fkColumns.has(`${key}.${col.name}`));

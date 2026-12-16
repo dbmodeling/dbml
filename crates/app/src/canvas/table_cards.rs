@@ -131,7 +131,7 @@ impl Diagram {
                 let has_idx = t
                     .indexes
                     .iter()
-                    .any(|ix| ix.references_column(c.name.as_str()));
+                    .any(|ix| !ix.pk && ix.references_column(c.name.as_str()));
                 let has_def = c.default_value.is_some();
                 let has_chk = c.check.is_some();
                 let col_note = c

@@ -22,7 +22,9 @@ pub use diff::{
     destructive_changes, diff_schemas,
 };
 pub use index::{IndexColumn, IndexDef, IndexType};
-pub use model::{Column, EnumDef, EnumValue, Group, Nullability, Table, TablePartialDef};
+pub use model::{
+    Column, DiagramView, EnumDef, EnumValue, Group, Nullability, Table, TablePartialDef,
+};
 pub use physical::physical;
 pub use props::{
     COLUMN_NATIVE_KEYS, CustomProperty, CustomPropertyKind, GROUP_NATIVE_KEYS, TABLE_NATIVE_KEYS,
@@ -60,6 +62,9 @@ pub struct Schema {
     /// Data lineage dependencies (`Dep`) declared in the schema.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deps: Vec<Dep>,
+    /// Named `DiagramView` definitions declared in the schema (DBML April 2026).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<DiagramView>,
     /// Optional project-level `Note`.
     #[serde(default)]
     pub project_note: Option<String>,

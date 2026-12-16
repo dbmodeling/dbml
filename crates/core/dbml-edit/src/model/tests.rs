@@ -263,3 +263,44 @@ Table billing.invoices {
         "{deleted_tbl}"
     );
 }
+
+#[test]
+fn turning_fk_flag_on_creates_real_ref_instead_of_invalid_fk_setting() {
+    let src = "Table users {\n  id integer [pk]\n}\n\nTable orders {\n  id integer [pk]\n  user_id integer\n}\n";
+    let next = set_column_flag(src, "orders", "user_id", "fk", true).expect("should create Ref");
+    assert!(!next.contains("[fk]"), "must never emit [fk]: {next}");
+    assert!(
+        next.contains("Ref: orders.user_id > users.id"),
+        "should infer users.id Ref: {next}"
+    );
+
+    // Without any other table, turning FK on is a no-op (never writes [fk]).
+    let solo = "Table orders {\n  id integer [pk]\n  user_id integer\n}\n";
+    assert!(set_column_flag(solo, "orders", "user_id", "fk", true).is_none());
+
+    // Turning FK off on a legacy `[fk]` column still strips `[fk]`.
+    let legacy = "Table orders {\n  id integer [pk]\n  user_id integer [fk]\n}\n";
+    let cleaned = set_column_flag(legacy, "orders", "user_id", "fk", false).unwrap();
+    assert!(!cleaned.contains("[fk]"), "{cleaned}");
+}
+
+#[test]
+fn update_and_delete_ref_support_optional_question_mark_operators() {
+    let src = "Table users { id int [pk] }\nTable orders {\n  id int [pk]\n  user_id int [ref: >? users.id]\n  coupon_id int\n}\nTable coupons { id int [pk] }\nRef: orders.coupon_id ?> coupons.id\n";
+    let updated = update_ref(
+        src,
+        ("orders", "coupon_id"),
+        ("coupons", "id"),
+        RefUpdate {
+            kind: RefKind::OneToOne,
+            on_delete: None,
+            on_update: None,
+        },
+    );
+    assert!(
+        updated.contains("Ref: orders.coupon_id - coupons.id"),
+        "{updated}"
+    );
+    let deleted = delete_ref(src, ("orders", "coupon_id"), ("coupons", "id"));
+    assert!(!deleted.contains("Ref: orders.coupon_id"), "{deleted}");
+}

@@ -50,7 +50,7 @@ fn range(t: &SyntaxToken) -> Range<usize> {
 }
 
 /// Top-level keywords valid in DBML.
-const KNOWN_TOP: [&str; 8] = [
+const KNOWN_TOP: [&str; 9] = [
     "enum",
     "project",
     "tablegroup",
@@ -59,6 +59,7 @@ const KNOWN_TOP: [&str; 8] = [
     "records",
     "dep",
     "metadata",
+    "diagramview",
 ];
 
 /// Índice das tabelas coletado na 1ª passada e consultado pelas passadas seguintes.
@@ -203,7 +204,7 @@ fn lint_table(
     }
     if !has_pk
         && let Some(st) = schema.table(&name)
-        && st.columns.iter().any(|c| c.pk)
+        && (st.columns.iter().any(|c| c.pk) || st.indexes.iter().any(|i| i.pk))
     {
         has_pk = true;
     }
@@ -230,7 +231,27 @@ fn lint_column(
     let ct = sig_tokens(c);
     let Some(first) = ct.first() else { return };
     let cname = unquote(first.text()).to_string();
-    let bracket_pos = ct.iter().position(|k| k.kind() == SyntaxKind::LBracket);
+    // Skip `[]` array brackets directly attached to the type (e.g. `int[]`), while keeping
+    // whitespace-separated `[]` as an empty settings block (#226).
+    let bracket_pos = {
+        let mut i = 1;
+        while i < ct.len() {
+            if ct[i].kind() == SyntaxKind::LBracket {
+                let is_array = i > 1
+                    && ct[i - 1].text_range().end() == ct[i].text_range().start()
+                    && ct
+                        .get(i + 1)
+                        .is_some_and(|k| k.kind() == SyntaxKind::RBracket);
+                if is_array {
+                    i += 2;
+                    continue;
+                }
+                break;
+            }
+            i += 1;
+        }
+        (i < ct.len()).then_some(i)
+    };
     let ty_toks = match bracket_pos {
         Some(b) => &ct[1..b],
         None => &ct[1..],
@@ -264,7 +285,11 @@ fn lint_column(
     let flags = if let Some(open) = bracket_pos {
         check_column_settings(&cname, &ct, open, out)
     } else {
-        if let Some(unopened_close) = ct.iter().position(|k| k.kind() == SyntaxKind::RBracket) {
+        if let Some(unopened_close) = ct.iter().enumerate().find_map(|(i, k)| {
+            (k.kind() == SyntaxKind::RBracket
+                && !(i > 0 && ct[i - 1].kind() == SyntaxKind::LBracket))
+                .then_some(i)
+        }) {
             out.push(diag(
                 range(&ct[unopened_close]),
                 Severity::Error,

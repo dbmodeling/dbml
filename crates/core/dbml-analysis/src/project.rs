@@ -248,6 +248,20 @@ pub(crate) fn table(
         }
     }
 
+    // Propagate composite/indexed `[pk]` declarations onto their member columns so canvas
+    // badges, `keys_only` detail mode, and linters treat them as primary key columns (#221).
+    for ix in &indexes {
+        if ix.pk {
+            for ic in &ix.columns {
+                if let Some(col_name) = ic.column_name()
+                    && let Some(col) = columns.iter_mut().find(|c| c.name == col_name)
+                {
+                    col.pk = true;
+                }
+            }
+        }
+    }
+
     let (record_count, records) = if let Some(rec_node) = nested_records_node {
         let implicit_cols: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
         let cnt = count_record_rows(&rec_node);
@@ -385,6 +399,30 @@ fn extract_indexes(block: &SyntaxNode, out: &mut Vec<IndexDef>) {
     }
 }
 
+/// Extrai o tipo de uma coluna até `[` de settings, preservando `[]` de array colado ao tipo (#226).
+fn extract_column_type(toks: &[SyntaxToken]) -> (String, usize) {
+    let mut ty = String::new();
+    let mut i = 1;
+    while i < toks.len() {
+        if toks[i].kind() == SyntaxKind::LBracket {
+            let is_array = i > 1
+                && toks[i - 1].text_range().end() == toks[i].text_range().start()
+                && toks
+                    .get(i + 1)
+                    .is_some_and(|k| k.kind() == SyntaxKind::RBracket);
+            if is_array {
+                ty.push_str("[]");
+                i += 2;
+                continue;
+            }
+            break;
+        }
+        ty.push_str(toks[i].text());
+        i += 1;
+    }
+    (ty, i)
+}
+
 fn column(
     node: &SyntaxNode,
     table_schema: Option<&str>,
@@ -395,13 +433,7 @@ fn column(
 ) -> Option<Column> {
     let toks = tokens(node);
     let name = unquote(toks.first()?.text()).to_string();
-    // tipo: tokens após o nome até `[`, incluindo `(…)`, ex.: varchar(255)
-    let mut ty = String::new();
-    let mut i = 1;
-    while i < toks.len() && toks[i].kind() != SyntaxKind::LBracket {
-        ty.push_str(toks[i].text());
-        i += 1;
-    }
+    let (ty, i) = extract_column_type(&toks);
     let (mut pk, mut fk, mut not_null, mut unique, mut increment) =
         (false, false, false, false, false);
     let mut nullability = Nullability::Unspecified;
@@ -543,15 +575,69 @@ pub(crate) fn group(node: &SyntaxNode) -> Option<Group> {
     })
 }
 
-/// `: > users.id` (a partir do token depois de `ref`) com a origem já conhecida.
+/// `DiagramView <name> { Tables { ... } }` (sintaxe DBML de abril de 2026, #219).
+pub(crate) fn diagram_view(node: &SyntaxNode) -> Option<schema::DiagramView> {
+    let head = header(node);
+    let name = head
+        .iter()
+        .filter(|t| matches!(t.kind(), SyntaxKind::Ident | SyntaxKind::Str))
+        .nth(1)
+        .map(|t| unquote(t.text()).to_string())?;
+    let view_note = node
+        .children()
+        .find(|n| n.kind() == SyntaxKind::Note)
+        .and_then(|n| extract_note(&n))
+        .or_else(|| setting(&head, "note"));
+    let mut tables = Vec::new();
+    for block in node.children().filter(|n| n.kind() == SyntaxKind::Block) {
+        let btoks = tokens(&block);
+        let Some(first) = btoks.first() else { continue };
+        if !first.text().eq_ignore_ascii_case("tables") {
+            continue;
+        }
+        let all: Vec<SyntaxToken> = block
+            .descendants_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .filter(|k| k.kind() == SyntaxKind::Newline || !k.kind().is_trivia())
+            .collect();
+        for line in all.split(|k| k.kind() == SyntaxKind::Newline) {
+            let line_toks: Vec<SyntaxToken> = line
+                .iter()
+                .filter(|k| {
+                    !matches!(k.kind(), SyntaxKind::LBrace | SyntaxKind::RBrace)
+                        && !k.text().eq_ignore_ascii_case("tables")
+                })
+                .cloned()
+                .collect();
+            if let Some(member) = qualified_member(&line_toks) {
+                tables.push(member);
+            }
+        }
+    }
+    Some(schema::DiagramView {
+        name,
+        tables,
+        note: view_note,
+    })
+}
+
+/// `: > users.id` ou `: >? users.id` (a partir do token depois de `ref`) com a origem já conhecida.
 fn parse_ref_tail(rest: &[&str], from: Endpoint) -> Option<Ref> {
     let rest: Vec<&str> = rest.iter().copied().filter(|s| *s != ":").collect();
-    let kind = RefKind::from_dbml_op(rest.first()?)?;
-    let (to, _) = endpoint(&rest[1..])?;
+    let mut k = 0;
+    let mut op = String::new();
+    while k < rest.len() && RefKind::is_op_token(rest[k]) {
+        op.push_str(rest[k]);
+        k += 1;
+    }
+    let (kind, from_optional, to_optional) = RefKind::parse_dbml_op(&op)?;
+    let (to, _) = endpoint(&rest[k..])?;
     Some(Ref {
         from,
         to,
         kind,
+        from_optional,
+        to_optional,
         ..Default::default()
     })
 }
@@ -589,13 +675,13 @@ pub(crate) fn top_level_ref(node: &SyntaxNode) -> Option<Ref> {
         .map(|t| unquote(t.text()).to_string());
     let body = &texts[colon + 1..];
     let (from, mut k) = endpoint(body)?;
-    // operador logo após o endpoint `from`; `<` `>` `-` `<>` podem vir como um ou dois tokens `Other`
+    // operador logo após o endpoint `from`; `<` `>` `-` `<>` e `?` podem vir como múltiplos tokens `Other`
     let mut op = String::new();
-    while k < body.len() && matches!(body[k], "<" | ">" | "-") {
+    while k < body.len() && RefKind::is_op_token(body[k]) {
         op.push_str(body[k]);
         k += 1;
     }
-    let kind = RefKind::from_dbml_op(&op)?;
+    let (kind, from_optional, to_optional) = RefKind::parse_dbml_op(&op)?;
     let (to, to_len) = endpoint(&body[k..])?;
     let (on_delete, on_update) = parse_ref_actions(&body[k + to_len..]);
     let properties = extract_inline_custom_props(&toks, REF_NATIVE_KEYS);
@@ -604,6 +690,8 @@ pub(crate) fn top_level_ref(node: &SyntaxNode) -> Option<Ref> {
         from,
         to,
         kind,
+        from_optional,
+        to_optional,
         on_delete,
         on_update,
         properties,

@@ -1,5 +1,6 @@
 ---
 source: crates/sql-import/src/parser/tests.rs
+assertion_line: 35
 expression: "ir(MYSQL, SqlDialect::Mysql)"
 ---
 Ir {
@@ -212,5 +213,16 @@ Ir {
     alter_constraints: [],
     comments: [],
     inserts: [],
-    warnings: [],
+    warnings: [
+        ImportWarning {
+            line: 4,
+            column: 12,
+            message: "UNSIGNED modifier on column `id` cannot be represented in DBML and was skipped",
+        },
+        ImportWarning {
+            line: 8,
+            column: 61,
+            message: "ON UPDATE clause on column `updated_at` cannot be represented in DBML and was skipped",
+        },
+    ],
 }

@@ -312,6 +312,7 @@ export class WorldView extends WorkbenchPart {
     const tDiff = dv?.tables.get(qname);
     const idxCols = new Set<string>();
     for (const ix of t.indexes || []) {
+      if (ix.pk) continue;
       for (const ic of ix.columns || []) {
         if (ic.kind === 'column') idxCols.add(ic.value);
       }

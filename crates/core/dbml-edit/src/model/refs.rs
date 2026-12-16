@@ -23,7 +23,7 @@ pub(super) fn parse_top_ref_endpoints(r: &SyntaxNode) -> Option<(String, String,
     let colon = toks.iter().position(|t| t.text() == ":")?;
     let body = &toks[colon + 1..];
     let (from_t, from_c, mut k) = parse_endpoint(body)?;
-    while k < body.len() && matches!(body[k].text(), "<" | ">" | "-") {
+    while k < body.len() && RefKind::is_op_token(body[k].text()) {
         k += 1;
     }
     let (to_t, to_c, _) = parse_endpoint(body.get(k..)?)?;
@@ -234,8 +234,7 @@ fn top_level_ref_edits(
             continue;
         };
         let body = &toks[colon + 1..];
-        let Some(op_idx) = (3..body.len()).find(|&k| !matches!(body[k].text(), "<" | ">" | "-"))
-        else {
+        let Some(op_idx) = (3..body.len()).find(|&k| !RefKind::is_op_token(body[k].text())) else {
             continue;
         };
         if op_idx == 3
@@ -330,9 +329,7 @@ fn inline_ref_edits(
                     && part.get(1).is_some_and(|k| k.kind() == SyntaxKind::Colon)
                 {
                     let mut op_start_i = 2;
-                    while op_start_i < part.len()
-                        && matches!(part[op_start_i].text(), "<" | ">" | "-")
-                    {
+                    while op_start_i < part.len() && RefKind::is_op_token(part[op_start_i].text()) {
                         op_start_i += 1;
                     }
                     if op_start_i > 2

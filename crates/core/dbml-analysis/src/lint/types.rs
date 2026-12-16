@@ -20,16 +20,21 @@ const KNOWN_TYPES: &[&str] = &[
     "bigserial",
     "decimal",
     "numeric",
+    "number",
     "real",
     "float",
     "float4",
     "float8",
     "double",
+    "double precision",
     "money",
     "varchar",
+    "varchar2",
     "char",
     "character",
+    "character varying",
     "nvarchar",
+    "nvarchar2",
     "nchar",
     "text",
     "tinytext",
@@ -40,14 +45,19 @@ const KNOWN_TYPES: &[&str] = &[
     "boolean",
     "bool",
     "bit",
+    "bit varying",
     "date",
     "datetime",
     "datetime2",
     "smalldatetime",
     "time",
     "timetz",
+    "time with time zone",
+    "time without time zone",
     "timestamp",
     "timestamptz",
+    "timestamp with time zone",
+    "timestamp without time zone",
     "interval",
     "year",
     "json",
@@ -183,6 +193,15 @@ pub(super) fn check_column_type(
         out.push(diag(range(base_tok), Severity::Error, msg));
     }
 
+    // Strip trailing unquoted array brackets `[]` (e.g. `int[]`, `varchar(50)[]`, #226).
+    let mut rest = rest;
+    while rest.len() >= 2
+        && rest[rest.len() - 2].kind() == SyntaxKind::LBracket
+        && rest[rest.len() - 1].kind() == SyntaxKind::RBracket
+    {
+        rest = &rest[..rest.len() - 2];
+    }
+
     // Valida parênteses de precisão/tamanho e tokens extras antes de `[`
     if !rest.is_empty() {
         let lparen = rest.iter().position(|k| k.kind() == SyntaxKind::LParen);
@@ -190,12 +209,19 @@ pub(super) fn check_column_type(
         match (lparen, rparen) {
             (Some(0), Some(r)) => {
                 let inner = &rest[1..r];
+                let is_value_list = matches!(base.as_str(), "set" | "enum")
+                    && !inner.is_empty()
+                    && inner
+                        .iter()
+                        .all(|k| matches!(k.kind(), SyntaxKind::Str | SyntaxKind::Comma));
                 if inner.is_empty() {
                     out.push(diag(
                         range(&rest[0]),
                         Severity::Error,
                         format!("Empty type parameters `()` in type `{}`", base_tok.text()),
                     ));
+                } else if is_value_list {
+                    // MySQL `set('a', 'b')` / inline `enum('a', 'b')` (#225)
                 } else if inner
                     .iter()
                     .any(|k| !matches!(k.kind(), SyntaxKind::Number | SyntaxKind::Comma))
@@ -288,7 +314,7 @@ fn check_type_param_values(
     }
 
     match base {
-        "decimal" | "numeric" => {
+        "decimal" | "numeric" | "number" => {
             if nums.len() > 2 {
                 out.push(diag(
                     range(nums[2].1),
@@ -338,7 +364,7 @@ fn check_type_param_values(
                 ));
             }
         }
-        "varchar" | "char" | "nvarchar" | "nchar" => {
+        "varchar" | "varchar2" | "char" | "nvarchar" | "nvarchar2" | "nchar" => {
             if nums.len() > 1 {
                 out.push(diag(
                     range(nums[1].1),

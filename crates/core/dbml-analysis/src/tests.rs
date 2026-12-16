@@ -206,3 +206,159 @@ Table products {
     assert_eq!(p.indexes[0].index_type, Some(IndexType::BTree));
     assert_eq!(p.indexes[0].name.as_deref(), Some("idx_products_sku_price"));
 }
+
+#[test]
+fn optional_relations_question_mark_are_parsed_and_lint_clean() {
+    let src = "
+Table users { id integer [pk] }
+Table orders {
+  id integer [pk]
+  user_id integer [ref: >? users.id]
+  coupon_id integer
+}
+Table coupons { id integer [pk] }
+Ref: orders.coupon_id ?> coupons.id
+Ref: orders.id ?-? users.id
+";
+    let s = analyze(src);
+    assert_eq!(
+        s.refs.len(),
+        3,
+        "expected all 3 optional refs: {:?}",
+        s.refs
+    );
+    assert_eq!(s.refs[0].kind, RefKind::ManyToOne);
+    assert!(!s.refs[0].from_optional && s.refs[0].to_optional);
+    assert_eq!(s.refs[1].kind, RefKind::ManyToOne);
+    assert!(s.refs[1].from_optional && !s.refs[1].to_optional);
+    assert_eq!(s.refs[2].kind, RefKind::OneToOne);
+    assert!(s.refs[2].from_optional && s.refs[2].to_optional);
+    let diags = crate::lint::lint(src);
+    assert!(diags.is_empty(), "expected no lint diagnostics: {diags:?}");
+}
+
+#[test]
+fn legacy_fk_column_setting_emits_warning() {
+    let src = "
+Table orders {
+  id int [pk]
+  user_id int [fk]
+}
+";
+    let diags = crate::lint::lint(src);
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.severity == crate::Severity::Warning && d.message.contains("`fk`")),
+        "expected warning for legacy [fk]: {diags:?}"
+    );
+}
+
+#[test]
+fn diagram_view_block_is_parsed_losslessly_without_warnings() {
+    let src = "
+Table users { id integer [pk] }
+Table orders { id integer [pk] }
+
+DiagramView vendas {
+  Tables {
+    orders
+  }
+}
+";
+    assert_eq!(dbml_syntax::parse(src).syntax().text().to_string(), src);
+    let s = analyze(src);
+    assert_eq!(s.views.len(), 1);
+    assert_eq!(s.views[0].name, "vendas");
+    assert_eq!(s.views[0].tables, vec!["orders"]);
+    let diags = crate::lint::lint(src);
+    assert!(diags.is_empty(), "expected no lint diagnostics: {diags:?}");
+}
+
+#[test]
+fn multiline_project_note_exports_every_line_as_sql_comment() {
+    let src = "
+Project shop {
+  database_type: 'PostgreSQL'
+  Note: '''
+  Shop example
+  # Rules
+  '''
+}
+
+Table users {
+  id int [pk]
+}
+";
+    for dialect in [
+        crate::SqlDialect::Postgres,
+        crate::SqlDialect::Mysql,
+        crate::SqlDialect::Sqlite,
+        crate::SqlDialect::SqlServer,
+        crate::SqlDialect::Oracle,
+    ] {
+        let sql = crate::export_sql_ddl(src, dialect);
+        assert!(
+            sql.contains("-- Project: Shop example\n-- # Rules\n"),
+            "dialect {dialect} produced broken comment:\n{sql}"
+        );
+        for line in sql.lines().take(6) {
+            if line.contains("Shop example") || line.contains("# Rules") {
+                assert!(
+                    line.starts_with("-- "),
+                    "uncommented note line in {dialect}: {line}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn composite_pk_in_indexes_has_no_missing_pk_diagnostic_and_marks_columns_pk() {
+    let src = "
+Table order_items {
+  order_id int
+  product_id int
+  qty int
+
+  indexes {
+    (order_id, product_id) [pk]
+  }
+}
+";
+    let s = analyze(src);
+    let diags = crate::lint::lint(src);
+    assert!(
+        diags.is_empty(),
+        "composite PK in indexes should not warn about missing PK: {diags:?}"
+    );
+    let t = s.table("order_items").unwrap();
+    assert!(t.columns[0].pk, "order_id should be marked pk");
+    assert!(t.columns[1].pk, "product_id should be marked pk");
+    assert!(!t.columns[2].pk, "qty should not be marked pk");
+}
+
+#[test]
+fn oracle_number_mysql_set_and_quoted_array_types_lint_clean_and_export_sql() {
+    let src = r#"
+Table t {
+  id number(10,0) [pk]
+  name varchar2(30)
+  flags set('vip', 'late')
+  a "character varying"
+  b "double precision"
+  c "timestamp with time zone"
+  tags "text[]"
+  nums int[]
+}
+"#;
+    let diags = crate::lint::lint(src);
+    assert!(diags.is_empty(), "expected no lint diagnostics: {diags:?}");
+
+    let sql = crate::export_sql_ddl(src, crate::SqlDialect::Postgres);
+    assert!(sql.contains("\"tags\" TEXT[]"), "{sql}");
+    assert!(sql.contains("\"nums\" INTEGER[]"), "{sql}");
+    assert!(sql.contains("\"a\" CHARACTER VARYING"), "{sql}");
+    assert!(sql.contains("\"b\" DOUBLE PRECISION"), "{sql}");
+    assert!(sql.contains("\"c\" TIMESTAMP WITH TIME ZONE"), "{sql}");
+}

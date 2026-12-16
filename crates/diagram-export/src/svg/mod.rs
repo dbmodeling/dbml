@@ -452,7 +452,10 @@ impl<S: std::hash::BuildHasher> Scene<'_, S> {
             esc(&c.ty)
         );
         let mut badge_right = right - c.ty.chars().count() as f32 * 6.6 - 8.0;
-        let has_idx = t.indexes.iter().any(|ix| ix.references_column(&c.name));
+        let has_idx = t
+            .indexes
+            .iter()
+            .any(|ix| !ix.pk && ix.references_column(&c.name));
         for (show, label, ink) in [
             (c.check.is_some(), "CHK", theme.text_faint.as_str()),
             (c.default_value.is_some(), "DEF", theme.text_faint.as_str()),
