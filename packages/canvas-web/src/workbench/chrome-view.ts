@@ -3,11 +3,13 @@
  */
 
 import { WHITE, WHITE_30, WHITE_20, WHITE_75, BLACK_20, BLACK_30, getGlass, UI_BASE } from '../glass';
+import { DETAIL_LEVEL } from '../card-detail';
 import {
   COLLAB_LABEL,
   CONNECTIONS_LIMITS,
   CONNECTIONS_PANE_ID,
   CONNECTIONS_UI,
+  DETAIL_UI_ACT,
   ID_COLLAB_TRANSPORT_STATUS,
   ID_TOOL_COLLAB,
   RAIL_BUTTON,
@@ -228,7 +230,8 @@ export class ChromeView extends WorkbenchPart {
     if (d?.kind === 'link') return translate('Relação de {}.{}: solte na tabela de destino', d.table, d.col);
     if (d?.kind === 'marquee') return translate("Selecionando: solte para selecionar as tabelas tocadas");
     if (this.s.diff.status === 'ready' && this.s.diff.database) return translate('Comparando com {}', this.s.diff.database.label);
-    if (this.s.diff.status !== 'off') return translate('Comparando com o git HEAD · somente leitura');
+    if (this.s.diff.status === 'ready') return translate('Comparando com o git HEAD · somente leitura');
+    if (this.s.diff.status === 'loading') return translate('Carregando comparação…');
     if (this.s.selectedEnum) return translate("Enum selecionado · edite os valores no inspetor · Delete exclui o enum · Esc limpa a seleção");
     if (this.s.selectedRef) return translate("Relação selecionada · Delete remove a linha e a coluna FK · Esc limpa a seleção");
     if (this.s.selection.length > 1) return translate('{} tabelas selecionadas · Ctrl+G agrupa', this.s.selection.length);
@@ -257,16 +260,35 @@ export class ChromeView extends WorkbenchPart {
     return `<span class="stat transport" role="status" id="${ID_COLLAB_TRANSPORT_STATUS}" data-transport="${status}" title="${esc(t(COLLAB_LABEL.STATUS_TITLE))}">${ICON(status === 'rtc' ? 'Link2' : 'Radio', 12)}${esc(label)}</span>`;
   }
 
+  private detailStatusHtml(): string {
+    if (this.s.diff.status === 'ready') return '';
+    const current = this.ctx.doc.detailLevels().default;
+    const opts: ReadonlyArray<[string, string]> = [
+      [DETAIL_LEVEL.FULL, 'Todas'],
+      [DETAIL_LEVEL.KEYS_ONLY, 'Chaves'],
+      [DETAIL_LEVEL.COLLAPSED, 'Cabeçalho'],
+    ];
+    const btns = opts
+      .map(([lvl, label]) => `<button type="button" class="${current === lvl ? 'on' : ''}" data-act="${DETAIL_UI_ACT.SET_DIAGRAM}" data-level="${lvl}" aria-pressed="${current === lvl}">${esc(t(label))}</button>`)
+      .join('');
+    const gridBtn = `<button type="button" class="grid-snap-btn ${this.s.gridSnap ? 'on' : ''}" data-act="ToggleGridSnap" aria-pressed="${this.s.gridSnap}" title="${esc(t('Alinhar à grade'))}">${esc(t('Grade'))}</button>`;
+    return `<span class="detail-seg status" role="group" aria-label="${esc(t('Nível de detalhe do diagrama'))}">${btns}</span>${gridBtn}`;
+  }
+
   renderStatus(): void {
     const errs = this.errorCount();
     const dark = this.s.prefs.mode === 'dark';
     const problems = this.s.diags.filter((d) => d.severity === 'error' || d.severity === 'warning').length;
     const probTxt = diagnosticLabels(this.s.diags).status;
+    const nt = this.s.schema.tables.length;
+    const nr = this.s.schema.refs.length;
+    const countsText = `${nt === 1 ? t('{} tabela', nt) : t('{} tabelas', nt)} · ${nr === 1 ? t('{} relação', nr) : t('{} relações', nr)}`;
     this.s.els['status'].innerHTML = `
       <span class="stat" data-act="ShowProblems" title="${t("Problemas")}" style="color:${errs ? 'var(--danger)' : problems ? 'var(--warning)' : 'var(--ok)'}">${ICON(problems ? 'CircleX' : 'CircleCheck', 12)}${probTxt}</span>
-      <span class="cnts">${ICON('Table2', 12)}${t('{} tabelas · {} relações', this.s.schema.tables.length, this.s.schema.refs.length)}</span>
+      <span class="cnts">${ICON('Table2', 12)}${countsText}</span>
       ${this.connectionHtml()}${this.transportHtml()}${this.engineHtml()}
       <span class="hint">${esc(this.hint())}</span>
+      ${this.detailStatusHtml()}
       <span>${Math.round(this.s.zoom * 100)}%</span><span>DBML</span><button type="button" class="ver-btn" data-act="ShowWhatsNew" title="${esc(t('Ver novidades desta versão'))}">v${APP_VERSION}</button>
       <span class="theme" data-act="ToggleTheme" title="${t("Alternar tema · Ctrl+T")}">${ICON(dark ? 'Moon' : 'Sun', 12)}${t(dark ? 'Escuro' : 'Claro')}</span>`;
   }
@@ -275,7 +297,9 @@ export class ChromeView extends WorkbenchPart {
     msg: string,
     options?: { durationMs?: number; actionLabel?: string; onAction?: () => void }
   ): void {
+    if (this.s.destroyed) return;
     const toastEl = this.s.els['toast'];
+    if (!toastEl) return;
     this.ensureToastListeners(toastEl);
     window.clearTimeout(this.s.toastTimer);
     this.s.toastActionHandler = options?.onAction ?? null;

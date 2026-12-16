@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 mod sidecar;
 
 pub use sidecar::{
-    atomic_write_bytes, atomic_write_sync, load_detail, load_edges, load_positions,
-    load_show_lineage, load_style, save_detail, save_edges, save_positions, save_show_lineage,
-    save_style,
+    atomic_write_bytes, atomic_write_sync, load_collapsed_groups, load_detail, load_edges,
+    load_positions, load_show_lineage, load_style, save_collapsed_groups, save_detail, save_edges,
+    save_positions, save_show_lineage, save_style,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

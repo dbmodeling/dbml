@@ -18,6 +18,15 @@ export class Session {
      */
     analyze(source: string): any;
     /**
+     * Auto-layout (`{ positions }`) com os grupos recolhidos como blocos (D7). `positions` são as
+     * posições atuais (guiam o arranjo interno dos grupos recolhidos); não altera nada na sessão.
+     *
+     * # Errors
+     *
+     * Returns a [`JsValue`] error if JSON serialization fails.
+     */
+    auto_layout(source: string, positions_js: any): any;
+    /**
      * Mesmo retorno de `compute_scene(source, positions)`, reaproveitando a análise da versão.
      *
      * # Errors
@@ -25,6 +34,15 @@ export class Session {
      * Returns a [`JsValue`] error if JSON serialization fails.
      */
     compute_scene(source: string, positions_js: any): any;
+    /**
+     * Como `compute_scene`, mas com todos os grupos expandidos e sem alterar o estado da sessão:
+     * o Modo Comparar nunca esconde diferenças (D9).
+     *
+     * # Errors
+     *
+     * Returns a [`JsValue`] error if JSON serialization fails.
+     */
+    compute_scene_expanded(source: string, positions_js: any): any;
     /**
      * Cria uma sessão vazia.
      */
@@ -40,6 +58,15 @@ export class Session {
      */
     route_edges(positions_js: any): any;
     /**
+     * Ligações agrupadas (`GroupedLink[]`) que tocam os blocos, para `positions`, sem reanalisar.
+     * Exige `analyze`/`compute_scene` prévio.
+     *
+     * # Errors
+     *
+     * Same as `route_edges`.
+     */
+    route_grouped_links(positions_js: any): any;
+    /**
      * Arestas de linhagem (`RoutedLineageEdge[]`) para `positions`, nas mesmas condições de
      * `route_edges`.
      *
@@ -49,14 +76,35 @@ export class Session {
      */
     route_lineage_edges(positions_js: any): any;
     /**
-     * Nível de detalhe dos cartões: `{tabela: "full" | "keys" | "header"}`; tabela ausente
-     * mostra tudo. Vale para `compute_scene` e as rotas seguintes, sem reanalisar.
+     * Grupos recolhidos (`string[]` com nomes de `TableGroup`): valem para `compute_scene`, as
+     * rotas e o auto-layout seguintes, sem reanalisar. Nome inexistente é ignorado; lista vazia
+     * expande tudo. O estado salvo (sidecar) é de quem chama.
      *
      * # Errors
      *
-     * Returns a [`JsValue`] error if `levels_js` is not such an object.
+     * Returns a [`JsValue`] error if `groups_js` is not a list of strings.
+     */
+    set_collapsed_groups(groups_js: any): void;
+    /**
+     * Nível de detalhe dos cartões: `{ default?: "full" | "keys_only" | "collapsed", tables?: { tabela: nível } }`
+     * (aceita também o formato legado `{ tabela: "keys" | "header" }`). Vale para `compute_scene` e as rotas
+     * seguintes, sem reanalisar.
+     *
+     * # Errors
+     *
+     * Returns a [`JsValue`] error if `levels_js` cannot be deserialized as a [`DetailConfig`].
      */
     set_detail(levels_js: any): void;
+    /**
+     * Posições com as tabelas de `group` deslocadas por `(dx, dy)`, para arrastar o bloco de um
+     * grupo recolhido (D4).
+     *
+     * # Errors
+     *
+     * Returns a [`JsValue`] error if there is no analysed document yet, `positions_js` is not
+     * a `{name: {x, y}}` object, or JSON serialization fails.
+     */
+    translate_group(positions_js: any, group: string, dx: number, dy: number): any;
     /**
      * Número de análises completas feitas por esta sessão (diagnóstico/testes).
      */
@@ -351,6 +399,16 @@ export function search_saved_connections(state_val: any, query: string): any;
 export function search_schema(source: string, query: string): any;
 
 /**
+ * Computes smart-guide and optional grid snapping for a dragged bounding rect (`{x, y, w, h}`)
+ * against non-dragged `others` (`{x, y, w, h}[]`).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if any argument fails deserialization.
+ */
+export function snap_drag_rect(moving_js: any, others_js: any, options_js: any): any;
+
+/**
  * Returns groups and ungrouped connections sorted in natural alphabetical order (ungrouped last).
  *
  * # Errors
@@ -424,11 +482,17 @@ export interface InitOutput {
     readonly search_schema: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly session_analysis_count: (a: number) => number;
     readonly session_analyze: (a: number, b: number, c: number) => [number, number, number];
+    readonly session_auto_layout: (a: number, b: number, c: number, d: any) => [number, number, number];
     readonly session_compute_scene: (a: number, b: number, c: number, d: any) => [number, number, number];
+    readonly session_compute_scene_expanded: (a: number, b: number, c: number, d: any) => [number, number, number];
     readonly session_new: () => number;
     readonly session_route_edges: (a: number, b: any) => [number, number, number];
+    readonly session_route_grouped_links: (a: number, b: any) => [number, number, number];
     readonly session_route_lineage_edges: (a: number, b: any) => [number, number, number];
+    readonly session_set_collapsed_groups: (a: number, b: any) => [number, number];
     readonly session_set_detail: (a: number, b: any) => [number, number];
+    readonly session_translate_group: (a: number, b: any, c: number, d: number, e: number, f: number) => [number, number, number];
+    readonly snap_drag_rect: (a: any, b: any, c: any) => [number, number, number];
     readonly sorted_saved_connections_view: (a: any) => [number, number, number];
     readonly suggest_connection_name: (a: any) => [number, number, number, number];
     readonly suggest_junction_name: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];

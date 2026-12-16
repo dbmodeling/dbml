@@ -13,18 +13,19 @@
 //! existindo por compatibilidade (VS Code embute apenas a lista antiga de exports).
 
 use crate::line_index::LineIndex;
-use crate::scene::route_lineage_edges_internal;
+use crate::scene::{
+    auto_layout_schema_collapsed, compute_scene_collapsed, resolve_table_positions,
+    route_edges_collapsed, route_grouped_links_internal, route_lineage_edges_collapsed,
+    translate_collapsed_group_positions,
+};
 use crate::types::{
-    AnalysisResult, NodeCoordinate, RoutedEdge, RoutedLineageEdge, SceneGeometry, WasmDiagnostic,
+    AnalysisResult, GroupedLink, LayoutResult, NodeCoordinate, RoutedEdge, RoutedLineageEdge,
+    SceneGeometry, WasmDiagnostic,
 };
-use crate::{
-    auto_layout_schema, compute_scene_internal, convert_diagnostic, enum_names,
-    route_edges_internal, to_js_json,
-};
-use schema::{DetailLevels, Schema};
+use crate::{compute_scene_internal, convert_diagnostic, enum_names, to_js_json};
+use schema::{DetailConfig, Schema};
 use std::borrow::Cow;
-use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use wasm_bindgen::prelude::*;
 
 /// Documento DBML analisado (schema + diagnósticos + enums) para uma versão exata do texto.
@@ -36,8 +37,8 @@ pub struct AnalyzedDocument {
     view: Option<Schema>,
     diagnostics: Vec<WasmDiagnostic>,
     enums: Vec<String>,
-    /// Slots do auto-layout, calculados sob demanda para tabelas sem posição em `route_edges`.
-    auto_positions: OnceCell<HashMap<String, NodeCoordinate>>,
+    /// Grupos recolhidos (#196): valem para a cena, as rotas e o auto-layout.
+    collapsed: HashSet<String>,
 }
 
 impl AnalyzedDocument {
@@ -57,7 +58,7 @@ impl AnalyzedDocument {
             view: None,
             diagnostics,
             enums,
-            auto_positions: OnceCell::new(),
+            collapsed: HashSet::new(),
         }
     }
 
@@ -80,9 +81,22 @@ impl AnalyzedDocument {
     }
 
     /// Troca o nível de detalhe dos cartões; vale para a cena e as rotas seguintes.
-    pub fn set_detail(&mut self, levels: &DetailLevels) {
-        self.view = (!levels.is_empty()).then(|| self.schema.with_detail(levels));
-        self.auto_positions = OnceCell::new();
+    pub fn set_detail(&mut self, config: &DetailConfig) {
+        self.view = (!config.is_empty()).then(|| self.schema.with_detail_config(config));
+    }
+
+    /// Troca o conjunto de grupos recolhidos; vale para a cena e as rotas seguintes.
+    pub fn set_collapsed(&mut self, groups: &HashSet<String>) {
+        if self.collapsed == *groups {
+            return;
+        }
+        self.collapsed.clone_from(groups);
+    }
+
+    /// Grupos recolhidos que a cena aplica.
+    #[must_use]
+    pub fn collapsed(&self) -> &HashSet<String> {
+        &self.collapsed
     }
 
     /// Mesmo resultado de `parse_and_analyze`.
@@ -98,14 +112,63 @@ impl AnalyzedDocument {
     /// Mesmo resultado de `compute_scene`, sem reanalisar o texto.
     #[must_use]
     pub fn scene(&self, provided: Option<&HashMap<String, NodeCoordinate>>) -> SceneGeometry {
+        compute_scene_collapsed(self.view(), provided, &self.collapsed)
+    }
+
+    /// A cena com todos os grupos expandidos, sem tocar no estado salvo (Modo Comparar, D9).
+    #[must_use]
+    pub fn scene_expanded(
+        &self,
+        provided: Option<&HashMap<String, NodeCoordinate>>,
+    ) -> SceneGeometry {
         compute_scene_internal(self.view(), provided)
+    }
+
+    /// Auto-layout do documento: os grupos recolhidos entram como blocos (D7) e `current` guia o
+    /// arranjo interno deles. Não grava nada; quem chama decide aplicar as posições.
+    #[must_use]
+    pub fn auto_layout(
+        &self,
+        current: Option<&HashMap<String, NodeCoordinate>>,
+    ) -> HashMap<String, NodeCoordinate> {
+        auto_layout_schema_collapsed(self.view(), &self.collapsed, current)
+    }
+
+    /// Posições com as tabelas de `group` deslocadas por `(dx, dy)` (arrasto do bloco, D4),
+    /// pulando tabelas que pertencem ao bloco de outro grupo recolhido.
+    #[must_use]
+    pub fn translate_group(
+        &self,
+        positions: &HashMap<String, NodeCoordinate>,
+        group: &str,
+        dx: f32,
+        dy: f32,
+    ) -> HashMap<String, NodeCoordinate> {
+        translate_collapsed_group_positions(self.view(), positions, group, dx, dy, &self.collapsed)
     }
 
     /// Roteia só as arestas com `positions` (chamado a cada quadro do arrasto): sem reparse,
     /// sem layout, sem grupos/enums. Tabelas ausentes de `positions` usam o slot do auto-layout.
     #[must_use]
     pub fn route_edges(&self, positions: &HashMap<String, NodeCoordinate>) -> Vec<RoutedEdge> {
-        route_edges_internal(self.view(), &self.complete_positions(positions))
+        route_edges_collapsed(
+            self.view(),
+            &self.complete_positions(positions),
+            &self.collapsed,
+        )
+    }
+
+    /// Ligações agrupadas que tocam os blocos (#196), nas mesmas condições de [`Self::route_edges`].
+    #[must_use]
+    pub fn route_grouped_links(
+        &self,
+        positions: &HashMap<String, NodeCoordinate>,
+    ) -> Vec<GroupedLink> {
+        route_grouped_links_internal(
+            self.view(),
+            &self.complete_positions(positions),
+            &self.collapsed,
+        )
     }
 
     /// Como [`Self::route_edges`], para as arestas de linhagem (`Dep`).
@@ -117,7 +180,11 @@ impl AnalyzedDocument {
         if self.schema.deps.is_empty() {
             return Vec::new();
         }
-        route_lineage_edges_internal(self.view(), &self.complete_positions(positions))
+        route_lineage_edges_collapsed(
+            self.view(),
+            &self.complete_positions(positions),
+            &self.collapsed,
+        )
     }
 
     fn complete_positions<'a>(
@@ -132,12 +199,9 @@ impl AnalyzedDocument {
         if complete {
             return Cow::Borrowed(positions);
         }
-        let mut merged = self
-            .auto_positions
-            .get_or_init(|| auto_layout_schema(self.view()))
-            .clone();
-        merged.extend(positions.iter().map(|(k, v)| (k.clone(), *v)));
-        Cow::Owned(merged)
+        // mesmo caminho da cena: as posições informadas guiam o auto-layout dos blocos
+        let (resolved, _) = resolve_table_positions(self.view(), Some(positions), &self.collapsed);
+        Cow::Owned(resolved)
     }
 }
 
@@ -145,7 +209,8 @@ impl AnalyzedDocument {
 #[derive(Debug, Default)]
 pub struct SessionCore {
     doc: Option<AnalyzedDocument>,
-    detail: DetailLevels,
+    detail: DetailConfig,
+    collapsed: HashSet<String>,
     analyses: u32,
 }
 
@@ -160,18 +225,28 @@ impl SessionCore {
         self.analyses += 1;
         let mut doc = AnalyzedDocument::analyze(source);
         doc.set_detail(&self.detail);
+        doc.set_collapsed(&self.collapsed);
         self.doc.insert(doc)
     }
 
-    /// Nível de detalhe por tabela, mantido entre versões do texto. Não reanalisa.
-    pub fn set_detail(&mut self, levels: DetailLevels) {
-        if levels == self.detail {
+    /// Nível de detalhe do diagrama e exceções por tabela, mantidos entre versões do texto. Não reanalisa.
+    pub fn set_detail(&mut self, mut config: DetailConfig) {
+        config.normalize();
+        if config == self.detail {
             return;
         }
         if let Some(doc) = &mut self.doc {
-            doc.set_detail(&levels);
+            doc.set_detail(&config);
         }
-        self.detail = levels;
+        self.detail = config;
+    }
+
+    /// Grupos recolhidos, mantidos entre versões do texto. Não reanalisa.
+    pub fn set_collapsed_groups(&mut self, groups: HashSet<String>) {
+        if let Some(doc) = &mut self.doc {
+            doc.set_collapsed(&groups);
+        }
+        self.collapsed = groups;
     }
 
     /// Último documento analisado, se houver.
@@ -223,17 +298,102 @@ impl Session {
         to_js_json(&self.core.update(source).analysis())
     }
 
-    /// Nível de detalhe dos cartões: `{tabela: "full" | "keys" | "header"}`; tabela ausente
-    /// mostra tudo. Vale para `compute_scene` e as rotas seguintes, sem reanalisar.
+    /// Nível de detalhe dos cartões: `{ default?: "full" | "keys_only" | "collapsed", tables?: { tabela: nível } }`
+    /// (aceita também o formato legado `{ tabela: "keys" | "header" }`). Vale para `compute_scene` e as rotas
+    /// seguintes, sem reanalisar.
     ///
     /// # Errors
     ///
-    /// Returns a [`JsValue`] error if `levels_js` is not such an object.
+    /// Returns a [`JsValue`] error if `levels_js` cannot be deserialized as a [`DetailConfig`].
     pub fn set_detail(&mut self, levels_js: JsValue) -> Result<(), JsValue> {
-        let levels = serde_wasm_bindgen::from_value(levels_js)
+        let config: DetailConfig = serde_wasm_bindgen::from_value(levels_js)
             .map_err(|e| JsValue::from_str(&format!("set_detail: {e}")))?;
-        self.core.set_detail(levels);
+        self.core.set_detail(config);
         Ok(())
+    }
+
+    /// Grupos recolhidos (`string[]` com nomes de `TableGroup`): valem para `compute_scene`, as
+    /// rotas e o auto-layout seguintes, sem reanalisar. Nome inexistente é ignorado; lista vazia
+    /// expande tudo. O estado salvo (sidecar) é de quem chama.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`JsValue`] error if `groups_js` is not a list of strings.
+    pub fn set_collapsed_groups(&mut self, groups_js: JsValue) -> Result<(), JsValue> {
+        let groups: Vec<String> = serde_wasm_bindgen::from_value(groups_js)
+            .map_err(|e| JsValue::from_str(&format!("set_collapsed_groups: {e}")))?;
+        self.core.set_collapsed_groups(groups.into_iter().collect());
+        Ok(())
+    }
+
+    /// Como `compute_scene`, mas com todos os grupos expandidos e sem alterar o estado da sessão:
+    /// o Modo Comparar nunca esconde diferenças (D9).
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`JsValue`] error if JSON serialization fails.
+    pub fn compute_scene_expanded(
+        &mut self,
+        source: &str,
+        positions_js: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let provided = positions_from_js(positions_js);
+        to_js_json(&self.core.update(source).scene_expanded(provided.as_ref()))
+    }
+
+    /// Auto-layout (`{ positions }`) com os grupos recolhidos como blocos (D7). `positions` são as
+    /// posições atuais (guiam o arranjo interno dos grupos recolhidos); não altera nada na sessão.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`JsValue`] error if JSON serialization fails.
+    pub fn auto_layout(
+        &mut self,
+        source: &str,
+        positions_js: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let current = positions_from_js(positions_js);
+        let positions = self.core.update(source).auto_layout(current.as_ref());
+        to_js_json(&LayoutResult { positions })
+    }
+
+    /// Posições com as tabelas de `group` deslocadas por `(dx, dy)`, para arrastar o bloco de um
+    /// grupo recolhido (D4).
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`JsValue`] error if there is no analysed document yet, `positions_js` is not
+    /// a `{name: {x, y}}` object, or JSON serialization fails.
+    pub fn translate_group(
+        &self,
+        positions_js: &JsValue,
+        group: &str,
+        dx: f32,
+        dy: f32,
+    ) -> Result<JsValue, JsValue> {
+        let doc = self
+            .core
+            .document()
+            .ok_or_else(|| JsValue::from_str("translate_group: nenhum documento analisado"))?;
+        let positions = positions_from_js(positions_js)
+            .ok_or_else(|| JsValue::from_str("translate_group: posições inválidas"))?;
+        to_js_json(&doc.translate_group(&positions, group, dx, dy))
+    }
+
+    /// Ligações agrupadas (`GroupedLink[]`) que tocam os blocos, para `positions`, sem reanalisar.
+    /// Exige `analyze`/`compute_scene` prévio.
+    ///
+    /// # Errors
+    ///
+    /// Same as `route_edges`.
+    pub fn route_grouped_links(&self, positions_js: &JsValue) -> Result<JsValue, JsValue> {
+        let doc = self
+            .core
+            .document()
+            .ok_or_else(|| JsValue::from_str("route_grouped_links: nenhum documento analisado"))?;
+        let positions = positions_from_js(positions_js)
+            .ok_or_else(|| JsValue::from_str("route_grouped_links: posições inválidas"))?;
+        to_js_json(&doc.route_grouped_links(&positions))
     }
 
     /// Mesmo retorno de `compute_scene(source, positions)`, reaproveitando a análise da versão.
@@ -318,14 +478,15 @@ mod tests {
 
     #[test]
     fn detail_level_shrinks_cards_and_survives_edits_without_reanalysis() {
-        use schema::DetailLevel::{Header, Keys};
+        use schema::DetailLevel::{Full, Header, Keys};
+        use schema::DetailLevels;
         let mut s = SessionCore::default();
         let positions = pos(&[("users", 0.0, 0.0), ("posts", 600.0, 0.0)]);
         let full = s.update(SRC).scene(Some(&positions));
-        s.set_detail(DetailLevels::from([
-            ("users".into(), Keys),
-            ("posts".into(), Header),
-        ]));
+        s.set_detail(DetailConfig {
+            default: Keys,
+            tables: DetailLevels::from([("posts".into(), Header)]),
+        });
         assert_eq!(s.analysis_count(), 1);
         let doc = s.update(SRC);
         let scene = doc.scene(Some(&positions));
@@ -339,7 +500,10 @@ mod tests {
 
         let edited = s.update(&format!("{SRC}\n")).scene(Some(&positions));
         assert_eq!(edited.tables[1].hidden_columns.len(), 2);
-        s.set_detail(DetailLevels::new());
+        s.set_detail(DetailConfig {
+            default: Full,
+            tables: DetailLevels::new(),
+        });
         let reset = s.document().unwrap().scene(None);
         assert_eq!(reset.tables[1].hidden_columns.len(), 0);
     }

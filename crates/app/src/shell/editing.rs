@@ -242,6 +242,10 @@ impl Shell {
         let cur_text = doc.editor.read(cx).value().to_string();
         let new_text = snap.text.to_string();
         let schema = dbml_analysis::analyze(&new_text);
+        // cancela qualquer análise pendente de antes do undo para que `set_schema` atrasado não
+        // reexpanda grupos recolhidos
+        doc.parse_gen += 1;
+        doc.parse_task = None;
         doc.last_text = snap.text;
         doc.dirty = doc.last_text.as_ref() != doc.saved_text.as_ref();
         let editor = doc.editor.clone();
@@ -253,8 +257,12 @@ impl Shell {
         }
         let edges_changed = *diagram.read(cx).edges() != snap.edges;
         let detail_changed = *diagram.read(cx).detail() != snap.detail;
+        let collapsed_changed = *diagram.read(cx).collapsed_group_names() != snap.collapsed;
         let old_pos = diagram.read(cx).positions_snapshot();
         diagram.update(cx, |d, cx| {
+            // restaura recolhidos antes de `apply_snapshot` para que `sync_selection_with_blocks`
+            // enxergue o estado restaurado e não limpe a seleção de tabelas que voltaram a aparecer
+            d.set_collapsed_groups(snap.collapsed);
             d.apply_snapshot(
                 schema,
                 std::sync::Arc::unwrap_or_clone(snap.pos),
@@ -271,6 +279,17 @@ impl Shell {
         }
         if detail_changed {
             self.save_active_detail(cx);
+            if let Some(doc) = self.docs.get(self.active) {
+                let doc_id = doc.id;
+                let detail = diagram.read(cx).detail().clone();
+                self.publish_collab_detail(doc_id, &detail);
+            }
+        }
+        if collapsed_changed && let Some(doc) = self.docs.get(self.active) {
+            let doc_id = doc.id;
+            Self::save_collapsed_groups(doc, self.collab_blocks_disk(doc_id), cx);
+            let collapsed = diagram.read(cx).collapsed_group_names().clone();
+            self.publish_collab_collapsed(doc_id, &collapsed);
         }
         // em sala, posições restauradas pelo undo/redo também vão para os peers
         if let Some(doc) = self.docs.get(self.active)
@@ -546,6 +565,11 @@ impl Shell {
         });
         self.with_diagram(cx, |d| d.rename(&key, new, at));
         self.save_active_detail(cx);
+        if let Some(doc) = self.docs.get(self.active) {
+            let doc_id = doc.id;
+            let detail = doc.diagram.read(cx).detail().clone();
+            self.publish_collab_detail(doc_id, &detail);
+        }
     }
 
     fn commit_enum_or_junction_edit(

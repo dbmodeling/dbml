@@ -32,7 +32,7 @@ use crate::constants::{MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES};
 use crate::etag::{EtagRecord, EtagStore};
 use crate::fetch::{FetchError, FreeSpace, download_verified, recheck};
 use crate::keys::KeySet;
-use crate::private_dir::ensure_private_dir;
+use crate::private_dir::{ensure_private_dir, set_dir_modified};
 
 /// Serviços injetados (rede, ambiente, estado, `ETag`, disco e chaves).
 pub struct Services<'a> {
@@ -294,10 +294,8 @@ impl CachedUpdate {
 /// `touch` na pasta da versão (a que contém `artifact`). Falha é ignorada: no pior caso a limpeza
 /// leva a pasta e a próxima rodada baixa de novo.
 fn touch_version_dir(artifact: &Path) {
-    if let Some(dir) = artifact.parent()
-        && let Ok(file) = std::fs::File::open(dir)
-    {
-        let _ = file.set_modified(SystemTime::now());
+    if let Some(dir) = artifact.parent() {
+        let _ = set_dir_modified(dir, SystemTime::now());
     }
 }
 

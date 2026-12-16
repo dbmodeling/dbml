@@ -351,6 +351,13 @@ pub(crate) enum BridgeCommand {
 pub enum StyleChange {
     /// `color:<tabela>` em `layout_tables` (`None` remove).
     TableColor { key: String, color: Option<String> },
+    /// `detail_default` em `layout_tables` (`None` ou `Full` remove).
+    DetailDefault { level: Option<schema::DetailLevel> },
+    /// `detail:<tabela>` em `layout_tables` (`None` remove).
+    TableDetail {
+        key: String,
+        level: Option<schema::DetailLevel>,
+    },
     /// `color:<grupo>` em `layout_groups` (`None` remove).
     GroupColor { key: String, color: Option<String> },
     /// `collapsed:<grupo>` em `layout_groups`.
@@ -358,7 +365,7 @@ pub enum StyleChange {
 }
 
 impl StyleChange {
-    /// Diferenças de estilo `prev -> next` (cores de tabela, cor e collapse de grupo).
+    /// Diferenças de estilo `prev -> next` (cores de tabela, detalhe, cor e collapse de grupo).
     #[must_use]
     pub fn diff(prev: &SidecarLayoutSnapshot, next: &SidecarLayoutSnapshot) -> Vec<Self> {
         let mut out = Vec::new();
@@ -370,6 +377,26 @@ impl StyleChange {
                 out.push(Self::TableColor {
                     key: key.clone(),
                     color: after.cloned(),
+                });
+            }
+        }
+        if prev.detail.default != next.detail.default {
+            out.push(Self::DetailDefault {
+                level: (!next.detail.default.is_full()).then_some(next.detail.default),
+            });
+        }
+        let detail_keys: std::collections::BTreeSet<&String> = prev
+            .detail
+            .tables
+            .keys()
+            .chain(next.detail.tables.keys())
+            .collect();
+        for key in detail_keys {
+            let after = next.detail.tables.get(key).copied();
+            if prev.detail.tables.get(key).copied() != after {
+                out.push(Self::TableDetail {
+                    key: key.clone(),
+                    level: after,
                 });
             }
         }
@@ -401,6 +428,8 @@ pub(crate) fn local_style(doc: &CollabDoc, change: &StyleChange) -> Vec<u8> {
         StyleChange::TableColor { key, color } => {
             doc.set_table_color(key, color.as_deref(), ORIGIN_LOCAL)
         }
+        StyleChange::DetailDefault { level } => doc.set_detail_default(*level, ORIGIN_LOCAL),
+        StyleChange::TableDetail { key, level } => doc.set_table_detail(key, *level, ORIGIN_LOCAL),
         StyleChange::GroupColor { key, color } => {
             doc.set_group_color(key, color.as_deref(), ORIGIN_LOCAL)
         }

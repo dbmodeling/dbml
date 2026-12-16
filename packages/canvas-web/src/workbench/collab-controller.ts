@@ -48,11 +48,10 @@ import {
   parseInviteLink,
   resolveRoomWsUrl,
 } from '../../../collab-protocol/src/index';
-import { CARD_W } from '../glass';
-import { cardHeightOf } from '../card-detail';
+import { parseDetail, toSidecarDetail } from '../card-detail';
 import { t } from '../i18n';
 import type { SidecarLayout } from '../types';
-import { STYLE_CHANGE, diffStyle } from './collab-style';
+import { STYLE_CHANGE, diffStyle, type LayoutStyleSnapshot } from './collab-style';
 import {
   type CollabTransportStatus,
   DIRECT_FAILURE,
@@ -119,7 +118,7 @@ export class CollabController extends WorkbenchPart {
   private overlayEl: HTMLElement | null = null;
   private applyingRemote = false;
   /** Último estilo (cores/grupos) local visto: base para detectar o que o usuário mudou. */
-  private styleBaseline: Pick<CollabLayoutSnapshot, 'colors' | 'groups'> = { colors: {}, groups: {} };
+  private styleBaseline: LayoutStyleSnapshot = { colors: {}, groups: {} };
   private lastReadOnlyToast = Number.NEGATIVE_INFINITY;
 
   isActive(): boolean {
@@ -215,10 +214,12 @@ export class CollabController extends WorkbenchPart {
       this.connectClient(info.room_id, info.host_token, info.key);
       this.roomKind = ROOM_KIND.DIRECT;
       const extra = this.s.extraLayout;
+      const normalizedDetail = toSidecarDetail(parseDetail(extra.detail));
       this.client?.seedInitial(this.s.source, {
         tables: { ...this.s.positions },
         colors: { ...(extra.colors ?? {}) },
         groups: structuredClone(extra.groups ?? {}),
+        ...(normalizedDetail ? { detail: normalizedDetail } : {}),
       });
       this.renderAllCollabUi();
       this.ctx.chrome.toast(t('Sala ao vivo iniciada'));
@@ -454,12 +455,19 @@ export class CollabController extends WorkbenchPart {
    * último layout local, não para a sala: um layout defasado nunca reverte a cor remota).
    */
   notifyLocalLayoutStyle(layout: SidecarLayout): void {
-    const next = { colors: { ...(layout.colors ?? {}) }, groups: structuredClone(layout.groups ?? {}) };
+    const normalizedDetail = toSidecarDetail(parseDetail(layout.detail));
+    const next: LayoutStyleSnapshot = {
+      colors: { ...(layout.colors ?? {}) },
+      groups: structuredClone(layout.groups ?? {}),
+      ...(normalizedDetail ? { detail: normalizedDetail } : {}),
+    };
     const changes = diffStyle(this.styleBaseline, next);
     this.styleBaseline = next;
     if (!this.client || this.applyingRemote || !this.client.canEdit()) return;
     for (const change of changes) {
       if (change.kind === STYLE_CHANGE.TABLE_COLOR) this.client.setTableColor(change.key, change.color);
+      else if (change.kind === STYLE_CHANGE.DETAIL_DEFAULT) this.client.setDetailDefault(change.level);
+      else if (change.kind === STYLE_CHANGE.TABLE_DETAIL) this.client.setTableDetail(change.key, change.level);
       else if (change.kind === STYLE_CHANGE.GROUP_COLOR) this.client.setGroupColor(change.key, change.color);
       else this.client.setGroupCollapsed(change.key, change.collapsed);
     }
@@ -592,14 +600,13 @@ export class CollabController extends WorkbenchPart {
       if (!aw) continue;
 
       const tableKey = aw.dragging_table ?? aw.selected_table;
-      if (tableKey && this.s.positions[tableKey]) {
-        const pos = this.s.positions[tableKey];
-        const tbl = this.s.schema.tables.find((x) => x.name === tableKey);
-        const h = tbl ? cardHeightOf(tbl, this.ctx.canvas.visualOf(tableKey)) : COLLAB_UI.FALLBACK_CARD_H;
-        const sx = pos.x * this.s.zoom + this.s.pan.x;
-        const sy = pos.y * this.s.zoom + this.s.pan.y;
-        const sw = CARD_W * this.s.zoom;
-        const sh = h * this.s.zoom;
+      // tabela escondida em grupo recolhido: a presença aparece no bloco
+      const rect = tableKey ? this.ctx.canvas.nodeRectOfTable(tableKey) : null;
+      if (rect) {
+        const sx = rect.x * this.s.zoom + this.s.pan.x;
+        const sy = rect.y * this.s.zoom + this.s.pan.y;
+        const sw = rect.w * this.s.zoom;
+        const sh = rect.h * this.s.zoom;
         const pad = COLLAB_UI.HALO_PAD;
         html += `<div class="collab-halo" style="left:${sx - pad}px;top:${sy - pad}px;width:${sw + 2 * pad}px;height:${sh + 2 * pad}px;border-color:${esc(peer.info.color)}">
           <span class="collab-halo-tag" style="background:${esc(peer.info.color)}">${esc(peer.info.display_name.slice(0, COLLAB_UI.NAME_MAX_CHARS))}</span>
@@ -691,7 +698,12 @@ export class CollabController extends WorkbenchPart {
     client.displayName = clampDisplayName(this.displayName);
     this.client = client;
     const extra = this.s.extraLayout;
-    this.styleBaseline = { colors: { ...(extra.colors ?? {}) }, groups: structuredClone(extra.groups ?? {}) };
+    const normalizedDetail = toSidecarDetail(parseDetail(extra.detail));
+    this.styleBaseline = {
+      colors: { ...(extra.colors ?? {}) },
+      groups: structuredClone(extra.groups ?? {}),
+      ...(normalizedDetail ? { detail: normalizedDetail } : {}),
+    };
     this.syncEditorLock();
   }
 
@@ -774,15 +786,25 @@ export class CollabController extends WorkbenchPart {
       for (const [k, pos] of Object.entries(layout.tables)) {
         this.s.positions[k] = { x: pos.x, y: pos.y };
       }
-      // Cores e grupos da sala entram no layout em memória (o próximo `saveLayout` não os reverte) e
+      // Cores, detalhe e grupos da sala entram no layout em memória (o próximo `saveLayout` não os reverte) e
       // viram a base local: não são mudança do usuário.
       const next: Partial<SidecarLayout> = { ...this.s.extraLayout };
       if (Object.keys(layout.colors).length > 0) next.colors = { ...layout.colors };
       else delete next.colors;
       if (Object.keys(layout.groups).length > 0) next.groups = structuredClone(layout.groups);
       else delete next.groups;
+      if (layout.detail && (layout.detail.default || (layout.detail.tables && Object.keys(layout.detail.tables).length > 0))) {
+        next.detail = structuredClone(layout.detail);
+      } else {
+        delete next.detail;
+      }
       this.s.extraLayout = next;
-      this.styleBaseline = { colors: { ...layout.colors }, groups: structuredClone(layout.groups) };
+      this.styleBaseline = {
+        colors: { ...layout.colors },
+        groups: structuredClone(layout.groups),
+        ...(layout.detail ? { detail: structuredClone(layout.detail) } : {}),
+      };
+      this.ctx.doc.refreshDetail?.();
       this.ctx.render.scheduleRender();
     } finally {
       this.applyingRemote = false;

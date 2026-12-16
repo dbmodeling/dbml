@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { SIDECAR } from './constants.js';
-import { readSidecarDetail, readSidecarPositions, readSidecarViewport, renameDetailKey, withDetail, withViewport } from './layout-sidecar.js';
+import {
+  readCollapsedGroups,
+  readSidecarDetail,
+  readSidecarPositions,
+  readSidecarViewport,
+  renameDetailKey,
+  renameGroupKey,
+  withDetail,
+  withGroupCollapsed,
+  withRawSidecarGroups,
+  withViewport,
+} from './layout-sidecar.js';
 import { Viewport } from './viewport.js';
 
 describe('layout-sidecar', () => {
@@ -34,41 +45,90 @@ describe('layout-sidecar', () => {
   });
 
   describe('detail (nível de detalhe do cartão)', () => {
-    it('lê só keys e header; full, valores inválidos e entradas que não são texto são ignorados', () => {
-      const layout = { detail: { a: 'keys', b: 'header', c: 'full', d: 'tudo', e: 3, f: null, 'shop.g': 'keys' } };
-      expect(readSidecarDetail(layout)).toEqual({ a: 'keys', b: 'header', 'shop.g': 'keys' });
+    it('lê formato legado (keys/header) e canônico ({ default, tables }), ignorando valores inválidos', () => {
+      const legacy = { detail: { a: 'keys', b: 'header', c: 'full', d: 'tudo', e: 3, f: null, 'shop.g': 'keys', tables: 'keys' } };
+      expect(readSidecarDetail(legacy)).toEqual({
+        default: 'full',
+        tables: { a: 'keys_only', b: 'collapsed', 'shop.g': 'keys_only', tables: 'keys_only' },
+      });
+
+      const canonical = { detail: { default: 'keys_only', tables: { a: 'full', b: 'collapsed', c: 'keys_only' } } };
+      expect(readSidecarDetail(canonical)).toEqual({
+        default: 'keys_only',
+        tables: { a: 'full', b: 'collapsed' },
+      });
     });
 
     it.each([null, undefined, 3, 'x', [], {}, { detail: 1 }, { detail: [] }, { detail: 'keys' }])('sem detail para %j', (raw) => {
-      expect(readSidecarDetail(raw)).toEqual({});
+      expect(readSidecarDetail(raw)).toEqual({ default: 'full', tables: {} });
     });
 
-    it('withDetail grava preservando as demais chaves do sidecar', () => {
+    it('withDetail grava no formato canônico preservando as demais chaves do sidecar', () => {
       const layout = { tables: { a: { x: 1, y: 2 } }, colors: { a: '#fff' }, show_lineage: false, viewport: { zoom: 1, pan_x: 0, pan_y: 0 } };
-      const next = withDetail(layout, { a: 'keys', b: 'header' });
-      expect(next).toEqual({ ...layout, detail: { a: 'keys', b: 'header' } });
+      const next = withDetail(layout, { default: 'keys_only', tables: { a: 'full', b: 'collapsed' } });
+      expect(next).toEqual({ ...layout, detail: { default: 'keys_only', tables: { a: 'full', b: 'collapsed' } } });
       expect(layout).not.toHaveProperty('detail');
     });
 
-    it('withDetail com objeto vazio remove a chave e mantém o resto', () => {
-      const layout = { tables: {}, detail: { a: 'keys' } };
-      expect(withDetail(layout, {})).toEqual({ tables: {} });
-      expect(withDetail(null, {})).toEqual({});
+    it('withDetail vazio remove a chave e mantém o resto', () => {
+      const layout = { tables: {}, detail: { tables: { a: 'keys_only' } } };
+      expect(withDetail(layout, { default: 'full', tables: {} })).toEqual({ tables: {} });
+      expect(withDetail(null, { default: 'full', tables: {} })).toEqual({});
     });
 
-    it('withDetail não grava full nem valor inválido', () => {
-      expect(withDetail({}, { a: 'full', b: 'lixo', c: 'keys' } as never)).toEqual({ detail: { c: 'keys' } });
+    it('withDetail não grava overrides redundantes nem valor inválido', () => {
+      expect(withDetail({}, { default: 'full', tables: { a: 'full', b: 'lixo', c: 'keys_only' } } as never)).toEqual({
+        detail: { tables: { c: 'keys_only' } },
+      });
     });
 
     it('renameDetailKey leva a chave para o novo nome e remove o antigo', () => {
       const layout = { tables: {}, detail: { users: 'keys', posts: 'header' } };
-      expect(renameDetailKey(layout, 'users', 'people')).toEqual({ tables: {}, detail: { people: 'keys', posts: 'header' } });
+      expect(renameDetailKey(layout, 'users', 'people')).toEqual({
+        tables: {},
+        detail: { tables: { people: 'keys_only', posts: 'collapsed' } },
+      });
     });
 
     it('renameDetailKey sem entrada para o nome antigo devolve o sidecar igual', () => {
-      const layout = { detail: { posts: 'header' } };
+      const layout = { detail: { tables: { posts: 'collapsed' } } };
       expect(renameDetailKey(layout, 'users', 'people')).toEqual(layout);
       expect(renameDetailKey(null, 'users', 'people')).toEqual({});
+    });
+  });
+
+  describe('groups (grupos recolhidos)', () => {
+    it('lê só os grupos com collapsed true', () => {
+      const layout = { groups: { core: { color: '#111111', collapsed: true }, off: { collapsed: false }, tinto: { color: '#222222' }, lixo: 3, txt: { collapsed: 'sim' } } };
+      expect(readCollapsedGroups(layout)).toEqual(new Set(['core']));
+      for (const raw of [null, undefined, 3, [], {}, { groups: 1 }, { groups: [] }]) expect(readCollapsedGroups(raw)).toEqual(new Set());
+    });
+
+    it('withGroupCollapsed não grava collapsed false, remove entrada vazia e preserva o resto', () => {
+      const layout = { tables: { a: { x: 1, y: 2 } }, groups: { core: { color: '#111111', collapsed: true }, pay: { collapsed: true } } };
+      expect(withGroupCollapsed(layout, 'core', false)).toEqual({ tables: layout.tables, groups: { core: { color: '#111111' }, pay: { collapsed: true } } });
+      expect(withGroupCollapsed(layout, 'pay', false)).toEqual({ tables: layout.tables, groups: { core: { color: '#111111', collapsed: true } } });
+      expect(withGroupCollapsed({ groups: { pay: { collapsed: true } }, tables: {} }, 'pay', false)).toEqual({ tables: {} });
+      expect(withGroupCollapsed(null, 'novo', true)).toEqual({ groups: { novo: { collapsed: true } } });
+      expect(withGroupCollapsed(null, 'novo', false)).toEqual({});
+      expect(layout.groups.core.collapsed).toBe(true);
+    });
+
+    it('renameGroupKey leva collapsed e cor para o novo nome', () => {
+      const layout = { groups: { core: { color: '#111111', collapsed: true }, outro: { collapsed: true } } };
+      expect(renameGroupKey(layout, 'core', 'novo')).toEqual({ groups: { novo: { color: '#111111', collapsed: true }, outro: { collapsed: true } } });
+      expect(renameGroupKey(layout, 'ghost', 'x')).toBe(layout);
+      expect(renameGroupKey(layout, 'core', 'core')).toBe(layout);
+      expect(renameGroupKey(null, 'a', 'b')).toEqual({});
+    });
+
+    it('withRawSidecarGroups aplica os grupos da sala e remove a chave quando vazios', () => {
+      const layout = { tables: {}, groups: { velho: { collapsed: true } } };
+      expect(withRawSidecarGroups(layout, { core: { color: '#111111', collapsed: true }, off: { collapsed: false }, lixo: 1 })).toEqual({
+        tables: {},
+        groups: { core: { color: '#111111', collapsed: true } },
+      });
+      expect(withRawSidecarGroups(layout, {})).toEqual({ tables: {} });
     });
   });
 });

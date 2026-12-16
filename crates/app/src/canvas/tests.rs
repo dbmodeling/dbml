@@ -419,7 +419,7 @@ fn tool_island_order_and_separators() {
     }
 }
 
-fn diff_session(base: &str, head: &Schema) -> DiffSession {
+pub(super) fn diff_session(base: &str, head: &Schema) -> DiffSession {
     let base = dbml_analysis::analyze(base);
     let view = crate::diff_view::build_diff_view(&schema::diff_schemas(&base, head));
     DiffSession {
@@ -436,6 +436,7 @@ fn diff_session(base: &str, head: &Schema) -> DiffSession {
             selected: None,
             selected_enum: None,
             multi: Vec::new(),
+            selected_blocks: Vec::new(),
             selected_ref: None,
             focus_mode: false,
             highlighted_column: None,
@@ -541,6 +542,9 @@ fn context_menu_items_per_target() {
             "Auto-layout",
             "Ajustar à tela",
             "Alternar editor DBML",
+            "-",
+            "Grupos: recolher todos",
+            "Grupos: expandir todos",
         ]
     );
     assert_eq!(
@@ -571,7 +575,7 @@ fn context_menu_items_per_target() {
 #[cfg(target_os = "linux")]
 #[::core::prelude::v1::test]
 fn detail_level_changes_every_visible_measure() {
-    use schema::{DetailLevel, DetailLevels};
+    use schema::{DetailConfig, DetailLevel, DetailLevels};
     gpui_kit::platform::headless().run(|cx| {
         gpui_kit::init(cx);
         let diagram = cx.new(|cx| {
@@ -625,7 +629,13 @@ fn detail_level_changes_every_visible_measure() {
             let at = d.pos.get("a").copied();
             d.set_schema(dbml_analysis::analyze("Table z {\n id int [pk]\n x int\n}"));
             d.rename("a", "z", at);
-            assert_eq!(d.detail(), &DetailLevels::from([("z".into(), DetailLevel::Header)]));
+            assert_eq!(
+                d.detail(),
+                &DetailConfig {
+                    default: DetailLevel::Full,
+                    tables: DetailLevels::from([("z".into(), DetailLevel::Header)]),
+                }
+            );
             assert_eq!(d.pos["z"], (0., 0.));
             let ticket = d.begin_diff();
             assert!(d.finish_diff(ticket, Ok(Schema::default())));
@@ -634,9 +644,105 @@ fn detail_level_changes_every_visible_measure() {
             d.exit_diff();
             assert_eq!(height(d, "z"), card_h(0));
 
-            // todas recebem o próximo nível da primeira e `Full` não fica guardado
+            // alternar padrão do diagrama: Full -> Keys -> Header (absorve override `z`) -> Full
+            assert!(d.cycle_detail(true));
+            assert_eq!(d.detail().default, DetailLevel::Keys);
+            assert_eq!(d.detail().effective("z"), DetailLevel::Header);
+            assert!(d.cycle_detail(true));
+            assert_eq!(d.detail().default, DetailLevel::Header);
+            assert!(d.detail().tables.is_empty());
             assert!(d.cycle_detail(true));
             assert!(d.detail().is_empty() && d.detail_view.is_none());
+        });
+        cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+    });
+}
+
+/// Estado de grupos recolhidos da sessão: ignora grupo inexistente ou vazio, leva o estado na
+/// renomeação e nunca mexe no esquema nem nas posições.
+#[cfg(target_os = "linux")]
+#[::core::prelude::v1::test]
+fn collapsed_groups_state_ignores_unknown_and_follows_rename() {
+    use std::collections::BTreeSet;
+    gpui_kit::platform::headless().run(|cx| {
+        gpui_kit::init(cx);
+        let diagram = cx.new(|cx| {
+            Diagram::new(
+                dbml_analysis::analyze(
+                    "Table a {\n id int\n}\nTable b {\n id int\n}\nTableGroup core {\n a\n b\n}\nTableGroup vazio {\n}",
+                ),
+                cx,
+            )
+        });
+        diagram.update(cx, |d, _| {
+            d.pos.insert("a".into(), (10., 20.));
+            let names = |d: &Diagram| d.collapsed_groups().into_iter().collect::<Vec<_>>();
+            assert_eq!(names(d), Vec::<String>::new());
+
+            assert!(d.set_group_collapsed("core", true));
+            assert!(!d.set_group_collapsed("core", true), "repetir não muda nada");
+            assert!(!d.set_group_collapsed("fantasma", true), "grupo inexistente é ignorado");
+            assert!(!d.set_group_collapsed("vazio", true), "grupo vazio não gera bloco");
+            assert_eq!(names(d), vec!["core".to_string()]);
+            assert_eq!(d.pos["a"], (10., 20.), "recolher não move tabela");
+
+            // a lista persistível preserva nomes ainda ausentes do esquema (edição de texto em curso)
+            d.set_collapsed_groups(BTreeSet::from(["core".into(), "depois".into()]));
+            assert_eq!(names(d), vec!["core".to_string()]);
+            assert_eq!(d.collapsed_group_names().len(), 2);
+
+            // renomear no texto já leva o estado junto automaticamente (D12)
+            d.set_schema(dbml_analysis::analyze(
+                "Table a {\n id int\n}\nTable b {\n id int\n}\nTableGroup novo {\n a\n b\n}",
+            ));
+            assert_eq!(names(d), vec!["novo".to_string()]);
+            assert!(!d.rename_group("core", "outro"), "origem já foi renomeada");
+            assert!(d.rename_group("novo", "outro"));
+            assert!(d.collapsed_group_names().contains("outro"));
+            assert!(d.rename_group("outro", "novo"));
+
+            assert!(d.set_group_collapsed("novo", false));
+            assert!(!d.collapsed_group_names().contains("novo"));
+        });
+        cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+    });
+}
+
+#[cfg(target_os = "linux")]
+#[::core::prelude::v1::test]
+fn smart_guides_and_grid_snap_with_alt_bypass_during_drag() {
+    gpui_kit::platform::headless().run(|cx| {
+        gpui_kit::init(cx);
+        let diagram = cx.new(|cx| {
+            Diagram::new(
+                dbml_analysis::analyze("Table a { id int [pk] }\nTable b { id int [pk] }"),
+                cx,
+            )
+        });
+        diagram.update(cx, |d, cx| {
+            d.pos.insert("a".into(), (0., 0.));
+            d.pos.insert("b".into(), (100., 200.));
+            d.select("a");
+            d.drag_start_pos = Some(d.pos.clone());
+            assert!(d.begin_drag(super::Drag::Cards { last: (0., 0.) }));
+
+            // Drag near b.x=100 (within 6px threshold): snaps X to 100 and emits vertical guide
+            assert!(d.drag_move_with_alt((103., 40.), point(px(0.), px(0.)), false));
+            assert_eq!(d.pos["a"], (100., 40.));
+            assert_ne!(d.snap_guides(), []);
+
+            // Alt bypasses snapping and clears guides
+            assert!(d.drag_move_with_alt((103., 40.), point(px(0.), px(0.)), true));
+            assert_eq!(d.pos["a"], (103., 40.));
+            assert_eq!(d.snap_guides(), []);
+
+            // Grid snap snaps to 16px increments when outside smart-guide threshold
+            assert!(d.toggle_grid_snap());
+            assert!(d.drag_move_with_alt((23., 39.), point(px(0.), px(0.)), false));
+            assert_eq!(d.pos["a"], (16., 32.));
+
+            d.end_drag(cx);
+            assert_eq!(d.snap_guides(), []);
         });
         cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });

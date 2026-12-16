@@ -89,6 +89,7 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Paleta de comandos", "Command palette"),
     ("Atalhos de teclado", "Keyboard shortcuts"),
     ("Tour guiado", "Guided tour"),
+    ("Ver exemplo", "View example"),
     ("O que há de novo", "What's new"),
     (
         "Ver novidades desta versão",
@@ -1038,6 +1039,10 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "Could not locate the app installation; update manually",
     ),
     (
+        crate::updater_ui::KEY_STORE_PACKAGE,
+        "Installed from the Microsoft Store: updates arrive through the Store",
+    ),
+    (
         crate::updater_ui::KEY_PROGRAM_FILES,
         "Installed for all users; update by downloading the new installer",
     ),
@@ -1353,6 +1358,14 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "Alternar detalhe de todas as tabelas",
         "Cycle detail of all tables",
     ),
+    ("Detalhe", "Detail"),
+    ("Todas", "All"),
+    ("Chaves", "Keys"),
+    ("Cabeçalho", "Header"),
+    ("Voltar ao padrão do diagrama", "Reset to diagram default"),
+    ("Nível de detalhe do diagrama", "Diagram detail level"),
+    ("Alinhar à grade", "Snap to grid"),
+    ("Grade", "Grid"),
     ("Abrir menu de contexto", "Open context menu"),
     ("Alinhar e distribuir", "Align and distribute"),
     ("Alinhar à esquerda", "Align left"),
@@ -1552,5 +1565,21 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     (
         "Senha do cofre invalidada porque o destino mudou. Informe a senha novamente.",
         "Saved password cleared because the target changed. Enter the password again.",
+    ),
+    // grupos recolhidos (#196)
+    ("Grupo: recolher/expandir", "Group: collapse/expand"),
+    ("Grupos: recolher todos", "Groups: collapse all"),
+    ("Grupos: expandir todos", "Groups: expand all"),
+    ("Grupo {} recolhido, {}", "Group {} collapsed, {}"),
+    ("Recolher grupo {}", "Collapse group {}"),
+    ("Expandir grupo {}", "Expand group {}"),
+    ("{} relações agrupadas", "{} grouped relationships"),
+    (
+        "Grupo {} recolhido · Enter ou duplo clique expande · Shift+K alterna · arraste para mover",
+        "Group {} collapsed · Enter or double-click expands · Shift+K toggles · drag to move",
+    ),
+    (
+        "Grupo {} recolhido: expanda-o para ligar a uma de suas tabelas",
+        "Group {} is collapsed: expand it to link to one of its tables",
     ),
 ];

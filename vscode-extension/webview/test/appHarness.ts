@@ -11,7 +11,7 @@ export type Msg = { command: string; [k: string]: any };
 export const HARNESS_SOURCE = 'Table a {}\nTable b {}\nEnum st {}\nRef: a.id > b.id';
 
 /** Monta um `DiagramApp` com DOM e parser de mentira e devolve atalhos para gestos e mensagens. */
-export function setupApp(source = HARNESS_SOURCE, options: { layout?: unknown } = {}) {
+export function setupApp(source = HARNESS_SOURCE, options: { layout?: unknown; parser?: unknown } = {}) {
   const snapshot: DocumentSnapshot = { documentId: 'file:///a.dbml', version: 3, saved: true, title: 'a.dbml', source, layout: options.layout ?? null };
   const root = fakeRoot(1000, 600);
   const listeners = new Map<string, Array<(ev: any) => void>>();
@@ -19,7 +19,9 @@ export function setupApp(source = HARNESS_SOURCE, options: { layout?: unknown } 
     addEventListener: (type: string, cb: (ev: any) => void) => listeners.set(type, [...(listeners.get(type) ?? []), cb]),
   };
   const host = { postMessage: vi.fn() };
-  const { parser, detailCalls, clipboardCalls } = fakeParser();
+  const { parser: fake, detailCalls, clipboardCalls } = fakeParser();
+  // Parser real (Wasm) opcional: os testes de grupos recolhidos precisam da cena do núcleo.
+  const parser = options.parser ?? fake;
   const app = new DiagramApp(root as never, host, win as never, parser as never);
   const emit = (type: string, ev: unknown) => (listeners.get(type) ?? []).forEach((l) => l(ev));
   app.start();

@@ -106,6 +106,10 @@ export const ACTION_ID = {
   // Nível de detalhe dos cartões (preferência local, no sidecar).
   TOGGLE_CARD_DETAIL: 'ToggleCardDetail',
   TOGGLE_ALL_CARD_DETAIL: 'ToggleAllCardDetail',
+  // Recolher e expandir grupos de tabelas (estado no sidecar, nunca no DBML).
+  TOGGLE_GROUP_COLLAPSE: 'ToggleGroupCollapse',
+  COLLAPSE_ALL_GROUPS: 'CollapseAllGroups',
+  EXPAND_ALL_GROUPS: 'ExpandAllGroups',
 } as const;
 export type ActionId = (typeof ACTION_ID)[keyof typeof ACTION_ID];
 
@@ -285,6 +289,9 @@ export interface CollabStateBody {
 }
 export interface CollabLayoutBody {
   tables: Record<string, CollabPoint>;
+  detail?: Record<string, unknown> | null;
+  /** `groups` da sala (`{ nome: { color?, collapsed? } }`); ausente = sem novidade. */
+  groups?: Record<string, unknown>;
 }
 export interface PresenceBody {
   cursor: CollabPoint | null;
@@ -352,7 +359,14 @@ export function parseCollabLayout(v: unknown): CollabLayoutBody | null {
     const point = parseCollabPoint(pos);
     if (point) out[name] = point;
   }
-  return { tables: out };
+  const raw = v as Record<string, unknown>;
+  const detail = raw.detail === null ? null : isRecord(raw.detail) ? raw.detail : undefined;
+  const groups = isRecord(raw.groups) ? raw.groups : undefined;
+  return {
+    tables: out,
+    ...(detail === undefined ? {} : { detail }),
+    ...(groups === undefined ? {} : { groups }),
+  };
 }
 
 const optionalString = (v: unknown): string | null | undefined => (v === null || v === undefined ? null : typeof v === 'string' ? v : undefined);

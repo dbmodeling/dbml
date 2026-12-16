@@ -83,6 +83,19 @@ pub struct Group {
     pub properties: BTreeMap<String, CustomProperty>,
 }
 
+/// A named `DiagramView <name> { Tables { ... } }` subset view (DBML April 2026).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct DiagramView {
+    /// View identifier.
+    pub name: String,
+    /// Names of tables listed inside the `Tables { ... }` block.
+    #[serde(default)]
+    pub tables: Vec<String>,
+    /// Optional view-level note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
 /// A reusable `TablePartial name [settings] { ... }` definition.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct TablePartialDef {

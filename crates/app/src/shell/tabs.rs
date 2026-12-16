@@ -87,10 +87,34 @@ impl Shell {
             self.active = idx;
         }
         self.restoring_session = false;
-        if self.docs.is_empty() && self.project.is_none() {
+        if self.docs.is_empty() && self.project.is_none() && !self.onboarding_done {
             let text = include_str!("../../assets/sample.dbml").to_string();
-            self.add_doc(text, None, "example.dbml".into(), window, cx);
+            self.add_doc(
+                text,
+                None,
+                crate::constants::SAMPLE_DOC_NAME.into(),
+                window,
+                cx,
+            );
         }
+        cx.notify();
+    }
+
+    /// Abre o `sample.dbml` numa aba virtual sem tocar nos arquivos do usuário (#227).
+    pub(super) fn open_sample(
+        &mut self,
+        _: &crate::actions::OpenSample,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = include_str!("../../assets/sample.dbml").to_string();
+        self.add_doc(
+            text,
+            None,
+            crate::constants::SAMPLE_DOC_NAME.into(),
+            window,
+            cx,
+        );
         cx.notify();
     }
 

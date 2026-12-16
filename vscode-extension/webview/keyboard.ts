@@ -34,6 +34,7 @@ export const KEY_BINDINGS: readonly Binding[] = [
   { key: KEY.DELETE, action: ACTION_ID.DELETE_SELECTION },
   { key: KEY.BACKSPACE, action: ACTION_ID.DELETE_SELECTION },
   { code: KEY.DIGIT_1_CODE, shift: true, action: ACTION_ID.ZOOM_FIT },
+  { key: KEY.K, shift: true, action: ACTION_ID.TOGGLE_GROUP_COLLAPSE },
 ];
 
 const ARROWS: Readonly<Record<string, Direction>> = {
@@ -53,6 +54,8 @@ export interface KeyboardHost {
   navigate(direction: Direction): void;
   /** Alt+seta (`fine` = com Shift): move as tabelas selecionadas. */
   nudge(direction: Direction, fine: boolean): void;
+  /** Enter: expande os blocos selecionados (só com foco no canvas); `true` se fez algo. */
+  activate?(target: EventTarget | null): boolean;
   /** Ctrl+Z depois de movimento/alinhamento: devolve `true` se desfez posição (senão passa ao VS Code). */
   undoPosition?(): boolean;
   /** Ctrl+Shift+Z / Ctrl+Y: devolve `true` se refez posição (senão passa ao VS Code). */
@@ -79,6 +82,10 @@ export class KeyboardController {
     if (isTypingTarget(e.target)) return;
     if (e.key === KEY.ESCAPE) {
       this.host.clearSelection();
+      return;
+    }
+    if (e.key === KEY.ENTER && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && this.host.activate?.(e.target)) {
+      e.preventDefault();
       return;
     }
     if (e.key === KEY.F2 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {

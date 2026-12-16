@@ -326,16 +326,17 @@ fn lineage_visibility_roundtrips_in_the_sidecar() {
 
 #[test]
 fn detail_levels_roundtrip_and_keep_the_other_keys() {
-    use schema::{DetailLevel, DetailLevels};
+    use schema::{DetailConfig, DetailLevel, DetailLevels};
     let dir = tempfile::tempdir().unwrap();
     let dbml = dir.path().join("s.dbml");
     let side = dir.path().join("s.dbml.layout.json");
     let read = || -> serde_json::Value {
         serde_json::from_str(&std::fs::read_to_string(&side).unwrap()).unwrap()
     };
-    save_detail(&dbml, &DetailLevels::new()).unwrap();
+    save_detail(&dbml, &DetailConfig::default()).unwrap();
     assert!(!side.exists(), "sem tabela recolhida não cria o sidecar");
 
+    // Formato legado (mapa plano com aliases keys/header) continua sendo lido
     std::fs::write(
         &side,
         r#"{"viewport":{"zoom":2},"tables":{"a":{"x":1,"y":2}},
@@ -345,27 +346,152 @@ fn detail_levels_roundtrip_and_keep_the_other_keys() {
     let levels = load_detail(&dbml);
     assert_eq!(
         levels,
-        DetailLevels::from([
-            ("a".into(), DetailLevel::Keys),
-            ("app.b".into(), DetailLevel::Header),
-        ])
+        DetailConfig {
+            default: DetailLevel::Full,
+            tables: DetailLevels::from([
+                ("a".into(), DetailLevel::Keys),
+                ("app.b".into(), DetailLevel::Header),
+            ]),
+        }
     );
 
-    save_detail(
-        &dbml,
-        &DetailLevels::from([("a".into(), DetailLevel::Header)]),
-    )
-    .unwrap();
+    // Gravação usa o formato canônico `{ default, tables }` com `keys_only`/`collapsed`
+    let canonical = DetailConfig {
+        default: DetailLevel::Keys,
+        tables: DetailLevels::from([("a".into(), DetailLevel::Header)]),
+    };
+    save_detail(&dbml, &canonical).unwrap();
     let v = read();
-    assert_eq!(v["detail"], serde_json::json!({"a": "header"}));
+    assert_eq!(
+        v["detail"],
+        serde_json::json!({"default": "keys_only", "tables": {"a": "collapsed"}})
+    );
+    assert_eq!(load_detail(&dbml), canonical);
     assert_eq!(v["viewport"]["zoom"], 2);
     assert_eq!(v["tables"]["a"]["x"], 1);
 
-    save_detail(&dbml, &DetailLevels::new()).unwrap();
+    save_detail(&dbml, &DetailConfig::default()).unwrap();
     assert_eq!(read().get("detail"), None);
     assert_eq!(read()["viewport"]["zoom"], 2);
 
     std::fs::write(&side, "[]").unwrap();
     assert!(save_detail(&dbml, &levels).is_err());
     assert_eq!(std::fs::read_to_string(&side).unwrap(), "[]");
+}
+
+#[test]
+fn collapsed_groups_roundtrip_keep_color_and_other_keys() {
+    use std::collections::BTreeSet;
+    let dir = tempfile::tempdir().unwrap();
+    let dbml = dir.path().join("s.dbml");
+    let side = dir.path().join("s.dbml.layout.json");
+    let read = || -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(&side).unwrap()).unwrap()
+    };
+    let set =
+        |names: &[&str]| -> BTreeSet<String> { names.iter().map(|n| (*n).to_string()).collect() };
+
+    save_collapsed_groups(&dbml, &BTreeSet::new()).unwrap();
+    assert!(!side.exists(), "sem grupo recolhido não cria o sidecar");
+
+    // sidecar existente com `collapsed: true` abre recolhido; `false` e desconhecidos não contam
+    std::fs::write(
+        &side,
+        r##"{"viewport":{"zoom":2},"groups":{
+            "core":{"color":"#22c55e","collapsed":true},
+            "pay":{"collapsed":true},
+            "off":{"collapsed":false},
+            "tinto":{"color":"#ef4444"}}}"##,
+    )
+    .unwrap();
+    assert_eq!(load_collapsed_groups(&dbml), set(&["core", "pay"]));
+
+    // gravar preserva a cor e as outras chaves; entrada vazia some; `collapsed: false` não é gravado
+    save_collapsed_groups(&dbml, &set(&["core", "novo"])).unwrap();
+    let v = read();
+    assert_eq!(
+        v["groups"]["core"],
+        serde_json::json!({"color": "#22c55e", "collapsed": true})
+    );
+    assert_eq!(v["groups"]["novo"], serde_json::json!({"collapsed": true}));
+    assert_eq!(
+        v["groups"]["tinto"],
+        serde_json::json!({"color": "#ef4444"})
+    );
+    assert!(
+        v["groups"].get("pay").is_none(),
+        "grupo sem cor nem recolhimento some"
+    );
+    assert!(v["groups"].get("off").is_none());
+    assert_eq!(v["viewport"]["zoom"], 2);
+    assert_eq!(load_collapsed_groups(&dbml), set(&["core", "novo"]));
+
+    // expandir tudo: a cor fica; sem nada, a chave `groups` sai
+    save_collapsed_groups(&dbml, &BTreeSet::new()).unwrap();
+    assert_eq!(
+        read()["groups"],
+        serde_json::json!({"core": {"color": "#22c55e"}, "tinto": {"color": "#ef4444"}})
+    );
+    std::fs::write(&side, r#"{"groups":{"a":{"collapsed":true}},"tables":{}}"#).unwrap();
+    save_collapsed_groups(&dbml, &BTreeSet::new()).unwrap();
+    assert!(read().get("groups").is_none());
+
+    std::fs::write(&side, "[]").unwrap();
+    assert!(save_collapsed_groups(&dbml, &set(&["a"])).is_err());
+    assert_eq!(std::fs::read_to_string(&side).unwrap(), "[]");
+}
+
+#[test]
+fn collapsing_a_group_never_touches_the_dbml_text() {
+    use std::collections::BTreeSet;
+    let dir = tempfile::tempdir().unwrap();
+    let dbml = dir.path().join("s.dbml");
+    let text = "Table a { id int }\nTableGroup core { a }\n";
+    std::fs::write(&dbml, text).unwrap();
+    save_collapsed_groups(&dbml, &BTreeSet::from(["core".to_string()])).unwrap();
+    save_collapsed_groups(&dbml, &BTreeSet::new()).unwrap();
+    assert_eq!(std::fs::read_to_string(&dbml).unwrap(), text);
+}
+
+#[test]
+fn contrato_sidecar_v1_preserva_chaves_desconhecidas_e_ordem_deterministica() {
+    use schema::{DetailConfig, DetailLevel, DetailLevels};
+    let dir = tempfile::tempdir().unwrap();
+    let dbml = dir.path().join("schema.dbml");
+    let side = dir.path().join("schema.dbml.layout.json");
+    std::fs::write(
+        &side,
+        r##"{
+  "version": 1,
+  "tables": { "public.users": { "x": 120, "y": 80 } },
+  "colors": { "public.users": "#589aed" },
+  "groups": { "auth": { "color": "#4eb068", "collapsed": false } },
+  "show_lineage": false,
+  "viewport": { "zoom": 1.0, "pan_x": 60, "pan_y": 60 },
+  "x_future": { "ok": true }
+}"##,
+    )
+    .unwrap();
+
+    let cfg = DetailConfig {
+        default: DetailLevel::Keys,
+        tables: DetailLevels::from([
+            ("z_audit".into(), DetailLevel::Header),
+            ("a_users".into(), DetailLevel::Full),
+        ]),
+    };
+    save_detail(&dbml, &cfg).unwrap();
+
+    let raw = std::fs::read_to_string(&side).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(v["version"], 1);
+    assert_eq!(v["x_future"]["ok"], true);
+    assert_eq!(v["show_lineage"], false);
+    assert_eq!(v["colors"]["public.users"], "#589aed");
+    assert_eq!(load_detail(&dbml), cfg);
+
+    // Ordem determinística das chaves em detail.tables (`a_users` antes de `z_audit`)
+    let pos_a = raw.find("\"a_users\"").unwrap();
+    let pos_z = raw.find("\"z_audit\"").unwrap();
+    assert!(pos_a < pos_z);
 }

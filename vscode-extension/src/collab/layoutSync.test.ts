@@ -29,6 +29,21 @@ describe('layoutSync (sidecar ↔ layout_tables/layout_groups)', () => {
     });
   });
 
+  it('collapsed false não é gravado e grupo sem cor nem recolhimento some, nos dois sentidos', () => {
+    const snap = sidecarToSnapshot({
+      groups: { core: { collapsed: true }, off: { collapsed: false }, tinto: { color: '#111111', collapsed: false }, vazio: {} },
+    });
+    expect(snap.groups).toEqual({ core: { collapsed: true }, tinto: { color: '#111111' } });
+
+    const merged = mergeSnapshotIntoSidecar(
+      { tables: {} },
+      { tables: {}, colors: {}, groups: { core: { collapsed: true }, off: { collapsed: false }, tinto: { color: '#111111', collapsed: false } } }
+    );
+    expect(merged.groups).toEqual({ core: { collapsed: true }, tinto: { color: '#111111' } });
+    const onlyOff = mergeSnapshotIntoSidecar({ groups: { velho: { collapsed: true } } }, { tables: {}, colors: {}, groups: { off: { collapsed: false } } });
+    expect(onlyOff).not.toHaveProperty('groups');
+  });
+
   it('local → Y.Map: publica só as chaves movidas que têm posição finita', () => {
     const layout = { tables: { users: { x: 1, y: 2 }, posts: { x: 3, y: 4 }, bad: { x: NaN, y: 0 } } };
     expect(movedPositions(layout, ['users', 'bad', 'ghost'])).toEqual({ users: { x: 1, y: 2 } });
@@ -60,6 +75,40 @@ describe('layoutSync (sidecar ↔ layout_tables/layout_groups)', () => {
 
     it('layout local defasado (sem cor que a sala já tem) não gera mudança', () => {
       expect(diffStyle(snap({}), snap({}))).toEqual([]);
+    });
+
+    it('detecta detail_default e overrides por tabela em sidecarToSnapshot, merge e diffStyle', () => {
+      const legacy = sidecarToSnapshot({
+        tables: { users: { x: 1, y: 2 } },
+        detail: { users: 'keys', tables: 'header', audit: 'header' },
+      });
+      expect(legacy.detail).toEqual({
+        tables: { audit: 'collapsed', tables: 'collapsed', users: 'keys_only' },
+      });
+      expect(Object.keys(legacy.detail?.tables ?? {})).toEqual(['audit', 'tables', 'users']);
+
+      const canonical = sidecarToSnapshot({
+        tables: {},
+        detail: { default: 'keys_only', tables: { users: 'full', redundant: 'keys_only' } },
+      });
+      expect(canonical.detail).toEqual({ default: 'keys_only', tables: { users: 'full' } });
+
+      const merged = mergeSnapshotIntoSidecar({ viewport: { zoom: 1 }, x_future: { ok: true } }, canonical);
+      expect(merged.detail).toEqual({ default: 'keys_only', tables: { users: 'full' } });
+      expect(merged.x_future).toEqual({ ok: true });
+      const cleared = mergeSnapshotIntoSidecar(merged, snap({}));
+      expect(cleared).not.toHaveProperty('detail');
+      expect(cleared.x_future).toEqual({ ok: true });
+
+      const changes = diffStyle(legacy, canonical);
+      expect(changes).toEqual(
+        expect.arrayContaining([
+          { kind: 'detail_default', level: 'keys_only' },
+          { kind: 'table_detail', key: 'audit', level: null },
+          { kind: 'table_detail', key: 'tables', level: null },
+          { kind: 'table_detail', key: 'users', level: 'full' },
+        ]),
+      );
     });
   });
 });

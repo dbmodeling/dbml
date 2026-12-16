@@ -45,8 +45,11 @@ pub use saved::{
     sorted_saved_connections_view_impl, suggest_connection_name_impl,
 };
 pub use scene::{
-    auto_layout_schema, build_rounded_svg_path, compute_scene_internal, group_color,
-    layout_metrics_data, route_edges_for_source, route_edges_internal, table_colors,
+    auto_layout_schema, auto_layout_schema_collapsed, build_rounded_svg_path,
+    compute_scene_collapsed, compute_scene_internal, group_color, layout_metrics_data,
+    route_edges_collapsed, route_edges_for_source, route_edges_internal,
+    route_grouped_links_internal, route_lineage_edges_collapsed, table_colors,
+    translate_group_positions,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -255,6 +258,51 @@ pub fn arrange_cards(cards_js: JsValue, how: &str) -> Result<JsValue, JsValue> {
         .map(|p| NodeCoordinate { x: p.x, y: p.y })
         .collect();
     to_js_json(&out)
+}
+
+/// Computes smart-guide and optional grid snapping for a dragged bounding rect (`{x, y, w, h}`)
+/// against non-dragged `others` (`{x, y, w, h}[]`).
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if any argument fails deserialization.
+#[wasm_bindgen]
+pub fn snap_drag_rect(
+    moving_js: JsValue,
+    others_js: JsValue,
+    options_js: JsValue,
+) -> Result<JsValue, JsValue> {
+    let moving: types::CardRect = serde_wasm_bindgen::from_value(moving_js)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?;
+    let others: Vec<types::CardRect> = serde_wasm_bindgen::from_value(others_js)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?;
+    let opts: layout::SnapOptions = if options_js.is_null() || options_js.is_undefined() {
+        layout::SnapOptions::default()
+    } else {
+        serde_wasm_bindgen::from_value::<types::SnapOptionsDto>(options_js)
+            .map_err(|e| WasmError::Deserialize(e.to_string()))?
+            .into()
+    };
+    let other_rects: Vec<layout::Rect> = others.into_iter().map(Into::into).collect();
+    let res = layout::snap_rect(moving.into(), &other_rects, opts);
+    let dto = types::SnapResultDto {
+        x: res.x,
+        y: res.y,
+        guides: res
+            .guides
+            .into_iter()
+            .map(|g| types::SnapGuideDto {
+                axis: match g.axis {
+                    layout::GuideAxis::Vertical => types::SNAP_AXIS_VERTICAL,
+                    layout::GuideAxis::Horizontal => types::SNAP_AXIS_HORIZONTAL,
+                },
+                coord: g.coord,
+                start: g.start,
+                end: g.end,
+            })
+            .collect(),
+    };
+    to_js_json(&dto)
 }
 
 /// Deslocamento (x e y) das cópias dos cartões em `sources` (`{x, y}[]`) que não cai exatamente
@@ -677,3 +725,6 @@ pub fn migrate_legacy_connection(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod collapse_tests;

@@ -347,3 +347,96 @@ fn preserves_column_check_and_warns_for_table_check() {
     let sql = export_sql_ddl(&out.dbml, ExportDialect::Sqlite);
     assert!(sql.contains("CHECK (amount>0)"), "{sql}");
 }
+
+#[test]
+fn sqlserver_primary_key_clustered_and_nonclustered_index_are_imported() {
+    let sql = "
+CREATE TABLE [dbo].[users] (
+  [id] INT IDENTITY(1,1) NOT NULL,
+  [email] NVARCHAR(255) NOT NULL,
+  CONSTRAINT [PK_users] PRIMARY KEY CLUSTERED ([id] ASC)
+);
+CREATE NONCLUSTERED INDEX [IX_users_email] ON [dbo].[users] ([email] ASC);
+";
+    let out = import_sql_ddl(sql, SqlDialect::SqlServer);
+    assert!(out.warnings.is_empty(), "warnings: {:?}", out.warnings);
+    assert!(out.dbml.contains("id int [pk, increment]"), "{}", out.dbml);
+    assert!(
+        out.dbml.contains("email [name: 'IX_users_email']"),
+        "{}",
+        out.dbml
+    );
+    assert_eq!(errors(&out.dbml), Vec::<String>::new(), "{}", out.dbml);
+}
+
+#[test]
+fn postgres_copy_from_stdin_block_is_skipped_before_following_alter_table() {
+    let sql = "
+CREATE TABLE public.users (id integer NOT NULL, name text);
+COPY public.users (id, name) FROM stdin;
+1\tAna
+2\tBia
+\\.
+ALTER TABLE ONLY public.users ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+";
+    let out = import_sql_ddl(sql, SqlDialect::Postgres);
+    assert!(out.dbml.contains("id integer [pk]"), "{}", out.dbml);
+    assert!(
+        !out.warnings.iter().any(|w| w.message.contains("ANA")),
+        "warnings: {:?}",
+        out.warnings
+    );
+}
+
+#[test]
+fn oracle_number_varchar2_byte_and_qualified_index_import_and_lint_clean() {
+    let sql = r#"
+CREATE TABLE "HR"."EMP" (
+  "ID" NUMBER(10,0) NOT NULL,
+  "NAME" VARCHAR2(30 BYTE),
+  "SALARY" NUMBER,
+  CONSTRAINT "EMP_PK" PRIMARY KEY ("ID")
+);
+CREATE INDEX "HR"."EMP_NAME_IX" ON "HR"."EMP" ("NAME");
+"#;
+    let out = import_sql_ddl(sql, SqlDialect::Oracle);
+    assert!(out.warnings.is_empty(), "warnings: {:?}", out.warnings);
+    assert!(out.dbml.contains("NAME varchar(30)"), "{}", out.dbml);
+    assert!(
+        out.dbml.contains("NAME [name: 'EMP_NAME_IX']"),
+        "{}",
+        out.dbml
+    );
+    assert_eq!(errors(&out.dbml), Vec::<String>::new(), "{}", out.dbml);
+}
+
+#[test]
+fn mysql_set_type_lints_clean_and_dropped_details_emit_warnings() {
+    let sql = "
+CREATE TABLE `customers` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `name` varchar(120) NOT NULL,
+  `flags` set('vip','late') DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  FULLTEXT KEY `ft_name` (`name`)
+) ENGINE=InnoDB;
+";
+    let out = import_sql_ddl(sql, SqlDialect::Mysql);
+    assert_eq!(errors(&out.dbml), Vec::<String>::new(), "{}", out.dbml);
+    assert!(
+        out.warnings.iter().any(|w| w.message.contains("UNSIGNED")),
+        "expected UNSIGNED warning: {:?}",
+        out.warnings
+    );
+    assert!(
+        out.warnings.iter().any(|w| w.message.contains("ON UPDATE")),
+        "expected ON UPDATE warning: {:?}",
+        out.warnings
+    );
+    assert!(
+        out.warnings.iter().any(|w| w.message.contains("FULLTEXT")),
+        "expected FULLTEXT warning: {:?}",
+        out.warnings
+    );
+}

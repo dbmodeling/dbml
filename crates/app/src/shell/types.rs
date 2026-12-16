@@ -286,6 +286,7 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         ShowShortcuts => show_shortcuts,
         ShowTour => show_tour,
         ShowWhatsNew => show_whats_new,
+        OpenSample => open_sample,
         ToggleTheme => toggle_theme,
         ThemeLight => theme_light,
         ThemeDark => theme_dark,
@@ -329,6 +330,10 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         ResetBarsLayout => reset_bars_layout,
         CycleDetail => cycle_detail,
         CycleAllDetail => cycle_all_detail,
+        ToggleGridSnap => toggle_grid_snap,
+        ToggleGroupCollapse => toggle_group_collapse,
+        CollapseAllGroups => collapse_all_groups,
+        ExpandAllGroups => expand_all_groups,
         OpenContextMenu => open_context_menu,
         RevealInDbml => reveal_in_dbml,
         EditTableNote => edit_table_note,
@@ -500,6 +505,10 @@ impl Shell {
         window.defer(cx, move |window, cx| {
             let _ = entity.update(cx, |this, cx| {
                 this.maybe_start_guide(window, cx);
+                if !this.onboarding_done {
+                    this.onboarding_done = true;
+                    this.save_prefs();
+                }
                 Self::announce_update(window, cx);
             });
         });

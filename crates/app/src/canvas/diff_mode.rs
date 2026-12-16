@@ -31,6 +31,7 @@ pub(super) struct DiffSaved {
     pub(super) selected: Option<String>,
     pub(super) selected_enum: Option<String>,
     pub(super) multi: Vec<String>,
+    pub(super) selected_blocks: Vec<String>,
     pub(super) selected_ref: Option<RefPair>,
     pub(super) focus_mode: bool,
     pub(super) highlighted_column: Option<(String, String)>,
@@ -144,13 +145,17 @@ impl Diagram {
                 selected: self.selected.take(),
                 selected_enum: self.selected_enum.take(),
                 multi: std::mem::take(&mut self.multi),
+                selected_blocks: std::mem::take(&mut self.selected_blocks),
                 selected_ref: self.selected_ref.take(),
                 focus_mode: std::mem::replace(&mut self.focus_mode, false),
                 highlighted_column: self.highlighted_column.take(),
             },
             |old| old.saved,
         );
+        self.selected_blocks.clear();
         self.drag = None;
+        self.snap_guides.clear();
+        self.drag_raw_delta = (0., 0.);
         self.context_menu = None;
         self.diff = Some(DiffSession {
             base,
@@ -190,9 +195,11 @@ impl Diagram {
             .into_iter()
             .filter(|n| self.schema.table(n).is_some())
             .collect();
+        self.selected_blocks = s.selected_blocks;
         self.selected_ref = s.selected_ref;
         self.focus_mode = s.focus_mode;
         self.highlighted_column = s.highlighted_column;
+        self.sync_selection_with_blocks();
         self.animate_viewport([s.pan.0, s.pan.1, s.zoom]);
     }
 

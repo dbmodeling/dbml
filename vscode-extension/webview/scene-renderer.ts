@@ -9,20 +9,34 @@ import {
   DRAW,
   GRID_PATTERN_ID,
   GRID_PATTERN_REF,
+  groupCollapseText,
   LABEL,
   MARK,
   NODE_KIND,
   PATTERN_UNITS_USER_SPACE,
   ROLE,
   SIZE_FULL,
+  SNAP_AXIS,
   SVG_NS,
   SVG_TAG,
   TABINDEX_FOCUSABLE,
   TEXT_ANCHOR_END,
   VIEW,
+  type GroupCollapseText,
   type NodeKind,
 } from './constants.js';
-import { hiddenColumnsLabel, type EdgeModel, type EnumModel, type GroupModel, type LineageModel, type SceneModel, type TableModel } from './scene-model.js';
+import {
+  hiddenColumnsLabel,
+  type BlockModel,
+  type EdgeModel,
+  type EnumModel,
+  type GroupedLinkModel,
+  type GroupModel,
+  type LineageModel,
+  type SceneModel,
+  type TableModel,
+} from './scene-model.js';
+import type { SnapGuide } from './scene-types.js';
 import type { Rect, Size, WorldPoint } from './scene-types.js';
 import { DIAGRAM_STYLESHEET } from './styles.js';
 import { rectsIntersect, type Viewport } from './viewport.js';
@@ -71,6 +85,8 @@ export class SceneRenderer {
   private readonly world: SVGGElement;
   private readonly groupLayer: SVGGElement;
   private readonly edgeLayer: SVGGElement;
+  /** Ligações agrupadas (bloco ↔ tabela/bloco), logo acima das arestas comuns. */
+  private readonly groupedLinkLayer: SVGGElement;
   private readonly lineageLayer: SVGGElement;
   private readonly nodeLayer: SVGGElement;
   /** Linha-fantasma e retângulo de seleção (por cima de tudo, sem eventos de ponteiro). */
@@ -85,6 +101,12 @@ export class SceneRenderer {
   private edges: Item[] = [];
   private tables: Item[] = [];
   private enums: Item[] = [];
+  private blocks: Item[] = [];
+  private groupedLinks: Item[] = [];
+  /** Elemento de cada ligação agrupada (sem `data-kind`: não é selecionável). */
+  private linkIndex = new Map<string, SVGElement>();
+  /** Textos do recolhimento no idioma da página. */
+  private readonly collapseText: GroupCollapseText;
   private index = new Map<string, SVGElement>();
   private items = new Map<SVGElement, Item>();
   private lastView: { viewport: Viewport; size: Size } | undefined;
@@ -94,6 +116,7 @@ export class SceneRenderer {
     { interactive = true }: RendererOptions = {}
   ) {
     this.interactive = interactive;
+    this.collapseText = groupCollapseText(doc.documentElement?.lang);
     this.svg = this.make(SVG_TAG.SVG, {
       [ATTR.CLASS]: CLS.SVG,
       [ATTR.ROLE]: ROLE.GROUP,
@@ -123,11 +146,12 @@ export class SceneRenderer {
 
     this.groupLayer = this.make(SVG_TAG.G) as SVGGElement;
     this.edgeLayer = this.make(SVG_TAG.G) as SVGGElement;
+    this.groupedLinkLayer = this.make(SVG_TAG.G) as SVGGElement;
     this.lineageLayer = this.make(SVG_TAG.G) as SVGGElement;
     this.nodeLayer = this.make(SVG_TAG.G) as SVGGElement;
     this.overlayLayer = this.make(SVG_TAG.G, { [ATTR.CLASS]: CLS.OVERLAY }) as SVGGElement;
     this.world = this.make(SVG_TAG.G, { [ATTR.CLASS]: CLS.WORLD }) as SVGGElement;
-    this.world.append(this.groupLayer, this.edgeLayer, this.lineageLayer, this.nodeLayer, this.overlayLayer);
+    this.world.append(this.groupLayer, this.edgeLayer, this.groupedLinkLayer, this.lineageLayer, this.nodeLayer, this.overlayLayer);
 
     this.svg.append(style, defs, gridFill, this.world);
   }
@@ -149,6 +173,11 @@ export class SceneRenderer {
   /** Liga/desliga uma classe CSS num elemento já desenhado (seleção, modo foco). */
   toggleClass(kind: NodeKind, id: string, cls: string, on: boolean): void {
     this.elementFor(kind, id)?.classList.toggle(cls, on);
+  }
+
+  /** Liga/desliga uma classe numa ligação agrupada (modo foco). */
+  toggleLinkClass(id: string, cls: string, on: boolean): void {
+    this.linkIndex.get(id)?.classList.toggle(cls, on);
   }
 
   /** Linha da coluna `column` no cartão da tabela `table`. */
@@ -178,6 +207,20 @@ export class SceneRenderer {
       [ATTR.HEIGHT]: rect.h,
     });
     this.overlayLayer.replaceChildren(box);
+  }
+
+  /** Linhas-guia temporárias de alinhamento durante o arrasto de cartões. */
+  showSnapGuides(guides: readonly SnapGuide[]): void {
+    const lines = guides.map((guide) =>
+      this.make(SVG_TAG.LINE, {
+        [ATTR.CLASS]: CLS.SNAP_GUIDE,
+        [ATTR.X1]: guide.axis === SNAP_AXIS.VERTICAL ? guide.coord : guide.start,
+        [ATTR.Y1]: guide.axis === SNAP_AXIS.VERTICAL ? guide.start : guide.coord,
+        [ATTR.X2]: guide.axis === SNAP_AXIS.VERTICAL ? guide.coord : guide.end,
+        [ATTR.Y2]: guide.axis === SNAP_AXIS.VERTICAL ? guide.end : guide.coord,
+      }),
+    );
+    this.overlayLayer.replaceChildren(...lines);
   }
 
   /** Some com a linha-fantasma, o retângulo e o destaque do alvo. */
@@ -224,6 +267,15 @@ export class SceneRenderer {
     if (this.lastView) this.applyViewport(this.lastView.viewport, this.lastView.size);
   }
 
+  /** Troca só as ligações agrupadas (arrasto do bloco ou de uma tabela ligada a ele). */
+  replaceGroupedLinks(links: readonly GroupedLinkModel[]): void {
+    for (const item of this.groupedLinks) this.items.delete(item.el);
+    this.groupedLinks = [];
+    this.linkIndex.clear();
+    this.groupedLinkLayer.replaceChildren(...links.map((l) => this.drawGroupedLink(l)));
+    if (this.lastView) this.applyViewport(this.lastView.viewport, this.lastView.size);
+  }
+
   /** Troca só as arestas de linhagem (arrasto e redesenho). */
   replaceLineage(lineage: readonly LineageModel[]): void {
     this.lineageLayer.replaceChildren(...lineage.map((e) => this.drawLineage(e)));
@@ -237,6 +289,7 @@ export class SceneRenderer {
     this.edges = [];
     this.tables = [];
     this.enums = [];
+    this.blocks = [];
     this.index.clear();
     this.items.clear();
     this.rows.clear();
@@ -244,9 +297,14 @@ export class SceneRenderer {
 
     const groupEls = model.groups.map((g) => this.drawGroup(g));
     const edgeEls = model.edges.map((e) => this.drawEdge(e));
-    const nodeEls = [...model.tables.map((t) => this.drawTable(t, model)), ...model.enums.map((e) => this.drawEnum(e, model))];
+    const nodeEls = [
+      ...model.tables.map((t) => this.drawTable(t, model)),
+      ...model.enums.map((e) => this.drawEnum(e, model)),
+      ...model.blocks.map((b) => this.drawBlock(b)),
+    ];
     this.groupLayer.replaceChildren(...groupEls);
     this.edgeLayer.replaceChildren(...edgeEls);
+    this.replaceGroupedLinks(model.groupedLinks);
     this.replaceLineage(model.lineage);
     this.nodeLayer.replaceChildren(...nodeEls);
 
@@ -268,7 +326,7 @@ export class SceneRenderer {
     this.gridDot.setAttribute(ATTR.CY, String(tile / 2));
 
     const visible = viewport.visibleRect(size, VIEW.CULL_MARGIN_PX);
-    for (const items of [this.groups, this.edges, this.tables, this.enums]) this.cull(items, visible);
+    for (const items of [this.groups, this.edges, this.tables, this.enums, this.blocks, this.groupedLinks]) this.cull(items, visible);
   }
 
   private cull(items: Item[], visible: Rect): void {
@@ -324,7 +382,104 @@ export class SceneRenderer {
       [DATA.NAME]: g.id,
     });
     el.append(box, label);
+    if (this.interactive) el.append(this.drawGroupToggle(g.id, g.w - DRAW.GROUP_TOGGLE_INSET, DRAW.GROUP_LABEL_Y, true));
     return this.track(this.groups, el, g, NODE_KIND.GROUP, g.id);
+  }
+
+  /** Bloco do grupo recolhido: nome, cor, "N tabelas" e o botão de expandir. Recebe foco (Enter expande). */
+  private drawBlock(b: BlockModel): SVGElement {
+    const el = this.make(SVG_TAG.G, {
+      [ATTR.CLASS]: CLS.BLOCK,
+      [ATTR.TRANSFORM]: translate(b.x, b.y),
+      [ATTR.ROLE]: ROLE.GROUP,
+      [ATTR.TABINDEX]: TABINDEX_FOCUSABLE,
+      [ATTR.ARIA_LABEL]: this.collapseText.blockLabel(b.id, b.count),
+      [DATA.KIND]: NODE_KIND.BLOCK,
+      [DATA.NAME]: b.id,
+    });
+    const body = this.make(SVG_TAG.RECT, {
+      [ATTR.CLASS]: CLS.BLOCK_BODY,
+      [ATTR.WIDTH]: b.w,
+      [ATTR.HEIGHT]: b.h,
+      [ATTR.RX]: DRAW.BLOCK_RADIUS,
+      [ATTR.FILL]: b.color,
+      [ATTR.FILL_OPACITY]: DRAW.BLOCK_FILL_OPACITY,
+      [ATTR.STROKE]: b.color,
+      [ATTR.STROKE_OPACITY]: DRAW.BLOCK_STROKE_OPACITY,
+    });
+    const stripe = this.make(SVG_TAG.RECT, {
+      [ATTR.CLASS]: CLS.CARD_STRIPE,
+      [ATTR.X]: DRAW.CARD_PAD_X,
+      [ATTR.Y]: DRAW.BLOCK_TITLE_Y - DRAW.STRIPE_H / 2,
+      [ATTR.WIDTH]: DRAW.STRIPE_W,
+      [ATTR.HEIGHT]: DRAW.STRIPE_H,
+      [ATTR.RX]: DRAW.STRIPE_RADIUS,
+      [ATTR.FILL]: b.color,
+    });
+    const titleX = DRAW.CARD_PAD_X + DRAW.STRIPE_W + DRAW.STRIPE_GAP;
+    el.append(
+      body,
+      stripe,
+      this.text(CLS.BLOCK_TITLE, b.id, titleX, DRAW.BLOCK_TITLE_Y),
+      this.text(CLS.BLOCK_COUNT, this.collapseText.tables(b.count), DRAW.CARD_PAD_X, b.h - DRAW.BLOCK_COUNT_FROM_BOTTOM)
+    );
+    if (this.interactive) el.append(this.drawGroupToggle(b.id, b.w - DRAW.GROUP_TOGGLE_INSET, DRAW.BLOCK_TITLE_Y, false));
+    return this.track(this.blocks, el, b, NODE_KIND.BLOCK, b.id);
+  }
+
+  /** Botão redondo de recolher (seta para cima) ou expandir (seta para baixo). Só na tela. */
+  private drawGroupToggle(group: string, x: number, y: number, collapse: boolean): SVGElement {
+    const arm = DRAW.GROUP_TOGGLE_ARM;
+    const tip = collapse ? -arm / 2 : arm / 2;
+    const g = this.make(SVG_TAG.G, {
+      [ATTR.CLASS]: CLS.GROUP_TOGGLE,
+      [ATTR.TRANSFORM]: translate(x, y),
+      [ATTR.ROLE]: ROLE.BUTTON,
+      [ATTR.ARIA_LABEL]: collapse ? this.collapseText.COLLAPSE : this.collapseText.EXPAND,
+      [DATA.GROUP_TOGGLE]: group,
+    });
+    const title = this.make(SVG_TAG.TITLE);
+    title.textContent = collapse ? this.collapseText.COLLAPSE : this.collapseText.EXPAND;
+    g.append(
+      title,
+      this.make(SVG_TAG.CIRCLE, { [ATTR.R]: DRAW.GROUP_TOGGLE_R }),
+      this.make(SVG_TAG.PATH, { [ATTR.CLASS]: CLS.GROUP_TOGGLE_ICON, [ATTR.D]: `M ${-arm} ${-tip} L 0 ${tip} L ${arm} ${-tip}` })
+    );
+    return g;
+  }
+
+  /** Ligação agrupada: uma linha só, com selo de contador a partir de 2 relações. Sem seleção. */
+  private drawGroupedLink(l: GroupedLinkModel): SVGElement {
+    const el = this.make(SVG_TAG.G, {
+      [ATTR.CLASS]: CLS.GROUPED_LINK,
+      [ATTR.ROLE]: ROLE.IMG,
+      [ATTR.ARIA_LABEL]: this.collapseText.linkLabel(l.count),
+    });
+    const path = this.make(SVG_TAG.PATH, { [ATTR.D]: l.path });
+    if (l.color) path.style.stroke = l.color;
+    el.append(path);
+    if (l.ends) {
+      el.append(
+        this.text(CLS.EDGE_LABEL, l.ends.startLabel, l.ends.startPos.x, l.ends.startPos.y),
+        this.text(CLS.EDGE_LABEL, l.ends.endLabel, l.ends.endPos.x, l.ends.endPos.y)
+      );
+    }
+    if (l.count >= DRAW.LINK_COUNTER_MIN) {
+      const label = String(l.count);
+      const w = 2 * DRAW.LINK_COUNTER_PAD_X + label.length * DRAW.LINK_COUNTER_CHAR_W;
+      const h = DRAW.LINK_COUNTER_H;
+      const badge = this.make(SVG_TAG.G, { [ATTR.CLASS]: CLS.LINK_COUNTER, [ATTR.TRANSFORM]: translate(l.counterPos.x, l.counterPos.y) });
+      badge.append(
+        this.make(SVG_TAG.RECT, { [ATTR.X]: -w / 2, [ATTR.Y]: -h / 2, [ATTR.WIDTH]: w, [ATTR.HEIGHT]: h, [ATTR.RX]: h / 2 }),
+        this.text(CLS.LINK_COUNTER_TEXT, label, 0, 0)
+      );
+      el.append(badge);
+    }
+    const item: Item = { el, rect: l.bounds, hidden: false };
+    this.groupedLinks.push(item);
+    this.items.set(el, item);
+    this.linkIndex.set(l.id, el);
+    return el;
   }
 
   private drawEdge(e: EdgeModel): SVGElement {

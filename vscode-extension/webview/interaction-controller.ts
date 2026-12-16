@@ -28,9 +28,9 @@ export interface InteractionHost {
   /** Posição de mundo do cartão, se for um cartão (tabela ou enum). */
   position(node: SelectedNode): WorldPoint | undefined;
   /** Durante o arrasto (a cada movimento): mover cartões e re-rotear arestas. */
-  onDragMove(moves: readonly NodeMove[]): void;
+  onDragMove(moves: readonly NodeMove[], altBypass?: boolean): void;
   /** Soltou depois de arrastar: gravar posições. */
-  onDragEnd(moves: readonly NodeMove[]): void;
+  onDragEnd(moves: readonly NodeMove[], altBypass?: boolean): void;
   /** Ponto de tela (`clientX/Y`) -> mundo. */
   toWorld(clientX: number, clientY: number): WorldPoint;
   /** Alvo válido de uma relação que sai de `from` com o cursor em `at` (outra tabela). */
@@ -49,6 +49,12 @@ export interface InteractionHost {
   onAddColumn(table: string): void;
   /** Duplo clique num cartão. */
   onRename(node: SelectedNode): void;
+  /** Botão de recolher/expandir na etiqueta do grupo ou no bloco. */
+  onToggleGroup?(group: string): void;
+  /** Duplo clique num bloco de grupo recolhido: expandir. */
+  onExpandBlock?(group: string): void;
+  /** Soltou uma relação fora de um alvo válido (o host pode explicar por quê). */
+  onLinkMiss?(from: ColumnRef, at: WorldPoint): void;
 }
 
 interface Origin {
@@ -87,7 +93,8 @@ interface MarqueeDrag {
 
 type Gesture = CardsDrag | LinkDrag | MarqueeDrag;
 
-const MOVABLE: readonly NodeKind[] = [NODE_KIND.TABLE, NODE_KIND.ENUM];
+/** Arrastáveis: cartões e o bloco do grupo recolhido (que leva as tabelas escondidas junto). */
+const MOVABLE: readonly NodeKind[] = [NODE_KIND.TABLE, NODE_KIND.ENUM, NODE_KIND.BLOCK];
 
 type Walkable = Partial<Element> | null;
 const parentOf = (el: Walkable): Walkable => (el?.parentNode as Walkable) ?? null;
@@ -172,6 +179,11 @@ export class InteractionController {
   private onDown(e: PointerEvent): void {
     if (e.button !== POINTER_BUTTON.PRIMARY || this.host.handActive()) return;
     this.abandonGesture();
+    const toggle = closestAttr(e.target, DATA.GROUP_TOGGLE);
+    if (toggle !== undefined) {
+      this.host.onToggleGroup?.(toggle);
+      return;
+    }
     const addColumn = closestAttr(e.target, DATA.ADD_COLUMN);
     if (addColumn !== undefined) {
       this.host.onAddColumn(addColumn);
@@ -226,7 +238,7 @@ export class InteractionController {
     this.gesture = undefined;
     this.target.releasePointerCapture(gesture.pointerId);
     this.target.classList.remove(CLS.SVG_LINKING);
-    if (gesture.kind !== 'cards') this.host.clearOverlay();
+    this.host.clearOverlay();
   }
 
   private onMove(e: PointerEvent): void {
@@ -252,7 +264,7 @@ export class InteractionController {
       x: from.x + dx / zoom,
       y: from.y + dy / zoom,
     }));
-    this.host.onDragMove(gesture.moves);
+    this.host.onDragMove(gesture.moves, e.altKey);
   }
 
   private onUp(e: PointerEvent): void {
@@ -261,8 +273,10 @@ export class InteractionController {
     this.finish(gesture);
     switch (gesture.kind) {
       case 'link': {
-        const target = this.host.linkTarget(gesture.from, this.host.toWorld(e.clientX, e.clientY));
+        const at = this.host.toWorld(e.clientX, e.clientY);
+        const target = this.host.linkTarget(gesture.from, at);
         if (target) this.host.onLink(gesture.from, target);
+        else this.host.onLinkMiss?.(gesture.from, at);
         break;
       }
       case 'marquee': {
@@ -272,7 +286,7 @@ export class InteractionController {
         break;
       }
       case 'cards':
-        if (gesture.started) this.host.onDragEnd(gesture.moves);
+        if (gesture.started) this.host.onDragEnd(gesture.moves, e.altKey);
         else if (gesture.collapseTo) this.selection.set([gesture.collapseTo]);
         break;
     }
@@ -289,7 +303,9 @@ export class InteractionController {
     if (this.host.handActive()) return;
     // O "+" e a alça de coluna têm gesto próprio (adicionar coluna, criar relação), não renomeiam o cartão.
     if (closestAttr(e.target, DATA.ADD_COLUMN) !== undefined || closestAttr(e.target, DATA.PORT) !== undefined) return;
+    if (closestAttr(e.target, DATA.GROUP_TOGGLE) !== undefined) return;
     const hit = hitNode(e.target);
-    if (hit && MOVABLE.includes(hit.kind)) this.host.onRename(hit);
+    if (hit?.kind === NODE_KIND.BLOCK) this.host.onExpandBlock?.(hit.id);
+    else if (hit && MOVABLE.includes(hit.kind)) this.host.onRename(hit);
   }
 }

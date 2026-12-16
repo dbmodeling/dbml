@@ -81,7 +81,13 @@ impl Diagram {
         let schema = self.drawn_schema();
         let dark = g.mode == Mode::Dark;
         let mut mm_groups: Vec<(f32, f32, f32, f32, Hsla)> = Vec::new();
-        for gr in &schema.groups {
+        // grupo recolhido: só o bloco (pintado como tabela, na cor do grupo)
+        let collapsed = self.shown_collapsed();
+        for gr in schema
+            .groups
+            .iter()
+            .filter(|gr| !collapsed.contains(&gr.name))
+        {
             let members: Vec<_> = gr
                 .tables
                 .iter()
@@ -111,6 +117,9 @@ impl Diagram {
             Vec::with_capacity(schema.tables.len());
         for t in &schema.tables {
             let q = t.qualified_name();
+            if self.is_hidden(&q) {
+                continue;
+            }
             let (x, y) = self
                 .pos
                 .get(&q)
@@ -133,6 +142,25 @@ impl Diagram {
                 (my1 - my0).max(3.),
                 tint,
                 self.is_selected(&q),
+            ));
+        }
+        for (group, r) in self.block_rects() {
+            let tint = schema
+                .groups
+                .iter()
+                .find(|gr| gr.name == group)
+                .and_then(|gr| gr.color.as_deref())
+                .and_then(hex)
+                .unwrap_or_else(|| group_color(schema, &group));
+            let (mx0, my0) = xf.world_to_map(r.x, r.y);
+            let (mx1, my1) = xf.world_to_map(r.x + r.w, r.y + r.h);
+            mm_tables.push((
+                mx0,
+                my0,
+                (mx1 - mx0).max(3.),
+                (my1 - my0).max(3.),
+                tint,
+                self.selected_blocks.contains(&group),
             ));
         }
         let mut mm_enums: Vec<(f32, f32, f32, f32)> = Vec::with_capacity(schema.enums.len());

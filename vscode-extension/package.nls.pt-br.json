@@ -99,5 +99,8 @@
   "command.distributeY.title": "Distribuir na vertical",
   "command.toggleCardDetail.title": "Alternar detalhe do cartão",
   "command.toggleAllCardDetail.title": "Alternar detalhe de todas as tabelas",
+  "command.toggleGroupCollapse.title": "Grupo: recolher/expandir",
+  "command.collapseAllGroups.title": "Grupos: recolher todos",
+  "command.expandAllGroups.title": "Grupos: expandir todos",
   "submenu.arrange.label": "Alinhar e distribuir"
 }

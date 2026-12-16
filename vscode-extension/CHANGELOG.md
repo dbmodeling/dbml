@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1 — 2026-12-16
+
+### Added
+- **Collapsible table groups (`#196`)**: collapse a `TableGroup` into one block with merged relation lines and a counter; commands `Group: Collapse/Expand` (`Shift+K` in the canvas), `Groups: Collapse All` and `Groups: Expand All`, context menus, undo, live-room sync and image export as shown.
+- **Canonical card detail levels (`#15`)**: diagram default + per-table overrides (`full`, `keys_only`, `collapsed`) with legacy sidecar compatibility, mixed-selection reset, Viewer read-only enforcement, and live room CRDT sync.
+- **Smart alignment guides (`#16`)**: temporary alignment guide lines (`6px` edge/center snap) during active card drag, with `Alt` to temporarily bypass.
+
 ## 0.9.0 — 2026-12-15
 
 ### Added

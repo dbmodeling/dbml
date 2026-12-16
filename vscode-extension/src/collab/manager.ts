@@ -794,7 +794,15 @@ export class CollabManager implements CollabEditorHooks, vscode.TreeDataProvider
       readLayout: () => bridge.readLayout(documentId),
       applyLayout: (layout, tables) => {
         bridge.setLayout(documentId, layout);
-        bridge.postToDocument(documentId, { type: DIAGRAM_EVENT.COLLAB_LAYOUT, tables });
+        const detail =
+          typeof layout.detail === 'object' && layout.detail !== null && !Array.isArray(layout.detail)
+            ? (layout.detail as Record<string, unknown>)
+            : null;
+        const groups =
+          typeof layout.groups === 'object' && layout.groups !== null && !Array.isArray(layout.groups)
+            ? (layout.groups as Record<string, unknown>)
+            : {};
+        bridge.postToDocument(documentId, { type: DIAGRAM_EVENT.COLLAB_LAYOUT, tables, detail, groups });
       },
       persistLayout: (layout) => bridge.persistLayout(documentId, layout).catch(() => undefined),
       postState: (state) => bridge.postToDocument(documentId, { type: DIAGRAM_EVENT.COLLAB_STATE, ...state }),

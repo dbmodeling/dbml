@@ -11,6 +11,26 @@ export const LOCAL_SESSION_PREFIX = 'dbmodeling.session:';
 export const MAX_LOCAL_SESSIONS = 50;
 export const MAX_WASM_RECOVERY_ATTEMPTS = 3;
 
+/** Ações DOM dos controles diretos de nível de detalhe (statusbar e inspector). */
+export const DETAIL_UI_ACT = {
+  SET_DIAGRAM: 'set-diagram-detail',
+  SET_TABLE: 'set-table-detail',
+  RESET_TABLE: 'reset-table-detail',
+} as const;
+
+/** Eixos e estilo das linhas-guia temporárias de alinhamento (espelha `layout::GuideAxis`). */
+export const SNAP_AXIS = {
+  VERTICAL: 'vertical',
+  HORIZONTAL: 'horizontal',
+} as const;
+
+export const SNAP_GUIDE_STYLE = {
+  MIN_ZOOM: 0.25,
+  STROKE_PX: 1.2,
+  DASH_ON_PX: 4,
+  DASH_OFF_PX: 3,
+} as const;
+
 export const TLS_MODE = {
   AUTO: 'auto',
   VERIFY: 'verify',
@@ -423,6 +443,9 @@ export const GUIDE_STORAGE_KEY = {
   ONBOARDING_DONE: 'dbmodeling.onboardingDone',
   LAST_SEEN_VERSION: 'dbmodeling.lastSeenVersion',
 } as const;
+
+export const SAMPLE_DOC_NAME = 'example.dbml';
+export const UNTITLED_DOC_NAME = 'untitled.dbml';
 
 export const TOUR_GEOM = {
   HOLE_PAD_PX: 6,
@@ -1026,4 +1049,72 @@ export const CONNECT_DIALOG_SAVED = {
   WARN_TLS_ID: 'db-warn-tls',
   ROW_NAME_GROUP: 'name-group',
   ROW_SAVE_PW: 'save-pw',
+} as const;
+
+/**
+ * Desenho dos blocos de grupos recolhidos e das ligações agrupadas (#196). Espelha
+ * `crates/diagram-export/src/svg/collapse.rs`, para o SVG sair igual nas três modalidades.
+ */
+export const GROUP_BLOCK_STYLE = {
+  RADIUS: 16,
+  TINT_ALPHA_DARK: 0.1,
+  TINT_ALPHA_LIGHT: 0.08,
+  BORDER_ALPHA: 0.55,
+  ICON_X: 16,
+  ICON_Y: 15,
+  ICON_SIZE: 16,
+  TITLE_X: 40,
+  TITLE_PAD_RIGHT: 16,
+  TITLE_BASELINE: 28,
+  TITLE_FONT_SIZE: 13,
+  TITLE_FONT_WEIGHT: 600,
+  COUNT_X: 16,
+  COUNT_BASELINE_FROM_BOTTOM: 20,
+  COUNT_FONT_SIZE: 11,
+  LINK_STROKE_WIDTH: 1.4,
+  LINK_DOT_RADIUS: 3,
+  /** Menor número de relações agrupadas para a ligação mostrar contador. */
+  COUNTER_MIN: 2,
+  COUNTER_PAD_W: 12,
+  COUNTER_HEIGHT: 16,
+  COUNTER_FONT_SIZE: 10.5,
+  COUNTER_BASELINE: 3.8,
+  COUNTER_STROKE_WIDTH: 1,
+} as const;
+
+/** Rótulo do contador de tabelas do bloco: chaves de tradução (`{}` vira o número). */
+export const GROUP_BLOCK_TABLES_LABEL = {
+  ONE: '{} tabela',
+  MANY: '{} tabelas',
+} as const;
+
+/**
+ * Recolher/expandir grupos no canvas (#196): rótulos da paleta (chaves de tradução, iguais às do
+ * Desktop), ação `data-act` dos botões da etiqueta e do bloco, atalho e textos de ajuda.
+ */
+export const GROUP_COLLAPSE_UI = {
+  LABEL_TOGGLE: 'Grupo: recolher/expandir',
+  LABEL_COLLAPSE_ALL: 'Grupos: recolher todos',
+  LABEL_EXPAND_ALL: 'Grupos: expandir todos',
+  /** `data-act` dos botões de recolher (etiqueta) e expandir (bloco); o grupo vai em `data-group`. */
+  ACT_TOGGLE: 'group-toggle',
+  KEY_TOGGLE: 'shift-k',
+  KEY_EXPAND: 'Enter',
+  /** Rótulo acessível do bloco: nome e "N tabelas". */
+  BLOCK_LABEL: 'Grupo {} recolhido, {}',
+  BLOCK_HINT: 'Grupo {} recolhido · Enter ou duplo clique expande · Shift+K alterna · arraste para mover',
+  COLLAPSE_GROUP: 'Recolher grupo {}',
+  EXPAND_GROUP: 'Expandir grupo {}',
+  GROUPED_LINKS: '{} relações agrupadas',
+  LINK_REFUSED: 'Grupo {} recolhido: expanda-o para ligar a uma de suas tabelas',
+  /** Tamanho do ícone dos botões de recolher/expandir. */
+  BUTTON_ICON: 12,
+  /** Afastamento (px) do rótulo de cardinalidade em relação à ponta da ligação única. */
+  CARD_LABEL_DX: 11,
+  CARD_LABEL_DY: 6,
+  /** Largura média de um dígito da fonte mono, em frações do tamanho (selo do contador no canvas). */
+  COUNTER_CHAR_W: 0.62,
+  /** Opacidade do preenchimento do bloco no minimapa. */
+  MINIMAP_FILL_ALPHA_DARK: 0.4,
+  MINIMAP_FILL_ALPHA_LIGHT: 0.45,
 } as const;

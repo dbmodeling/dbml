@@ -101,7 +101,7 @@ fn check_setting_part(
     let first = &part[0];
     let kw = first.text().to_ascii_lowercase();
     match kw.as_str() {
-        "pk" | "fk" | "unique" | "increment" => {
+        "pk" | "unique" | "increment" => {
             if kw == "pk" {
                 seen.pk = true;
                 flags.is_unique_capable = true;
@@ -118,6 +118,15 @@ fn check_setting_part(
                     ),
                 ));
             }
+        }
+        "fk" => {
+            out.push(diag(
+                range(first),
+                Severity::Warning,
+                format!(
+                    "Non-standard setting `fk` on column `{cname}`: use `[ref: > table.column]` or a `Ref:` statement instead"
+                ),
+            ));
         }
         "primary" => {
             seen.pk = true;
@@ -290,6 +299,9 @@ pub(super) fn collect_index_uniques(
         if !is_pk && !is_unique {
             continue;
         }
+        if is_pk {
+            *has_pk = true;
+        }
         let target = &ts[..open];
         let single_col = if target.len() == 1
             && matches!(target[0].kind(), SyntaxKind::Ident | SyntaxKind::Str)
@@ -308,9 +320,6 @@ pub(super) fn collect_index_uniques(
             && let Some(flags) = col_flags.get_mut(&(table_name.to_string(), cname.to_string()))
         {
             flags.is_unique_capable = true;
-            if is_pk {
-                *has_pk = true;
-            }
         }
     }
 }

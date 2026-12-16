@@ -13,8 +13,9 @@ use yrs::{
 };
 
 use crate::constants::{
-    DOC_MAP_LAYOUT_GROUPS, DOC_MAP_LAYOUT_TABLES, DOC_TEXT_DBML, KEY_PREFIX_COLLAPSED,
-    KEY_PREFIX_COLOR, KEY_PREFIX_POS, ORIGIN_EXTERNAL_DISK, ORIGIN_LOCAL, ORIGIN_REMOTE,
+    DOC_MAP_LAYOUT_GROUPS, DOC_MAP_LAYOUT_TABLES, DOC_TEXT_DBML, KEY_DETAIL_DEFAULT,
+    KEY_PREFIX_COLLAPSED, KEY_PREFIX_COLOR, KEY_PREFIX_DETAIL, KEY_PREFIX_POS,
+    ORIGIN_EXTERNAL_DISK, ORIGIN_LOCAL, ORIGIN_REMOTE,
 };
 use crate::crypto::generate_js_safe_client_id;
 use crate::error::CollabError;
@@ -51,6 +52,9 @@ pub struct SidecarLayoutSnapshot {
     /// Group visual metadata (`group_key -> { color, collapsed }`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub groups: BTreeMap<String, GroupLayout>,
+    /// Card detail level configuration (diagram default + per-table overrides).
+    #[serde(default, skip_serializing_if = "schema::DetailConfig::is_empty")]
+    pub detail: schema::DetailConfig,
 }
 
 impl SidecarLayoutSnapshot {
@@ -181,6 +185,19 @@ impl CollabDoc {
         for (table_key, color) in &initial_layout.colors {
             let key = format!("{KEY_PREFIX_COLOR}{table_key}");
             self.layout_tables.insert(&mut txn, key, color.as_str());
+        }
+        if !initial_layout.detail.default.is_full() {
+            self.layout_tables.insert(
+                &mut txn,
+                KEY_DETAIL_DEFAULT,
+                initial_layout.detail.default.as_str(),
+            );
+        }
+        for (table_key, level) in &initial_layout.detail.tables {
+            if *level != initial_layout.detail.default {
+                let key = format!("{KEY_PREFIX_DETAIL}{table_key}");
+                self.layout_tables.insert(&mut txn, key, level.as_str());
+            }
         }
         for (group_key, group) in &initial_layout.groups {
             if let Some(color) = &group.color {
@@ -316,6 +333,43 @@ impl CollabDoc {
         encode_txn_update(&txn)
     }
 
+    /// Sets or removes `detail_default` in `Y.Map("layout_tables")`.
+    #[must_use]
+    pub fn set_detail_default(&self, level: Option<schema::DetailLevel>, origin: &str) -> Vec<u8> {
+        let mut txn = self.doc.transact_mut_with(origin);
+        match level {
+            Some(l) if !l.is_full() => {
+                self.layout_tables
+                    .insert(&mut txn, KEY_DETAIL_DEFAULT, l.as_str());
+            }
+            _ => {
+                self.layout_tables.remove(&mut txn, KEY_DETAIL_DEFAULT);
+            }
+        }
+        encode_txn_update(&txn)
+    }
+
+    /// Sets or removes `detail:<table_key>` in `Y.Map("layout_tables")`.
+    #[must_use]
+    pub fn set_table_detail(
+        &self,
+        table_key: &str,
+        level: Option<schema::DetailLevel>,
+        origin: &str,
+    ) -> Vec<u8> {
+        let key = format!("{KEY_PREFIX_DETAIL}{table_key}");
+        let mut txn = self.doc.transact_mut_with(origin);
+        match level {
+            Some(l) => {
+                self.layout_tables.insert(&mut txn, key, l.as_str());
+            }
+            None => {
+                self.layout_tables.remove(&mut txn, &key);
+            }
+        }
+        encode_txn_update(&txn)
+    }
+
     /// Sets or removes `color:<group_key>` in `Y.Map("layout_groups")`.
     #[must_use]
     pub fn set_group_color(&self, group_key: &str, color: Option<&str>, origin: &str) -> Vec<u8> {
@@ -332,12 +386,19 @@ impl CollabDoc {
         encode_txn_update(&txn)
     }
 
-    /// Sets `collapsed:<group_key>` in `Y.Map("layout_groups")`.
+    /// Sets or removes `collapsed:<group_key>` in `Y.Map("layout_groups")`.
+    ///
+    /// Expanded is the default, so `collapsed = false` removes the key instead of storing
+    /// `false` (absent and `false` read the same).
     #[must_use]
     pub fn set_group_collapsed(&self, group_key: &str, collapsed: bool, origin: &str) -> Vec<u8> {
         let key = format!("{KEY_PREFIX_COLLAPSED}{group_key}");
         let mut txn = self.doc.transact_mut_with(origin);
-        self.layout_groups.insert(&mut txn, key, collapsed);
+        if collapsed {
+            self.layout_groups.insert(&mut txn, key, true);
+        } else {
+            self.layout_groups.remove(&mut txn, &key);
+        }
         encode_txn_update(&txn)
     }
 
@@ -427,13 +488,24 @@ fn collect_table_layout(
         {
             snapshot.tables.insert(table_key.to_string(), pos);
         } else if let Some(table_key) = key.strip_prefix(KEY_PREFIX_COLOR)
-            && let yrs::Out::Any(Any::String(color)) = value
+            && let yrs::Out::Any(Any::String(ref color)) = value
         {
             snapshot
                 .colors
                 .insert(table_key.to_string(), color.to_string());
+        } else if key == KEY_DETAIL_DEFAULT
+            && let yrs::Out::Any(Any::String(ref raw)) = value
+            && let Some(level) = schema::DetailLevel::parse(raw.as_ref())
+        {
+            snapshot.detail.default = level;
+        } else if let Some(table_key) = key.strip_prefix(KEY_PREFIX_DETAIL)
+            && let yrs::Out::Any(Any::String(ref raw)) = value
+            && let Some(level) = schema::DetailLevel::parse(raw.as_ref())
+        {
+            snapshot.detail.tables.insert(table_key.to_string(), level);
         }
     }
+    snapshot.detail.normalize();
 }
 
 fn collect_group_layout(
@@ -460,6 +532,10 @@ fn collect_group_layout(
                 .collapsed = collapsed;
         }
     }
+    // entrada sem cor e sem recolhimento não ocupa o sidecar (`collapsed: false` é o padrão)
+    snapshot
+        .groups
+        .retain(|_, group| *group != GroupLayout::default());
 }
 
 fn extract_pos(value: &yrs::Out) -> Option<TablePos> {

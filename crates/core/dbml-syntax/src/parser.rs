@@ -1,8 +1,8 @@
 use crate::{
     DbmlLang, SyntaxKind,
     SyntaxKind::{
-        Arrow, Block, Column, Dep, DepEdge, Enum, Ident, Indexes, Injection, LBrace, Metadata,
-        Newline, Note, Project, RBrace, RecordRow, Records, Ref, Root, Table, TableGroup,
+        Arrow, Block, Column, Dep, DepEdge, DiagramView, Enum, Ident, Indexes, Injection, LBrace,
+        Metadata, Newline, Note, Project, RBrace, RecordRow, Records, Ref, Root, Table, TableGroup,
         TablePartial, Tilde,
     },
     SyntaxNode, lex,
@@ -55,6 +55,8 @@ pub fn parse(text: &str) -> Parse {
             p.dep_node();
         } else if p.at_kw("metadata") {
             p.table(Metadata);
+        } else if p.at_kw("diagramview") {
+            p.table(DiagramView);
         } else if p.at_kw("ref") {
             p.ref_node();
         } else if p.at_kw("note") {

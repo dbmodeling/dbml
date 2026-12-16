@@ -83,6 +83,21 @@ pub fn export_sql_ddl_with_records(
     export_schema_sql_ddl(source, dialect, &analyze(source), include_records)
 }
 
+fn write_project_note_comment(out: &mut String, proj_note: &str) {
+    let mut lines = proj_note.trim().lines();
+    if let Some(first) = lines.next() {
+        let _ = writeln!(out, "-- Project: {}", first.trim());
+        for line in lines {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                out.push_str("--\n");
+            } else {
+                let _ = writeln!(out, "-- {trimmed}");
+            }
+        }
+    }
+}
+
 fn export_schema_sql_ddl(
     source: &str,
     dialect: SqlDialect,
@@ -98,7 +113,7 @@ fn export_schema_sql_ddl(
     }
 
     if let Some(proj_note) = &schema.project_note {
-        let _ = writeln!(out, "-- Project: {proj_note}");
+        write_project_note_comment(&mut out, proj_note);
     }
 
     emit_schemas(&mut out, schema, dialect);

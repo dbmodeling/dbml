@@ -204,6 +204,14 @@ impl Shell {
                 "",
                 false,
                 Box::new(ConnectDatabase),
+            ))
+            .child(item(
+                "empty-sample",
+                IconName::FileCode,
+                crate::i18n::t("Ver exemplo"),
+                "",
+                false,
+                Box::new(OpenSample),
             ));
         let home = std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
@@ -354,7 +362,12 @@ impl Shell {
         clippy::too_many_lines,
         reason = "Declarative GPUI statusbar builder; splitting obscures hierarchy."
     )]
-    pub(in crate::shell) fn statusbar(&self, g: &Glass, compact: bool, cx: &App) -> Div {
+    pub(in crate::shell) fn statusbar(
+        &self,
+        g: &Glass,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut bar = div()
             .h(STATUSBAR_H)
             .w_full()
@@ -430,6 +443,84 @@ impl Shell {
                         .truncate()
                         .when(!compact, |e| e.child(d.hint())),
                 )
+                .when(!d.diff_active(), |bar| {
+                    let default_level = d.detail().default;
+                    let levels = [
+                        (schema::DetailLevel::Full, "Todas", "status-detail-full"),
+                        (schema::DetailLevel::Keys, "Chaves", "status-detail-keys"),
+                        (
+                            schema::DetailLevel::Header,
+                            "Cabeçalho",
+                            "status-detail-header",
+                        ),
+                    ];
+                    let mut seg = div()
+                        .id("status-detail-seg")
+                        .role(Role::Group)
+                        .aria_label(crate::i18n::t("Nível de detalhe do diagrama"))
+                        .flex()
+                        .items_center()
+                        .gap(px(2.))
+                        .px(px(2.))
+                        .h(px(18.))
+                        .rounded(px(4.))
+                        .bg(g.input)
+                        .border_1()
+                        .border_color(g.edge_soft);
+                    for (level, label, id) in levels {
+                        let active = default_level == level;
+                        seg = seg.child(
+                            div()
+                                .id(id)
+                                .role(Role::Button)
+                                .h(px(14.))
+                                .px(px(5.))
+                                .rounded(px(3.))
+                                .flex()
+                                .items_center()
+                                .text_size(px(10.))
+                                .cursor_pointer()
+                                .when(active, |el| {
+                                    el.bg(g.accent)
+                                        .text_color(gpui::white())
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                })
+                                .when(!active, |el| {
+                                    el.text_color(g.text_muted).hover(|s| s.bg(g.hover))
+                                })
+                                .child(crate::i18n::t(label))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.set_diagram_detail(level, window, cx);
+                                })),
+                        );
+                    }
+                    bar.child(seg)
+                })
+                .when(!d.diff_active(), |bar| {
+                    let on = d.grid_snap();
+                    bar.child(
+                        div()
+                            .id("status-grid-snap")
+                            .role(Role::Button)
+                            .aria_label(crate::i18n::t("Alinhar à grade"))
+                            .h(px(18.))
+                            .px(px(6.))
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(if on { g.accent } else { g.edge_soft })
+                            .bg(if on { g.accent } else { g.input })
+                            .flex()
+                            .items_center()
+                            .text_size(px(10.))
+                            .text_color(if on { gpui::white() } else { g.text_muted })
+                            .cursor_pointer()
+                            .when(!on, |el| el.hover(|s| s.bg(g.hover).text_color(g.text)))
+                            .child(crate::i18n::t("Grade"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_grid_snap(&ToggleGridSnap, window, cx);
+                            })),
+                    )
+                })
                 .child(
                     div()
                         .font_family(FONT_MONO)

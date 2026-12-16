@@ -5,7 +5,8 @@
 import { CONNECTIONS_PANE_ID } from '../constants';
 import { edgeKey } from '../types';
 import { ARRANGE_ACTIONS, ActionId, railButtonOfAction } from '../actions';
-import { RAIL_SIDE, TOOLS_DOCK } from '../constants';
+import { RAIL_SIDE, SAMPLE_DOC_NAME, TOOLS_DOCK } from '../constants';
+import { SAMPLE_DBML } from '../sample-dbml';
 import { diagnosticMessage, setLanguage, t, t as translate } from '../i18n';
 import { exportToMermaid, exportToSvg, exportSvgStringToRasterBlob } from '../export';
 import { WorkbenchPart } from './part';
@@ -100,6 +101,7 @@ export class ActionController extends WorkbenchPart {
       case 'SelectAllTables': this.ctx.edit.selectAll(); return 'done';
       case 'CycleCardDetail': this.ctx.edit.cycleDetail(false); return 'done';
       case 'CycleAllCardDetail': this.ctx.edit.cycleDetail(true); return 'done';
+      case 'ToggleGridSnap': this.s.gridSnap = !this.s.gridSnap; this.ctx.render.scheduleRender(); return 'done';
       case 'RevealInDbml': this.ctx.edit.revealInDbml(); return 'done';
       case 'OpenContextMenu': this.ctx.contextMenu.openAtSelection(); return 'done';
       case 'AlignLeft': case 'AlignCenterX': case 'AlignRight': case 'AlignTop': case 'AlignCenterY': case 'AlignBottom':
@@ -250,8 +252,14 @@ export class ActionController extends WorkbenchPart {
       case 'ShowShortcuts': this.ctx.overlays.openShortcuts(); return 'done';
       case 'ShowTour': this.ctx.guide.openTour(); return 'done';
       case 'ShowWhatsNew': this.ctx.guide.openWhatsNew(); return 'done';
+      case 'OpenSample': this.openSample(); return 'done';
       default: return null;
     }
+  }
+
+  private openSample(): void {
+    this.s.title = SAMPLE_DOC_NAME;
+    this.ctx.doc.setDocument(SAMPLE_DBML, { tables: {} }, { saved: true });
   }
 
   private toggleSchemaFilter(): void {
@@ -289,13 +297,16 @@ export class ActionController extends WorkbenchPart {
           else this.ctx.diffs.exitDiff();
           return 'done';
         }
-        this.s.selection = []; this.s.selectedRef = null; this.s.selectedEnum = null; this.s.focusMode = false; this.s.highlightedColumn = null;
+        this.s.selection = []; this.s.selectedBlocks = []; this.s.selectedRef = null; this.s.selectedEnum = null; this.s.focusMode = false; this.s.highlightedColumn = null;
         return 'persist';
       case 'ToggleFocusMode':
         if (this.s.focusMode) this.s.focusMode = false;
         else if (this.s.selection.length > 0) this.s.focusMode = true;
         return 'persist';
       case 'ToggleDiff': this.ctx.diffs.toggleDiff(); return 'done';
+      case 'ToggleGroupCollapse': this.ctx.groups.toggleSelectedGroups(); return 'done';
+      case 'CollapseAllGroups': this.ctx.groups.setAllCollapsed(true); return 'done';
+      case 'ExpandAllGroups': this.ctx.groups.setAllCollapsed(false); return 'done';
       case 'GenerateMigration': this.ctx.diffs.openMigration(); return 'done';
       case 'CycleFocusDepth':
         this.s.focusDepth = this.s.focusDepth === 1 ? 2 : 1;

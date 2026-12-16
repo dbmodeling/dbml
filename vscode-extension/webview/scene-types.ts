@@ -162,6 +162,49 @@ export interface TableVisual {
   fk_columns: string[];
   /** Colunas que o nível de detalhe do cartão esconde (ausente = todas visíveis); `h` já é a altura visível. */
   hidden_columns?: string[];
+  /** Grupo recolhido que esconde esta tabela (ausente/`null` = visível). A posição continua valendo (D8). */
+  collapsed_in?: string | null;
+}
+
+/** Bloco de um grupo recolhido: ocupa o canto superior esquerdo da área das tabelas escondidas. */
+export interface GroupBlock {
+  group: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Cor resolvida do grupo (`#rrggbb`). */
+  color: string;
+  /** Quantidade de tabelas escondidas. */
+  count: number;
+  /** Nomes qualificados das tabelas escondidas. */
+  tables: string[];
+}
+
+/** Nó visível de uma ligação: tabela (nome qualificado) ou bloco (nome do grupo). */
+export interface NodeRef {
+  kind: 'table' | 'group_block';
+  name: string;
+}
+
+/** Ligação que toca um bloco: as relações (ou a linhagem) do mesmo par de nós viram uma, com contador. */
+export interface GroupedLink {
+  kind: 'relation' | 'lineage';
+  from: NodeRef;
+  to: NodeRef;
+  count: number;
+  /** Pontas da rota (`a` sai de `from`, `b` chega em `to`) e o lado de cada uma (-1 esquerda, 1 direita). */
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  sa: number;
+  sb: number;
+  points: WorldPoint[];
+  svg_path: string;
+  /** Onde desenhar o contador (meio da rota). */
+  label_pos: WorldPoint;
+  color?: string | null;
 }
 
 export interface EnumVisual {
@@ -217,6 +260,10 @@ export interface SceneGeometry {
   groups: GroupBox[];
   edges: RoutedEdge[];
   lineage_edges?: RoutedLineageEdge[];
+  /** Blocos dos grupos recolhidos (ausente = nenhum). */
+  blocks?: GroupBlock[];
+  /** Ligações que tocam um bloco (ausente = nenhuma). */
+  grouped_links?: GroupedLink[];
 }
 
 /** Sessão Wasm: analisa uma vez por versão do texto e reaproveita na cena. */
@@ -230,11 +277,39 @@ export interface SceneSession {
    * Nível de detalhe por tabela qualificada (`keys` | `header`; `full` = ausente). Vale para as próximas
    * chamadas de `compute_scene`/`route_edges`/`route_lineage_edges` da sessão, sem reanalisar.
    */
-  set_detail(levels: Record<string, string>): void;
+  set_detail(config: { default?: string; tables?: Record<string, string> }): void;
+  /** Grupos recolhidos (por nome): vale para as próximas cenas e rotas da sessão. */
+  set_collapsed_groups?(groups: string[]): void;
+  /** Ligações agrupadas para `positions`, sem reparse (arrasto). */
+  route_grouped_links?(positions: Record<string, WorldPoint>): GroupedLink[];
+  /** Auto-layout com cada grupo recolhido como um nó do tamanho do bloco (D7). */
+  auto_layout?(source: string, positions: Record<string, WorldPoint> | null): { positions: Record<string, WorldPoint> };
+  /** Desloca todas as tabelas do grupo por `(dx, dy)` (arrasto do bloco, D4). */
+  translate_group?(positions: Record<string, WorldPoint>, group: string, dx: number, dy: number): Record<string, WorldPoint>;
   free(): void;
 }
 
 /** O que o `dbml-wasm.bundle.js` expõe em `window.DbModelingParser` e o renderer consome. */
+export interface SnapGuide {
+  axis: 'vertical' | 'horizontal';
+  coord: number;
+  start: number;
+  end: number;
+}
+
+export interface SnapOptions {
+  smart_guides?: boolean;
+  grid_snap?: boolean;
+  grid_step?: number;
+  threshold?: number;
+}
+
+export interface SnapResult {
+  x: number;
+  y: number;
+  guides: SnapGuide[];
+}
+
 export interface DbmParser {
   layout_metrics(): LayoutMetrics;
   table_colors(): string[];
@@ -245,6 +320,7 @@ export interface DbmParser {
   copy_tables(source: string, names: string[]): string | undefined;
   /** Alinha ou distribui cartões; devolve o canto superior esquerdo de cada um, na mesma ordem. */
   arrange_cards(cards: Rect[], how: string): WorldPoint[];
+  snap_drag_rect?(moving: Rect, others: Rect[], options?: SnapOptions): SnapResult;
   /** Deslocamento (x e y) das cópias dos cartões `sources` que não cai sobre nenhum cartão de `taken`. */
   copy_offset(sources: WorldPoint[], taken: WorldPoint[]): number;
   Session: new () => SceneSession;

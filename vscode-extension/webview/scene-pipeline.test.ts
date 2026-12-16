@@ -95,7 +95,7 @@ describe('ScenePipeline', () => {
     const compute = session.compute_scene.bind(session);
     session.compute_scene = (source, positions) => (order.push('compute_scene'), compute(source, positions));
     new ScenePipeline(parser).compute('src', { detail: { a: 'keys', b: 'header', c: 'full', d: 'lixo' } });
-    expect(session.set_detail).toHaveBeenCalledWith({ a: 'keys', b: 'header' });
+    expect(session.set_detail).toHaveBeenCalledWith({ tables: { a: 'keys_only', b: 'collapsed' } });
     expect(order[0]).toBe('set_detail');
   });
 

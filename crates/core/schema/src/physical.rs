@@ -159,6 +159,8 @@ fn physical_ref(r: &Ref) -> Ref {
         from: child.clone(),
         to: parent.clone(),
         kind: RefKind::ManyToOne,
+        from_optional: r.from_optional,
+        to_optional: r.to_optional,
         on_delete: action(r.on_delete),
         on_update: action(r.on_update),
         properties: BTreeMap::new(),

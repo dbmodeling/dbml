@@ -201,10 +201,13 @@ describe('CollabClient CRDT convergence & Viewer lock', () => {
     clientA.setTablePos('users', 200.5, 120.25);
 
     // B só hidrata depois do SyncStep2 de A; antes disso a escrita de layout seria descartada.
-    await new Promise((r) => setTimeout(r, 30));
-    expect(clientB.isHydrated()).toBe(true);
+    await vi.waitFor(() => {
+      expect(clientB.isHydrated()).toBe(true);
+    });
     clientB.setTableColor('users', '#589aed');
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.waitFor(() => {
+      expect(clientA.exportLayout().colors.users).toBe('#589aed');
+    });
 
     expect(clientB.dbmlText.toString()).toBe(clientA.dbmlText.toString());
     expect(clientA.exportLayout()).toEqual(clientB.exportLayout());
@@ -587,6 +590,21 @@ describe('hidratação e reconexão (C5)', () => {
     client.destroy();
   });
 
+  it('grupo expandido sem cor não aparece no layout exportado e collapsed false não fica gravado', async () => {
+    const { client, push } = manualClient();
+    push(welcome('peer-h', 'host'));
+    await tick();
+    client.seedInitial('Table t { id int }');
+    client.setGroupCollapsed('core', true);
+    expect(client.exportLayout().groups).toEqual({ core: { collapsed: true } });
+    client.setGroupCollapsed('core', false);
+    expect(client.exportLayout().groups).toEqual({});
+    client.setGroupColor('tinto', '#589aed');
+    client.setGroupCollapsed('tinto', false);
+    expect(client.exportLayout().groups).toEqual({ tinto: { color: '#589aed' } });
+    client.destroy();
+  });
+
   it('Host que semeia fica hidratado na hora', () => {
     const hydrated = vi.fn();
     const { client } = manualClient({ onHydrated: hydrated });
@@ -680,5 +698,45 @@ describe('WsCollabTransport: códigos terminais e limite de reconexão (C5c)', (
     expect(created).toBe(1 + COLLAB_LIMITS.MAX_RECONNECT_ATTEMPTS);
     expect(states.at(-1)).toBe('closed');
     expect(transport.closeInfo()?.code).toBe(1006);
+  });
+});
+
+describe('CollabClient detail CRDT sync', () => {
+  it('semeia, sincroniza e normaliza detail_default e detail:<tabela>', () => {
+    const tHost = new MockTransport();
+    const host = new CollabClient({ roomId: GOLDEN_ROOM_ID, transport: tHost });
+    tHost.deliver(
+      encodeControlFrame({
+        type: 'welcome',
+        peer_id: 'peer-host',
+        role: 'host',
+        color: '#589aed',
+        room_id: GOLDEN_ROOM_ID,
+        peers: [],
+        host_connected: true,
+      }),
+    );
+    host.seedInitial('Table users { id int }\nTable orders { id int }\n', {
+      tables: { users: { x: 10, y: 20 } },
+      detail: { default: 'keys_only', tables: { users: 'collapsed', orders: 'keys_only' } },
+    });
+
+    expect(host.exportLayout().detail).toEqual({
+      default: 'keys_only',
+      tables: { users: 'collapsed' },
+    });
+
+    host.setDetailDefault('collapsed');
+    host.setTableDetail('orders', 'full');
+    expect(host.exportLayout().detail).toEqual({
+      default: 'collapsed',
+      tables: { orders: 'full' },
+    });
+
+    host.setDetailDefault(null);
+    host.setTableDetail('users', null);
+    host.setTableDetail('orders', null);
+    expect(host.exportLayout().detail).toBeUndefined();
+    host.destroy();
   });
 });

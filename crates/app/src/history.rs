@@ -32,7 +32,9 @@ pub struct DocSnapshot {
     /// Estilo das relações (`edges` do sidecar).
     pub edges: diagram_export::EdgeStyles,
     /// Nível de detalhe dos cartões (`detail` do sidecar).
-    pub detail: schema::DetailLevels,
+    pub detail: schema::DetailConfig,
+    /// Grupos recolhidos (`groups.<nome>.collapsed` do sidecar); recolher/expandir é um passo.
+    pub collapsed: std::collections::BTreeSet<String>,
     /// Primary selected table.
     pub selected: Option<String>,
     /// Selected enum name.
@@ -42,13 +44,15 @@ pub struct DocSnapshot {
 }
 
 impl DocSnapshot {
-    /// Returns `true` when the DBML text, card positions, relation styles and detail are identical.
+    /// Returns `true` when the DBML text, card positions, relation styles, detail and collapsed
+    /// groups are identical.
     #[must_use]
     pub fn same_state(&self, other: &Self) -> bool {
         (Arc::ptr_eq(&self.text, &other.text) || self.text == other.text)
             && (Arc::ptr_eq(&self.pos, &other.pos) || self.pos == other.pos)
             && self.edges == other.edges
             && self.detail == other.detail
+            && self.collapsed == other.collapsed
     }
 
     fn pos_bytes(&self) -> usize {
@@ -270,11 +274,27 @@ mod tests {
             text: Arc::from(text),
             pos: Arc::new(pos),
             edges: diagram_export::EdgeStyles::new(),
-            detail: schema::DetailLevels::new(),
+            detail: schema::DetailConfig::default(),
+            collapsed: std::collections::BTreeSet::new(),
             selected: Some("users".to_string()),
             selected_enum: None,
             multi: Vec::new(),
         }
+    }
+
+    /// Recolher ou expandir um grupo muda só o estado do sidecar: ainda assim é um passo próprio.
+    #[test]
+    fn collapsing_a_group_is_its_own_undo_step() {
+        let mut h = UndoHistory::new();
+        let before = snap("a", 1.0, 0.0);
+        let mut after = before.clone();
+        after.collapsed.insert("billing".to_string());
+        assert!(!before.same_state(&after));
+        h.push(before);
+        let back = h.undo(after).expect("passo de recolher");
+        assert!(back.collapsed.is_empty());
+        let again = h.redo(back).expect("refazer recolhe de novo");
+        assert!(again.collapsed.contains("billing"));
     }
 
     #[test]

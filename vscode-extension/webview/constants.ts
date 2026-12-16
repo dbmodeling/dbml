@@ -86,6 +86,8 @@ export const DATA = {
   PORT: 'data-port',
   /** Botão "+" do cartão: valor = tabela que ganha a coluna. */
   ADD_COLUMN: 'data-add-column',
+  /** Botão de recolher/expandir (etiqueta do grupo e bloco): valor = nome do grupo. */
+  GROUP_TOGGLE: 'data-group-toggle',
 } as const;
 
 export const PATTERN_UNITS_USER_SPACE = 'userSpaceOnUse';
@@ -108,6 +110,18 @@ export const CLS = {
   GROUP: 'dbm-group',
   GROUP_BOX: 'dbm-group-box',
   GROUP_LABEL: 'dbm-group-label',
+  /** Bloco de grupo recolhido e suas partes. */
+  BLOCK: 'dbm-block',
+  BLOCK_BODY: 'dbm-block-body',
+  BLOCK_TITLE: 'dbm-block-title',
+  BLOCK_COUNT: 'dbm-block-count',
+  /** Botão de recolher/expandir (só na tela). */
+  GROUP_TOGGLE: 'dbm-group-toggle',
+  GROUP_TOGGLE_ICON: 'dbm-group-toggle-icon',
+  /** Ligação agrupada (bloco ↔ tabela ou bloco ↔ bloco) e o selo do contador. */
+  GROUPED_LINK: 'dbm-grouped-link',
+  LINK_COUNTER: 'dbm-link-counter',
+  LINK_COUNTER_TEXT: 'dbm-link-counter-text',
   EDGE: 'dbm-edge',
   EDGE_LABEL: 'dbm-edge-label',
   LINEAGE: 'dbm-lineage',
@@ -136,6 +150,7 @@ export const CLS = {
   LINK_VALID: 'is-valid',
   LINK_TARGET: 'dbm-link-target',
   MARQUEE: 'dbm-marquee',
+  SNAP_GUIDE: 'dbm-snap-guide',
   RENAME_INPUT: 'dbm-rename-input',
   NOTICE: 'dbm-notice',
   TOOLBAR: 'dbm-toolbar',
@@ -153,6 +168,8 @@ export const NODE_KIND = {
   ENUM: 'enum',
   GROUP: 'group',
   EDGE: 'edge',
+  /** Bloco de um grupo recolhido (`data-name` = nome do grupo). */
+  BLOCK: 'block',
 } as const;
 export type NodeKind = (typeof NODE_KIND)[keyof typeof NODE_KIND];
 
@@ -251,6 +268,23 @@ export const DRAW = {
   /** Sombra sutil dos cartões. */
   CARD_SHADOW_Y: 4,
   CARD_SHADOW_BLUR: 12,
+  /** Bloco de grupo recolhido (tamanho vem do núcleo; aqui só o desenho interno). */
+  BLOCK_RADIUS: 16,
+  BLOCK_FILL_OPACITY: 0.1,
+  BLOCK_STROKE_OPACITY: 0.55,
+  BLOCK_TITLE_Y: 28,
+  BLOCK_COUNT_FROM_BOTTOM: 20,
+  /** Botão de recolher/expandir: raio, recuo da borda direita e meia-largura da seta. */
+  GROUP_TOGGLE_R: 9,
+  GROUP_TOGGLE_INSET: 20,
+  GROUP_TOGGLE_ARM: 4,
+  /** Selo do contador da ligação agrupada (mostrado a partir de `LINK_COUNTER_MIN`). */
+  LINK_COUNTER_MIN: 2,
+  LINK_COUNTER_H: 16,
+  LINK_COUNTER_PAD_X: 6,
+  LINK_COUNTER_CHAR_W: 6.5,
+  LINK_COUNTER_FONT: 10.5,
+  GROUPED_LINK_W: 1.4,
 } as const;
 
 /** Ícones vetoriais 12×12 de chave (PK) e elo (FK) desenhados nas linhas das tabelas. */
@@ -319,9 +353,17 @@ export const SIDECAR = {
   SHOW_LINEAGE: 'show_lineage',
   /** Nível de detalhe dos cartões: `{ "<tabela qualificada>": "keys" | "header" }`; ausente = tudo visível. */
   DETAIL: 'detail',
+  /** Metadados por grupo: `{ "<grupo>": { color?, collapsed? } }`; `collapsed: false` não é gravado. */
+  GROUPS: 'groups',
   ZOOM: 'zoom',
   PAN_X: 'pan_x',
   PAN_Y: 'pan_y',
+} as const;
+
+/** Campos de cada entrada de `groups` no sidecar (mesmos do Desktop e do Web). */
+export const SIDECAR_GROUP = {
+  COLOR: 'color',
+  COLLAPSED: 'collapsed',
 } as const;
 
 // --- Ponte com o Wasm -------------------------------------------------------------------------
@@ -378,6 +420,8 @@ export const EXPORT_OMITTED_RULE_MARKERS: readonly string[] = [
   `.${CLS.LINK_GHOST}`,
   `.${CLS.LINK_TARGET}`,
   `.${CLS.MARQUEE}`,
+  `.${CLS.SNAP_GUIDE}`,
+  `.${CLS.GROUP_TOGGLE}`,
 ];
 
 export const EXPORT_ERROR = {
@@ -431,6 +475,7 @@ export const KEY = {
   A: 'a',
   C: 'c',
   D: 'd',
+  K: 'k',
   Y: 'y',
   Z: 'z',
 } as const;
@@ -642,16 +687,37 @@ export const POSITION_UNDO_LIMIT = 50;
 /** `MouseEvent.button` do botão direito (0 ou outro valor indica menu disparado pelo teclado). */
 export const MOUSE_BUTTON_SECONDARY = 2;
 
-/** Nível de detalhe do cartão (os mesmos ids do sidecar e do `Session.set_detail` do núcleo). */
+/** Nível de detalhe do cartão (os mesmos ids canônicos do sidecar e do `Session.set_detail` do núcleo). */
 export const DETAIL_LEVEL = {
   FULL: 'full',
-  KEYS: 'keys',
-  HEADER: 'header',
+  KEYS: 'keys_only',
+  HEADER: 'collapsed',
 } as const;
 export type DetailLevel = (typeof DETAIL_LEVEL)[keyof typeof DETAIL_LEVEL];
 
-/** Níveis gravados no sidecar (`full` é o padrão e nunca é gravado). */
-export type StoredDetailLevel = typeof DETAIL_LEVEL.KEYS | typeof DETAIL_LEVEL.HEADER;
+/** Aliases legados aceitos na leitura do sidecar (`keys` → `keys_only`, `header` → `collapsed`). */
+export const DETAIL_LEGACY = {
+  KEYS: 'keys',
+  HEADER: 'header',
+} as const;
+
+export const DETAIL_FIELD = {
+  DEFAULT: 'default',
+  TABLES: 'tables',
+} as const;
+
+export const SNAP_AXIS = {
+  VERTICAL: 'vertical',
+  HORIZONTAL: 'horizontal',
+} as const;
+
+export const DETAIL_ALIASES: Readonly<Record<string, DetailLevel>> = {
+  [DETAIL_LEVEL.FULL]: DETAIL_LEVEL.FULL,
+  [DETAIL_LEVEL.KEYS]: DETAIL_LEVEL.KEYS,
+  [DETAIL_LEGACY.KEYS]: DETAIL_LEVEL.KEYS,
+  [DETAIL_LEVEL.HEADER]: DETAIL_LEVEL.HEADER,
+  [DETAIL_LEGACY.HEADER]: DETAIL_LEVEL.HEADER,
+};
 
 /** Próximo nível ao alternar (mesma ordem de `DetailLevel::next` do núcleo). */
 export const DETAIL_NEXT: Readonly<Record<DetailLevel, DetailLevel>> = {
@@ -693,7 +759,13 @@ export const CONTEXT_MENU = {
     TABLE: 'dbmodelingTable',
     CANVAS: 'dbmodelingCanvas',
     OTHER: 'dbmodelingOther',
+    /** Moldura de um grupo expandido. */
+    GROUP: 'dbmodelingGroup',
+    /** Bloco de um grupo recolhido. */
+    BLOCK: 'dbmodelingBlock',
   },
+  /** O diagrama tem algum grupo com tabelas (habilita "Grupos: recolher/expandir todos"). */
+  HAS_GROUPS_KEY: 'dbmodelingHasGroups',
   /** Quantas tabelas estão selecionadas (alinhar exige 2+, distribuir 3+). */
   TABLE_COUNT_KEY: 'dbmodelingTableCount',
   /** Alguma tabela selecionada pertence a um grupo (habilita "Desagrupar"). */
@@ -701,3 +773,69 @@ export const CONTEXT_MENU = {
   /** Viewer da sala: o menu esconde o que altera. */
   READ_ONLY_KEY: 'dbmodelingReadOnly',
 } as const;
+
+/** `GroupedLink.kind` do núcleo: relação ou linhagem (`Dep`). */
+export const GROUPED_LINK_KIND = {
+  RELATION: 'relation',
+  LINEAGE: 'lineage',
+} as const;
+
+/** Rótulos de cardinalidade (origem, destino) de cada `RelationKind` do núcleo, como nas arestas comuns. */
+export const CARDINALITY_ENDS: Readonly<Record<string, readonly [string, string]>> = {
+  ManyToOne: ['N', '1'],
+  OneToMany: ['1', 'N'],
+  OneToOne: ['1', '1'],
+  ManyToMany: ['N', 'N'],
+};
+
+/** Posição do rótulo de cardinalidade em relação à ponta da rota (mesmo recuo do núcleo). */
+export const CARDINALITY_LABEL = {
+  /** Recuo horizontal na ponta de saída, para fora do cartão (`* lado`). */
+  START_DX: 14,
+  /** Recuo horizontal na ponta de chegada (`* lado`). */
+  END_DX: 6,
+  /** Acima da linha. */
+  DY: 15,
+} as const;
+
+/** `NodeRef.kind` do núcleo para a ponta que é um bloco. */
+export const NODE_REF_BLOCK = 'group_block';
+
+/** Textos do recolhimento de grupos no canvas, nos dois idiomas da extensão. */
+export interface GroupCollapseText {
+  /** `{n} tabela(s)` no bloco. */
+  tables(count: number): string;
+  /** Rótulo acessível do bloco: nome, quantidade e estado. */
+  blockLabel(group: string, count: number): string;
+  COLLAPSE: string;
+  EXPAND: string;
+  /** Contador da ligação agrupada (rótulo acessível). */
+  linkLabel(count: number): string;
+  /** Dica ao soltar uma relação em um bloco. */
+  LINK_ON_BLOCK: string;
+}
+
+export const GROUP_COLLAPSE_TEXT_PT: GroupCollapseText = {
+  tables: (n) => `${n} ${n === 1 ? 'tabela' : 'tabelas'}`,
+  blockLabel: (group, n) => `Grupo recolhido ${group}, ${n} ${n === 1 ? 'tabela' : 'tabelas'}. Enter expande`,
+  COLLAPSE: 'Recolher grupo',
+  EXPAND: 'Expandir grupo',
+  linkLabel: (n) => `${n} relações agrupadas`,
+  LINK_ON_BLOCK: 'Não dá para ligar a um grupo recolhido: expanda o grupo (Enter ou Shift+K) e solte na tabela.',
+};
+
+export const GROUP_COLLAPSE_TEXT_EN: GroupCollapseText = {
+  tables: (n) => `${n} ${n === 1 ? 'table' : 'tables'}`,
+  blockLabel: (group, n) => `Collapsed group ${group}, ${n} ${n === 1 ? 'table' : 'tables'}. Enter expands`,
+  COLLAPSE: 'Collapse group',
+  EXPAND: 'Expand group',
+  linkLabel: (n) => `${n} grouped relationships`,
+  LINK_ON_BLOCK: 'You cannot link to a collapsed group: expand it (Enter or Shift+K) and drop on the table.',
+};
+
+/** Prefixo de idioma (`<html lang>`) que usa os textos em português. */
+export const PT_LANG_PREFIX = 'pt';
+
+/** Textos do recolhimento para o idioma da página (`pt*` = português; o resto, inglês). */
+export const groupCollapseText = (lang: string | undefined): GroupCollapseText =>
+  (lang ?? '').toLowerCase().startsWith(PT_LANG_PREFIX) ? GROUP_COLLAPSE_TEXT_PT : GROUP_COLLAPSE_TEXT_EN;

@@ -8,12 +8,15 @@ import {
   COLUMN_MOVE_ACT,
   CONNECTIONS_UI,
   DBML_2026_UI,
+  DETAIL_UI_ACT,
   DIFF_ACT,
   JUNCTION_ACTION,
+  GROUP_COLLAPSE_UI,
   JUNCTION_INPUT_ID,
   TOOLS_ISLAND,
   type BarsSub,
 } from '../constants';
+import { parseDetailLevel } from '../card-detail';
 import { CARD_W, Mode } from '../glass';
 import { ActionId } from '../actions';
 import { Language, setLanguage, t } from '../i18n';
@@ -54,12 +57,31 @@ export class ActDispatcher extends WorkbenchPart {
       this.handleEnumAct(act, d) ||
       this.handleRefAct(act, d) ||
       this.handleColumnAct(act, d) ||
-      this.handleIndexAct(act, d)
+      this.handleIndexAct(act, d) ||
+      this.handleDetailAct(act, d)
     ) {
       return;
     }
     this.ctx.overlays.closeMenus();
     this.ctx.actions.runAction(act as ActionId);
+  }
+
+  private handleDetailAct(act: string, d: Data): boolean {
+    if (act === DETAIL_UI_ACT.SET_DIAGRAM) {
+      const level = parseDetailLevel(d.level);
+      if (level) this.ctx.edit.setDiagramDetail(level);
+      return true;
+    }
+    if (act === DETAIL_UI_ACT.SET_TABLE) {
+      const level = parseDetailLevel(d.level);
+      if (d.table && level) this.ctx.edit.setTableDetail(d.table, level);
+      return true;
+    }
+    if (act === DETAIL_UI_ACT.RESET_TABLE) {
+      if (d.table) this.ctx.edit.clearTableDetail(d.table);
+      return true;
+    }
+    return false;
   }
 
   /** Preferências de aparência: o chamador fecha menus, persiste e redesenha. */
@@ -101,6 +123,7 @@ export class ActDispatcher extends WorkbenchPart {
         this.ctx.doc.dispatch({ action: 'group_tables', payload: { name: d.group!, tables: [d.table!] } });
         return true;
       case 'toggle-sec': this.toggleSection(d.sec!); return true;
+      case GROUP_COLLAPSE_UI.ACT_TOGGLE: this.ctx.overlays.closeMenus(); if (d.group) this.ctx.groups.toggleGroup(d.group); return true;
       case 'palette-run': { const item = this.ctx.overlays.paletteItems()[Number(d.index)]; this.ctx.overlays.closePalette(); if (item) this.ctx.overlays.runPaletteItem(item); return true; }
       case 'quick-search-run': { const item = this.ctx.overlays.quickSearchItems()[Number(d.index)]; this.ctx.overlays.closeModal(); if (item) this.ctx.overlays.runQuickSearchItem(item); return true; }
       default: return false;

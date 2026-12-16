@@ -16,6 +16,8 @@ pub use saved::{
     SortedViewDto,
 };
 pub use scene::{
-    CardRect, EnumVisual, GroupBox, LayoutMetrics, LayoutParams, LayoutResult, NodeCoordinate,
-    RoutedEdge, RoutedLineageEdge, SceneGeometry, TableDimension, TableVisual,
+    CardRect, EnumVisual, GroupBlock, GroupBox, GroupedLink, GroupedLinkKind, LayoutMetrics,
+    LayoutParams, LayoutResult, NodeCoordinate, NodeKind, NodeRef, RoutedEdge, RoutedLineageEdge,
+    SNAP_AXIS_HORIZONTAL, SNAP_AXIS_VERTICAL, SceneGeometry, SnapGuideDto, SnapOptionsDto,
+    SnapResultDto, TableDimension, TableVisual,
 };

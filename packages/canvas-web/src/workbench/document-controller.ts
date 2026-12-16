@@ -12,9 +12,10 @@ import {
   TextPatch,
   qualifiedTableName,
 } from '../types';
-import { CARD_W } from '../glass';
+import { CARD_W, cardH } from '../glass';
+import { collapsedGroupNames, grownCollapsedGroups, renamedGroupPair, renameGroupEntry, withGroupCollapsed, type GroupLayoutMap } from '../group-collapse';
 import { CANVAS_EDIT } from '../constants';
-import { parseDetail, type DetailMap } from '../card-detail';
+import { parseDetail, renameDetail, toSidecarDetail, type DetailConfig } from '../card-detail';
 import { ActionId, COLUMN_PRESET_ACTIONS } from '../actions';
 import { diagnosticMessage, t, t as translate } from '../i18n';
 import { isFatalWasmError, errorMessage } from './shared';
@@ -22,6 +23,9 @@ import type { Pt, Snapshot } from './state';
 import { WorkbenchPart } from './part';
 
 export class DocumentController extends WorkbenchPart {
+  /** Documento recém-aberto: grupo com o mesmo nome no documento anterior não conta como "cresceu". */
+  private freshDocument = false;
+
   // ───────────────────────── documento / análise ─────────────────────────
 
   setDocument(
@@ -116,14 +120,16 @@ export class DocumentController extends WorkbenchPart {
     }
     this.s.hostSource = source;
     if (source === this.s.source && !first) {
-      if (detailChanged) this.computeScene();
+      if (detailChanged || this.collapseChanged()) this.computeScene();
       this.ctx.render.renderChrome();
       this.ctx.render.scheduleRender();
       return;
     }
     this.s.source = source;
     this.ctx.editor.syncEditorValue();
+    this.freshDocument = first;
     this.reanalyze();
+    this.freshDocument = false;
     // outro arquivo: a base do git é a do arquivo novo
     if (documentChanged && this.s.diff.status !== 'off') this.ctx.diffs.startDiff();
     this.ctx.render.renderAll();
@@ -167,9 +173,10 @@ export class DocumentController extends WorkbenchPart {
     return true;
   }
 
-  reanalyze(): void {
+  reanalyze(autoExpand = true): void {
     if (!this.s.wasm || this.s.engineFailed) return;
     this.syncDetail();
+    const previous = this.s.schema;
     try {
       const r = this.analysisSession()?.analyze(this.s.source) ?? this.s.wasm.parse_and_analyze(this.s.source);
       const hasError = (r.diagnostics as Diagnostic[]).some((d) => d.severity === 'error');
@@ -186,6 +193,10 @@ export class DocumentController extends WorkbenchPart {
     } catch (e) {
       this.wasmFailed('analyzing DBML via Wasm', e);
     }
+    if (!this.freshDocument && autoExpand) {
+      this.carryRenamedGroup(previous);
+      this.expandGrownGroups(previous);
+    }
     this.s.selection = this.s.selection.filter((n) => this.s.schema.tables.some((t) => qualifiedTableName(t) === n));
     this.computeScene();
     this.ctx.diffs.syncDiff();
@@ -199,17 +210,99 @@ export class DocumentController extends WorkbenchPart {
     // a sessão nova não conhece o nível de detalhe: reenvia o do documento
     this.s.detailKey = '{}';
     this.pushDetail(this.s.session);
+    this.s.collapsedKey = '[]';
     return this.s.session;
   }
 
-  /** Níveis de detalhe do documento (valor inválido do sidecar é ignorado). */
-  detailLevels(): DetailMap {
+  /** Configuração de detalhe do documento (aceita formato canônico e legado). */
+  detailLevels(): DetailConfig {
     return parseDetail(this.s.extraLayout.detail);
   }
 
-  /** Níveis que a sessão desenha: no modo Comparar todas as colunas aparecem. */
-  private effectiveDetail(): DetailMap {
-    return this.s.diff.status === 'off' ? this.detailLevels() : {};
+  /** Grupos recolhidos que valem agora: só os que o esquema tem e que têm alguma tabela. */
+  collapsedGroups(): Set<string> {
+    const stored = collapsedGroupNames(this.s.extraLayout.groups);
+    const live = new Set(this.s.schema.groups.filter((g) => g.tables.length > 0).map((g) => g.name));
+    return new Set([...stored].filter((name) => live.has(name)));
+  }
+
+  /**
+   * Recolhe ou expande um grupo e grava o sidecar (o `.dbml` não muda). Recolher grupo inexistente
+   * ou vazio é ignorado. Devolve `true` se o estado mudou.
+   */
+  setGroupCollapsed(name: string, collapsed: boolean): boolean {
+    const current = collapsedGroupNames(this.s.extraLayout.groups).has(name);
+    if (current === collapsed) return false;
+    if (collapsed && !this.s.schema.groups.some((g) => g.name === name && g.tables.length > 0)) return false;
+    this.applyGroupLayout(withGroupCollapsed(this.s.extraLayout.groups, name, collapsed));
+    return true;
+  }
+
+  /** Leva cor e recolhimento do grupo para o novo nome (mesmo caminho da cor do grupo). */
+  renameGroupLayout(from: string, to: string): void {
+    const groups = this.s.extraLayout.groups;
+    const next = renameGroupEntry(groups, from, to);
+    if (next !== groups) {
+      this.s.selectedBlocks = this.s.selectedBlocks.map((g) => (g === from ? to : g));
+      this.applyGroupLayout(next);
+    }
+  }
+
+  /** Se exatamente um `TableGroup` mudou de nome no texto, leva a entrada de `groups` junto (D12). */
+  private carryRenamedGroup(previous: import('../types').Schema): void {
+    if (this.ctx.collab.isViewer()) return;
+    const pair = renamedGroupPair(previous, this.s.schema);
+    if (pair) this.renameGroupLayout(pair[0], pair[1]);
+  }
+
+  /**
+   * Tabela criada em ou movida para um grupo recolhido expande o grupo. Fica no mesmo passo de
+   * desfazer da edição de texto (a foto de antes já guarda o grupo recolhido).
+   */
+  private expandGrownGroups(previous: import('../types').Schema): void {
+    if (this.s.diff.status !== 'off' || this.ctx.collab.isViewer()) return;
+    const grown = grownCollapsedGroups(previous, this.s.schema, collapsedGroupNames(this.s.extraLayout.groups));
+    for (const group of grown) this.applyGroupLayout(withGroupCollapsed(this.s.extraLayout.groups, group, false));
+  }
+
+  /** Grupos que a cena desenha recolhidos: no modo Comparar tudo aparece expandido (D9). */
+  effectiveCollapsed(): string[] {
+    if (this.s.diff.status !== 'off') return [];
+    return [...this.collapsedGroups()].sort();
+  }
+
+  /** Os grupos recolhidos vigentes diferem dos que a sessão conhece. */
+  private collapseChanged(): boolean {
+    return !!this.s.session?.set_collapsed_groups && JSON.stringify(this.effectiveCollapsed()) !== this.s.collapsedKey;
+  }
+
+  /** Envia os grupos recolhidos vigentes à sessão; `true` se mudou (a cena precisa ser recalculada). */
+  private syncCollapsed(): boolean {
+    const session = this.analysisSession();
+    if (!session?.set_collapsed_groups) return false;
+    const groups = this.effectiveCollapsed();
+    const key = JSON.stringify(groups);
+    if (key === this.s.collapsedKey) return false;
+    try {
+      session.set_collapsed_groups(groups);
+    } catch (e) {
+      this.wasmFailed('set_collapsed_groups', e);
+      return false;
+    }
+    this.s.collapsedKey = key;
+    return true;
+  }
+
+  private applyGroupLayout(groups: GroupLayoutMap | undefined): void {
+    const { groups: _old, ...rest } = this.s.extraLayout;
+    this.s.extraLayout = groups ? { ...rest, groups } : rest;
+    this.queueSaveLayout();
+  }
+
+  /** Configuração que a sessão desenha: no modo Comparar todas as colunas aparecem. */
+  private effectiveDetail(): Record<string, unknown> {
+    if (this.s.diff.status !== 'off') return {};
+    return (toSidecarDetail(this.detailLevels()) ?? {}) as Record<string, unknown>;
   }
 
   private pushDetail(session: WasmSession): boolean {
@@ -234,12 +327,13 @@ export class DocumentController extends WorkbenchPart {
   }
 
   /**
-   * Grava os níveis de detalhe no sidecar (objeto vazio remove a chave, as demais ficam) e
-   * recalcula a cena com as novas alturas. Preferência local: não vai para a sala nem para o DBML.
+   * Grava a configuração de detalhe no sidecar (vazio remove a chave, as demais ficam) e
+   * recalcula a cena com as novas alturas.
    */
-  setDetailLevels(levels: DetailMap, recompute = true): void {
+  setDetailLevels(config: DetailConfig, recompute = true): void {
     const { detail: _old, ...rest } = this.s.extraLayout;
-    this.s.extraLayout = Object.keys(levels).length ? { ...rest, detail: levels } : rest;
+    const saved = toSidecarDetail(config);
+    this.s.extraLayout = saved ? { ...rest, detail: saved } : rest;
     const changed = this.syncDetail();
     if (changed && recompute) this.computeScene();
     this.queueSaveLayout();
@@ -247,7 +341,9 @@ export class DocumentController extends WorkbenchPart {
 
   /** Reaplica o nível de detalhe (o modo Comparar mostra tudo) e recalcula a cena se mudou. */
   refreshDetail(): void {
-    if (this.syncDetail()) this.computeScene();
+    // também os grupos recolhidos: o modo Comparar e a sala mudam o que vale sem ação local
+    const detail = this.syncDetail();
+    if (detail || this.collapseChanged()) this.computeScene();
   }
 
   computeScene(): void {
@@ -259,9 +355,12 @@ export class DocumentController extends WorkbenchPart {
     }
     if (this.s.pendingNew && !known[this.s.pendingNew]) {
       const c = this.ctx.canvas.viewCenter();
-      known[this.s.pendingNew] = this.s.pendingPos ?? { x: Math.round(c.x - CARD_W / 2), y: Math.round(c.y - 60) };
-      this.s.positions[this.s.pendingNew] = known[this.s.pendingNew];
+      const desired = this.s.pendingPos ?? { x: Math.round(c.x - CARD_W / 2), y: Math.round(c.y - 60) };
+      const placed = this.s.pendingPos ? desired : this.findFreeTableSpot(desired, known);
+      known[this.s.pendingNew] = placed;
+      this.s.positions[this.s.pendingNew] = placed;
     }
+    this.syncCollapsed();
     try {
       this.s.scene = this.analysisSession()?.compute_scene(this.s.source, known) ?? this.s.wasm.compute_scene(this.s.source, known);
       this.s.edgesDirty = false;
@@ -273,6 +372,50 @@ export class DocumentController extends WorkbenchPart {
     }
     this.s.pendingNew = null;
     this.s.pendingPos = null;
+    this.ctx.groups.syncSelection();
+  }
+
+  /**
+   * Encontra um espaço livre próximo a `desired` para uma tabela nova sem sobrepor cartões ou
+   * blocos já posicionados (#230).
+   */
+  private findFreeTableSpot(desired: Pt, known: Record<string, Pt>): Pt {
+    const GAP = 32;
+    const MAX_RING = 12;
+    const newTbl = this.s.schema.tables.find((t) => qualifiedTableName(t) === this.s.pendingNew);
+    const newH = cardH(Math.max(1, newTbl?.columns.length ?? 2));
+    const rects: Array<{ x: number; y: number; w: number; h: number }> = [];
+    for (const t of this.s.schema.tables) {
+      const q = qualifiedTableName(t);
+      const p = known[q];
+      if (!p) continue;
+      rects.push({ x: p.x, y: p.y, w: CARD_W, h: cardH(t.columns.length) });
+    }
+    for (const b of this.s.scene?.blocks ?? []) {
+      rects.push({ x: b.x, y: b.y, w: b.w, h: b.h });
+    }
+    const overlaps = (x: number, y: number): boolean =>
+      rects.some(
+        (r) =>
+          x < r.x + r.w + GAP &&
+          x + CARD_W + GAP > r.x &&
+          y < r.y + r.h + GAP &&
+          y + newH + GAP > r.y,
+      );
+    if (!overlaps(desired.x, desired.y)) return desired;
+    const stepX = CARD_W + GAP;
+    const stepY = newH + GAP;
+    for (let ring = 1; ring <= MAX_RING; ring++) {
+      for (let dy = -ring; dy <= ring; dy++) {
+        for (let dx = -ring; dx <= ring; dx++) {
+          if (Math.abs(dx) !== ring && Math.abs(dy) !== ring) continue;
+          const x = Math.round(desired.x + dx * stepX);
+          const y = Math.round(desired.y + dy * stepY);
+          if (!overlaps(x, y)) return { x, y };
+        }
+      }
+    }
+    return desired;
   }
 
   // ───────────────────────── comandos / patches ─────────────────────────
@@ -388,9 +531,9 @@ export class DocumentController extends WorkbenchPart {
         if (this.s.top === o) this.s.top = n;
         // o nível de detalhe acompanha a tabela renomeada
         const levels = this.detailLevels();
-        if (levels[o]) {
-          const { [o]: level, ...rest } = levels;
-          this.setDetailLevels({ ...rest, [n]: level }, false);
+        const renamed = renameDetail(levels, o, n);
+        if (renamed !== levels) {
+          this.setDetailLevels(renamed, false);
         }
       }
       if (patch.created_tables?.length) this.placeCreatedTables(patch.created_tables);
@@ -479,7 +622,10 @@ export class DocumentController extends WorkbenchPart {
     if (!this.s.wasm || this.s.engineFailed) return;
     try {
       if (recordHistory) this.ctx.history.pushHistory();
-      const r = this.s.wasm.compute_layout(this.s.source, {});
+      // grupos recolhidos entram como blocos (D7); as posições atuais guiam o arranjo interno
+      const session = this.analysisSession();
+      this.syncCollapsed();
+      const r = session?.auto_layout?.(this.s.source, this.s.positions) ?? this.s.wasm.compute_layout(this.s.source, {});
       this.ctx.render.glide(() => {
         this.s.positions = { ...r.positions };
         this.computeScene();
@@ -498,6 +644,7 @@ export class DocumentController extends WorkbenchPart {
   }
 
   layoutFailed(error: unknown, dbmlSaved = false): void {
+    if (this.s.destroyed) return;
     console.error('Diagram layout save failed:', error);
     this.ctx.chrome.toast(t(dbmlSaved
       ? 'O DBML foi salvo, mas o layout do diagrama não foi gravado. Tente salvar novamente.'
@@ -519,6 +666,7 @@ export class DocumentController extends WorkbenchPart {
   }
 
   async saveLayout(): Promise<void> {
+    if (this.s.destroyed) return;
     if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
     this.s.saveTimer = null;
     const layout: SidecarLayout = {
@@ -532,8 +680,10 @@ export class DocumentController extends WorkbenchPart {
   }
 
   queueSaveLayout(): void {
+    if (this.s.destroyed) return;
     if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
     this.s.saveTimer = window.setTimeout(() => {
+      if (this.s.destroyed) return;
       void this.saveLayout().catch((error) => this.layoutFailed(error));
     }, 300);
   }
@@ -576,7 +726,7 @@ export class HistoryStack extends WorkbenchPart {
     return true;
   }
 
-  captureSnapshot() {
+  captureSnapshot(): Snapshot {
     return {
       source: this.s.source,
       positions: this.clonePositions(),
@@ -585,6 +735,8 @@ export class HistoryStack extends WorkbenchPart {
       selectedRef: this.s.selectedRef ? { ...this.s.selectedRef } : null,
       edges: structuredClone(this.s.edges),
       detail: parseDetail(this.s.extraLayout.detail),
+      collapsed: [...collapsedGroupNames(this.s.extraLayout.groups)].sort(),
+      selectedBlocks: [...(this.s.selectedBlocks ?? [])],
     };
   }
 
@@ -595,7 +747,8 @@ export class HistoryStack extends WorkbenchPart {
       last.source === snap.source &&
       this.positionsEqual(last.positions, snap.positions) &&
       JSON.stringify(last.edges) === JSON.stringify(snap.edges) &&
-      JSON.stringify(last.detail) === JSON.stringify(snap.detail)
+      JSON.stringify(last.detail) === JSON.stringify(snap.detail) &&
+      JSON.stringify(last.collapsed) === JSON.stringify(snap.collapsed)
     ) {
       return;
     }
@@ -613,15 +766,34 @@ export class HistoryStack extends WorkbenchPart {
   private restoreSnapshot(snap: Snapshot): void {
     const inRoom = this.ctx.collab.isActive();
     const sourceChanged = !inRoom && snap.source !== this.s.source;
-    if (inRoom && snap.source !== this.s.source && this.positionsEqual(snap.positions, this.s.positions)) {
+    const currentDetail = parseDetail(this.s.extraLayout.detail);
+    const detailChanged = JSON.stringify(currentDetail) !== JSON.stringify(snap.detail);
+    const edgesChanged = JSON.stringify(this.s.edges) !== JSON.stringify(snap.edges);
+    const currentCollapsed = collapsedGroupNames(this.s.extraLayout.groups);
+    const wantCollapsed = new Set(snap.collapsed ?? []);
+    const collapsedScope = inRoom ? (snap.collapsedChanged ?? []) : null;
+    const collapsedKeys = collapsedScope ?? [...new Set([...currentCollapsed, ...wantCollapsed])];
+    const collapsedChanged = !!snap.collapsed &&
+      collapsedKeys.some((g) => currentCollapsed.has(g) !== wantCollapsed.has(g));
+    if (
+      inRoom &&
+      !collapsedChanged &&
+      snap.source !== this.s.source &&
+      this.positionsEqual(snap.positions, this.s.positions) &&
+      !detailChanged &&
+      !edgesChanged
+    ) {
       this.ctx.collab.warnTextUndoInRoom();
     }
     const from = this.clonePositions();
     this.s.positions = this.clonePositions(snap.positions);
     this.s.edges = structuredClone(snap.edges);
     const { detail: _current, ...layout } = this.s.extraLayout;
-    this.s.extraLayout = Object.keys(snap.detail).length ? { ...layout, detail: { ...snap.detail } } : layout;
+    const restoredDetail = toSidecarDetail(snap.detail);
+    this.s.extraLayout = restoredDetail ? { ...layout, detail: restoredDetail } : layout;
+    if (snap.collapsed) this.restoreCollapsed(snap.collapsed, collapsedScope);
     this.s.selection = [...snap.selection];
+    this.s.selectedBlocks = [...(snap.selectedBlocks ?? [])];
     this.s.selectedEnum = snap.selectedEnum;
     this.s.selectedRef = snap.selectedRef ? { ...snap.selectedRef } : null;
     if (sourceChanged) {
@@ -631,7 +803,7 @@ export class HistoryStack extends WorkbenchPart {
       this.ctx.doc.sendPatch(patch, previous);
       this.ctx.editor.syncEditorValue();
     }
-    this.ctx.doc.reanalyze();
+    this.ctx.doc.reanalyze(false);
     this.ctx.doc.queueSaveLayout();
     if (inRoom) {
       for (const [name, pos] of Object.entries(this.s.positions)) {
@@ -645,12 +817,27 @@ export class HistoryStack extends WorkbenchPart {
     this.ctx.render.glide(() => { this.s.positions = to; });
   }
 
+  /** Volta os grupos recolhidos da foto (cor e demais campos do grupo ficam); com `scope`, só mexe nesses grupos. */
+  private restoreCollapsed(names: string[], scope: readonly string[] | null = null): void {
+    const want = new Set(names);
+    let groups = this.s.extraLayout.groups;
+    const current = collapsedGroupNames(groups);
+    const keys = scope ?? [...new Set([...current, ...want])];
+    for (const group of keys) {
+      if (current.has(group) !== want.has(group)) groups = withGroupCollapsed(groups, group, want.has(group));
+    }
+    const { groups: _old, ...rest } = this.s.extraLayout;
+    this.s.extraLayout = groups ? { ...rest, groups } : rest;
+  }
+
   undo(): void {
     if (this.ctx.collab.blockViewerEdit()) return;
     const prev = this.s.undoStack.pop();
     if (!prev) return;
     if (this.s.redoStack.length >= 100) this.s.redoStack.shift();
-    this.s.redoStack.push(this.captureSnapshot());
+    const redoSnap = this.captureSnapshot();
+    if (prev.collapsedChanged) redoSnap.collapsedChanged = [...prev.collapsedChanged];
+    this.s.redoStack.push(redoSnap);
     this.restoreSnapshot(prev);
   }
 
@@ -659,7 +846,9 @@ export class HistoryStack extends WorkbenchPart {
     const next = this.s.redoStack.pop();
     if (!next) return;
     if (this.s.undoStack.length >= 100) this.s.undoStack.shift();
-    this.s.undoStack.push(this.captureSnapshot());
+    const undoSnap = this.captureSnapshot();
+    if (next.collapsedChanged) undoSnap.collapsedChanged = [...next.collapsedChanged];
+    this.s.undoStack.push(undoSnap);
     this.restoreSnapshot(next);
   }
 }

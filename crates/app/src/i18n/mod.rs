@@ -295,6 +295,32 @@ mod tests {
     }
 
     #[test]
+    fn group_collapse_texts_have_english_translations() {
+        use crate::constants::{
+            CMD_GROUP_TOGGLE_COLLAPSE, CMD_GROUPS_COLLAPSE_ALL, CMD_GROUPS_EXPAND_ALL,
+            GROUP_BLOCK_ARIA, GROUP_BLOCK_HINT, GROUP_BLOCK_N_TABLES, GROUP_BLOCK_ONE_TABLE,
+            GROUP_COLLAPSE_BUTTON_ARIA, GROUP_EXPAND_BUTTON_ARIA, GROUP_LINK_COUNT_ARIA,
+            GROUP_LINK_DROP_HINT,
+        };
+        for key in [
+            CMD_GROUP_TOGGLE_COLLAPSE,
+            CMD_GROUPS_COLLAPSE_ALL,
+            CMD_GROUPS_EXPAND_ALL,
+            GROUP_BLOCK_ARIA,
+            GROUP_BLOCK_HINT,
+            GROUP_BLOCK_N_TABLES,
+            GROUP_BLOCK_ONE_TABLE,
+            GROUP_COLLAPSE_BUTTON_ARIA,
+            GROUP_EXPAND_BUTTON_ARIA,
+            GROUP_LINK_COUNT_ARIA,
+            GROUP_LINK_DROP_HINT,
+        ] {
+            assert_ne!(translate(Lang::En, key), key, "sem tradução: {key}");
+            assert_eq!(translate(Lang::PtBr, key), key);
+        }
+    }
+
+    #[test]
     fn canvas_editing_texts_have_english_translations() {
         use crate::actions::{self, ARRANGE_LABELS};
         for (_, key) in ARRANGE_LABELS {

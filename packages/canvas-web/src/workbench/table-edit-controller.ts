@@ -6,7 +6,13 @@
 
 import { copyText } from '../clipboard';
 import { CANVAS_EDIT } from '../constants';
-import { cardHeightOf, detailOf, nextDetail, withDetail } from '../card-detail';
+import {
+  cardHeightOf,
+  clearTableDetail as clearTableDetailConfig,
+  cycleDetailFor,
+  withDetail,
+  withDetailDefault,
+} from '../card-detail';
 import { CARD_W } from '../glass';
 import { t } from '../i18n';
 import { tableLineRange } from '../dbml-highlight';
@@ -17,8 +23,8 @@ import { WorkbenchPart } from './part';
 /** Rótulo do aviso do nível de detalhe novo. */
 const DETAIL_ANNOUNCE: Record<CardDetail, string> = {
   full: 'Detalhe do cartão: todas as colunas',
-  keys: 'Detalhe do cartão: só chaves',
-  header: 'Detalhe do cartão: só cabeçalho',
+  keys_only: 'Detalhe do cartão: só chaves',
+  collapsed: 'Detalhe do cartão: só cabeçalho',
 };
 
 export class TableEditController extends WorkbenchPart {
@@ -27,7 +33,9 @@ export class TableEditController extends WorkbenchPart {
   /** Ctrl+A: todas as tabelas (vale também para quem só visualiza a sala). */
   selectAll(): void {
     if (this.s.diff.status !== 'off') return;
-    this.s.selection = this.s.schema.tables.map(qualifiedTableName);
+    // só o que está visível: tabelas escondidas dão lugar aos blocos
+    this.s.selection = this.s.schema.tables.map(qualifiedTableName).filter((n) => !this.ctx.groups.hiddenGroup(n));
+    this.s.selectedBlocks = (this.s.scene?.blocks ?? []).map((b) => b.group);
     this.s.selectedEnum = null;
     this.s.selectedRef = null;
     this.ctx.render.scheduleRender();
@@ -153,7 +161,7 @@ export class TableEditController extends WorkbenchPart {
 
   /** Setas no canvas: move as tabelas selecionadas (8 unidades; com Shift, 1). */
   moveSelection(dx: number, dy: number): void {
-    this.ctx.canvas.moveCards([...this.s.selection], dx, dy);
+    this.ctx.canvas.moveCards([...this.s.selection], dx, dy, [...this.s.selectedBlocks]);
   }
 
   /** Alinha ou distribui as tabelas selecionadas (2+; distribuir, 3+) com um passo de desfazer. */
@@ -197,24 +205,78 @@ export class TableEditController extends WorkbenchPart {
   // ───────────────────────── detalhe do cartão ─────────────────────────
 
   /**
-   * Alterna o detalhe do cartão (todas as colunas, só chaves, só cabeçalho). Todas as tabelas
-   * afetadas recebem o próximo nível do da primeira. É preferência local: não vai à sala nem ao DBML.
+   * Alterna o detalhe do cartão (todas as colunas, só chaves, só cabeçalho).
+   * Com `all = true`, alterna o padrão do diagrama; com `all = false`, alterna a seleção
+   * (seleção mista normaliza primeiro para `full`).
    */
   cycleDetail(all: boolean): void {
+    if (this.ctx.collab.blockViewerEdit()) return;
     if (this.s.diff.status !== 'off') {
       this.ctx.chrome.toast(t('Saia da comparação para alterar o detalhe dos cartões'));
       return;
     }
-    const names = all ? this.s.schema.tables.map(qualifiedTableName) : [...this.s.selection];
-    if (!names.length) {
+    if (all && this.s.schema.tables.length === 0) {
       this.ctx.chrome.toast(t('Selecione uma ou mais tabelas'));
       return;
     }
-    const levels = this.ctx.doc.detailLevels();
-    const target = nextDetail(detailOf(levels, names[0]));
+    const targets = all ? [] : [...this.s.selection];
+    if (!all && !targets.length) {
+      this.ctx.chrome.toast(t('Selecione uma ou mais tabelas'));
+      return;
+    }
+    const current = this.ctx.doc.detailLevels();
+    const { config, target } = cycleDetailFor(current, targets);
     this.ctx.history.pushHistory();
-    this.ctx.doc.setDetailLevels(names.reduce((acc, name) => withDetail(acc, name, target), levels));
+    this.ctx.doc.setDetailLevels(config);
     this.ctx.render.announce(t(DETAIL_ANNOUNCE[target]));
+    this.ctx.render.scheduleRender();
+  }
+
+  /** Define diretamente o nível padrão do diagrama. */
+  setDiagramDetail(level: CardDetail): void {
+    if (this.ctx.collab.blockViewerEdit()) return;
+    if (this.s.diff.status !== 'off') {
+      this.ctx.chrome.toast(t('Saia da comparação para alterar o detalhe dos cartões'));
+      return;
+    }
+    const current = this.ctx.doc.detailLevels();
+    const next = withDetailDefault(current, level);
+    if (JSON.stringify(current) === JSON.stringify(next)) return;
+    this.ctx.history.pushHistory();
+    this.ctx.doc.setDetailLevels(next);
+    this.ctx.render.announce(t(DETAIL_ANNOUNCE[level]));
+    this.ctx.render.scheduleRender();
+  }
+
+  /** Define diretamente o nível de detalhe de uma tabela específica. */
+  setTableDetail(table: string, level: CardDetail): void {
+    if (this.ctx.collab.blockViewerEdit()) return;
+    if (this.s.diff.status !== 'off') {
+      this.ctx.chrome.toast(t('Saia da comparação para alterar o detalhe dos cartões'));
+      return;
+    }
+    const current = this.ctx.doc.detailLevels();
+    const next = withDetail(current, table, level);
+    if (JSON.stringify(current) === JSON.stringify(next)) return;
+    this.ctx.history.pushHistory();
+    this.ctx.doc.setDetailLevels(next);
+    this.ctx.render.announce(t(DETAIL_ANNOUNCE[level]));
+    this.ctx.render.scheduleRender();
+  }
+
+  /** Remove o override de detalhe de uma tabela, voltando ao padrão do diagrama. */
+  clearTableDetail(table: string): void {
+    if (this.ctx.collab.blockViewerEdit()) return;
+    if (this.s.diff.status !== 'off') {
+      this.ctx.chrome.toast(t('Saia da comparação para alterar o detalhe dos cartões'));
+      return;
+    }
+    const current = this.ctx.doc.detailLevels();
+    const next = clearTableDetailConfig(current, table);
+    if (JSON.stringify(current) === JSON.stringify(next)) return;
+    this.ctx.history.pushHistory();
+    this.ctx.doc.setDetailLevels(next);
+    this.ctx.render.announce(t(DETAIL_ANNOUNCE[next.default]));
     this.ctx.render.scheduleRender();
   }
 
