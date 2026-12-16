@@ -67,6 +67,7 @@ pub fn disabled_text(reason: &DisabledReason) -> DisabledText {
         DisabledReason::Env(text) => DisabledText::Verbatim(text.clone()),
         DisabledReason::UnsupportedPlatform => DisabledText::Key(KEY_UNSUPPORTED_PLATFORM),
         DisabledReason::UnknownAppLocation => DisabledText::Key(KEY_UNKNOWN_LOCATION),
+        DisabledReason::StorePackage => DisabledText::Key(KEY_STORE_PACKAGE),
         DisabledReason::ProgramFiles => DisabledText::Key(KEY_PROGRAM_FILES),
         DisabledReason::AppTranslocation => DisabledText::Key(KEY_TRANSLOCATION),
         DisabledReason::SystemManaged => DisabledText::Key(KEY_SYSTEM_MANAGED),
@@ -101,6 +102,8 @@ pub const KEY_DISABLED_ARIA: &str = "Atualização desativada: {}. Ativar para v
 pub const KEY_UNSUPPORTED_PLATFORM: &str = "Atualização automática indisponível nesta plataforma";
 pub const KEY_UNKNOWN_LOCATION: &str =
     "Não foi possível localizar a instalação do app; atualize manualmente";
+pub const KEY_STORE_PACKAGE: &str =
+    "Instalado pela Microsoft Store: as atualizações chegam pela Store";
 pub const KEY_PROGRAM_FILES: &str =
     "Instalado para todos os usuários; atualize baixando o instalador novo";
 pub const KEY_TRANSLOCATION: &str = "Mova o app para a pasta Aplicativos para atualizar";
@@ -436,6 +439,7 @@ mod tests {
             DisabledReason::Env("x".into()),
             DisabledReason::UnsupportedPlatform,
             DisabledReason::UnknownAppLocation,
+            DisabledReason::StorePackage,
             DisabledReason::ProgramFiles,
             DisabledReason::AppTranslocation,
             DisabledReason::SystemManaged,

@@ -163,7 +163,12 @@ consulta `dpkg -S <exe>` e depois `rpm -qf <exe>`. Achando o pacote, usa a plata
 indisponível e a UI aponta a página de Releases. Limites conhecidos: o `dpkg -i` não resolve dependências novas, e o
 arquivo baixado fica no cache do usuário até o root o ler (janela de TOCTOU a decidir no code-review).
 5. Windows ou macOS com o local do app indeterminável (macOS: binário fora de um `.app`). A política **falha fechada**.
-6. **Windows** com o diretório do app sob `%ProgramFiles%` (`ProgramFiles`, `ProgramFiles(x86)` ou `ProgramW6432`).
+6. **Windows** instalado pela **Microsoft Store** (o processo tem identidade de pacote MSIX,
+   `GetCurrentPackageFullName`): razão `StorePackage`. A Store atualiza o app; ele não troca o próprio binário (a pasta
+   `WindowsApps` é somente leitura e a política da Store proíbe). Vem antes da regra seguinte porque o pacote fica em
+   `%ProgramFiles%\WindowsApps`. A instalação pelo `.exe` (Inno Setup) não tem identidade de pacote e segue se
+   atualizando sozinha.
+   **Windows** com o diretório do app sob `%ProgramFiles%` (`ProgramFiles`, `ProgramFiles(x86)` ou `ProgramW6432`).
 7. **macOS** com o bundle sob App Translocation (`/AppTranslocation/` no caminho).
 8. **Sem escrita** onde o app seria atualizado. No Windows, a sonda é um arquivo criado na pasta do app. No macOS são
    duas sondas, e as duas precisam passar: (a) um arquivo de sonda na pasta **pai** do bundle (o `rsync` pode precisar
@@ -386,6 +391,9 @@ Texto para colar nas notas da Release:
 - **`rsync` interrompido no macOS** pode deixar o bundle inconsistente (e o selo do `codesign` inválido); não há
   rollback. É o mesmo risco do Zed, aceito no ADR; a saída é reinstalar.
 - **Windows por máquina** (`%ProgramFiles%`) ou sem escrita: só a explicação, sem UAC.
+- **Windows pela Microsoft Store** (MSIX): só a explicação; a atualização chega pela Store. O job `publish-msstore` do
+  `release.yml` envia o MSIX de cada tag estável ao Partner Center (segredos `MSSTORE_*`), e a Store certifica antes de
+  publicar.
 - **A CLI `dbml` vem no pacote do Desktop e se atualiza com ele**: Windows (`dbml.exe` ao lado do app, trocado
   pelo helper; se estiver em uso por `dbml run`, a atualização falha de forma limpa), macOS (`Contents/MacOS/dbml`;
   `/usr/local/bin/dbml` do `.pkg` é symlink para ele), Linux tarball (`bin/dbml` + symlink `~/.local/bin/dbml`, criado

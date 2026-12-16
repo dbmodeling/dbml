@@ -21,6 +21,8 @@ struct FakeEnv {
     receipt: bool,
     /// Dono do bundle **no disco** (`stat`), que é o que vale; o `uid` do recibo vem do BOM.
     disk_uid: u32,
+    /// O processo roda de um pacote MSIX (Microsoft Store).
+    store_package: bool,
     /// Bundles para os quais `macos_pkg_owns` foi perguntado.
     pkg_probed: RefCell<Vec<PathBuf>>,
     probed: RefCell<Vec<PathBuf>>,
@@ -40,6 +42,7 @@ impl FakeEnv {
             owned: true,
             receipt: false,
             disk_uid: USER_UID,
+            store_package: false,
             pkg_probed: RefCell::new(Vec::new()),
             probed: RefCell::new(Vec::new()),
             tree_probed: RefCell::new(Vec::new()),
@@ -58,6 +61,12 @@ impl FakeEnv {
 
     fn canonical(mut self, from: &str, to: &str) -> Self {
         self.canonical.insert(from.into(), to.into());
+        self
+    }
+
+    /// Processo com identidade de pacote MSIX (instalado pela Microsoft Store).
+    fn store_package(mut self) -> Self {
+        self.store_package = true;
         self
     }
 
@@ -118,6 +127,9 @@ impl PolicyEnv for FakeEnv {
     fn owned_by_current_user(&self, _path: &Path) -> bool {
         self.owned
     }
+    fn windows_store_package(&self) -> bool {
+        self.store_package
+    }
     fn macos_pkg_owns(&self, bundle: &Path) -> bool {
         self.pkg_probed.borrow_mut().push(bundle.to_path_buf());
         bundle_owned_by_package(
@@ -146,6 +158,40 @@ fn variavel_de_ambiente_desativa() {
 fn variavel_vazia_e_ignorada() {
     let env = FakeEnv::new(TargetOs::Linux).var("DBM_UPDATE_EXPLANATION", "   ");
     assert_eq!(disabled_reason(&env), None);
+}
+
+#[test]
+fn windows_pacote_da_store_desativa_antes_de_program_files() {
+    // O MSIX instala em `%ProgramFiles%\WindowsApps`: a Store é quem atualiza, e a razão
+    // específica vence a genérica de instalação por máquina.
+    let env = FakeEnv::new(TargetOs::Windows)
+        .store_package()
+        .var("ProgramFiles", r"C:\Program Files")
+        .app(r"C:\Program Files\WindowsApps\dbmodeling.Dbmodeling_0.9.1.0_x64__abc");
+    assert_eq!(disabled_reason(&env), Some(DisabledReason::StorePackage));
+}
+
+#[test]
+fn windows_pacote_da_store_desativa_mesmo_sem_local_conhecido() {
+    let env = FakeEnv::new(TargetOs::Windows).store_package();
+    assert_eq!(disabled_reason(&env), Some(DisabledReason::StorePackage));
+}
+
+#[test]
+fn identidade_de_pacote_so_conta_no_windows() {
+    let env = FakeEnv::new(TargetOs::Linux).store_package();
+    assert_eq!(disabled_reason(&env), None);
+}
+
+#[test]
+fn variavel_de_explicacao_vence_o_pacote_da_store() {
+    let env = FakeEnv::new(TargetOs::Windows)
+        .store_package()
+        .var("DBM_UPDATE_EXPLANATION", "Gerenciado pela TI");
+    assert_eq!(
+        disabled_reason(&env),
+        Some(DisabledReason::Env("Gerenciado pela TI".into()))
+    );
 }
 
 #[test]

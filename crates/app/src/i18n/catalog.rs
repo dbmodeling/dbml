@@ -1039,6 +1039,10 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "Could not locate the app installation; update manually",
     ),
     (
+        crate::updater_ui::KEY_STORE_PACKAGE,
+        "Installed from the Microsoft Store: updates arrive through the Store",
+    ),
+    (
         crate::updater_ui::KEY_PROGRAM_FILES,
         "Installed for all users; update by downloading the new installer",
     ),

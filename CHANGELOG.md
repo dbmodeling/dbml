@@ -4,6 +4,12 @@ All notable changes to **DB Modeling** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Microsoft Store:** each stable release tag now submits the Windows MSIX to Partner Center (`publish-msstore` job). The `.exe` installer stays available.
+- **Desktop (Windows):** the Store copy (MSIX package identity) turns off the built-in updater and says updates arrive through the Store; `.exe` installs keep updating themselves.
+
 ## [0.9.1] — 2026-12-16
 
 ### Added
