@@ -11,6 +11,26 @@ export const LOCAL_SESSION_PREFIX = 'dbmodeling.session:';
 export const MAX_LOCAL_SESSIONS = 50;
 export const MAX_WASM_RECOVERY_ATTEMPTS = 3;
 
+/** Ações DOM dos controles diretos de nível de detalhe (statusbar e inspector). */
+export const DETAIL_UI_ACT = {
+  SET_DIAGRAM: 'set-diagram-detail',
+  SET_TABLE: 'set-table-detail',
+  RESET_TABLE: 'reset-table-detail',
+} as const;
+
+/** Eixos e estilo das linhas-guia temporárias de alinhamento (espelha `layout::GuideAxis`). */
+export const SNAP_AXIS = {
+  VERTICAL: 'vertical',
+  HORIZONTAL: 'horizontal',
+} as const;
+
+export const SNAP_GUIDE_STYLE = {
+  MIN_ZOOM: 0.25,
+  STROKE_PX: 1.2,
+  DASH_ON_PX: 4,
+  DASH_OFF_PX: 3,
+} as const;
+
 export const TLS_MODE = {
   AUTO: 'auto',
   VERIFY: 'verify',

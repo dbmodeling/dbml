@@ -111,7 +111,7 @@ mod tests {
             text: Arc::from(text),
             pos: Arc::new(HashMap::from([("a".to_string(), (x, 0.0))])),
             edges: diagram_export::EdgeStyles::default(),
-            detail: schema::DetailLevels::new(),
+            detail: schema::DetailConfig::default(),
             selected: None,
             selected_enum: None,
             multi: Vec::new(),

@@ -230,11 +230,31 @@ export interface SceneSession {
    * Nível de detalhe por tabela qualificada (`keys` | `header`; `full` = ausente). Vale para as próximas
    * chamadas de `compute_scene`/`route_edges`/`route_lineage_edges` da sessão, sem reanalisar.
    */
-  set_detail(levels: Record<string, string>): void;
+  set_detail(config: { default?: string; tables?: Record<string, string> }): void;
   free(): void;
 }
 
 /** O que o `dbml-wasm.bundle.js` expõe em `window.DbModelingParser` e o renderer consome. */
+export interface SnapGuide {
+  axis: 'vertical' | 'horizontal';
+  coord: number;
+  start: number;
+  end: number;
+}
+
+export interface SnapOptions {
+  smart_guides?: boolean;
+  grid_snap?: boolean;
+  grid_step?: number;
+  threshold?: number;
+}
+
+export interface SnapResult {
+  x: number;
+  y: number;
+  guides: SnapGuide[];
+}
+
 export interface DbmParser {
   layout_metrics(): LayoutMetrics;
   table_colors(): string[];
@@ -245,6 +265,7 @@ export interface DbmParser {
   copy_tables(source: string, names: string[]): string | undefined;
   /** Alinha ou distribui cartões; devolve o canto superior esquerdo de cada um, na mesma ordem. */
   arrange_cards(cards: Rect[], how: string): WorldPoint[];
+  snap_drag_rect?(moving: Rect, others: Rect[], options?: SnapOptions): SnapResult;
   /** Deslocamento (x e y) das cópias dos cartões `sources` que não cai sobre nenhum cartão de `taken`. */
   copy_offset(sources: WorldPoint[], taken: WorldPoint[]): number;
   Session: new () => SceneSession;

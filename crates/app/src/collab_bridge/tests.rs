@@ -1824,3 +1824,42 @@ fn desktop_relay_host_bridges_p2p_guest_and_ws_only_guest_via_forwarded_frames()
     ws_viewer.stop_or_leave();
     host.stop_or_leave();
 }
+
+#[test]
+fn style_change_diff_and_local_style_sync_detail_config() {
+    use super::{StyleChange, local_style};
+    let prev = SidecarLayoutSnapshot::default();
+    let mut next = SidecarLayoutSnapshot::default();
+    next.detail.default = schema::DetailLevel::Keys;
+    next.detail
+        .tables
+        .insert("users".to_string(), schema::DetailLevel::Header);
+
+    let changes = StyleChange::diff(&prev, &next);
+    assert_eq!(
+        changes,
+        vec![
+            StyleChange::DetailDefault {
+                level: Some(schema::DetailLevel::Keys),
+            },
+            StyleChange::TableDetail {
+                key: "users".to_string(),
+                level: Some(schema::DetailLevel::Header),
+            },
+        ]
+    );
+
+    let doc = CollabDoc::from_initial("Table users { id int }\n", &prev).unwrap();
+    for ch in &changes {
+        let _ = local_style(&doc, ch);
+    }
+    let exported = doc.export_layout();
+    assert_eq!(exported.detail, next.detail);
+
+    // Resetting back to default clears detail_default and detail:users
+    let back = StyleChange::diff(&next, &prev);
+    for ch in &back {
+        let _ = local_style(&doc, ch);
+    }
+    assert!(doc.export_layout().detail.is_empty());
+}

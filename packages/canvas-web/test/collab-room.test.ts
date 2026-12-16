@@ -176,7 +176,7 @@ describe('desfazer em sala ao vivo', () => {
       selectedEnum: null,
       selectedRef: null,
       edges: {},
-      detail: {},
+      detail: { default: 'full', tables: {} },
     });
     stack.undo();
     expect(state.source).toBe('novo texto dos peers');
@@ -187,7 +187,7 @@ describe('desfazer em sala ao vivo', () => {
 
   it('em sala: entrada só de texto avisa que desfazer de texto está desabilitado', () => {
     const { stack, state, doc, published, toasts } = history(true);
-    state.undoStack.push({ source: 'texto antigo', positions: { a: { x: 10, y: 10 } }, selection: [], selectedEnum: null, selectedRef: null, edges: {}, detail: {} });
+    state.undoStack.push({ source: 'texto antigo', positions: { a: { x: 10, y: 10 } }, selection: [], selectedEnum: null, selectedRef: null, edges: {}, detail: { default: 'full', tables: {} } });
     stack.undo();
     expect(state.source).toBe('novo texto dos peers');
     expect(doc.sendPatch).not.toHaveBeenCalled();
@@ -197,7 +197,7 @@ describe('desfazer em sala ao vivo', () => {
 
   it('Viewer: undo e redo são bloqueados e não consomem o histórico', () => {
     const { stack, state } = history(true, true);
-    state.undoStack.push({ source: 'x', positions: {}, selection: [], selectedEnum: null, selectedRef: null, edges: {}, detail: {} });
+    state.undoStack.push({ source: 'x', positions: {}, selection: [], selectedEnum: null, selectedRef: null, edges: {}, detail: { default: 'full', tables: {} } });
     stack.undo();
     stack.redo();
     expect(state.undoStack).toHaveLength(1);
@@ -205,10 +205,26 @@ describe('desfazer em sala ao vivo', () => {
 
   it('fora de sala: o texto continua sendo restaurado', () => {
     const { stack, state, doc } = history(false);
-    state.undoStack.push({ source: 'texto antigo', positions: { a: { x: 10, y: 10 } }, selection: [], selectedEnum: null, selectedRef: null, edges: {}, detail: {} });
+    state.undoStack.push({ source: 'texto antigo', positions: { a: { x: 10, y: 10 } }, selection: [], selectedEnum: null, selectedRef: null, edges: {}, detail: { default: 'full', tables: {} } });
     stack.undo();
     expect(state.source).toBe('texto antigo');
     expect(doc.sendPatch).toHaveBeenCalled();
+  });
+
+  it('em sala: desfazer alteração de detail não dispara aviso falso de undo de texto', () => {
+    const { stack, state, toasts } = history(true);
+    state.undoStack.push({
+      source: 'texto antigo',
+      positions: { a: { x: 10, y: 10 } },
+      selection: [],
+      selectedEnum: null,
+      selectedRef: null,
+      edges: {},
+      detail: { default: 'keys_only', tables: { a: 'collapsed' } },
+    });
+    stack.undo();
+    expect(toasts).toEqual([]);
+    expect(state.extraLayout.detail).toEqual({ default: 'keys_only', tables: { a: 'collapsed' } });
   });
 });
 
@@ -223,6 +239,21 @@ describe('diffStyle', () => {
         { kind: 'table_color', key: 'a', color: '#444444' },
         { kind: 'table_color', key: 'b', color: null },
         { kind: 'group_collapsed', key: 'g', collapsed: true },
+      ]),
+    );
+    expect(changes).toHaveLength(3);
+  });
+
+  it('detecta mudança de detail_default e overrides por tabela', () => {
+    const changes = diffStyle(
+      { colors: {}, groups: {}, detail: { default: 'keys_only', tables: { a: 'collapsed' } } },
+      { colors: {}, groups: {}, detail: { default: 'full', tables: { b: 'keys_only' } } },
+    );
+    expect(changes).toEqual(
+      expect.arrayContaining([
+        { kind: 'detail_default', level: null },
+        { kind: 'table_detail', key: 'a', level: null },
+        { kind: 'table_detail', key: 'b', level: 'keys_only' },
       ]),
     );
     expect(changes).toHaveLength(3);

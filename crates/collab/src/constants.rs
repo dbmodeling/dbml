@@ -277,6 +277,10 @@ pub const DOC_MAP_LAYOUT_GROUPS: &str = "layout_groups";
 pub const KEY_PREFIX_POS: &str = "pos:";
 /// Flat key prefix for table or group color strings.
 pub const KEY_PREFIX_COLOR: &str = "color:";
+/// Flat key in `layout_tables` storing the diagram-wide default card detail level (`keys_only` / `collapsed`).
+pub const KEY_DETAIL_DEFAULT: &str = "detail_default";
+/// Flat key prefix in `layout_tables` for per-table card detail overrides (`detail:<table>`).
+pub const KEY_PREFIX_DETAIL: &str = "detail:";
 /// Flat key prefix for group collapsed booleans.
 pub const KEY_PREFIX_COLLAPSED: &str = "collapsed:";
 

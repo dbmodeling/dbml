@@ -14,7 +14,7 @@ import {
 } from '../types';
 import { CARD_W } from '../glass';
 import { CANVAS_EDIT } from '../constants';
-import { parseDetail, type DetailMap } from '../card-detail';
+import { parseDetail, renameDetail, toSidecarDetail, type DetailConfig } from '../card-detail';
 import { ActionId, COLUMN_PRESET_ACTIONS } from '../actions';
 import { diagnosticMessage, t, t as translate } from '../i18n';
 import { isFatalWasmError, errorMessage } from './shared';
@@ -202,14 +202,15 @@ export class DocumentController extends WorkbenchPart {
     return this.s.session;
   }
 
-  /** Níveis de detalhe do documento (valor inválido do sidecar é ignorado). */
-  detailLevels(): DetailMap {
+  /** Configuração de detalhe do documento (aceita formato canônico e legado). */
+  detailLevels(): DetailConfig {
     return parseDetail(this.s.extraLayout.detail);
   }
 
-  /** Níveis que a sessão desenha: no modo Comparar todas as colunas aparecem. */
-  private effectiveDetail(): DetailMap {
-    return this.s.diff.status === 'off' ? this.detailLevels() : {};
+  /** Configuração que a sessão desenha: no modo Comparar todas as colunas aparecem. */
+  private effectiveDetail(): Record<string, unknown> {
+    if (this.s.diff.status !== 'off') return {};
+    return (toSidecarDetail(this.detailLevels()) ?? {}) as Record<string, unknown>;
   }
 
   private pushDetail(session: WasmSession): boolean {
@@ -234,12 +235,13 @@ export class DocumentController extends WorkbenchPart {
   }
 
   /**
-   * Grava os níveis de detalhe no sidecar (objeto vazio remove a chave, as demais ficam) e
-   * recalcula a cena com as novas alturas. Preferência local: não vai para a sala nem para o DBML.
+   * Grava a configuração de detalhe no sidecar (vazio remove a chave, as demais ficam) e
+   * recalcula a cena com as novas alturas.
    */
-  setDetailLevels(levels: DetailMap, recompute = true): void {
+  setDetailLevels(config: DetailConfig, recompute = true): void {
     const { detail: _old, ...rest } = this.s.extraLayout;
-    this.s.extraLayout = Object.keys(levels).length ? { ...rest, detail: levels } : rest;
+    const saved = toSidecarDetail(config);
+    this.s.extraLayout = saved ? { ...rest, detail: saved } : rest;
     const changed = this.syncDetail();
     if (changed && recompute) this.computeScene();
     this.queueSaveLayout();
@@ -388,9 +390,9 @@ export class DocumentController extends WorkbenchPart {
         if (this.s.top === o) this.s.top = n;
         // o nível de detalhe acompanha a tabela renomeada
         const levels = this.detailLevels();
-        if (levels[o]) {
-          const { [o]: level, ...rest } = levels;
-          this.setDetailLevels({ ...rest, [n]: level }, false);
+        const renamed = renameDetail(levels, o, n);
+        if (renamed !== levels) {
+          this.setDetailLevels(renamed, false);
         }
       }
       if (patch.created_tables?.length) this.placeCreatedTables(patch.created_tables);
@@ -613,14 +615,24 @@ export class HistoryStack extends WorkbenchPart {
   private restoreSnapshot(snap: Snapshot): void {
     const inRoom = this.ctx.collab.isActive();
     const sourceChanged = !inRoom && snap.source !== this.s.source;
-    if (inRoom && snap.source !== this.s.source && this.positionsEqual(snap.positions, this.s.positions)) {
+    const currentDetail = parseDetail(this.s.extraLayout.detail);
+    const detailChanged = JSON.stringify(currentDetail) !== JSON.stringify(snap.detail);
+    const edgesChanged = JSON.stringify(this.s.edges) !== JSON.stringify(snap.edges);
+    if (
+      inRoom &&
+      snap.source !== this.s.source &&
+      this.positionsEqual(snap.positions, this.s.positions) &&
+      !detailChanged &&
+      !edgesChanged
+    ) {
       this.ctx.collab.warnTextUndoInRoom();
     }
     const from = this.clonePositions();
     this.s.positions = this.clonePositions(snap.positions);
     this.s.edges = structuredClone(snap.edges);
     const { detail: _current, ...layout } = this.s.extraLayout;
-    this.s.extraLayout = Object.keys(snap.detail).length ? { ...layout, detail: { ...snap.detail } } : layout;
+    const restoredDetail = toSidecarDetail(snap.detail);
+    this.s.extraLayout = restoredDetail ? { ...layout, detail: restoredDetail } : layout;
     this.s.selection = [...snap.selection];
     this.s.selectedEnum = snap.selectedEnum;
     this.s.selectedRef = snap.selectedRef ? { ...snap.selectedRef } : null;

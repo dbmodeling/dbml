@@ -32,7 +32,7 @@ pub struct DocSnapshot {
     /// Estilo das relações (`edges` do sidecar).
     pub edges: diagram_export::EdgeStyles,
     /// Nível de detalhe dos cartões (`detail` do sidecar).
-    pub detail: schema::DetailLevels,
+    pub detail: schema::DetailConfig,
     /// Primary selected table.
     pub selected: Option<String>,
     /// Selected enum name.
@@ -270,7 +270,7 @@ mod tests {
             text: Arc::from(text),
             pos: Arc::new(pos),
             edges: diagram_export::EdgeStyles::new(),
-            detail: schema::DetailLevels::new(),
+            detail: schema::DetailConfig::default(),
             selected: Some("users".to_string()),
             selected_enum: None,
             multi: Vec::new(),

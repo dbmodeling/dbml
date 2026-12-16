@@ -260,8 +260,8 @@ export interface SidecarLayout {
   edges?: Record<string, EdgeStyle>;
   /** Linhas de `Dep` visíveis no diagrama; ausente = visíveis. */
   show_lineage?: boolean;
-  /** Nível de detalhe do cartão por tabela qualificada; `full` não é gravado, objeto vazio remove a chave. */
-  detail?: Record<string, CardDetailSaved>;
+  /** Nível de detalhe do cartão (padrão do diagrama + overrides por tabela); ausente = todas `full`. */
+  detail?: CardDetailConfig;
   viewport?: {
     zoom: number;
     pan_x: number;
@@ -274,9 +274,35 @@ export type ColumnPresetId = 'uuid_pk' | 'bigint_pk' | 'timestamps' | 'soft_dele
 
 /** Comandos semânticos emitidos pela UI (idênticos ao enum `Command` em `crates/dbml-wasm/src/types.rs`) */
 /** Nível de detalhe do cartão de tabela (espelha `schema::DetailLevel`). */
-export type CardDetail = 'full' | 'keys' | 'header';
-/** Níveis que vão para o sidecar: `full` é o padrão e nunca é gravado. */
-export type CardDetailSaved = Exclude<CardDetail, 'full'>;
+export type CardDetail = 'full' | 'keys_only' | 'collapsed';
+/** Configuração canônica de detalhe no sidecar (espelha `schema::DetailConfig`). */
+export interface CardDetailConfig {
+  default?: CardDetail;
+  tables?: Record<string, CardDetail>;
+}
+
+/** Linha-guia temporária de alinhamento emitida por `snap_drag_rect`. */
+export interface SnapGuide {
+  axis: 'vertical' | 'horizontal';
+  coord: number;
+  start: number;
+  end: number;
+}
+
+/** Opções de `snap_drag_rect` (espelha `layout::SnapOptions`). */
+export interface SnapOptions {
+  smart_guides?: boolean;
+  grid_snap?: boolean;
+  grid_step?: number;
+  threshold?: number;
+}
+
+/** Resultado de `snap_drag_rect`. */
+export interface SnapResult {
+  x: number;
+  y: number;
+  guides: SnapGuide[];
+}
 
 /** Como `arrange_cards` alinha/distribui (espelha `layout::Arrange`). */
 export type ArrangeHow =
@@ -603,7 +629,7 @@ export interface WasmSession {
   /** Como `route_edges`, para a linhagem (`Dep`). */
   route_lineage_edges?(positions: Record<string, NodeCoordinate>): RoutedLineageEdge[];
   /** Nível de detalhe por tabela (`{tabela: 'keys'|'header'}`): vale para a cena e as rotas seguintes, sem reanalisar. */
-  set_detail?(levels: Record<string, CardDetailSaved>): void;
+  set_detail?(config: CardDetailConfig): void;
   /** Quantas análises completas a sessão fez. */
   readonly analysis_count: number;
   free(): void;
@@ -735,6 +761,11 @@ export interface WasmApi extends Partial<SavedConnectionsWasmApi> {
   copy_tables(source: string, names: string[]): string | undefined;
   /** Nova posição de cada cartão de `cards` (mesma ordem) para a ação de alinhar/distribuir. */
   arrange_cards(cards: { x: number; y: number; w: number; h: number }[], how: ArrangeHow): NodeCoordinate[];
+  snap_drag_rect?(
+    moving: { x: number; y: number; w: number; h: number },
+    others: { x: number; y: number; w: number; h: number }[],
+    options?: SnapOptions,
+  ): SnapResult;
   /** Deslocamento (x e y) da cópia de `sources` que não cai sobre nenhum cartão de `taken`. */
   copy_offset(sources: NodeCoordinate[], taken: NodeCoordinate[]): number;
   format_dbml(source: string): string;

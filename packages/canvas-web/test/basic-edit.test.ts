@@ -21,7 +21,7 @@ Table items {
 
 function multiTableWasm() {
   const base = fakeWasm();
-  let detail: Record<string, string> = {};
+  let detail: { default?: string; tables?: Record<string, string> } = {};
   const tables = () => [
     {
       name: 'users',
@@ -66,19 +66,19 @@ function multiTableWasm() {
     analyze() {
       return { schema: { tables: tables(), refs: [], groups: [] }, diagnostics: [], enums: [] };
     }
-    set_detail(levels: Record<string, string>) {
-      detail = { ...levels };
+    set_detail(config: { default?: string; tables?: Record<string, string> }) {
+      detail = { default: config.default, tables: { ...(config.tables ?? {}) } };
     }
     compute_scene(_src: string, known: Record<string, { x: number; y: number }>) {
       const pos = { ...positions, ...known };
       return {
         positions: pos,
         tables: tables().map((t) => {
-          const lvl = detail[t.name];
+          const lvl = detail.tables?.[t.name] ?? detail.default ?? 'full';
           const hidden =
-            lvl === 'header'
+            lvl === 'collapsed'
               ? t.columns.map((c) => c.name)
-              : lvl === 'keys'
+              : lvl === 'keys_only'
                 ? t.columns.filter((c) => !c.pk).map((c) => c.name)
                 : [];
           const vis = t.columns.length - hidden.length;
@@ -214,18 +214,36 @@ describe('Edição básica no canvas Web', () => {
     expect(bioDown.disabled).toBe(true);
   });
 
-  it('alternar detalhe do cartão alterna full -> keys -> header -> full e grava no sidecar', () => {
-    const { parts } = setup({ positions: { users: { x: 0, y: 0 } }, detail: { users: 'invalid' as never } });
+  it('alternar detalhe do cartão alterna full -> keys_only -> collapsed -> full e grava no sidecar', () => {
+    const { parts } = setup({ positions: { users: { x: 0, y: 0 } }, detail: { users: 'invalid' } as never });
     // valor inválido é ignorado
-    expect(parts.doc.detailLevels()).toEqual({});
+    expect(parts.doc.detailLevels()).toEqual({ default: 'full', tables: {} });
     parts.state.selection = ['users'];
     parts.edit.cycleDetail(false);
-    expect(parts.doc.detailLevels()).toEqual({ users: 'keys' });
+    expect(parts.doc.detailLevels()).toEqual({ default: 'full', tables: { users: 'keys_only' } });
+    expect(parts.state.extraLayout.detail).toEqual({ tables: { users: 'keys_only' } });
     parts.edit.cycleDetail(false);
-    expect(parts.doc.detailLevels()).toEqual({ users: 'header' });
+    expect(parts.doc.detailLevels()).toEqual({ default: 'full', tables: { users: 'collapsed' } });
     parts.edit.cycleDetail(false);
-    expect(parts.doc.detailLevels()).toEqual({});
+    expect(parts.doc.detailLevels()).toEqual({ default: 'full', tables: {} });
     expect(parts.state.extraLayout).not.toHaveProperty('detail');
+
+    // alternar padrão do diagrama (`all = true`)
+    parts.edit.cycleDetail(true);
+    expect(parts.doc.detailLevels()).toEqual({ default: 'keys_only', tables: {} });
+    expect(parts.state.extraLayout.detail).toEqual({ default: 'keys_only' });
+  });
+
+  it('ToggleGridSnap alterna o snap à grade e atualiza o botão na barra de status', () => {
+    const { root, parts } = setup();
+    expect(parts.state.gridSnap).toBe(false);
+    parts.actions.runAction('ToggleGridSnap');
+    expect(parts.state.gridSnap).toBe(true);
+    parts.chrome.renderStatus();
+    const btn = root.querySelector('[data-act="ToggleGridSnap"]');
+    expect(btn?.getAttribute('aria-pressed')).toBe('true');
+    parts.actions.runAction('ToggleGridSnap');
+    expect(parts.state.gridSnap).toBe(false);
   });
 
   it('ajuda de atalhos inclui as dicas das setas', () => {

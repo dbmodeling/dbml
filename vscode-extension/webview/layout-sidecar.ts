@@ -1,4 +1,11 @@
-import { DETAIL_LEVEL, SIDECAR, type StoredDetailLevel } from './constants.js';
+import {
+  DETAIL_ALIASES,
+  DETAIL_FIELD,
+  DETAIL_LEVEL,
+  DETAIL_NEXT,
+  SIDECAR,
+  type DetailLevel,
+} from './constants.js';
 import type { WorldPoint } from './scene-types.js';
 import { Viewport } from './viewport.js';
 
@@ -51,32 +58,117 @@ export function withPositions(layout: unknown, positions: Readonly<Record<string
   return { ...base, [SIDECAR.TABLES]: tables };
 }
 
-const isStoredDetail = (v: unknown): v is StoredDetailLevel => v === DETAIL_LEVEL.KEYS || v === DETAIL_LEVEL.HEADER;
+/** Configuração normalizada de detalhe em memória (espelha `schema::DetailConfig`). */
+export interface DetailConfig {
+  default: DetailLevel;
+  tables: Record<string, DetailLevel>;
+}
 
-/** Nível de detalhe por tabela (`detail` no sidecar); `full`, valor inválido e entrada malformada são ignorados. */
-export function readSidecarDetail(layout: unknown): Record<string, StoredDetailLevel> {
-  const out: Record<string, StoredDetailLevel> = {};
-  const detail = isRecord(layout) ? layout[SIDECAR.DETAIL] : undefined;
-  if (!isRecord(detail)) return out;
-  for (const [table, level] of Object.entries(detail)) if (isStoredDetail(level)) out[table] = level;
-  return out;
+/** Formato canônico gravado no sidecar e enviado a `Session.set_detail`. */
+export interface SidecarDetailConfig {
+  default?: DetailLevel;
+  tables?: Record<string, DetailLevel>;
+}
+
+export function parseDetailLevel(v: unknown): DetailLevel | null {
+  return typeof v === 'string' ? (DETAIL_ALIASES[v] ?? null) : null;
+}
+
+export function emptyDetailConfig(): DetailConfig {
+  return { default: DETAIL_LEVEL.FULL, tables: {} };
+}
+
+export function normalizeDetail(cfg: DetailConfig): DetailConfig {
+  const defaultLevel = cfg?.default ?? DETAIL_LEVEL.FULL;
+  const rawTables = cfg?.tables ?? {};
+  const tables: Record<string, DetailLevel> = {};
+  for (const key of Object.keys(rawTables).sort()) {
+    const level = parseDetailLevel(rawTables[key]);
+    if (level && level !== defaultLevel) tables[key] = level;
+  }
+  return { default: defaultLevel, tables };
+}
+
+export function toSidecarDetail(cfg: DetailConfig): SidecarDetailConfig | undefined {
+  const norm = normalizeDetail(cfg);
+  const out: SidecarDetailConfig = {};
+  if (norm.default !== DETAIL_LEVEL.FULL) out.default = norm.default;
+  if (Object.keys(norm.tables).length > 0) out.tables = norm.tables;
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /**
- * Sidecar com o nível de detalhe trocado, preservando as demais chaves. Só `keys` e `header` são
- * gravados (`full` é o padrão) e um objeto vazio remove a chave.
+ * Lê `detail` do sidecar: aceita formato canônico `{ default?, tables? }` e legado `{ tabela: nível }`.
+ * Valores inválidos são ignorados e as chaves de `tables` saem em ordem determinística.
  */
-export function withDetail(layout: unknown, detail: Readonly<Record<string, StoredDetailLevel>>): Record<string, unknown> {
-  const { [SIDECAR.DETAIL]: _, ...rest } = isRecord(layout) ? layout : {};
-  const stored = Object.fromEntries(Object.entries(detail).filter(([, level]) => isStoredDetail(level)));
-  return Object.keys(stored).length === 0 ? rest : { ...rest, [SIDECAR.DETAIL]: stored };
+export function readSidecarDetail(layout: unknown): DetailConfig {
+  const raw = isRecord(layout) ? layout[SIDECAR.DETAIL] : undefined;
+  if (!isRecord(raw)) return emptyDetailConfig();
+  const keys = Object.keys(raw);
+  const hasCanonicalTables = isRecord(raw[DETAIL_FIELD.TABLES]);
+  const hasCanonicalDefault =
+    DETAIL_FIELD.DEFAULT in raw &&
+    keys.every((k) => k === DETAIL_FIELD.DEFAULT || k === DETAIL_FIELD.TABLES) &&
+    typeof raw[DETAIL_FIELD.DEFAULT] === 'string';
+  const isCanonical = hasCanonicalTables || hasCanonicalDefault;
+
+  const cfg = emptyDetailConfig();
+  if (isCanonical) {
+    const def = parseDetailLevel(raw[DETAIL_FIELD.DEFAULT]);
+    if (def) cfg.default = def;
+    const rawTables = raw[DETAIL_FIELD.TABLES];
+    if (isRecord(rawTables)) {
+      for (const table of Object.keys(rawTables).sort()) {
+        const lvl = parseDetailLevel(rawTables[table]);
+        if (lvl) cfg.tables[table] = lvl;
+      }
+    }
+  } else {
+    for (const table of keys.sort()) {
+      const lvl = parseDetailLevel(raw[table]);
+      if (lvl) cfg.tables[table] = lvl;
+    }
+  }
+  return normalizeDetail(cfg);
 }
 
-/** Renomear tabela leva a entrada de `detail` junto (a preferência não se perde). */
+/**
+ * Sidecar com o nível de detalhe trocado no formato canônico `{ default?, tables? }`, preservando
+ * as demais chaves. Quando vazio (`default: full` e sem overrides), remove a chave `detail`.
+ */
+export function withDetail(layout: unknown, detail: DetailConfig): Record<string, unknown> {
+  const { [SIDECAR.DETAIL]: _, ...rest } = isRecord(layout) ? layout : {};
+  const stored = toSidecarDetail(detail);
+  return stored ? { ...rest, [SIDECAR.DETAIL]: stored } : rest;
+}
+
+/** Aplica um `detail` bruto (vindo de atualização remota de collab) no sidecar em memória. */
+export function withRawSidecarDetail(layout: unknown, rawDetail: unknown): Record<string, unknown> {
+  return withDetail(layout, readSidecarDetail({ [SIDECAR.DETAIL]: rawDetail }));
+}
+
+/** Renomear tabela leva o override de `detail` junto (a preferência não se perde). */
 export function renameDetailKey(layout: unknown, oldName: string, newName: string): Record<string, unknown> {
   const detail = readSidecarDetail(layout);
-  const level = detail[oldName];
-  if (level === undefined) return isRecord(layout) ? layout : {};
-  const { [oldName]: _, ...rest } = detail;
-  return withDetail(layout, { ...rest, [newName]: level });
+  const level = detail.tables[oldName];
+  if (level === undefined || oldName === newName) return isRecord(layout) ? layout : {};
+  const { [oldName]: _, ...rest } = detail.tables;
+  return withDetail(layout, { default: detail.default, tables: { ...rest, [newName]: level } });
+}
+
+/** Alterna o detalhe para `targets` (ou o padrão do diagrama quando `targets` é vazio). */
+export function cycleDetailConfig(cfg: DetailConfig, targets: readonly string[]): DetailConfig {
+  if (targets.length === 0) {
+    return normalizeDetail({ default: DETAIL_NEXT[cfg.default], tables: { ...cfg.tables } });
+  }
+  const effective = (id: string) => cfg.tables[id] ?? cfg.default;
+  const first = effective(targets[0]);
+  const mixed = targets.slice(1).some((id) => effective(id) !== first);
+  const next = mixed ? DETAIL_LEVEL.FULL : DETAIL_NEXT[first];
+  const tables = { ...cfg.tables };
+  for (const id of targets) {
+    if (next === cfg.default) delete tables[id];
+    else tables[id] = next;
+  }
+  return normalizeDetail({ default: cfg.default, tables });
 }

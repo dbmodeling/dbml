@@ -2,6 +2,7 @@
  * Inspetor de tabela/coluna/índice/relação/enum, controle de tabela de junção e autocompletar de tipos.
  */
 
+import { detailOf, hasDetailOverride } from '../card-detail';
 import { COLUMN_MOVE_ACT, DBML_2026_UI, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
 import { qualifiedEndpointTable, qualifiedTableName, type PropertyOwner, type Table } from '../types';
 import { STANDARD_TYPES, getGlass } from '../glass';
@@ -159,6 +160,11 @@ export class InspectorView extends WorkbenchPart {
     const fkSet = new Set(this.s.scene?.tables.find((x) => x.name === tq)?.fk_columns || []);
     const recordsPage =
       this.s.wasm?.query_records?.(this.s.source, tq, 0, DBML_2026_UI.RECORDS_PAGE_SIZE) ?? null;
+    const detailCfg = this.ctx.doc.detailLevels();
+    const detailInfo =
+      this.s.diff.status === 'off'
+        ? { effective: detailOf(detailCfg, tq), overridden: hasDetailOverride(detailCfg, tq) }
+        : null;
     return tableHtml({
       tq,
       table: t,
@@ -166,6 +172,7 @@ export class InspectorView extends WorkbenchPart {
       groupName: grp ? grp.name : null,
       groupProperties: grp?.properties,
       groupHtml: groupButtonHtml(tq, grp ? { name: grp.name, color: grpCol } : null),
+      detail: detailInfo,
       cols: t.columns
         .map((c, i) => {
           const canUp = !c.origin && i > 0 && !t.columns[i - 1].origin;

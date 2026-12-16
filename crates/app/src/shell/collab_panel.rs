@@ -117,12 +117,13 @@ fn guest_tab_title(room_id: &str) -> String {
     crate::i18n::t("Sala {}").replace("{}", room_id)
 }
 
-/// Só o estilo (cores/grupos) de um layout, sem posições.
+/// Só o estilo (cores/grupos/detalhe) de um layout, sem posições.
 fn style_of(layout: &SidecarLayoutSnapshot) -> SidecarLayoutSnapshot {
     SidecarLayoutSnapshot {
         tables: BTreeMap::new(),
         colors: layout.colors.clone(),
         groups: layout.groups.clone(),
+        detail: layout.detail.clone(),
     }
 }
 
@@ -144,6 +145,7 @@ fn layout_from_positions(positions: HashMap<String, (f32, f32)>) -> SidecarLayou
         tables,
         colors: BTreeMap::new(),
         groups: BTreeMap::new(),
+        detail: schema::DetailConfig::default(),
     }
 }
 
@@ -645,11 +647,15 @@ impl Shell {
         };
         let canvas = self.docs[i].diagram.clone();
         let positions = positions_from_layout(layout);
+        let remote_detail = layout.detail.clone();
         canvas.update(cx, |c, cx| {
             c.merge_remote_positions(&positions, cx);
+            if c.detail() != &remote_detail {
+                c.set_detail(remote_detail);
+                cx.notify();
+            }
         });
-        // cores de tabela e cor/collapse de grupo da sala: o Host as persiste no sidecar (o
-        // Desktop ainda não as desenha, mas preserva o que Web/VS Code definiram)
+        // cores de tabela, detalhe e cor/collapse de grupo da sala: o Host os persiste no sidecar
         let style = style_of(layout);
         if style == self.collab_style {
             return;
@@ -683,6 +689,20 @@ impl Shell {
         self.collab_style = style;
     }
 
+    /// Publica alteração local do nível de detalhe na sala (quando a aba ativa é a da sala e pode publicar).
+    pub(super) fn publish_collab_detail(&mut self, doc_id: u64, detail: &schema::DetailConfig) {
+        if !self.collab_owns(doc_id) || !self.collab_bridge.can_publish() {
+            return;
+        }
+        let mut next = self.collab_style.clone();
+        next.detail = detail.clone();
+        next.detail.normalize();
+        for change in StyleChange::diff(&self.collab_style, &next) {
+            self.collab_bridge.push_local_style(change);
+        }
+        self.collab_style = next;
+    }
+
     /// Estado ao vivo no canvas: só a aba ligada mostra a sala; as demais ficam neutras.
     pub(super) fn sync_canvas_collab_state(&self, cx: &mut Context<Self>) {
         let active = self.collab_bridge.is_active();
@@ -713,6 +733,7 @@ impl Shell {
             layout.colors = style.colors;
             layout.groups = style.groups;
         }
+        layout.detail = doc.diagram.read(cx).detail().clone();
         (dbml, layout)
     }
 

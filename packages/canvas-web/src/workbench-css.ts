@@ -734,6 +734,17 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
 .wb .collab-halo-tag { position: absolute; top: -22px; right: 0; padding: 1px 7px; border-radius: 9px; color: #fff; font: 600 10.5px var(--font); white-space: nowrap; }
 .wb .collab-cursor { position: absolute; left: 0; top: 0; pointer-events: none; transition: transform 45ms linear; display: flex; align-items: flex-start; }
 .wb .collab-cursor-name { margin: 11px 0 0 -2px; padding: 1px 7px; border-radius: 9px; color: #fff; font: 600 10.5px var(--font); white-space: nowrap; }
+.wb .detail-seg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 6px; background: var(--input); border: 1px solid var(--edge-soft); }
+.wb .detail-seg button { flex: 1; height: 22px; padding: 0 6px; border: none; border-radius: 4px; background: transparent; color: var(--muted); font: 500 11px var(--font); cursor: pointer; white-space: nowrap; }
+.wb .detail-seg button:hover { background: var(--hover); color: var(--text); }
+.wb .detail-seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.wb .detail-seg.status { border-radius: 4px; padding: 1px; }
+.wb .detail-seg.status button { flex: none; height: 15px; padding: 0 5px; border-radius: 3px; font-size: 10px; line-height: 15px; }
+.wb .detail-reset { height: 24px; padding: 0 6px; border-radius: 5px; border: 1px solid var(--edge-soft); background: transparent; color: var(--muted); font: 500 10.5px var(--font); cursor: pointer; flex: none; }
+.wb .detail-reset:hover { background: var(--hover); color: var(--text); }
+.wb .grid-snap-btn { height: 18px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--edge-soft); background: var(--input); color: var(--muted); font: 500 10px var(--font); cursor: pointer; }
+.wb .grid-snap-btn:hover { background: var(--hover); color: var(--text); }
+.wb .grid-snap-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) {
   .wb, .wb *, .wb *::before, .wb *::after { transition: none !important; animation: none !important; }

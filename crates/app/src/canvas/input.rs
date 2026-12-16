@@ -209,7 +209,7 @@ impl Diagram {
         let now = self.to_world(e.position);
         // só registra: a ponte da sala lê a cada tick (sem re-render por movimento)
         self.local_cursor = Some(now);
-        if self.drag_move(now, e.position) {
+        if self.drag_move_with_alt(now, e.position, e.modifiers.alt) {
             cx.notify();
         }
     }
@@ -217,9 +217,20 @@ impl Diagram {
     /// Aplica o movimento do arrasto em curso (`now` em mundo, `screen` em px da janela).
     /// Devolve `true` se algo mudou. Defesa em profundidade: arrasto que muta o diagrama é
     /// descartado sem efeito quando o Viewer está ativo.
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn drag_move(&mut self, now: (f32, f32), screen: Point<Pixels>) -> bool {
+        self.drag_move_with_alt(now, screen, false)
+    }
+
+    pub(super) fn drag_move_with_alt(
+        &mut self,
+        now: (f32, f32),
+        screen: Point<Pixels>,
+        alt_bypass: bool,
+    ) -> bool {
         if self.layout_locked() && self.drag.as_ref().is_some_and(Drag::mutates) {
             self.drag = None;
+            self.snap_guides.clear();
             return false;
         }
         match &mut self.drag {
@@ -241,15 +252,12 @@ impl Diagram {
                 }
             }
             Some(Drag::Cards { last }) => {
-                // move todas as tabelas selecionadas juntas
+                // move todas as tabelas selecionadas juntas com smart guides + grid snap opcional
                 let (dx, dy) = (now.0 - last.0, now.1 - last.1);
                 *last = now;
-                for t in self.selected.iter().chain(&self.multi) {
-                    if let Some(p) = self.pos.get_mut(t) {
-                        p.0 += dx;
-                        p.1 += dy;
-                    }
-                }
+                self.drag_raw_delta.0 += dx;
+                self.drag_raw_delta.1 += dy;
+                self.apply_card_drag_snap(alt_bypass);
             }
             Some(Drag::Enum { name, last }) => {
                 let (dx, dy) = (now.0 - last.0, now.1 - last.1);
@@ -324,6 +332,8 @@ impl Diagram {
 
     pub(super) fn end_drag(&mut self, cx: &mut Context<Self>) {
         self.tools_drag_end(cx);
+        self.snap_guides.clear();
+        self.drag_raw_delta = (0., 0.);
         // Viewer: um arrasto mutante que escapou do gate é desfeito sem emitir eventos
         if self.layout_locked() && self.drag.as_ref().is_some_and(Drag::mutates) {
             if let Some(old_pos) = self.drag_start_pos.take() {

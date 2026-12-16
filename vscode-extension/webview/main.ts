@@ -45,8 +45,6 @@ import {
   COLLAB_DRAW,
   COLLAB_LABEL,
   CONTEXT_MENU,
-  DETAIL_LEVEL,
-  DETAIL_NEXT,
   DISTRIBUTE_MIN_TABLES,
   DRAW,
   EVENT,
@@ -70,7 +68,6 @@ import {
   WINDOW_MESSAGE_EVENT,
   WINDOW_RESIZE_EVENT,
   type ArrangeHow,
-  type StoredDetailLevel,
   type Direction,
   type NodeKind,
 } from './constants.js';
@@ -81,12 +78,14 @@ import { FocusMode } from './focus-mode.js';
 import { hitNode, InteractionController, type ColumnRef, type NodeMove } from './interaction-controller.js';
 import { KeyboardController } from './keyboard.js';
 import {
+  cycleDetailConfig,
   readShowLineage,
   readSidecarDetail,
   readSidecarViewport,
   renameDetailKey,
   withDetail,
   withPositions,
+  withRawSidecarDetail,
   withShowLineage,
   withViewport,
 } from './layout-sidecar.js';
@@ -97,7 +96,7 @@ import { CursorSmoother, PresenceOverlay, followViewport, presenceFrame } from '
 import { boundsOfNode, cardPositions, enumPositionKey, type SceneModel } from './scene-model.js';
 import { ScenePipeline } from './scene-pipeline.js';
 import type { LinkTarget } from './scene-renderer.js';
-import type { DbmParser, Rect, Size, TextPatch, WorldPoint } from './scene-types.js';
+import type { DbmParser, Rect, Size, SnapGuide, TextPatch, WorldPoint } from './scene-types.js';
 import { SelectionController, type SelectedNode } from './selection.js';
 import { Toolbar } from './toolbar.js';
 import { isTypingTarget } from './viewport-controller.js';
@@ -327,8 +326,11 @@ export class DiagramApp {
         this.applyCollabState(withoutType(message));
         break;
       case DIAGRAM_EVENT.COLLAB_LAYOUT:
-        // Posições de outro participante: só o sidecar em memória muda (nada volta ao host).
+        // Posições e detalhe de outro participante: só o sidecar em memória muda (nada volta ao host).
         this.layoutData = withPositions(this.layoutData, message.tables);
+        if (message.detail !== undefined) {
+          this.layoutData = withRawSidecarDetail(this.layoutData, message.detail);
+        }
         this.draw();
         break;
     }
@@ -482,8 +484,8 @@ export class DiagramApp {
       zoom: () => view.viewport.zoom,
       handActive: () => view.handActive,
       position: (node) => this.positionOf(node),
-      onDragMove: (moves) => this.dragMove(moves),
-      onDragEnd: (moves) => this.dragEnd(moves),
+      onDragMove: (moves, altBypass) => this.dragMove(moves, altBypass),
+      onDragEnd: (moves, altBypass) => this.dragEnd(moves, altBypass),
       toWorld: (clientX, clientY) => {
         const box = view.element.getBoundingClientRect();
         return view.viewport.screenToWorld({ x: clientX - box.left, y: clientY - box.top });
@@ -697,20 +699,68 @@ export class DiagramApp {
   }
 
   /** Quadro do arrasto: move só os cartões e re-roteia as arestas (`route_edges`), sem reparse. */
-  private dragMove(moves: readonly NodeMove[]): void {
+  private snapTableMoves(
+    moves: readonly NodeMove[],
+    altBypass: boolean,
+  ): { moves: NodeMove[]; guides: SnapGuide[] } {
+    const scene = this.scene;
+    if (!scene || altBypass || !this.parser?.snap_drag_rect) {
+      return { moves: [...moves], guides: [] };
+    }
+    const draggedIds = new Set(moves.filter((m) => m.kind === NODE_KIND.TABLE).map((m) => m.id));
+    if (draggedIds.size === 0) return { moves: [...moves], guides: [] };
+
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    const moveById = new Map(moves.filter((m) => m.kind === NODE_KIND.TABLE).map((m) => [m.id, m]));
+    const others: Rect[] = [];
+
+    for (const t of scene.tables) {
+      if (draggedIds.has(t.id)) {
+        const m = moveById.get(t.id);
+        if (!m) continue;
+        minX = Math.min(minX, m.x);
+        minY = Math.min(minY, m.y);
+        maxX = Math.max(maxX, m.x + t.w);
+        maxY = Math.max(maxY, m.y + t.h);
+      } else {
+        others.push({ x: t.x, y: t.y, w: t.w, h: t.h });
+      }
+    }
+    if (!Number.isFinite(minX)) return { moves: [...moves], guides: [] };
+
+    const moving: Rect = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+    try {
+      const res = this.parser.snap_drag_rect(moving, others, { smart_guides: true, grid_snap: false });
+      const snapDx = res.x - moving.x;
+      const snapDy = res.y - moving.y;
+      const snapped = moves.map((m) =>
+        m.kind === NODE_KIND.TABLE ? { ...m, x: m.x + snapDx, y: m.y + snapDy } : m,
+      );
+      return { moves: snapped, guides: res.guides };
+    } catch {
+      return { moves: [...moves], guides: [] };
+    }
+  }
+
+  private dragMove(moves: readonly NodeMove[], altBypass = false): void {
     const scene = this.scene;
     const view = this.view;
     if (!scene || !view || !this.pipeline || this.readOnly) return;
-    const table = moves.find((m) => m.kind === NODE_KIND.TABLE);
+    const { moves: snapped, guides } = this.snapTableMoves(moves, altBypass);
+    const table = snapped.find((m) => m.kind === NODE_KIND.TABLE);
     if (table && this.dragging !== table.id) {
       this.dragging = table.id;
       this.schedulePresence();
     }
     const positions = (this.dragPositions ??= cardPositions(scene));
-    for (const move of moves) {
+    for (const move of snapped) {
       view.renderer.moveNode(move.kind, move.id, move.x, move.y);
       positions[positionKey(move)] = { x: move.x, y: move.y };
     }
+    view.renderer.showSnapGuides(guides);
     view.renderer.replaceEdges(this.pipeline.routeEdges(positions));
     if (readShowLineage(this.layoutData)) view.renderer.replaceLineage(this.pipeline.routeLineage(positions));
     this.selection?.refresh();
@@ -718,8 +768,9 @@ export class DiagramApp {
   }
 
   /** Soltou: grava as posições no sidecar (nunca no DBML) e redesenha com grupos e rotas finais. */
-  private dragEnd(moves: readonly NodeMove[]): void {
+  private dragEnd(moves: readonly NodeMove[], altBypass = false): void {
     const scene = this.scene;
+    this.view?.renderer.clearOverlay();
     if (this.dragging !== null) {
       this.dragging = null;
       this.schedulePresence();
@@ -728,8 +779,9 @@ export class DiagramApp {
       this.dragPositions = undefined;
       return;
     }
+    const { moves: snapped } = this.snapTableMoves(moves, altBypass);
     const positions = { ...cardPositions(scene), ...(this.dragPositions ?? {}) };
-    for (const move of moves) {
+    for (const move of snapped) {
       positions[positionKey(move)] = { x: move.x, y: move.y };
       this.pendingMoved.add(positionKey(move));
     }
@@ -1187,12 +1239,12 @@ export class DiagramApp {
   /** Se exatamente uma tabela trocou de nome (ex.: pelo Properties ou texto), leva a chave de `detail` junto. */
   private carryRenamedDetail(prev: readonly string[], next: readonly string[]): boolean {
     const detail = readSidecarDetail(this.layoutData);
-    if (Object.keys(detail).length === 0) return false;
+    if (Object.keys(detail.tables).length === 0) return false;
     const nextSet = new Set(next);
     const prevSet = new Set(prev);
     const removed = prev.filter((id) => !nextSet.has(id));
     const added = next.filter((id) => !prevSet.has(id));
-    if (removed.length !== 1 || added.length !== 1 || !(removed[0] in detail)) return false;
+    if (removed.length !== 1 || added.length !== 1 || !(removed[0] in detail.tables)) return false;
     this.carryDetail(removed[0], added[0]);
     return true;
   }
@@ -1226,22 +1278,18 @@ export class DiagramApp {
   }
 
   /**
-   * Próximo nível de detalhe (todas as colunas, só chaves, só cabeçalho). Tabelas afetadas: a seleção ou todas;
-   * todas recebem o próximo nível do da primeira. Preferência local: só o sidecar muda (nada no DBML nem na sala).
+   * Próximo nível de detalhe (todas as colunas, só chaves, só cabeçalho).
+   * Com `all = true`, alterna o padrão do diagrama; com `all = false`, alterna a seleção
+   * (seleção mista normaliza primeiro para `full`). Bloqueado para Viewer em sala ao vivo.
    */
   private toggleDetail(all: boolean): void {
     const scene = this.scene;
-    if (!scene) return;
-    const targets = all ? scene.tables.map((t) => t.id) : this.selectedIds(NODE_KIND.TABLE);
-    if (targets.length === 0) return;
-    const current: Record<string, StoredDetailLevel> = readSidecarDetail(this.layoutData);
-    const next = DETAIL_NEXT[current[targets[0]] ?? DETAIL_LEVEL.FULL];
-    const updated = { ...current };
-    for (const id of targets) {
-      if (next === DETAIL_LEVEL.FULL) delete updated[id];
-      else updated[id] = next;
-    }
-    this.layoutData = withDetail(this.layoutData, updated);
+    if (!scene || this.readOnly) return;
+    if (all && scene.tables.length === 0) return;
+    const targets = all ? [] : this.selectedIds(NODE_KIND.TABLE);
+    if (!all && targets.length === 0) return;
+    const current = readSidecarDetail(this.layoutData);
+    this.layoutData = withDetail(this.layoutData, cycleDetailConfig(current, targets));
     this.draw();
     this.scheduleLayoutSave();
   }

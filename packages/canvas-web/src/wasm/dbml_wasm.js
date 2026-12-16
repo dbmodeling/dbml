@@ -106,12 +106,13 @@ export class Session {
         return takeFromExternrefTable0(ret[0]);
     }
     /**
-     * Nível de detalhe dos cartões: `{tabela: "full" | "keys" | "header"}`; tabela ausente
-     * mostra tudo. Vale para `compute_scene` e as rotas seguintes, sem reanalisar.
+     * Nível de detalhe dos cartões: `{ default?: "full" | "keys_only" | "collapsed", tables?: { tabela: nível } }`
+     * (aceita também o formato legado `{ tabela: "keys" | "header" }`). Vale para `compute_scene` e as rotas
+     * seguintes, sem reanalisar.
      *
      * # Errors
      *
-     * Returns a [`JsValue`] error if `levels_js` is not such an object.
+     * Returns a [`JsValue`] error if `levels_js` cannot be deserialized as a [`DetailConfig`].
      * @param {any} levels_js
      */
     set_detail(levels_js) {
@@ -807,6 +808,26 @@ export function search_schema(source, query) {
     const ptr1 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len1 = WASM_VECTOR_LEN;
     const ret = wasm.search_schema(ptr0, len0, ptr1, len1);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Computes smart-guide and optional grid snapping for a dragged bounding rect (`{x, y, w, h}`)
+ * against non-dragged `others` (`{x, y, w, h}[]`).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if any argument fails deserialization.
+ * @param {any} moving_js
+ * @param {any} others_js
+ * @param {any} options_js
+ * @returns {any}
+ */
+export function snap_drag_rect(moving_js, others_js, options_js) {
+    const ret = wasm.snap_drag_rect(moving_js, others_js, options_js);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }

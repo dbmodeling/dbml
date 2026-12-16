@@ -282,7 +282,13 @@ export class CanvasController extends WorkbenchPart {
         return;
       }
       this.s.dragStartPositions = this.ctx.history.clonePositions();
-      this.s.drag = { kind: 'cards', last: wp };
+      this.s.snapGuides = [];
+      const base: Record<string, Pt> = {};
+      for (const n of this.s.selection) {
+        const p = this.s.positions[n];
+        if (p) base[n] = { x: p.x, y: p.y };
+      }
+      this.s.drag = { kind: 'cards', start: wp, last: wp, base };
       this.ctx.render.fxStart('.card.sel', 'fx-lift', MOTION.fast);
       this.ctx.render.scheduleRender();
       return;
@@ -315,15 +321,8 @@ export class CanvasController extends WorkbenchPart {
       d.last = wp;
       if (dx || dy) { this.moveEdge(dx, dy); d.moved = true; }
     } else if (d.kind === 'cards') {
-      const dx = wp.x - d.last.x, dy = wp.y - d.last.y;
       d.last = wp;
-      for (const n of this.s.selection) {
-        const p = this.s.positions[n];
-        if (p) {
-          p.x += dx; p.y += dy;
-          this.ctx.collab.notifyLocalTablePos(n, p.x, p.y);
-        }
-      }
+      this.applyCardDragSnap(d.start, wp, d.base, e.altKey);
       this.queueEdges();
     } else if (d.kind === 'enum') {
       const dx = wp.x - d.last.x, dy = wp.y - d.last.y;
@@ -348,6 +347,64 @@ export class CanvasController extends WorkbenchPart {
       d.now = wp;
     }
     this.ctx.render.scheduleRender();
+  }
+
+  private applyCardDragSnap(start: Pt, now: Pt, base: Record<string, Pt>, altBypass: boolean): void {
+    const rawDx = now.x - start.x;
+    const rawDy = now.y - start.y;
+    const dragged = new Set(this.s.selection);
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    const others: { x: number; y: number; w: number; h: number }[] = [];
+
+    for (const t of this.s.schema.tables) {
+      const name = qualifiedTableName(t);
+      const h = cardHeightOf(t, this.visualOf(name));
+      if (dragged.has(name)) {
+        const bp = base[name];
+        if (!bp) continue;
+        const rx = bp.x + rawDx;
+        const ry = bp.y + rawDy;
+        minX = Math.min(minX, rx);
+        minY = Math.min(minY, ry);
+        maxX = Math.max(maxX, rx + CARD_W);
+        maxY = Math.max(maxY, ry + h);
+      } else {
+        const op = this.s.positions[name];
+        if (op) others.push({ x: op.x, y: op.y, w: CARD_W, h });
+      }
+    }
+
+    let snapDx = 0;
+    let snapDy = 0;
+    this.s.snapGuides = [];
+
+    if (Number.isFinite(minX) && !altBypass && this.s.wasm?.snap_drag_rect && !this.s.engineFailed) {
+      const moving = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+      try {
+        const res = this.s.wasm.snap_drag_rect(moving, others, {
+          smart_guides: true,
+          grid_snap: this.s.gridSnap,
+        });
+        snapDx = res.x - moving.x;
+        snapDy = res.y - moving.y;
+        this.s.snapGuides = res.guides;
+      } catch {
+        this.s.snapGuides = [];
+      }
+    }
+
+    for (const n of this.s.selection) {
+      const bp = base[n];
+      const p = this.s.positions[n];
+      if (bp && p) {
+        p.x = bp.x + rawDx + snapDx;
+        p.y = bp.y + rawDy + snapDy;
+        this.ctx.collab.notifyLocalTablePos(n, p.x, p.y);
+      }
+    }
   }
 
   /** Recalcula rotas ortogonais com as posições atuais (Wasm: `layout::route`). */
@@ -379,6 +436,7 @@ export class CanvasController extends WorkbenchPart {
     if (!d) return;
     if (this.s.edgesDirty) this.recomputeEdges();
     this.s.drag = null;
+    this.s.snapGuides = [];
     if (d.kind === 'cards') this.ctx.render.fxStart('.card.sel', 'fx-drop', MOTION.fast);
     if (d.kind === 'pan') {
       this.ctx.sessions.scheduleSessionSave();

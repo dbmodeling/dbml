@@ -213,6 +213,12 @@ export class CollabSession {
         case STYLE_CHANGE.TABLE_COLOR:
           this.client.setTableColor(change.key, change.color);
           break;
+        case STYLE_CHANGE.DETAIL_DEFAULT:
+          this.client.setDetailDefault(change.level);
+          break;
+        case STYLE_CHANGE.TABLE_DETAIL:
+          this.client.setTableDetail(change.key, change.level);
+          break;
         case STYLE_CHANGE.GROUP_COLOR:
           this.client.setGroupColor(change.key, change.color);
           break;

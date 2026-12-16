@@ -55,6 +55,7 @@ export type ActionId =
   | 'SelectAllTables'
   | 'CycleCardDetail'
   | 'CycleAllCardDetail'
+  | 'ToggleGridSnap'
   | 'RevealInDbml'
   | 'OpenContextMenu'
   | 'AlignLeft' | 'AlignCenterX' | 'AlignRight' | 'AlignTop' | 'AlignCenterY' | 'AlignBottom'
@@ -273,6 +274,7 @@ export function catalog(): ActionEntry[] {
     e('ctrl-a', ['Ctrl', 'A'], 'SelectAllTables', 'Editar', 'Selecionar todas as tabelas'),
     e('c', ['C'], 'CycleCardDetail', 'Canvas', 'Alternar detalhe do cartão'),
     e('', [], 'CycleAllCardDetail', 'Canvas', 'Alternar detalhe de todas as tabelas'),
+    e('', [], 'ToggleGridSnap', 'Canvas', 'Alinhar à grade'),
     e('', [], 'RevealInDbml', 'Canvas', 'Ver tabela no DBML'),
     e('', ['Shift', 'F10'], 'OpenContextMenu', 'Canvas', 'Abrir menu de contexto'),
     e('', [], 'AlignLeft', 'Alinhar', 'Alinhar à esquerda'),

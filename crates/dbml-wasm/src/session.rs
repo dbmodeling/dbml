@@ -21,7 +21,7 @@ use crate::{
     auto_layout_schema, compute_scene_internal, convert_diagnostic, enum_names,
     route_edges_internal, to_js_json,
 };
-use schema::{DetailLevels, Schema};
+use schema::{DetailConfig, Schema};
 use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -80,8 +80,8 @@ impl AnalyzedDocument {
     }
 
     /// Troca o nível de detalhe dos cartões; vale para a cena e as rotas seguintes.
-    pub fn set_detail(&mut self, levels: &DetailLevels) {
-        self.view = (!levels.is_empty()).then(|| self.schema.with_detail(levels));
+    pub fn set_detail(&mut self, config: &DetailConfig) {
+        self.view = (!config.is_empty()).then(|| self.schema.with_detail_config(config));
         self.auto_positions = OnceCell::new();
     }
 
@@ -145,7 +145,7 @@ impl AnalyzedDocument {
 #[derive(Debug, Default)]
 pub struct SessionCore {
     doc: Option<AnalyzedDocument>,
-    detail: DetailLevels,
+    detail: DetailConfig,
     analyses: u32,
 }
 
@@ -163,15 +163,16 @@ impl SessionCore {
         self.doc.insert(doc)
     }
 
-    /// Nível de detalhe por tabela, mantido entre versões do texto. Não reanalisa.
-    pub fn set_detail(&mut self, levels: DetailLevels) {
-        if levels == self.detail {
+    /// Nível de detalhe do diagrama e exceções por tabela, mantidos entre versões do texto. Não reanalisa.
+    pub fn set_detail(&mut self, mut config: DetailConfig) {
+        config.normalize();
+        if config == self.detail {
             return;
         }
         if let Some(doc) = &mut self.doc {
-            doc.set_detail(&levels);
+            doc.set_detail(&config);
         }
-        self.detail = levels;
+        self.detail = config;
     }
 
     /// Último documento analisado, se houver.
@@ -223,16 +224,17 @@ impl Session {
         to_js_json(&self.core.update(source).analysis())
     }
 
-    /// Nível de detalhe dos cartões: `{tabela: "full" | "keys" | "header"}`; tabela ausente
-    /// mostra tudo. Vale para `compute_scene` e as rotas seguintes, sem reanalisar.
+    /// Nível de detalhe dos cartões: `{ default?: "full" | "keys_only" | "collapsed", tables?: { tabela: nível } }`
+    /// (aceita também o formato legado `{ tabela: "keys" | "header" }`). Vale para `compute_scene` e as rotas
+    /// seguintes, sem reanalisar.
     ///
     /// # Errors
     ///
-    /// Returns a [`JsValue`] error if `levels_js` is not such an object.
+    /// Returns a [`JsValue`] error if `levels_js` cannot be deserialized as a [`DetailConfig`].
     pub fn set_detail(&mut self, levels_js: JsValue) -> Result<(), JsValue> {
-        let levels = serde_wasm_bindgen::from_value(levels_js)
+        let config: DetailConfig = serde_wasm_bindgen::from_value(levels_js)
             .map_err(|e| JsValue::from_str(&format!("set_detail: {e}")))?;
-        self.core.set_detail(levels);
+        self.core.set_detail(config);
         Ok(())
     }
 
@@ -318,14 +320,15 @@ mod tests {
 
     #[test]
     fn detail_level_shrinks_cards_and_survives_edits_without_reanalysis() {
-        use schema::DetailLevel::{Header, Keys};
+        use schema::DetailLevel::{Full, Header, Keys};
+        use schema::DetailLevels;
         let mut s = SessionCore::default();
         let positions = pos(&[("users", 0.0, 0.0), ("posts", 600.0, 0.0)]);
         let full = s.update(SRC).scene(Some(&positions));
-        s.set_detail(DetailLevels::from([
-            ("users".into(), Keys),
-            ("posts".into(), Header),
-        ]));
+        s.set_detail(DetailConfig {
+            default: Keys,
+            tables: DetailLevels::from([("posts".into(), Header)]),
+        });
         assert_eq!(s.analysis_count(), 1);
         let doc = s.update(SRC);
         let scene = doc.scene(Some(&positions));
@@ -339,7 +342,10 @@ mod tests {
 
         let edited = s.update(&format!("{SRC}\n")).scene(Some(&positions));
         assert_eq!(edited.tables[1].hidden_columns.len(), 2);
-        s.set_detail(DetailLevels::new());
+        s.set_detail(DetailConfig {
+            default: Full,
+            tables: DetailLevels::new(),
+        });
         let reset = s.document().unwrap().scene(None);
         assert_eq!(reset.tables[1].hidden_columns.len(), 0);
     }

@@ -2,7 +2,7 @@
  * Mundo do diagrama: cartões, grupos, arestas, fantasmas do diff, marquee, minimapa e legenda.
  */
 
-import { DBML_2026_UI, DIFF_EDGE_WIDTH, MINIMAP_GHOST_DASH, DIFF_STATUS_COLOR_VAR } from '../constants';
+import { DBML_2026_UI, DIFF_EDGE_WIDTH, MINIMAP_GHOST_DASH, DIFF_STATUS_COLOR_VAR, SNAP_AXIS, SNAP_GUIDE_STYLE } from '../constants';
 import { edgeKey, qualifiedTableName, type Column, type EnumVisual, type RoutedEdge, type SceneGeometry, type TableVisual } from '../types';
 import { CARD_W, HEADER_H, ROW_H, getGlass, hexWithAlpha } from '../glass';
 import { cardHeightOf, hiddenColumns, visibleColumns } from '../card-detail';
@@ -72,7 +72,7 @@ export class WorldView extends WorkbenchPart {
     const lineageSvg = this.s.extraLayout.show_lineage !== false
       ? (sc.lineage_edges || []).map((le) => this.lineageEdgeSvg(le)).join('')
       : '';
-    let svg = sc.edges.map((e) => this.edgeSvg(pass, e)).join('') + lineageSvg + this.linkDraftSvg(g);
+    let svg = sc.edges.map((e) => this.edgeSvg(pass, e)).join('') + lineageSvg + this.linkDraftSvg(g) + this.snapGuidesSvg(g);
     if (dv) svg = renderGhostEdges(removedEdges(dv, this.s.schema.tables, this.s.positions, pass.ghostPos)) + svg;
     let html = `<svg class="edges" aria-hidden="true">${svg}</svg>`;
     html += this.groupsHtml(pass);
@@ -140,6 +140,21 @@ export class WorldView extends WorkbenchPart {
     const ay2 = le.by + arr * 0.6;
     const tip = `<path d="M ${ax1} ${ay1} L ${le.bx} ${le.by} L ${ax1} ${ay2}" fill="none" stroke="${esc(col)}" stroke-width="${DBML_2026_UI.LINEAGE_STROKE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`;
     return `<g class="lineage-edge"><path d="${le.svg_path}" fill="none" stroke="${esc(col)}" stroke-width="${DBML_2026_UI.LINEAGE_STROKE_WIDTH}" stroke-dasharray="${DBML_2026_UI.LINEAGE_DASH}" stroke-linejoin="round"/>${tip}</g>`;
+  }
+
+  /** Linhas-guia temporárias de alinhamento durante o arrasto de cartões. */
+  private snapGuidesSvg(g: Glass): string {
+    if (!this.s.snapGuides.length) return '';
+    const z = Math.max(SNAP_GUIDE_STYLE.MIN_ZOOM, this.s.zoom);
+    const sw = (SNAP_GUIDE_STYLE.STROKE_PX / z).toFixed(2);
+    const dash = `${(SNAP_GUIDE_STYLE.DASH_ON_PX / z).toFixed(2)} ${(SNAP_GUIDE_STYLE.DASH_OFF_PX / z).toFixed(2)}`;
+    return this.s.snapGuides
+      .map((guide) =>
+        guide.axis === SNAP_AXIS.VERTICAL
+          ? `<line class="snap-guide" x1="${guide.coord}" y1="${guide.start}" x2="${guide.coord}" y2="${guide.end}" stroke="${g.accent}" stroke-width="${sw}" stroke-dasharray="${dash}"/>`
+          : `<line class="snap-guide" x1="${guide.start}" y1="${guide.coord}" x2="${guide.end}" y2="${guide.coord}" stroke="${g.accent}" stroke-width="${sw}" stroke-dasharray="${dash}"/>`,
+      )
+      .join('');
   }
 
   /** Relação sendo puxada de uma coluna até o cursor. */

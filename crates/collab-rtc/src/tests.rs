@@ -1016,8 +1016,7 @@ fn direct_room_invite_answer_and_channel_frames_never_contain_connection_metadat
         "Table users {\n  id int [pk]\n}\n",
         &SidecarLayoutSnapshot {
             tables: BTreeMap::from([("users".to_string(), TablePos { x: 10.0, y: 20.0 })]),
-            colors: BTreeMap::new(),
-            groups: BTreeMap::new(),
+            ..SidecarLayoutSnapshot::default()
         },
     )
     .expect("host doc");

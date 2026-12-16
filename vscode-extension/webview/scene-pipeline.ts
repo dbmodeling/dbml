@@ -1,4 +1,4 @@
-import { readShowLineage, readSidecarDetail, readSidecarPositions } from './layout-sidecar.js';
+import { readShowLineage, readSidecarDetail, readSidecarPositions, toSidecarDetail } from './layout-sidecar.js';
 import { buildEdgeModels, buildLineageModels, buildSceneModel, type EdgeModel, type LineageModel, type SceneModel } from './scene-model.js';
 import type { DbmParser, LayoutMetrics, SceneAnalysis, SceneSession, TextPatch, WorldPoint } from './scene-types.js';
 
@@ -43,7 +43,7 @@ export class ScenePipeline {
 
   /** Nível de detalhe dos cartões (sidecar) para a sessão: as cenas e rotas seguintes já o respeitam. */
   private applyDetail(layout: unknown): void {
-    const detail = readSidecarDetail(layout);
+    const detail = toSidecarDetail(readSidecarDetail(layout)) ?? {};
     const key = JSON.stringify(detail);
     if (key === this.appliedDetail) return;
     this.appliedDetail = key;

@@ -11,12 +11,16 @@
 mod arrange;
 mod layered;
 mod routing;
+mod snap;
 
 pub use arrange::{Arrange, COPY_OFFSET, DISTRIBUTE_MIN, arrange, copy_offset};
 pub use layered::{clustered, compute_diagram_positions, layered};
 pub use routing::{
     place_without_overlap, relation_curve, relation_segments, route, route_lineage_edge,
     segments_svg_path,
+};
+pub use snap::{
+    GRID_SNAP_STEP, GuideAxis, SMART_GUIDE_THRESHOLD, SnapGuide, SnapOptions, SnapResult, snap_rect,
 };
 
 /// Default table card width in world pixels.

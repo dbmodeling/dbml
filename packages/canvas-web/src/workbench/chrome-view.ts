@@ -3,11 +3,13 @@
  */
 
 import { WHITE, WHITE_30, WHITE_20, WHITE_75, BLACK_20, BLACK_30, getGlass, UI_BASE } from '../glass';
+import { DETAIL_LEVEL } from '../card-detail';
 import {
   COLLAB_LABEL,
   CONNECTIONS_LIMITS,
   CONNECTIONS_PANE_ID,
   CONNECTIONS_UI,
+  DETAIL_UI_ACT,
   ID_COLLAB_TRANSPORT_STATUS,
   ID_TOOL_COLLAB,
   RAIL_BUTTON,
@@ -257,6 +259,21 @@ export class ChromeView extends WorkbenchPart {
     return `<span class="stat transport" role="status" id="${ID_COLLAB_TRANSPORT_STATUS}" data-transport="${status}" title="${esc(t(COLLAB_LABEL.STATUS_TITLE))}">${ICON(status === 'rtc' ? 'Link2' : 'Radio', 12)}${esc(label)}</span>`;
   }
 
+  private detailStatusHtml(): string {
+    if (this.s.diff.status !== 'off') return '';
+    const current = this.ctx.doc.detailLevels().default;
+    const opts: ReadonlyArray<[string, string]> = [
+      [DETAIL_LEVEL.FULL, 'Todas'],
+      [DETAIL_LEVEL.KEYS_ONLY, 'Chaves'],
+      [DETAIL_LEVEL.COLLAPSED, 'Cabeçalho'],
+    ];
+    const btns = opts
+      .map(([lvl, label]) => `<button type="button" class="${current === lvl ? 'on' : ''}" data-act="${DETAIL_UI_ACT.SET_DIAGRAM}" data-level="${lvl}" aria-pressed="${current === lvl}">${esc(t(label))}</button>`)
+      .join('');
+    const gridBtn = `<button type="button" class="grid-snap-btn ${this.s.gridSnap ? 'on' : ''}" data-act="ToggleGridSnap" aria-pressed="${this.s.gridSnap}" title="${esc(t('Alinhar à grade'))}">${esc(t('Grade'))}</button>`;
+    return `<span class="detail-seg status" role="group" aria-label="${esc(t('Nível de detalhe do diagrama'))}">${btns}</span>${gridBtn}`;
+  }
+
   renderStatus(): void {
     const errs = this.errorCount();
     const dark = this.s.prefs.mode === 'dark';
@@ -267,6 +284,7 @@ export class ChromeView extends WorkbenchPart {
       <span class="cnts">${ICON('Table2', 12)}${t('{} tabelas · {} relações', this.s.schema.tables.length, this.s.schema.refs.length)}</span>
       ${this.connectionHtml()}${this.transportHtml()}${this.engineHtml()}
       <span class="hint">${esc(this.hint())}</span>
+      ${this.detailStatusHtml()}
       <span>${Math.round(this.s.zoom * 100)}%</span><span>DBML</span><button type="button" class="ver-btn" data-act="ShowWhatsNew" title="${esc(t('Ver novidades desta versão'))}">v${APP_VERSION}</button>
       <span class="theme" data-act="ToggleTheme" title="${t("Alternar tema · Ctrl+T")}">${ICON(dark ? 'Moon' : 'Sun', 12)}${t(dark ? 'Escuro' : 'Claro')}</span>`;
   }

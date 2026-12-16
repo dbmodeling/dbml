@@ -329,6 +329,7 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         ResetBarsLayout => reset_bars_layout,
         CycleDetail => cycle_detail,
         CycleAllDetail => cycle_all_detail,
+        ToggleGridSnap => toggle_grid_snap,
         OpenContextMenu => open_context_menu,
         RevealInDbml => reveal_in_dbml,
         EditTableNote => edit_table_note,

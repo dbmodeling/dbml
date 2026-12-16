@@ -326,16 +326,17 @@ fn lineage_visibility_roundtrips_in_the_sidecar() {
 
 #[test]
 fn detail_levels_roundtrip_and_keep_the_other_keys() {
-    use schema::{DetailLevel, DetailLevels};
+    use schema::{DetailConfig, DetailLevel, DetailLevels};
     let dir = tempfile::tempdir().unwrap();
     let dbml = dir.path().join("s.dbml");
     let side = dir.path().join("s.dbml.layout.json");
     let read = || -> serde_json::Value {
         serde_json::from_str(&std::fs::read_to_string(&side).unwrap()).unwrap()
     };
-    save_detail(&dbml, &DetailLevels::new()).unwrap();
+    save_detail(&dbml, &DetailConfig::default()).unwrap();
     assert!(!side.exists(), "sem tabela recolhida não cria o sidecar");
 
+    // Formato legado (mapa plano com aliases keys/header) continua sendo lido
     std::fs::write(
         &side,
         r#"{"viewport":{"zoom":2},"tables":{"a":{"x":1,"y":2}},
@@ -345,23 +346,31 @@ fn detail_levels_roundtrip_and_keep_the_other_keys() {
     let levels = load_detail(&dbml);
     assert_eq!(
         levels,
-        DetailLevels::from([
-            ("a".into(), DetailLevel::Keys),
-            ("app.b".into(), DetailLevel::Header),
-        ])
+        DetailConfig {
+            default: DetailLevel::Full,
+            tables: DetailLevels::from([
+                ("a".into(), DetailLevel::Keys),
+                ("app.b".into(), DetailLevel::Header),
+            ]),
+        }
     );
 
-    save_detail(
-        &dbml,
-        &DetailLevels::from([("a".into(), DetailLevel::Header)]),
-    )
-    .unwrap();
+    // Gravação usa o formato canônico `{ default, tables }` com `keys_only`/`collapsed`
+    let canonical = DetailConfig {
+        default: DetailLevel::Keys,
+        tables: DetailLevels::from([("a".into(), DetailLevel::Header)]),
+    };
+    save_detail(&dbml, &canonical).unwrap();
     let v = read();
-    assert_eq!(v["detail"], serde_json::json!({"a": "header"}));
+    assert_eq!(
+        v["detail"],
+        serde_json::json!({"default": "keys_only", "tables": {"a": "collapsed"}})
+    );
+    assert_eq!(load_detail(&dbml), canonical);
     assert_eq!(v["viewport"]["zoom"], 2);
     assert_eq!(v["tables"]["a"]["x"], 1);
 
-    save_detail(&dbml, &DetailLevels::new()).unwrap();
+    save_detail(&dbml, &DetailConfig::default()).unwrap();
     assert_eq!(read().get("detail"), None);
     assert_eq!(read()["viewport"]["zoom"], 2);
 

@@ -157,8 +157,8 @@ struct LayoutMotion {
 
 pub struct Diagram {
     schema: Schema,
-    /// nível de detalhe por tabela (`detail` do sidecar; `Full` não entra)
-    detail: schema::DetailLevels,
+    /// nível de detalhe dos cartões (`detail` do sidecar: padrão do diagrama + overrides)
+    detail: schema::DetailConfig,
     /// `schema` com as colunas escondidas pelo nível de detalhe; `None` = nenhuma tabela recolhida
     detail_view: Option<Schema>,
     /// Posição de mundo por nome de tabela (sobrevive a reparse).
@@ -172,6 +172,9 @@ pub struct Diagram {
     size: Size<Pixels>,
     drag: Option<Drag>,
     drag_start_pos: Option<HashMap<String, (f32, f32)>>,
+    drag_raw_delta: (f32, f32),
+    grid_snap: bool,
+    snap_guides: Vec<layout::SnapGuide>,
     /// Último cartão tocado; desenhado por cima dos demais.
     top: Option<String>,
     selected: Option<String>,
@@ -243,7 +246,7 @@ impl Diagram {
     pub fn new(schema: Schema, cx: &mut Context<Self>) -> Self {
         let mut d = Self {
             schema: Schema::default(),
-            detail: schema::DetailLevels::new(),
+            detail: schema::DetailConfig::default(),
             detail_view: None,
             pos: HashMap::new(),
             pan: (0., 0.),
@@ -255,6 +258,9 @@ impl Diagram {
             size: Size::default(),
             drag: None,
             drag_start_pos: None,
+            drag_raw_delta: (0., 0.),
+            grid_snap: false,
+            snap_guides: Vec::new(),
             top: None,
             selected: None,
             selected_enum: None,
@@ -360,8 +366,32 @@ impl Diagram {
         if self.layout_locked() && drag.mutates() {
             return false;
         }
+        if matches!(drag, Drag::Cards { .. }) && self.drag_start_pos.is_none() {
+            self.drag_start_pos = Some(self.pos.clone());
+        }
+        self.drag_raw_delta = (0., 0.);
+        self.snap_guides.clear();
         self.drag = Some(drag);
         true
+    }
+
+    /// Whether optional grid snap (`16px` increments) is enabled on this canvas.
+    #[must_use]
+    pub const fn grid_snap(&self) -> bool {
+        self.grid_snap
+    }
+
+    /// Toggles optional grid snap and returns the new state.
+    pub fn toggle_grid_snap(&mut self) -> bool {
+        self.grid_snap = !self.grid_snap;
+        self.grid_snap
+    }
+
+    /// Temporary smart-guide lines active during a card drag.
+    #[cfg(all(test, target_os = "linux"))]
+    #[must_use]
+    pub fn snap_guides(&self) -> &[layout::SnapGuide] {
+        &self.snap_guides
     }
 
     /// Returns a snapshot of current world-space table positions for room seeding.

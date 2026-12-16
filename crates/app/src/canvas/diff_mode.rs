@@ -151,6 +151,8 @@ impl Diagram {
             |old| old.saved,
         );
         self.drag = None;
+        self.snap_guides.clear();
+        self.drag_raw_delta = (0., 0.);
         self.context_menu = None;
         self.diff = Some(DiffSession {
             base,

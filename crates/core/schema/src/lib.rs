@@ -15,7 +15,7 @@ mod records;
 mod refs;
 
 pub use dep::{Dep, DepEdge, DepEndpoint};
-pub use detail::{ColumnSlot, DetailLevel, DetailLevels};
+pub use detail::{ColumnSlot, DetailConfig, DetailLevel, DetailLevels};
 pub use diff::{
     Change, DestructiveChange, DestructiveKind, DiffSummary, EnumChange, EnumModified,
     RecordsChange, SchemaDiff, TableChange, TableModified, TableProps, TablePropsChange,

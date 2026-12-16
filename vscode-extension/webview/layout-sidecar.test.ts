@@ -34,39 +34,53 @@ describe('layout-sidecar', () => {
   });
 
   describe('detail (nível de detalhe do cartão)', () => {
-    it('lê só keys e header; full, valores inválidos e entradas que não são texto são ignorados', () => {
-      const layout = { detail: { a: 'keys', b: 'header', c: 'full', d: 'tudo', e: 3, f: null, 'shop.g': 'keys' } };
-      expect(readSidecarDetail(layout)).toEqual({ a: 'keys', b: 'header', 'shop.g': 'keys' });
+    it('lê formato legado (keys/header) e canônico ({ default, tables }), ignorando valores inválidos', () => {
+      const legacy = { detail: { a: 'keys', b: 'header', c: 'full', d: 'tudo', e: 3, f: null, 'shop.g': 'keys', tables: 'keys' } };
+      expect(readSidecarDetail(legacy)).toEqual({
+        default: 'full',
+        tables: { a: 'keys_only', b: 'collapsed', 'shop.g': 'keys_only', tables: 'keys_only' },
+      });
+
+      const canonical = { detail: { default: 'keys_only', tables: { a: 'full', b: 'collapsed', c: 'keys_only' } } };
+      expect(readSidecarDetail(canonical)).toEqual({
+        default: 'keys_only',
+        tables: { a: 'full', b: 'collapsed' },
+      });
     });
 
     it.each([null, undefined, 3, 'x', [], {}, { detail: 1 }, { detail: [] }, { detail: 'keys' }])('sem detail para %j', (raw) => {
-      expect(readSidecarDetail(raw)).toEqual({});
+      expect(readSidecarDetail(raw)).toEqual({ default: 'full', tables: {} });
     });
 
-    it('withDetail grava preservando as demais chaves do sidecar', () => {
+    it('withDetail grava no formato canônico preservando as demais chaves do sidecar', () => {
       const layout = { tables: { a: { x: 1, y: 2 } }, colors: { a: '#fff' }, show_lineage: false, viewport: { zoom: 1, pan_x: 0, pan_y: 0 } };
-      const next = withDetail(layout, { a: 'keys', b: 'header' });
-      expect(next).toEqual({ ...layout, detail: { a: 'keys', b: 'header' } });
+      const next = withDetail(layout, { default: 'keys_only', tables: { a: 'full', b: 'collapsed' } });
+      expect(next).toEqual({ ...layout, detail: { default: 'keys_only', tables: { a: 'full', b: 'collapsed' } } });
       expect(layout).not.toHaveProperty('detail');
     });
 
-    it('withDetail com objeto vazio remove a chave e mantém o resto', () => {
-      const layout = { tables: {}, detail: { a: 'keys' } };
-      expect(withDetail(layout, {})).toEqual({ tables: {} });
-      expect(withDetail(null, {})).toEqual({});
+    it('withDetail vazio remove a chave e mantém o resto', () => {
+      const layout = { tables: {}, detail: { tables: { a: 'keys_only' } } };
+      expect(withDetail(layout, { default: 'full', tables: {} })).toEqual({ tables: {} });
+      expect(withDetail(null, { default: 'full', tables: {} })).toEqual({});
     });
 
-    it('withDetail não grava full nem valor inválido', () => {
-      expect(withDetail({}, { a: 'full', b: 'lixo', c: 'keys' } as never)).toEqual({ detail: { c: 'keys' } });
+    it('withDetail não grava overrides redundantes nem valor inválido', () => {
+      expect(withDetail({}, { default: 'full', tables: { a: 'full', b: 'lixo', c: 'keys_only' } } as never)).toEqual({
+        detail: { tables: { c: 'keys_only' } },
+      });
     });
 
     it('renameDetailKey leva a chave para o novo nome e remove o antigo', () => {
       const layout = { tables: {}, detail: { users: 'keys', posts: 'header' } };
-      expect(renameDetailKey(layout, 'users', 'people')).toEqual({ tables: {}, detail: { people: 'keys', posts: 'header' } });
+      expect(renameDetailKey(layout, 'users', 'people')).toEqual({
+        tables: {},
+        detail: { tables: { people: 'keys_only', posts: 'collapsed' } },
+      });
     });
 
     it('renameDetailKey sem entrada para o nome antigo devolve o sidecar igual', () => {
-      const layout = { detail: { posts: 'header' } };
+      const layout = { detail: { tables: { posts: 'collapsed' } } };
       expect(renameDetailKey(layout, 'users', 'people')).toEqual(layout);
       expect(renameDetailKey(null, 'users', 'people')).toEqual({});
     });

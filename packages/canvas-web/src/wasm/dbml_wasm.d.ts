@@ -49,12 +49,13 @@ export class Session {
      */
     route_lineage_edges(positions_js: any): any;
     /**
-     * Nível de detalhe dos cartões: `{tabela: "full" | "keys" | "header"}`; tabela ausente
-     * mostra tudo. Vale para `compute_scene` e as rotas seguintes, sem reanalisar.
+     * Nível de detalhe dos cartões: `{ default?: "full" | "keys_only" | "collapsed", tables?: { tabela: nível } }`
+     * (aceita também o formato legado `{ tabela: "keys" | "header" }`). Vale para `compute_scene` e as rotas
+     * seguintes, sem reanalisar.
      *
      * # Errors
      *
-     * Returns a [`JsValue`] error if `levels_js` is not such an object.
+     * Returns a [`JsValue`] error if `levels_js` cannot be deserialized as a [`DetailConfig`].
      */
     set_detail(levels_js: any): void;
     /**
@@ -351,6 +352,16 @@ export function search_saved_connections(state_val: any, query: string): any;
 export function search_schema(source: string, query: string): any;
 
 /**
+ * Computes smart-guide and optional grid snapping for a dragged bounding rect (`{x, y, w, h}`)
+ * against non-dragged `others` (`{x, y, w, h}[]`).
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if any argument fails deserialization.
+ */
+export function snap_drag_rect(moving_js: any, others_js: any, options_js: any): any;
+
+/**
  * Returns groups and ungrouped connections sorted in natural alphabetical order (ungrouped last).
  *
  * # Errors
@@ -429,6 +440,7 @@ export interface InitOutput {
     readonly session_route_edges: (a: number, b: any) => [number, number, number];
     readonly session_route_lineage_edges: (a: number, b: any) => [number, number, number];
     readonly session_set_detail: (a: number, b: any) => [number, number];
+    readonly snap_drag_rect: (a: any, b: any, c: any) => [number, number, number];
     readonly sorted_saved_connections_view: (a: any) => [number, number, number];
     readonly suggest_connection_name: (a: any) => [number, number, number, number];
     readonly suggest_junction_name: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];

@@ -27,6 +27,75 @@ impl From<CardRect> for layout::Rect {
     }
 }
 
+/// Options for [`crate::snap_drag_rect`].
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct SnapOptionsDto {
+    /// Enable smart alignment guides.
+    #[serde(default = "default_true")]
+    pub smart_guides: bool,
+    /// Enable grid snap fallback.
+    #[serde(default)]
+    pub grid_snap: bool,
+    /// Grid increment in world pixels.
+    #[serde(default = "default_grid_step")]
+    pub grid_step: f32,
+    /// Smart-guide capture threshold in world pixels.
+    #[serde(default = "default_snap_threshold")]
+    pub threshold: f32,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+const fn default_grid_step() -> f32 {
+    layout::GRID_SNAP_STEP
+}
+
+const fn default_snap_threshold() -> f32 {
+    layout::SMART_GUIDE_THRESHOLD
+}
+
+impl From<SnapOptionsDto> for layout::SnapOptions {
+    fn from(o: SnapOptionsDto) -> Self {
+        Self {
+            smart_guides: o.smart_guides,
+            grid_snap: o.grid_snap,
+            grid_step: o.grid_step,
+            threshold: o.threshold,
+        }
+    }
+}
+
+/// Axis identifier for vertical snap guides.
+pub const SNAP_AXIS_VERTICAL: &str = "vertical";
+/// Axis identifier for horizontal snap guides.
+pub const SNAP_AXIS_HORIZONTAL: &str = "horizontal";
+
+/// Guide segment returned by [`crate::snap_drag_rect`].
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct SnapGuideDto {
+    /// `"vertical"` or `"horizontal"`.
+    pub axis: &'static str,
+    /// Fixed X (vertical) or Y (horizontal) coordinate.
+    pub coord: f32,
+    /// Start coordinate along the perpendicular axis.
+    pub start: f32,
+    /// End coordinate along the perpendicular axis.
+    pub end: f32,
+}
+
+/// Result returned by [`crate::snap_drag_rect`].
+#[derive(Debug, Clone, Serialize)]
+pub struct SnapResultDto {
+    /// Snapped X coordinate.
+    pub x: f32,
+    /// Snapped Y coordinate.
+    pub y: f32,
+    /// Temporary smart guide segments.
+    pub guides: Vec<SnapGuideDto>,
+}
+
 /// Dimensions of a table card for auto-layout computation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TableDimension {

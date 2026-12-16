@@ -130,6 +130,7 @@ fn concurrent_schema_pos_and_color_edits_converge() {
         tables: BTreeMap::from([("users".to_string(), TablePos { x: 10.0, y: 20.0 })]),
         colors: BTreeMap::new(),
         groups: BTreeMap::new(),
+        detail: schema::DetailConfig::default(),
     };
     let host = CollabDoc::from_initial(
         "Table users {\n  id int\n}\nTable orders {\n  id int\n}\n",
@@ -1768,6 +1769,7 @@ fn hub_frames_never_serialize_connection_or_origin_fields() {
             tables: BTreeMap::from([("accounts".to_string(), TablePos { x: 1.0, y: 2.0 })]),
             colors: BTreeMap::new(),
             groups: BTreeMap::new(),
+            detail: schema::DetailConfig::default(),
         },
     )
     .expect("doc");
@@ -1851,4 +1853,51 @@ fn hub_frames_never_serialize_connection_or_origin_fields() {
             }
         }
     }
+}
+
+#[test]
+fn detail_config_syncs_and_normalizes_between_peers() {
+    let mut initial = SidecarLayoutSnapshot::default();
+    initial.detail.default = schema::DetailLevel::Keys;
+    initial
+        .detail
+        .tables
+        .insert("users".to_string(), schema::DetailLevel::Header);
+    initial
+        .detail
+        .tables
+        .insert("orders".to_string(), schema::DetailLevel::Keys); // redundant with default
+
+    let host = CollabDoc::from_initial(
+        "Table users { id int }\nTable orders { id int }\n",
+        &initial,
+    )
+    .expect("seed host");
+    let peer = CollabDoc::new_empty().expect("empty peer");
+
+    let step1 = peer.encode_sync_step1();
+    let step2 = host.handle_sync_step1(&step1).expect("step2");
+    peer.apply_sync_update(&step2).expect("apply step2");
+
+    let peer_layout = peer.export_layout();
+    assert_eq!(peer_layout.detail.default, schema::DetailLevel::Keys);
+    assert_eq!(
+        peer_layout.detail.tables,
+        BTreeMap::from([("users".to_string(), schema::DetailLevel::Header)])
+    );
+
+    let upd1 = host.set_detail_default(Some(schema::DetailLevel::Header), ORIGIN_LOCAL);
+    let upd2 = peer.set_table_detail("orders", Some(schema::DetailLevel::Full), ORIGIN_LOCAL);
+    peer.apply_sync_update(&upd1).expect("apply upd1");
+    host.apply_sync_update(&upd2).expect("apply upd2");
+
+    let host_final = host.export_layout();
+    let peer_final = peer.export_layout();
+    assert_eq!(host_final.detail, peer_final.detail);
+    assert_eq!(host_final.detail.default, schema::DetailLevel::Header);
+    // "users" matched new default (Header) so normalize() drops it; "orders" stays Full.
+    assert_eq!(
+        host_final.detail.tables,
+        BTreeMap::from([("orders".to_string(), schema::DetailLevel::Full)])
+    );
 }

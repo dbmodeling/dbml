@@ -123,6 +123,7 @@ actions!(
         SelectAllTables,
         CycleDetail,
         CycleAllDetail,
+        ToggleGridSnap,
         OpenContextMenu,
         ToggleToolsCollapsed,
         ResetBarsLayout,
@@ -448,6 +449,7 @@ pub fn catalog() -> Vec<Entry> {
             "Canvas",
             "Alternar detalhe de todas as tabelas",
         ),
+        e("", ToggleGridSnap, "Canvas", "Alinhar à grade"),
         e(
             "shift-f10",
             OpenContextMenu,

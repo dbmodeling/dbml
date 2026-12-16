@@ -10,6 +10,7 @@ import {
   Schema,
   SceneGeometry,
   SidecarLayout,
+  SnapGuide,
   ConnectionState,
   WasmApi,
   WasmSession,
@@ -19,7 +20,7 @@ import {
 } from '../types';
 import type { SavedConnections } from '../saved-types';
 import { MinimapTransform } from '../minimap';
-import type { DetailMap } from '../card-detail';
+import type { DetailConfig } from '../card-detail';
 import { AgentPanelController } from '../agent-panel';
 import { DbEngine } from '../connect-db';
 import { ImportDialect } from '../import-sql';
@@ -43,7 +44,7 @@ export interface DocumentConnectionOrigin {
 export type Drag =
   | { kind: 'edge'; last: Pt; snapshot: Snapshot; moved: boolean }
   | { kind: 'pan'; lx: number; ly: number }
-  | { kind: 'cards'; last: Pt }
+  | { kind: 'cards'; start: Pt; last: Pt; base: Record<string, Pt> }
   | { kind: 'enum'; name: string; last: Pt }
   | { kind: 'group'; name: string; last: Pt }
   | { kind: 'marquee'; start: Pt; now: Pt; base: string[] }
@@ -60,7 +61,7 @@ export interface Snapshot {
   selectedRef: SelectedRef;
   edges: Record<string, EdgeStyle>;
   /** Nível de detalhe dos cartões (preferência local salva no sidecar). */
-  detail: DetailMap;
+  detail: DetailConfig;
 }
 
 /** Estado mutável compartilhado por todos os controllers/views do workbench. */
@@ -113,6 +114,8 @@ export class WorkbenchState {
   zoom = 1;
   pan: Pt = { x: 60, y: 60 };
   drag: Drag | null = null;
+  gridSnap = false;
+  snapGuides: SnapGuide[] = [];
   needsFit = true;
   viewport: Pt | null = null;
 

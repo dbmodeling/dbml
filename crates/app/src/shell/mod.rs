@@ -600,6 +600,7 @@ impl Render for Shell {
             .on_action(cx.listener(Self::arrange_tables))
             .on_action(cx.listener(Self::cycle_detail))
             .on_action(cx.listener(Self::cycle_all_detail))
+            .on_action(cx.listener(Self::toggle_grid_snap))
             .on_action(cx.listener(Self::open_context_menu))
             .on_action(cx.listener(Self::reveal_in_dbml))
             .on_action(cx.listener(Self::edit_table_note))

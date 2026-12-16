@@ -143,12 +143,12 @@ function applyFakeCommand(source: string, command: unknown): TextPatch {
   }
 }
 
-/** Nível de detalhe por tabela (`keys` | `header`), como `Session.set_detail`. */
-type FakeDetail = Record<string, string>;
+/** Nível de detalhe canônico (`{ default?, tables? }`), como `Session.set_detail`. */
+type FakeDetail = { default?: string; tables?: Record<string, string> };
 
 function hiddenColumns(columns: FakeColumn[], level: string | undefined): string[] {
-  if (level === 'header') return columns.map((c) => c.name);
-  if (level === 'keys') return columns.filter((c) => !c.pk).map((c) => c.name);
+  if (level === 'collapsed' || level === 'header') return columns.map((c) => c.name);
+  if (level === 'keys_only' || level === 'keys') return columns.filter((c) => !c.pk).map((c) => c.name);
   return [];
 }
 
@@ -162,7 +162,8 @@ function geometry(source: string, positions: Record<string, WorldPoint> | null |
     positions: pos,
     tables: tableNames.map((name) => {
       const columns = columnsByTable(source).get(name) ?? [];
-      const hidden = hiddenColumns(columns, detail[name]);
+      const effective = detail.tables?.[name] ?? detail.default;
+      const hidden = hiddenColumns(columns, effective);
       return {
         name,
         ...pos[name],

@@ -149,34 +149,103 @@ impl Shell {
         }
     }
 
-    pub(super) fn cycle_detail(&mut self, _: &CycleDetail, _: &mut Window, cx: &mut Context<Self>) {
-        self.next_detail(false, cx);
+    pub(super) fn cycle_detail(
+        &mut self,
+        _: &CycleDetail,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.next_detail(false, window, cx);
     }
 
     pub(super) fn cycle_all_detail(
         &mut self,
         _: &CycleAllDetail,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.next_detail(true, window, cx);
+    }
+
+    pub(super) fn toggle_grid_snap(
+        &mut self,
+        _: &ToggleGridSnap,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.next_detail(true, cx);
+        if let Some(doc) = self.docs.get(self.active) {
+            doc.diagram.update(cx, |d, cx| {
+                d.toggle_grid_snap();
+                cx.notify();
+            });
+            cx.notify();
+        }
     }
 
-    /// Preferência de visualização local: vale também para o Viewer da sala, porque não muda o
-    /// DBML nem as posições.
-    fn next_detail(&mut self, all: bool, cx: &mut Context<Self>) {
+    fn apply_detail_edit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        edit: impl FnOnce(&mut crate::canvas::Diagram) -> bool,
+    ) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
         let Some(doc) = self.docs.get_mut(self.active) else {
             return;
         };
         let before = Self::snapshot_of(doc, cx);
         let changed = doc.diagram.update(cx, |d, cx| {
-            cx.notify();
-            d.cycle_detail(all)
+            let changed = edit(d);
+            if changed {
+                cx.notify();
+            }
+            changed
         });
         if changed {
+            let doc_id = doc.id;
+            let detail = doc.diagram.read(cx).detail().clone();
             doc.history.push(before);
             self.save_active_detail(cx);
+            self.publish_collab_detail(doc_id, &detail);
+            cx.notify();
         }
+    }
+
+    /// Alterna o nível de detalhe da seleção (ou do padrão do diagrama quando `all` é `true`).
+    fn next_detail(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_detail_edit(window, cx, |d| d.cycle_detail(all));
+    }
+
+    /// Define diretamente o nível padrão do diagrama.
+    pub(super) fn set_diagram_detail(
+        &mut self,
+        level: schema::DetailLevel,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_detail_edit(window, cx, |d| d.set_diagram_detail(level));
+    }
+
+    /// Define diretamente o nível de detalhe de uma tabela.
+    pub(super) fn set_table_detail(
+        &mut self,
+        table: &str,
+        level: schema::DetailLevel,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_detail_edit(window, cx, |d| d.set_table_detail(table, level));
+    }
+
+    /// Remove o override explícito de uma tabela, voltando ao padrão do diagrama.
+    pub(super) fn clear_table_detail(
+        &mut self,
+        table: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_detail_edit(window, cx, |d| d.clear_table_detail(table));
     }
 
     /// Grava no sidecar o nível de detalhe da aba ativa.
