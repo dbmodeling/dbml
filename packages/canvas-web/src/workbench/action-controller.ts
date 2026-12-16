@@ -100,6 +100,7 @@ export class ActionController extends WorkbenchPart {
       case 'SelectAllTables': this.ctx.edit.selectAll(); return 'done';
       case 'CycleCardDetail': this.ctx.edit.cycleDetail(false); return 'done';
       case 'CycleAllCardDetail': this.ctx.edit.cycleDetail(true); return 'done';
+      case 'ToggleGridSnap': this.s.gridSnap = !this.s.gridSnap; this.ctx.render.scheduleRender(); return 'done';
       case 'RevealInDbml': this.ctx.edit.revealInDbml(); return 'done';
       case 'OpenContextMenu': this.ctx.contextMenu.openAtSelection(); return 'done';
       case 'AlignLeft': case 'AlignCenterX': case 'AlignRight': case 'AlignTop': case 'AlignCenterY': case 'AlignBottom':

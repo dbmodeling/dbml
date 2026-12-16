@@ -166,8 +166,7 @@ impl Diagram {
         if let Some(p) = self.pos.remove(old).or(at) {
             self.pos.insert(new.to_string(), p);
         }
-        if let Some(level) = self.detail.remove(old) {
-            self.detail.insert(new.to_string(), level);
+        if self.detail.rename_table(old, new) {
             self.refresh_detail_view();
         }
         for s in self.selected.iter_mut().chain(self.multi.iter_mut()) {

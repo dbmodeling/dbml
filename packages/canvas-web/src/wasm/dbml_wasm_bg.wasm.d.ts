@@ -39,6 +39,7 @@ export const session_new: () => number;
 export const session_route_edges: (a: number, b: any) => [number, number, number];
 export const session_route_lineage_edges: (a: number, b: any) => [number, number, number];
 export const session_set_detail: (a: number, b: any) => [number, number];
+export const snap_drag_rect: (a: any, b: any, c: any) => [number, number, number];
 export const sorted_saved_connections_view: (a: any) => [number, number, number];
 export const suggest_connection_name: (a: any) => [number, number, number, number];
 export const suggest_junction_name: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];

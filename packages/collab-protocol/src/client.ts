@@ -13,6 +13,8 @@ import {
   COLLAB_CLOSE_REASON,
   COLLAB_DEFAULT_DISPLAY_NAME,
   COLLAB_DEFAULT_PEER_COLOR,
+  COLLAB_DETAIL_ALIASES,
+  COLLAB_DETAIL_LEVEL,
   COLLAB_DOC_KEYS,
   COLLAB_FRAME,
   COLLAB_LIMITS,
@@ -349,10 +351,18 @@ export interface RemotePeerState {
   lastSeenMs: number;
 }
 
+export type CollabDetailLevel = (typeof COLLAB_DETAIL_LEVEL)[keyof typeof COLLAB_DETAIL_LEVEL];
+
+export interface CollabDetailConfig {
+  default?: CollabDetailLevel;
+  tables?: Record<string, CollabDetailLevel>;
+}
+
 export interface CollabLayoutSnapshot {
   tables: Record<string, { x: number; y: number }>;
   colors: Record<string, string>;
   groups: Record<string, { color?: string; collapsed?: boolean }>;
+  detail?: CollabDetailConfig;
 }
 
 export interface CollabClientCallbacks {
@@ -516,6 +526,20 @@ export class CollabClient {
       for (const [key, color] of Object.entries(layout?.colors ?? {})) {
         this.layoutTables.set(`${COLLAB_DOC_KEYS.PREFIX_COLOR}${key}`, color);
       }
+      const detailDefault = layout?.detail?.default;
+      const effectiveDefault =
+        typeof detailDefault === 'string'
+          ? (COLLAB_DETAIL_ALIASES[detailDefault] ?? COLLAB_DETAIL_LEVEL.FULL)
+          : COLLAB_DETAIL_LEVEL.FULL;
+      if (effectiveDefault !== COLLAB_DETAIL_LEVEL.FULL) {
+        this.layoutTables.set(COLLAB_DOC_KEYS.DETAIL_DEFAULT, effectiveDefault);
+      }
+      for (const [key, rawLevel] of Object.entries(layout?.detail?.tables ?? {})) {
+        const level = typeof rawLevel === 'string' ? COLLAB_DETAIL_ALIASES[rawLevel] : undefined;
+        if (level && level !== effectiveDefault) {
+          this.layoutTables.set(`${COLLAB_DOC_KEYS.PREFIX_DETAIL}${key}`, level);
+        }
+      }
       for (const [key, group] of Object.entries(layout?.groups ?? {})) {
         if (group.color) this.layoutGroups.set(`${COLLAB_DOC_KEYS.PREFIX_COLOR}${key}`, group.color);
         if (group.collapsed) this.layoutGroups.set(`${COLLAB_DOC_KEYS.PREFIX_COLLAPSED}${key}`, true);
@@ -595,6 +619,33 @@ export class CollabClient {
     return true;
   }
 
+  /** Sets or deletes `detail_default` in flat root `Y.Map('layout_tables')`. */
+  setDetailDefault(level: CollabDetailLevel | null): boolean {
+    if (!this.canWriteLayout()) return false;
+    this.doc.transact(() => {
+      if (level && level !== COLLAB_DETAIL_LEVEL.FULL) {
+        this.layoutTables.set(COLLAB_DOC_KEYS.DETAIL_DEFAULT, level);
+      } else {
+        this.layoutTables.delete(COLLAB_DOC_KEYS.DETAIL_DEFAULT);
+      }
+    }, COLLAB_ORIGIN.LOCAL);
+    return true;
+  }
+
+  /** Sets or deletes `detail:<tableKey>` in flat root `Y.Map('layout_tables')`. */
+  setTableDetail(tableKey: string, level: CollabDetailLevel | null): boolean {
+    if (!this.canWriteLayout()) return false;
+    const key = `${COLLAB_DOC_KEYS.PREFIX_DETAIL}${tableKey}`;
+    this.doc.transact(() => {
+      if (level) {
+        this.layoutTables.set(key, level);
+      } else {
+        this.layoutTables.delete(key);
+      }
+    }, COLLAB_ORIGIN.LOCAL);
+    return true;
+  }
+
   /** Sets or deletes `color:<groupKey>` in flat root `Y.Map('layout_groups')`. Devolve `false` se não publicou. */
   setGroupColor(groupKey: string, color: string | null): boolean {
     if (!this.canWriteLayout()) return false;
@@ -641,6 +692,8 @@ export class CollabClient {
     const tables: Record<string, { x: number; y: number }> = {};
     const colors: Record<string, string> = {};
     const groups: Record<string, { color?: string; collapsed?: boolean }> = {};
+    let detailDefault: CollabDetailLevel = COLLAB_DETAIL_LEVEL.FULL;
+    const rawDetailTables: Record<string, CollabDetailLevel> = {};
 
     const tableKeys = Array.from(this.layoutTables.keys()).sort();
     for (const key of tableKeys) {
@@ -652,7 +705,18 @@ export class CollabClient {
         }
       } else if (key.startsWith(COLLAB_DOC_KEYS.PREFIX_COLOR) && typeof value === 'string') {
         colors[key.slice(COLLAB_DOC_KEYS.PREFIX_COLOR.length)] = value;
+      } else if (key === COLLAB_DOC_KEYS.DETAIL_DEFAULT && typeof value === 'string') {
+        const parsed = COLLAB_DETAIL_ALIASES[value];
+        if (parsed) detailDefault = parsed;
+      } else if (key.startsWith(COLLAB_DOC_KEYS.PREFIX_DETAIL) && typeof value === 'string') {
+        const parsed = COLLAB_DETAIL_ALIASES[value];
+        if (parsed) rawDetailTables[key.slice(COLLAB_DOC_KEYS.PREFIX_DETAIL.length)] = parsed;
       }
+    }
+
+    const detailTables: Record<string, CollabDetailLevel> = {};
+    for (const [tk, lvl] of Object.entries(rawDetailTables)) {
+      if (lvl !== detailDefault) detailTables[tk] = lvl;
     }
 
     const groupKeys = Array.from(this.layoutGroups.keys()).sort();
@@ -667,7 +731,11 @@ export class CollabClient {
       }
     }
 
-    return { tables, colors, groups };
+    const detail: CollabDetailConfig = {};
+    if (detailDefault !== COLLAB_DETAIL_LEVEL.FULL) detail.default = detailDefault;
+    if (Object.keys(detailTables).length > 0) detail.tables = detailTables;
+
+    return Object.keys(detail).length > 0 ? { tables, colors, groups, detail } : { tables, colors, groups };
   }
 
   /** Initiates Yjs state-vector sync (`FRAME_SYNC_STEP1`). */

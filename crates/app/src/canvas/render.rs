@@ -72,6 +72,7 @@ pub(super) struct VectorScene {
     removed_edges: Vec<(Point<Pixels>, Point<Pixels>)>,
     handle: Option<Point<Pixels>>,
     pending: Option<(Point<Pixels>, Point<Pixels>, bool)>,
+    snap_guides: Vec<(Point<Pixels>, Point<Pixels>)>,
 }
 
 impl Diagram {
@@ -161,6 +162,21 @@ impl Diagram {
         };
         let removed_edges = self.removed_edges(&f);
         let lineage_edges = self.screen_lineage_edges(g, &f);
+        let to_local_pt = |x: f32, y: f32| point(px(x * f.z + f.pan_x), px(y * f.z + f.pan_y));
+        let snap_guides: Vec<(Point<Pixels>, Point<Pixels>)> = self
+            .snap_guides
+            .iter()
+            .map(|guide| match guide.axis {
+                layout::GuideAxis::Vertical => (
+                    to_local_pt(guide.coord, guide.start),
+                    to_local_pt(guide.coord, guide.end),
+                ),
+                layout::GuideAxis::Horizontal => (
+                    to_local_pt(guide.start, guide.coord),
+                    to_local_pt(guide.end, guide.coord),
+                ),
+            })
+            .collect();
         let mut root = self.input_root(cx);
         root = root.child(Self::vector_layer(
             VectorScene {
@@ -170,6 +186,7 @@ impl Diagram {
                 removed_edges,
                 handle,
                 pending,
+                snap_guides,
             },
             g,
             &f,
@@ -432,6 +449,7 @@ impl Diagram {
             removed_edges,
             handle,
             pending,
+            snap_guides,
         } = scene;
         let (z, pan_x, pan_y) = (f.z, f.pan_x, f.pan_y);
         let removed_color = g.danger.opacity(DIFF_GHOST_OPACITY);
@@ -585,6 +603,18 @@ impl Diagram {
                         fill(Bounds::new(at, size(px(2. * r), px(2. * r))), color)
                             .corner_radii(px(r)),
                     );
+                }
+                for (a, b) in &snap_guides {
+                    const SNAP_GUIDE_STROKE_PX: f32 = 1.2;
+                    const SNAP_GUIDE_DASH_ON_PX: f32 = 4.;
+                    const SNAP_GUIDE_DASH_OFF_PX: f32 = 3.;
+                    let mut pb = PathBuilder::stroke(px(SNAP_GUIDE_STROKE_PX));
+                    pb = pb.dash_array(&[px(SNAP_GUIDE_DASH_ON_PX), px(SNAP_GUIDE_DASH_OFF_PX)]);
+                    pb.move_to(bounds.origin + *a);
+                    pb.line_to(bounds.origin + *b);
+                    if let Ok(path) = pb.build() {
+                        window.paint_path(path, stroke);
+                    }
                 }
             },
         )

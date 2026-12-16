@@ -61,5 +61,37 @@ describe('layoutSync (sidecar ↔ layout_tables/layout_groups)', () => {
     it('layout local defasado (sem cor que a sala já tem) não gera mudança', () => {
       expect(diffStyle(snap({}), snap({}))).toEqual([]);
     });
+
+    it('detecta detail_default e overrides por tabela em sidecarToSnapshot, merge e diffStyle', () => {
+      const legacy = sidecarToSnapshot({
+        tables: { users: { x: 1, y: 2 } },
+        detail: { users: 'keys', tables: 'header', audit: 'header' },
+      });
+      expect(legacy.detail).toEqual({
+        tables: { audit: 'collapsed', tables: 'collapsed', users: 'keys_only' },
+      });
+      expect(Object.keys(legacy.detail?.tables ?? {})).toEqual(['audit', 'tables', 'users']);
+
+      const canonical = sidecarToSnapshot({
+        tables: {},
+        detail: { default: 'keys_only', tables: { users: 'full', redundant: 'keys_only' } },
+      });
+      expect(canonical.detail).toEqual({ default: 'keys_only', tables: { users: 'full' } });
+
+      const merged = mergeSnapshotIntoSidecar({ viewport: { zoom: 1 } }, canonical);
+      expect(merged.detail).toEqual({ default: 'keys_only', tables: { users: 'full' } });
+      const cleared = mergeSnapshotIntoSidecar(merged, snap({}));
+      expect(cleared).not.toHaveProperty('detail');
+
+      const changes = diffStyle(legacy, canonical);
+      expect(changes).toEqual(
+        expect.arrayContaining([
+          { kind: 'detail_default', level: 'keys_only' },
+          { kind: 'table_detail', key: 'audit', level: null },
+          { kind: 'table_detail', key: 'tables', level: null },
+          { kind: 'table_detail', key: 'users', level: 'full' },
+        ]),
+      );
+    });
   });
 });

@@ -28,9 +28,9 @@ export interface InteractionHost {
   /** Posição de mundo do cartão, se for um cartão (tabela ou enum). */
   position(node: SelectedNode): WorldPoint | undefined;
   /** Durante o arrasto (a cada movimento): mover cartões e re-rotear arestas. */
-  onDragMove(moves: readonly NodeMove[]): void;
+  onDragMove(moves: readonly NodeMove[], altBypass?: boolean): void;
   /** Soltou depois de arrastar: gravar posições. */
-  onDragEnd(moves: readonly NodeMove[]): void;
+  onDragEnd(moves: readonly NodeMove[], altBypass?: boolean): void;
   /** Ponto de tela (`clientX/Y`) -> mundo. */
   toWorld(clientX: number, clientY: number): WorldPoint;
   /** Alvo válido de uma relação que sai de `from` com o cursor em `at` (outra tabela). */
@@ -226,7 +226,7 @@ export class InteractionController {
     this.gesture = undefined;
     this.target.releasePointerCapture(gesture.pointerId);
     this.target.classList.remove(CLS.SVG_LINKING);
-    if (gesture.kind !== 'cards') this.host.clearOverlay();
+    this.host.clearOverlay();
   }
 
   private onMove(e: PointerEvent): void {
@@ -252,7 +252,7 @@ export class InteractionController {
       x: from.x + dx / zoom,
       y: from.y + dy / zoom,
     }));
-    this.host.onDragMove(gesture.moves);
+    this.host.onDragMove(gesture.moves, e.altKey);
   }
 
   private onUp(e: PointerEvent): void {
@@ -272,7 +272,7 @@ export class InteractionController {
         break;
       }
       case 'cards':
-        if (gesture.started) this.host.onDragEnd(gesture.moves);
+        if (gesture.started) this.host.onDragEnd(gesture.moves, e.altKey);
         else if (gesture.collapseTo) this.selection.set([gesture.collapseTo]);
         break;
     }

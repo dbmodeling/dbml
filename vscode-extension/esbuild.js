@@ -68,6 +68,7 @@ async function main() {
       swap_dbml_lines: swap_dbml_lines,
       copy_tables: copy_tables,
       arrange_cards: arrange_cards,
+      snap_drag_rect: snap_drag_rect,
       copy_offset: copy_offset,
       export_sql_ddl: export_sql_ddl,
       query_records: query_records,

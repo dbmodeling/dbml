@@ -285,7 +285,23 @@ export const COLLAB_DOC_KEYS = {
   PREFIX_POS: 'pos:',
   PREFIX_COLOR: 'color:',
   PREFIX_COLLAPSED: 'collapsed:',
+  DETAIL_DEFAULT: 'detail_default',
+  PREFIX_DETAIL: 'detail:',
 } as const;
+
+export const COLLAB_DETAIL_LEVEL = {
+  FULL: 'full',
+  KEYS_ONLY: 'keys_only',
+  COLLAPSED: 'collapsed',
+} as const;
+
+export const COLLAB_DETAIL_ALIASES: Readonly<Record<string, typeof COLLAB_DETAIL_LEVEL[keyof typeof COLLAB_DETAIL_LEVEL]>> = {
+  full: COLLAB_DETAIL_LEVEL.FULL,
+  keys_only: COLLAB_DETAIL_LEVEL.KEYS_ONLY,
+  keys: COLLAB_DETAIL_LEVEL.KEYS_ONLY,
+  collapsed: COLLAB_DETAIL_LEVEL.COLLAPSED,
+  header: COLLAB_DETAIL_LEVEL.COLLAPSED,
+};
 
 export const COLLAB_ORIGIN = {
   LOCAL: 'local',

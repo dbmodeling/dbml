@@ -4,7 +4,8 @@
  */
 
 import { COLUMN_PRESET_ACTIONS } from '../actions';
-import { COLUMN_MOVE_ACT, DBML_2026_UI } from '../constants';
+import { DETAIL_LEVEL } from '../card-detail';
+import { COLUMN_MOVE_ACT, DBML_2026_UI, DETAIL_UI_ACT } from '../constants';
 import { TABLE_COLORS, hexWithAlpha } from '../glass';
 import { t as translate } from '../i18n';
 import { IconName } from '../icons';
@@ -305,6 +306,7 @@ export interface TableSections {
   groupName: string | null;
   groupProperties?: Table['properties'];
   groupHtml: string;
+  detail?: { effective: string; overridden: boolean } | null;
   cols: string;
   indexes: string;
   rels: string;
@@ -326,6 +328,25 @@ export function tableHtml(p: TableSections): string {
   const recPage = p.recordsPage;
   const recCount = t.record_count ?? recPage?.total_rows ?? 0;
   const recsHtml = recPage ? recordsHtml(tq, recPage) : none('Sem dados de exemplo (Records)');
+  const detailRowHtml = p.detail
+    ? (() => {
+        const opts: ReadonlyArray<[string, string]> = [
+          [DETAIL_LEVEL.FULL, 'Todas'],
+          [DETAIL_LEVEL.KEYS_ONLY, 'Chaves'],
+          [DETAIL_LEVEL.COLLAPSED, 'Cabeçalho'],
+        ];
+        const btns = opts
+          .map(
+            ([lvl, label]) =>
+              `<button type="button" class="${p.detail!.effective === lvl ? 'on' : ''}" data-act="${DETAIL_UI_ACT.SET_TABLE}" data-table="${esc(tq)}" data-level="${lvl}" aria-pressed="${p.detail!.effective === lvl}">${esc(translate(label))}</button>`,
+          )
+          .join('');
+        const resetBtn = p.detail.overridden
+          ? `<button type="button" class="detail-reset" data-act="${DETAIL_UI_ACT.RESET_TABLE}" data-table="${esc(tq)}" title="${esc(translate('Voltar ao padrão do diagrama'))}">${esc(translate('Padrão'))}</button>`
+          : '';
+        return `<div class="gen-row"><span class="glbl">${translate('Detalhe')}</span><div style="display:flex;align-items:center;gap:4px;flex:1;min-width:0"><span class="detail-seg" style="flex:1;min-width:0">${btns}</span>${resetBtn}</div></div>`;
+      })()
+    : '';
   return `${inspHead()}
       <div class="ident">
         <div class="tile" style="background:${hexWithAlpha(tileCol, 0.16)}"><span style="color:${tileCol};display:flex">${ICON('Table2', 15)}</span></div>
@@ -339,6 +360,7 @@ export function tableHtml(p: TableSections): string {
         <div class="gen-row"><span class="glbl">${translate("Grupo")}</span>${p.groupHtml}</div>
         <div class="gen-row"><span class="glbl">${translate("Cor")}</span><div class="sw">${colorSwatches(tq, t.color)}</div></div>
         <div class="gen-row"><span class="glbl">${translate("Nota")}</span><input class="fld" style="flex:1;min-width:0" placeholder="${translate("adicionar nota…")}" data-edit="tablenote" data-table="${esc(tq)}" data-orig="${esc(t.note || '')}" value="${esc(t.note || '')}"></div>
+        ${detailRowHtml}
       </div>
       <div class="colsec">
         <div class="isec-hd"><span style="color:var(--faint);display:flex">${ICON('ChevronDown', 13)}</span><span>${translate("COLUNAS")}</span><span class="pill">${t.columns.length}</span><span class="grow"></span><button class="ib sm" data-act="add-col" data-table="${esc(tq)}" title="${translate("Adicionar coluna")}">${ICON('Plus', 14)}</button></div>

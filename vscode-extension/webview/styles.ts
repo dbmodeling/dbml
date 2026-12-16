@@ -84,6 +84,7 @@ const RULES: readonly string[] = [
   `.${CLS.LINK_GHOST} { stroke: ${v(THEME_VAR.FG_MUTED)}; stroke-width: ${DRAW.FOCUS_W}; stroke-dasharray: ${DRAW.LINK_DASH}; }`,
   `.${CLS.LINK_GHOST}.${CLS.LINK_VALID} { stroke: ${v(THEME_VAR.FOCUS)}; stroke-dasharray: none; }`,
   `.${CLS.MARQUEE} { fill: ${v(THEME_VAR.FOCUS)}; fill-opacity: ${DRAW.MARQUEE_FILL_OPACITY}; stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.BORDER_W}; }`,
+  `.${CLS.SNAP_GUIDE} { stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.BORDER_W}; stroke-dasharray: ${DRAW.LINK_DASH}; }`,
 ];
 
 /** Uma regra CSS por item (a exportação de imagem filtra as que só valem na tela). */

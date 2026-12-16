@@ -271,6 +271,11 @@ impl Shell {
         }
         if detail_changed {
             self.save_active_detail(cx);
+            if let Some(doc) = self.docs.get(self.active) {
+                let doc_id = doc.id;
+                let detail = diagram.read(cx).detail().clone();
+                self.publish_collab_detail(doc_id, &detail);
+            }
         }
         // em sala, posições restauradas pelo undo/redo também vão para os peers
         if let Some(doc) = self.docs.get(self.active)
@@ -546,6 +551,11 @@ impl Shell {
         });
         self.with_diagram(cx, |d| d.rename(&key, new, at));
         self.save_active_detail(cx);
+        if let Some(doc) = self.docs.get(self.active) {
+            let doc_id = doc.id;
+            let detail = doc.diagram.read(cx).detail().clone();
+            self.publish_collab_detail(doc_id, &detail);
+        }
     }
 
     fn commit_enum_or_junction_edit(

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use gpui_kit::*;
 use layout::{Arrange, CARD_W, HEADER_H, Pos, ROW_H, Rect, card_h};
-use schema::{ColumnSlot, DetailLevel, DetailLevels, Schema};
+use schema::{ColumnSlot, DetailConfig, DetailLevel, Schema};
 
 use super::{CtxOn, Diagram, DiagramEvent};
 use crate::constants::{ALIGN_MIN, CARD_ROWS_TOP_PAD, KEYBOARD_MENU_OFFSET_PX};
@@ -35,50 +35,85 @@ impl Diagram {
     /// Refaz a visão desenhada depois de trocar o esquema ou os níveis (nunca por quadro) e
     /// invalida as rotas.
     pub(super) fn refresh_detail_view(&mut self) {
-        self.detail_view = self
-            .schema
-            .tables
-            .iter()
-            .any(|t| self.detail.contains_key(&t.qualified_name()))
-            .then(|| self.schema.with_detail(&self.detail));
+        self.detail_view =
+            (!self.detail.is_empty()).then(|| self.schema.with_detail_config(&self.detail));
         self.schema_rev += 1;
     }
 
-    pub fn detail(&self) -> &DetailLevels {
+    pub fn detail(&self) -> &DetailConfig {
         &self.detail
     }
 
-    pub fn set_detail(&mut self, mut detail: DetailLevels) {
-        detail.retain(|_, level| *level != DetailLevel::Full);
+    pub fn set_detail(&mut self, mut detail: DetailConfig) {
+        detail.normalize();
         if detail != self.detail {
             self.detail = detail;
             self.refresh_detail_view();
         }
     }
 
-    /// Passa a seleção (ou todas as tabelas) para o nível seguinte ao da primeira afetada.
+    /// Passa a seleção (ou o padrão do diagrama quando `all` é `true`) para o próximo nível.
     /// Devolve `false` se nada mudou.
     pub fn cycle_detail(&mut self, all: bool) -> bool {
         if self.diff.is_some() {
             return false;
         }
-        let names = if all {
-            self.schema
-                .tables
-                .iter()
-                .map(schema::Table::qualified_name)
-                .collect()
-        } else {
-            self.selection()
-        };
-        let Some(first) = names.first() else {
-            return false;
-        };
-        let next = self.detail.get(first).copied().unwrap_or_default().next();
         let mut detail = self.detail.clone();
-        detail.extend(names.into_iter().map(|n| (n, next)));
-        self.set_detail(detail);
-        true
+        let changed = if all {
+            if self.schema.tables.is_empty() {
+                return false;
+            }
+            detail.cycle_for(&[])
+        } else {
+            let names = self.selection();
+            if names.is_empty() {
+                return false;
+            }
+            detail.cycle_for(&names)
+        };
+        if changed {
+            self.set_detail(detail);
+        }
+        changed
+    }
+
+    /// Define o nível padrão de detalhe do diagrama.
+    pub fn set_diagram_detail(&mut self, level: DetailLevel) -> bool {
+        if self.diff.is_some() {
+            return false;
+        }
+        let mut detail = self.detail.clone();
+        let changed = detail.set_default(level);
+        if changed {
+            self.set_detail(detail);
+        }
+        changed
+    }
+
+    /// Define o nível de detalhe de uma tabela específica.
+    pub fn set_table_detail(&mut self, table: &str, level: DetailLevel) -> bool {
+        if self.diff.is_some() {
+            return false;
+        }
+        let mut detail = self.detail.clone();
+        let changed = detail.set_table(table.to_owned(), level);
+        if changed {
+            self.set_detail(detail);
+        }
+        changed
+    }
+
+    /// Remove o override explícito de uma tabela, voltando ao padrão do diagrama.
+    pub fn clear_table_detail(&mut self, table: &str) -> bool {
+        if self.diff.is_some() {
+            return false;
+        }
+        let mut detail = self.detail.clone();
+        let changed = detail.clear_table(table);
+        if changed {
+            self.set_detail(detail);
+        }
+        changed
     }
 
     /// Retângulo de cada tabela (nome qualificado, altura desenhada) em coordenadas de mundo.
@@ -93,6 +128,86 @@ impl Diagram {
                 Some((name, Rect { x, y, w: CARD_W, h }))
             })
             .collect()
+    }
+
+    /// Aplica o deslocamento acumulado do arrasto de cartões com smart guides e grid snap opcional.
+    pub(super) fn apply_card_drag_snap(&mut self, alt_bypass: bool) {
+        let Some(start_pos) = self.drag_start_pos.as_ref() else {
+            self.snap_guides.clear();
+            return;
+        };
+        let dragged: Vec<(String, (f32, f32))> = self
+            .selected
+            .iter()
+            .chain(&self.multi)
+            .filter_map(|name| start_pos.get(name).copied().map(|bp| (name.clone(), bp)))
+            .collect();
+        if dragged.is_empty() {
+            self.snap_guides.clear();
+            return;
+        }
+        let raw = self.drag_raw_delta;
+
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        let mut others = Vec::new();
+
+        for t in &self.drawn_schema().tables {
+            let name = t.qualified_name();
+            let h = card_h(t.columns.len());
+            if let Some((_, (bx, by))) = dragged.iter().find(|(d, _)| d == &name) {
+                let rx = bx + raw.0;
+                let ry = by + raw.1;
+                min_x = min_x.min(rx);
+                min_y = min_y.min(ry);
+                max_x = max_x.max(rx + CARD_W);
+                max_y = max_y.max(ry + h);
+            } else if let Some(&(ox, oy)) = self.pos.get(&name) {
+                others.push(Rect {
+                    x: ox,
+                    y: oy,
+                    w: CARD_W,
+                    h,
+                });
+            }
+        }
+
+        if !min_x.is_finite() {
+            self.snap_guides.clear();
+            return;
+        }
+
+        let moving = Rect {
+            x: min_x,
+            y: min_y,
+            w: max_x - min_x,
+            h: max_y - min_y,
+        };
+        let opts = if alt_bypass {
+            layout::SnapOptions {
+                smart_guides: false,
+                grid_snap: false,
+                ..layout::SnapOptions::default()
+            }
+        } else {
+            layout::SnapOptions {
+                smart_guides: true,
+                grid_snap: self.grid_snap,
+                ..layout::SnapOptions::default()
+            }
+        };
+        let res = layout::snap_rect(moving, &others, opts);
+        let snap_offset = (res.x - moving.x, res.y - moving.y);
+        self.snap_guides = res.guides;
+
+        for (name, (bx, by)) in &dragged {
+            if let Some(p) = self.pos.get_mut(name) {
+                p.0 = bx + raw.0 + snap_offset.0;
+                p.1 = by + raw.1 + snap_offset.1;
+            }
+        }
     }
 
     // ---- seleção e posições ----

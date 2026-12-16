@@ -325,11 +325,11 @@ fn detail_and_rename(f: &Fixture, cx: &mut App) {
     f.focus_canvas(cx);
     f.select(cx, &["a"]);
     f.keys(cx, "c");
-    assert_eq!(saved(f).get("a"), Some(&DetailLevel::Keys));
+    assert_eq!(saved(f).tables.get("a"), Some(&DetailLevel::Keys));
     f.keys(cx, "c");
-    assert_eq!(saved(f).get("a"), Some(&DetailLevel::Header));
+    assert_eq!(saved(f).tables.get("a"), Some(&DetailLevel::Header));
     f.keys(cx, "ctrl-z");
-    assert_eq!(saved(f).get("a"), Some(&DetailLevel::Keys));
+    assert_eq!(saved(f).tables.get("a"), Some(&DetailLevel::Keys));
 
     // renomear leva posição e detalhe; desfazer devolve os dois
     f.update(cx, |shell, window, cx| {
@@ -338,11 +338,11 @@ fn detail_and_rename(f: &Fixture, cx: &mut App) {
     });
     assert_eq!(f.pos(cx, "novo"), (7., 9.));
     assert_eq!(f.selection(cx), ["novo"]);
-    assert_eq!(saved(f).len(), 1);
-    assert_eq!(saved(f).get("novo"), Some(&DetailLevel::Keys));
+    assert_eq!(saved(f).tables.len(), 1);
+    assert_eq!(saved(f).tables.get("novo"), Some(&DetailLevel::Keys));
     f.keys(cx, "ctrl-z");
     assert_eq!(f.pos(cx, "a"), (7., 9.));
-    assert_eq!(saved(f).get("a"), Some(&DetailLevel::Keys));
+    assert_eq!(saved(f).tables.get("a"), Some(&DetailLevel::Keys));
 
     // de volta a todas as colunas: a chave sai e o resto do sidecar fica
     f.keys(cx, "c c");

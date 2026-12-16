@@ -136,6 +136,7 @@ export const CLS = {
   LINK_VALID: 'is-valid',
   LINK_TARGET: 'dbm-link-target',
   MARQUEE: 'dbm-marquee',
+  SNAP_GUIDE: 'dbm-snap-guide',
   RENAME_INPUT: 'dbm-rename-input',
   NOTICE: 'dbm-notice',
   TOOLBAR: 'dbm-toolbar',
@@ -378,6 +379,7 @@ export const EXPORT_OMITTED_RULE_MARKERS: readonly string[] = [
   `.${CLS.LINK_GHOST}`,
   `.${CLS.LINK_TARGET}`,
   `.${CLS.MARQUEE}`,
+  `.${CLS.SNAP_GUIDE}`,
 ];
 
 export const EXPORT_ERROR = {
@@ -642,16 +644,37 @@ export const POSITION_UNDO_LIMIT = 50;
 /** `MouseEvent.button` do botão direito (0 ou outro valor indica menu disparado pelo teclado). */
 export const MOUSE_BUTTON_SECONDARY = 2;
 
-/** Nível de detalhe do cartão (os mesmos ids do sidecar e do `Session.set_detail` do núcleo). */
+/** Nível de detalhe do cartão (os mesmos ids canônicos do sidecar e do `Session.set_detail` do núcleo). */
 export const DETAIL_LEVEL = {
   FULL: 'full',
-  KEYS: 'keys',
-  HEADER: 'header',
+  KEYS: 'keys_only',
+  HEADER: 'collapsed',
 } as const;
 export type DetailLevel = (typeof DETAIL_LEVEL)[keyof typeof DETAIL_LEVEL];
 
-/** Níveis gravados no sidecar (`full` é o padrão e nunca é gravado). */
-export type StoredDetailLevel = typeof DETAIL_LEVEL.KEYS | typeof DETAIL_LEVEL.HEADER;
+/** Aliases legados aceitos na leitura do sidecar (`keys` → `keys_only`, `header` → `collapsed`). */
+export const DETAIL_LEGACY = {
+  KEYS: 'keys',
+  HEADER: 'header',
+} as const;
+
+export const DETAIL_FIELD = {
+  DEFAULT: 'default',
+  TABLES: 'tables',
+} as const;
+
+export const SNAP_AXIS = {
+  VERTICAL: 'vertical',
+  HORIZONTAL: 'horizontal',
+} as const;
+
+export const DETAIL_ALIASES: Readonly<Record<string, DetailLevel>> = {
+  [DETAIL_LEVEL.FULL]: DETAIL_LEVEL.FULL,
+  [DETAIL_LEVEL.KEYS]: DETAIL_LEVEL.KEYS,
+  [DETAIL_LEGACY.KEYS]: DETAIL_LEVEL.KEYS,
+  [DETAIL_LEVEL.HEADER]: DETAIL_LEVEL.HEADER,
+  [DETAIL_LEGACY.HEADER]: DETAIL_LEVEL.HEADER,
+};
 
 /** Próximo nível ao alternar (mesma ordem de `DetailLevel::next` do núcleo). */
 export const DETAIL_NEXT: Readonly<Record<DetailLevel, DetailLevel>> = {

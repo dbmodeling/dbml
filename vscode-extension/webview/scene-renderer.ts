@@ -15,6 +15,7 @@ import {
   PATTERN_UNITS_USER_SPACE,
   ROLE,
   SIZE_FULL,
+  SNAP_AXIS,
   SVG_NS,
   SVG_TAG,
   TABINDEX_FOCUSABLE,
@@ -23,6 +24,7 @@ import {
   type NodeKind,
 } from './constants.js';
 import { hiddenColumnsLabel, type EdgeModel, type EnumModel, type GroupModel, type LineageModel, type SceneModel, type TableModel } from './scene-model.js';
+import type { SnapGuide } from './scene-types.js';
 import type { Rect, Size, WorldPoint } from './scene-types.js';
 import { DIAGRAM_STYLESHEET } from './styles.js';
 import { rectsIntersect, type Viewport } from './viewport.js';
@@ -178,6 +180,20 @@ export class SceneRenderer {
       [ATTR.HEIGHT]: rect.h,
     });
     this.overlayLayer.replaceChildren(box);
+  }
+
+  /** Linhas-guia temporárias de alinhamento durante o arrasto de cartões. */
+  showSnapGuides(guides: readonly SnapGuide[]): void {
+    const lines = guides.map((guide) =>
+      this.make(SVG_TAG.LINE, {
+        [ATTR.CLASS]: CLS.SNAP_GUIDE,
+        [ATTR.X1]: guide.axis === SNAP_AXIS.VERTICAL ? guide.coord : guide.start,
+        [ATTR.Y1]: guide.axis === SNAP_AXIS.VERTICAL ? guide.start : guide.coord,
+        [ATTR.X2]: guide.axis === SNAP_AXIS.VERTICAL ? guide.coord : guide.end,
+        [ATTR.Y2]: guide.axis === SNAP_AXIS.VERTICAL ? guide.end : guide.coord,
+      }),
+    );
+    this.overlayLayer.replaceChildren(...lines);
   }
 
   /** Some com a linha-fantasma, o retângulo e o destaque do alvo. */

@@ -450,6 +450,105 @@ impl Shell {
             );
         }
 
+        if let Some(doc) = self.doc() {
+            let d = doc.diagram.read(cx);
+            if !d.diff_active() {
+                let detail_cfg = d.detail().clone();
+                let effective = detail_cfg.effective(&t_qname);
+                let overridden = detail_cfg.has_override(&t_qname);
+                let levels = [
+                    (schema::DetailLevel::Full, "Todas", "insp-detail-full"),
+                    (schema::DetailLevel::Keys, "Chaves", "insp-detail-keys"),
+                    (
+                        schema::DetailLevel::Header,
+                        "Cabeçalho",
+                        "insp-detail-header",
+                    ),
+                ];
+                let mut seg = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .p(px(2.))
+                    .rounded(px(6.))
+                    .bg(g.input)
+                    .border_1()
+                    .border_color(g.edge_soft);
+                for (level, label, id) in levels {
+                    let active = effective == level;
+                    let tbl_click = t_qname.clone();
+                    seg = seg.child(
+                        div()
+                            .id(id)
+                            .role(Role::Button)
+                            .flex_1()
+                            .h(px(22.))
+                            .px(px(6.))
+                            .rounded(px(4.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(11.))
+                            .cursor_pointer()
+                            .when(active, |el| {
+                                el.bg(g.accent)
+                                    .text_color(gpui::white())
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            })
+                            .when(!active, |el| {
+                                el.text_color(g.text_muted).hover(|s| s.bg(g.hover))
+                            })
+                            .child(crate::i18n::t(label))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.set_table_detail(&tbl_click, level, window, cx);
+                            })),
+                    );
+                }
+                let mut detail_row = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(div().flex_1().min_w_0().child(seg));
+                if overridden {
+                    let tbl_reset = t_qname.clone();
+                    detail_row = detail_row.child(
+                        div()
+                            .id("insp-detail-reset")
+                            .role(Role::Button)
+                            .aria_label(crate::i18n::t("Voltar ao padrão do diagrama"))
+                            .h(px(24.))
+                            .px(px(6.))
+                            .rounded(px(5.))
+                            .border_1()
+                            .border_color(g.edge_soft)
+                            .flex()
+                            .items_center()
+                            .text_size(px(10.5))
+                            .text_color(g.text_muted)
+                            .cursor_pointer()
+                            .hover(|s| s.bg(g.hover).text_color(g.text))
+                            .child(crate::i18n::t("Padrão"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.clear_table_detail(&tbl_reset, window, cx);
+                            })),
+                    );
+                }
+                general_sec = general_sec.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .child(
+                            div()
+                                .w(px(64.))
+                                .flex_none()
+                                .text_color(g.text_faint)
+                                .child(crate::i18n::t("Detalhe")),
+                        )
+                        .child(div().flex_1().min_w_0().child(detail_row)),
+                );
+            }
+        }
+
         let view = TableView {
             t,
             refs,

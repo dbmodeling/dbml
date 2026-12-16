@@ -285,6 +285,7 @@ export interface CollabStateBody {
 }
 export interface CollabLayoutBody {
   tables: Record<string, CollabPoint>;
+  detail?: Record<string, unknown> | null;
 }
 export interface PresenceBody {
   cursor: CollabPoint | null;
@@ -352,7 +353,9 @@ export function parseCollabLayout(v: unknown): CollabLayoutBody | null {
     const point = parseCollabPoint(pos);
     if (point) out[name] = point;
   }
-  return { tables: out };
+  const raw = v as Record<string, unknown>;
+  const detail = raw.detail === null ? null : isRecord(raw.detail) ? raw.detail : undefined;
+  return detail === undefined ? { tables: out } : { tables: out, detail };
 }
 
 const optionalString = (v: unknown): string | null | undefined => (v === null || v === undefined ? null : typeof v === 'string' ? v : undefined);
