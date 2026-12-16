@@ -31,7 +31,9 @@ async fn connect(target: &str, options: &Options) -> Result<MySqlConnection, Err
 
 pub(crate) async fn read(target: &str, options: &Options) -> Result<Introspected, Error> {
     let mut conn = connect(target, options).await?;
-    read_conn(&mut conn, target, options).await
+    let mut db = read_conn(&mut conn, target, options).await?;
+    db.available_schemas = list_schemas(&mut conn, target).await?;
+    Ok(db)
 }
 
 pub(crate) async fn ping(target: &str, options: &Options) -> Result<crate::TestOutcome, Error> {
@@ -42,19 +44,7 @@ pub(crate) async fn ping(target: &str, options: &Options) -> Result<crate::TestO
         .map_err(|e| qerr(target, &e))?
         .try_get("v")
         .map_err(|e| qerr(target, &e))?;
-    let rows = sqlx::query(
-        "SELECT CAST(schema_name AS CHAR) AS s FROM information_schema.schemata ORDER BY 1",
-    )
-    .fetch_all(&mut conn)
-    .await
-    .map_err(|e| qerr(target, &e))?;
-    let mut schemas = Vec::new();
-    for r in &rows {
-        let s = text(r, "s", target)?;
-        if !SYSTEM_SCHEMAS.contains(&s.as_str()) {
-            schemas.push(s);
-        }
-    }
+    let schemas = list_schemas(&mut conn, target).await?;
     Ok(crate::TestOutcome {
         server: format!("MySQL {version}"),
         schemas,
@@ -146,6 +136,11 @@ async fn schemas_to_read(
     if let Some(db) = current {
         return Ok(vec![db]);
     }
+    list_schemas(conn, target).await
+}
+
+/// User databases (schemas) of the server, system ones filtered out, sorted by name.
+async fn list_schemas(conn: &mut MySqlConnection, target: &str) -> Result<Vec<String>, Error> {
     let rows = sqlx::query(
         "SELECT CAST(schema_name AS CHAR) AS s FROM information_schema.schemata ORDER BY 1",
     )

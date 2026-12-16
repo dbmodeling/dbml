@@ -194,3 +194,12 @@ fn mysql_enum_columns_become_enum_blocks() {
     let out = mysql(shared, &shared.replace("  old\n", ""));
     assert_eq!(out, shared.replace("  old\n", ""));
 }
+
+#[test]
+fn column_only_in_public_schema_database_reaches_unqualified_model_table() {
+    let base =
+        "Table items {\n  id uuid [pk, default: `gen_random_uuid()`]\n  name text [not null]\n}\n";
+    let head = "Table public.items {\n  id uuid [pk, default: `gen_random_uuid()`]\n  name text [not null]\n  color varchar(255)\n}\n";
+    let out = apply_diff(base, &analyze(base), &diff(base, head));
+    assert!(out.contains("color varchar(255)"), "{out}");
+}

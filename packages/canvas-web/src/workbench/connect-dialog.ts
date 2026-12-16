@@ -10,6 +10,7 @@ import {
   COPY_FEEDBACK_MS,
   ENGINE_COMING_SOON,
   ENGINE_COMING_SOON_LABEL,
+  SCHEMA_SEPARATOR,
   TLS_FIELD_LABEL,
   TLS_MODE,
   TLS_ROW_ID,
@@ -21,13 +22,14 @@ import {
 } from '../constants';
 import {
   ConnectDbModel,
+  ConnectTextField,
   databaseLabel,
   DB_ENGINES,
   DbEngine,
+  filterSchemas,
   INTROSPECT_TIMEOUT_MS,
   IntrospectGuard,
   nextEnabledOption,
-  parseSchemas,
   urlErrorMessage,
 } from '../connect-db';
 import { copyText } from '../clipboard';
@@ -54,7 +56,10 @@ import { esc, ICON } from './shared';
 
 const ids = CONNECT_DIALOG;
 const sids = CONNECT_DIALOG_SAVED;
-const FIELD_NAMES = ['host', 'port', 'database', 'user', 'password', 'path', 'schemas'] as const;
+const FIELD_NAMES: readonly ConnectTextField[] = ['host', 'port', 'database', 'user', 'password', 'path'];
+/** Marca de item selecionado no dropdown de schemas. */
+const SCHEMA_CHECK_MARK = '✓';
+const NO_ACTIVE_OPTION = -1;
 type Introspect = NonNullable<HostTransport['introspect']>;
 
 export interface OpenConnectDialogOptions {
@@ -147,7 +152,16 @@ function dialogHtml(
             <span class="conn-vault-note" id="${sids.SAVE_PW_NOTE_ID}" style="display:none">${translate('Cofre de senhas do sistema indisponível')}</span>
           </div>
 
-          ${field('schemas', 'Schemas', 'todos os schemas (ou: public, sales)')}
+          <label id="${ids.SCHEMAS_LABEL_ID}" data-row="${ids.ROW_SCHEMAS}" for="${ids.SCHEMAS_ID}">${translate('Schemas')}</label>
+          <div class="mcell dd schemas-cell" data-row="${ids.ROW_SCHEMAS}">
+            <div class="chips-field" id="${ids.SCHEMAS_BOX_ID}">
+              <span class="chips" id="${ids.SCHEMAS_CHIPS_ID}" role="list" aria-label="${esc(translate('Schemas selecionados'))}"></span>
+              <input id="${ids.SCHEMAS_ID}" type="text" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false"
+                aria-controls="${ids.SCHEMAS_LIST_ID}" autocomplete="off" spellcheck="false">
+            </div>
+            <div id="${ids.SCHEMAS_LIST_ID}" class="menu dd-list schemas-list" role="listbox" aria-multiselectable="true"
+              aria-label="${esc(translate('Schemas do servidor'))}" hidden></div>
+          </div>
           <label data-row="${TLS_ROW_ID}" for="${TLS_TOGGLE_ID}">${TLS_FIELD_LABEL}</label>
           <div class="tls-row" data-row="${TLS_ROW_ID}">
             <label class="sw-wrap" for="${TLS_TOGGLE_ID}">
@@ -180,7 +194,8 @@ function dialogHtml(
         </div>
         <div class="mwarn" id="db-warns" style="display:none"></div>
         <div class="mfooter">
-          <button class="btn" id="db-test" type="button">${ICON('PlugZap', 13)}${translate('Testar conexão')}</button><span class="grow"></span>
+          <button class="btn" id="db-test" type="button">${ICON('PlugZap', 13)}${translate('Testar conexão')}</button>
+          <div class="mfooter-actions" id="${ids.FOOTER_ACTIONS_ID}">
           <button class="btn ghost" id="db-cancel" type="button">${translate('Cancelar')}</button>
           <div class="conn-save-split" id="${sids.SAVE_WRAP_ID}" style="${saveRowStyle}">
             <button class="btn" id="${sids.SAVE_BTN_ID}" type="button" title="${esc(formatShortcutLabel('Ctrl+S'))}">${translate('Salvar')}</button>
@@ -192,6 +207,7 @@ function dialogHtml(
           <button class="btn" id="db-replace" type="button" disabled>${translate('Substituir')}</button>
           <button class="btn primary" id="db-insert" type="button" disabled>${translate('Inserir')}</button>
           <button class="btn primary" id="db-connect" type="button">${translate('Conectar')}</button>
+          </div>
         </div>
       </div>`;
 }
@@ -280,6 +296,10 @@ class ConnectDbSession extends WorkbenchPart {
   private readonly trigger: HTMLButtonElement;
   private readonly list: HTMLElement;
   private readonly optionEls: HTMLElement[];
+  private readonly schemasInput: HTMLInputElement;
+  private readonly schemasBox: HTMLElement;
+  private readonly schemasChipsEl: HTMLElement;
+  private readonly schemasListEl: HTMLElement;
 
   private cliStatus: 'checking' | 'ready' | 'missing';
   private urlTimer: number | undefined;
@@ -287,6 +307,8 @@ class ConnectDbSession extends WorkbenchPart {
   private listOpen = false;
   private groupListOpen = false;
   private activeOption = 0;
+  private schemasOpen = false;
+  private schemasActive = NO_ACTIVE_OPTION;
   private guard: IntrospectGuard | null = null;
 
   private readonly canSave: boolean;
@@ -359,6 +381,10 @@ class ConnectDbSession extends WorkbenchPart {
     this.trigger = $<HTMLButtonElement>(`#${ids.ENGINE_TRIGGER_ID}`);
     this.list = $<HTMLElement>(`#${ids.ENGINE_LIST_ID}`);
     this.optionEls = [...this.list.querySelectorAll<HTMLElement>('[role="option"]')];
+    this.schemasInput = $<HTMLInputElement>(`#${ids.SCHEMAS_ID}`);
+    this.schemasBox = $<HTMLElement>(`#${ids.SCHEMAS_BOX_ID}`);
+    this.schemasChipsEl = $<HTMLElement>(`#${ids.SCHEMAS_CHIPS_ID}`);
+    this.schemasListEl = $<HTMLElement>(`#${ids.SCHEMAS_LIST_ID}`);
   }
 
   private applyInitialValues(): void {
@@ -377,7 +403,7 @@ class ConnectDbSession extends WorkbenchPart {
       this.model.setField('database', o.database);
       this.model.setField('user', o.user);
       this.model.setField('path', o.path);
-      this.model.setField('schemas', o.schemas.join(', '));
+      this.model.setSchemas(o.schemas);
       this.model.setTrustCert(o.trust_server_certificate);
       this.model.setTls(o.tls ?? TLS_MODE.AUTO);
       this.savePassword = this.s.keychainAvailable;
@@ -397,7 +423,7 @@ class ConnectDbSession extends WorkbenchPart {
     this.model.setField('user', conn.user);
     this.model.setField('password', '');
     this.model.setField('path', conn.path);
-    this.model.setField('schemas', conn.schemas.join(', '));
+    this.model.setSchemas(conn.schemas);
     this.model.setTrustCert(conn.trust_server_certificate);
     this.model.setTls(conn.tls);
     this.savePassword = conn.password_saved && this.s.keychainAvailable;
@@ -412,6 +438,7 @@ class ConnectDbSession extends WorkbenchPart {
     this.bindNameAndGroup();
     this.bindEngineDropdown();
     this.bindFields();
+    this.bindSchemas();
     this.bindUrl();
     this.bindPassword();
     this.bindCopy();
@@ -479,6 +506,7 @@ class ConnectDbSession extends WorkbenchPart {
       if (el.value !== model.fields[name]) el.value = model.fields[name];
     }
     this.syncTls(connecting);
+    this.syncSchemas(connecting);
     const port = DB_ENGINES.find((e) => e.value === model.engine)?.port;
     this.$<HTMLInputElement>('#db-port').placeholder = port ? String(port) : translate('porta padrão');
     this.syncUrl(connecting);
@@ -637,7 +665,10 @@ class ConnectDbSession extends WorkbenchPart {
     this.connectBtn.textContent = connecting
       ? translate('Conectando…')
       : translate(this.compare ? 'Comparar' : 'Conectar');
-    this.insertBtn.style.display = this.replaceBtn.style.display = ready && !this.compare ? '' : 'none';
+    const showApply = ready && !this.compare;
+    this.insertBtn.style.display = this.replaceBtn.style.display = showApply ? '' : 'none';
+    // com o resultado pronto, Substituir/Inserir tomam o lugar de Conectar; voltam a sumir ao mudar o alvo
+    this.connectBtn.style.display = showApply ? 'none' : '';
     this.replaceBtn.textContent = model.confirmReplace
       ? translate('Confirmar substituição?')
       : translate('Substituir');
@@ -809,6 +840,189 @@ class ConnectDbSession extends WorkbenchPart {
     this.saveBtn.addEventListener('click', () => void this.saveConnection(false));
   }
 
+  // ── campo Schemas (chips + dropdown inline) ──
+
+  private schemaOptions(): string[] {
+    return filterSchemas(this.model.availableSchemas, this.schemasInput.value);
+  }
+
+  private syncSchemas(connecting: boolean): void {
+    const { schemas } = this.model.fields;
+    const loaded = this.model.availableSchemas;
+    this.schemasInput.disabled = connecting;
+    this.schemasInput.placeholder = schemas.length === 0 ? translate('todos os schemas (ou: public, sales)') : '';
+    this.schemasChipsEl.innerHTML = schemas
+      .map((name) => {
+        const missing = loaded.length > 0 && !loaded.includes(name);
+        const label = esc(translate('Remover schema {}', name));
+        return `<span class="chip${missing ? ` ${ids.SCHEMA_CHIP_MISSING_CLASS}` : ''}" role="listitem" ${ids.SCHEMA_CHIP_ATTR}="${esc(name)}"${
+          missing ? ` title="${esc(translate('Schema não encontrado neste servidor'))}"` : ''
+        }><span class="chip-name">${esc(name)}</span><button type="button" class="chip-x" ${ids.SCHEMA_REMOVE_ATTR}="${esc(name)}" aria-label="${label}" title="${label}" tabindex="-1"${
+          connecting ? ' disabled' : ''
+        }>${ICON('X', 11)}</button></span>`;
+      })
+      .join('');
+    if (loaded.length === 0 || connecting) this.closeSchemaList();
+    else this.renderSchemaList();
+  }
+
+  private renderSchemaList(): void {
+    const options = this.schemaOptions();
+    if (this.schemasActive >= options.length) this.schemasActive = options.length - 1;
+    const show = this.schemasOpen && options.length > 0;
+    const selected = new Set(this.model.fields.schemas);
+    this.schemasListEl.innerHTML = options
+      .map((name, i) => {
+        const on = selected.has(name);
+        return `<div class="mi${i === this.schemasActive ? ' on' : ''}" role="option" id="${ids.SCHEMAS_OPTION_ID_PREFIX}${i}" ${ids.SCHEMA_OPTION_ATTR}="${esc(name)}" aria-selected="${on}"><span class="mk" aria-hidden="true">${on ? SCHEMA_CHECK_MARK : ''}</span><span>${esc(name)}</span></div>`;
+      })
+      .join('');
+    this.schemasListEl.hidden = !show;
+    this.schemasInput.setAttribute('aria-expanded', String(show));
+    if (show && this.schemasActive >= 0) {
+      this.schemasInput.setAttribute('aria-activedescendant', `${ids.SCHEMAS_OPTION_ID_PREFIX}${this.schemasActive}`);
+      this.schemasListEl.querySelector('.on')?.scrollIntoView?.({ block: 'nearest' });
+    } else {
+      this.schemasInput.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  private openSchemaList(): void {
+    if (this.schemasInput.disabled || this.model.availableSchemas.length === 0) return;
+    this.schemasOpen = true;
+    this.renderSchemaList();
+  }
+
+  private closeSchemaList(): void {
+    this.schemasOpen = false;
+    this.schemasActive = NO_ACTIVE_OPTION;
+    this.schemasListEl.hidden = true;
+    this.schemasInput.setAttribute('aria-expanded', 'false');
+    this.schemasInput.removeAttribute('aria-activedescendant');
+  }
+
+  /** Edição dos chips: o resultado antigo deixa de valer e o resumo do rodapé acompanha. */
+  private schemasEdited(): void {
+    this.savedFeedbackText = '';
+    this.syncView();
+  }
+
+  private toggleSchemaAt(index: number): void {
+    const name = this.schemaOptions()[index];
+    if (name === undefined) return;
+    this.flushUrl();
+    this.model.toggleSchema(name);
+    this.schemasInput.value = '';
+    this.schemasActive = this.model.availableSchemas.indexOf(name);
+    this.schemasEdited();
+  }
+
+  /** O que está digitado vira chip(s); vazio não faz nada. */
+  private commitSchemaText(): void {
+    this.flushUrl();
+    this.model.addSchemas(this.schemasInput.value);
+    this.schemasInput.value = '';
+    this.schemasActive = NO_ACTIVE_OPTION;
+    this.schemasEdited();
+  }
+
+  /** Antes de conectar/testar/salvar: texto ainda no input não pode ficar de fora. */
+  private flushSchemaText(): void {
+    if (this.schemasInput.value.trim() === '') return;
+    this.model.addSchemas(this.schemasInput.value);
+    this.schemasInput.value = '';
+    this.syncForm();
+  }
+
+  private moveSchemaActive(step: 1 | -1): void {
+    const count = this.schemaOptions().length;
+    if (count === 0) return;
+    if (this.schemasActive === NO_ACTIVE_OPTION) this.schemasActive = step === 1 ? 0 : count - 1;
+    else this.schemasActive = Math.min(count - 1, Math.max(0, this.schemasActive + step));
+  }
+
+  private onSchemasKey(e: KeyboardEvent): void {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const input = this.schemasInput;
+    const stop = () => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    switch (e.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        if (this.model.availableSchemas.length === 0) return;
+        stop();
+        if (!this.schemasOpen) this.schemasOpen = true;
+        this.moveSchemaActive(e.key === 'ArrowDown' ? 1 : -1);
+        this.renderSchemaList();
+        break;
+      case 'Enter':
+        if (this.schemasOpen && this.schemasActive !== NO_ACTIVE_OPTION) {
+          stop();
+          this.toggleSchemaAt(this.schemasActive);
+        } else if (input.value.trim() !== '') {
+          stop();
+          this.commitSchemaText();
+        }
+        // campo vazio e nada destacado: Enter segue para o diálogo (conectar)
+        break;
+      case SCHEMA_SEPARATOR:
+        stop();
+        this.commitSchemaText();
+        break;
+      case 'Escape':
+        if (!this.schemasOpen) return;
+        stop();
+        this.closeSchemaList();
+        break;
+      case 'Backspace':
+        if (input.value !== '' || this.model.fields.schemas.length === 0) return;
+        stop();
+        this.flushUrl();
+        this.model.removeLastSchema();
+        this.schemasEdited();
+        break;
+      case 'Tab':
+        this.closeSchemaList();
+        break;
+    }
+  }
+
+  private bindSchemas(): void {
+    const input = this.schemasInput;
+    input.addEventListener('focus', () => this.openSchemaList());
+    input.addEventListener('blur', () => this.closeSchemaList());
+    input.addEventListener('click', () => this.openSchemaList());
+    input.addEventListener('input', () => {
+      this.flushUrl();
+      if (input.value.includes(SCHEMA_SEPARATOR)) {
+        this.commitSchemaText();
+        return;
+      }
+      this.schemasActive = NO_ACTIVE_OPTION;
+      this.openSchemaList();
+      this.renderSchemaList();
+    });
+    input.addEventListener('keydown', (e) => this.onSchemasKey(e));
+    this.schemasBox.addEventListener('click', (e) => {
+      const remove = (e.target as HTMLElement).closest<HTMLElement>(`[${ids.SCHEMA_REMOVE_ATTR}]`);
+      if (remove) {
+        this.flushUrl();
+        this.model.removeSchema(remove.getAttribute(ids.SCHEMA_REMOVE_ATTR) ?? '');
+        this.schemasEdited();
+      }
+      if (!input.disabled) input.focus();
+    });
+    this.schemasListEl.addEventListener('mousedown', (e) => e.preventDefault());
+    this.schemasListEl.addEventListener('click', (e) => {
+      const opt = (e.target as HTMLElement).closest<HTMLElement>(`[${ids.SCHEMA_OPTION_ATTR}]`);
+      if (!opt) return;
+      const index = [...this.schemasListEl.children].indexOf(opt);
+      if (index >= 0) this.toggleSchemaAt(index);
+    });
+  }
+
   // ── dropdown do banco ──
 
   private setActive(index: number): void {
@@ -918,7 +1132,7 @@ class ConnectDbSession extends WorkbenchPart {
         this.flushUrl();
         this.model.setField(name, (e.target as HTMLInputElement).value);
         this.savedFeedbackText = '';
-        this.syncForm();
+        this.syncView();
       });
     }
     this.$<HTMLInputElement>(`#${TLS_TOGGLE_ID}`).addEventListener('change', (e) => {
@@ -927,7 +1141,7 @@ class ConnectDbSession extends WorkbenchPart {
       this.model.setTrustCert(false);
       this.model.setTls(on ? TLS_MODE.REQUIRE : TLS_MODE.DISABLE);
       this.savedFeedbackText = '';
-      this.syncForm();
+      this.syncView();
     });
     this.$<HTMLInputElement>(`#${TLS_VERIFY_ID}`).addEventListener('change', (e) => {
       this.flushUrl();
@@ -950,7 +1164,7 @@ class ConnectDbSession extends WorkbenchPart {
     this.flushUrl();
     if (commit) this.model.commitUrl();
     this.s.connectEngine = this.model.engine;
-    this.syncForm();
+    this.syncView();
   }
 
   private scheduleUrl(delay: number, commit: boolean): void {
@@ -1005,6 +1219,7 @@ class ConnectDbSession extends WorkbenchPart {
   private async saveConnection(asNew: boolean): Promise<void> {
     if (!this.canSave || this.model.status === 'connecting') return;
     this.flushUrl();
+    this.flushSchemaText();
     const req = this.model.buildRequest();
     const name = this.effectiveName();
     const shouldSavePw =
@@ -1078,12 +1293,13 @@ class ConnectDbSession extends WorkbenchPart {
 
   private buildPayload(forCompare: boolean): { payload: IntrospectPayload; explicitReq: IntrospectRequest } {
     this.flushUrl();
+    this.flushSchemaText();
     const explicitReq = this.model.buildRequest();
     if (forCompare) explicitReq.constraint_names = true;
     if (this.canUseSavedIdForNetwork() && this.editingConnection) {
       const byId: IntrospectByIdRequest = {
         connection_id: this.editingConnection.id,
-        schemas: parseSchemas(this.model.fields.schemas),
+        schemas: [...this.model.fields.schemas],
         ...(forCompare ? { constraint_names: true } : {}),
       };
       return { payload: byId, explicitReq };
@@ -1170,8 +1386,16 @@ class ConnectDbSession extends WorkbenchPart {
           this.lastConnectedUnsaved = explicitReq;
         }
         if (this.compare) this.startCompare(explicitReq);
+        else if (this.s.source.trim().length === 0) this.applyToEmptyDocument();
       }
     );
+  }
+
+  /** Documento vazio: não há o que confirmar, então aplica direto e fecha. */
+  private applyToEmptyDocument(): void {
+    const warnings = [...this.model.warnings];
+    this.applyMode('replace');
+    if (warnings.length) this.ctx.chrome.toast(warnings.join(' '));
   }
 
   private startCompare(req: IntrospectRequest): void {

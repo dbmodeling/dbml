@@ -83,6 +83,28 @@ pub const DB_ERROR_DETAILS_FONT_PX: f32 = 11.5;
 pub const DB_WARNINGS_MAX_H_PX: f32 = 64.0;
 pub const DB_FOOTER_PAD_Y_PX: f32 = 16.0;
 
+/// Campo Schemas em chips e o dropdown inline com a lista do Testar/Conectar (em pixels).
+pub const ID_DB_SCHEMAS_FIELD: &str = "db-schemas-field";
+pub const ID_DB_SCHEMA_MENU: &str = "db-schema-menu";
+pub const ID_DB_SCHEMA_OPTION: &str = "db-schema-option";
+pub const ID_DB_SCHEMA_CHIP_REMOVE: &str = "db-schema-chip-remove";
+pub const DB_SCHEMA_FIELD_PAD_Y_PX: f32 = 4.0;
+pub const DB_SCHEMA_CHIP_H_PX: f32 = 22.0;
+pub const DB_SCHEMA_CHIP_PAD_X_PX: f32 = 8.0;
+pub const DB_SCHEMA_CHIP_PAD_R_PX: f32 = 4.0;
+pub const DB_SCHEMA_CHIP_RADIUS_PX: f32 = 5.0;
+pub const DB_SCHEMA_CHIP_GAP_PX: f32 = 6.0;
+pub const DB_SCHEMA_CHIP_FONT_PX: f32 = 12.0;
+pub const DB_SCHEMA_CHIP_ICON_PX: f32 = 12.0;
+/// Largura mínima do input depois dos chips (abaixo disso ele quebra para a linha seguinte).
+pub const DB_SCHEMA_INPUT_MIN_W_PX: f32 = 120.0;
+pub const DB_SCHEMA_MENU_GAP_PX: f32 = 4.0;
+pub const DB_SCHEMA_MENU_PAD_PX: f32 = 4.0;
+pub const DB_SCHEMA_MENU_MAX_H_PX: f32 = 168.0;
+pub const DB_SCHEMA_OPTION_H_PX: f32 = 26.0;
+pub const DB_SCHEMA_OPTION_PAD_X_PX: f32 = 8.0;
+pub const DB_SCHEMA_CHECK_PX: f32 = 12.0;
+
 /// Configuração do runtime tokio reutilizado pela introspecção de banco.
 pub const INTROSPECT_WORKER_THREADS: usize = 1;
 pub const INTROSPECT_TIMEOUT_SECS: u64 = 10;

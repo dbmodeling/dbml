@@ -6,6 +6,23 @@ impl Shell {
     // ---- ações: arquivos e abas ----
 
     pub(super) fn new_file(&mut self, _: &NewFile, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_untitled(window, cx);
+    }
+
+    /// Garante um documento ativo antes de importar (Connect/Import a partir da tela inicial).
+    pub(super) fn ensure_doc_for_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.docs.get(self.active).is_none() {
+            self.open_untitled(window, cx);
+        }
+    }
+
+    /// `true` quando há documento ativo com texto (Substituir precisa de confirmação).
+    pub(super) fn has_doc_content(&self, cx: &App) -> bool {
+        self.doc()
+            .is_some_and(|d| !d.editor.read(cx).value().trim().is_empty())
+    }
+
+    fn open_untitled(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.untitled += 1;
         let title = format!("untitled-{}.dbml", self.untitled);
         self.add_doc(String::new(), None, title, window, cx);

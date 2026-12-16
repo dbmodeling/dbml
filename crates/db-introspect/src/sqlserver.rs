@@ -90,7 +90,9 @@ async fn connect(target: &str, options: &Options) -> Result<Conn, Error> {
 
 pub(crate) async fn read(target: &str, options: &Options) -> Result<Introspected, Error> {
     let mut conn = connect(target, options).await?;
-    read_conn(&mut conn, target, options).await
+    let mut db = read_conn(&mut conn, target, options).await?;
+    db.available_schemas = list_schemas(&mut conn, target).await?;
+    Ok(db)
 }
 
 pub(crate) async fn ping(target: &str, options: &Options) -> Result<crate::TestOutcome, Error> {
@@ -105,9 +107,18 @@ pub(crate) async fn ping(target: &str, options: &Options) -> Result<crate::TestO
     .map(|r| s(r, "v", target))
     .transpose()?
     .unwrap_or_default();
+    let schemas = list_schemas(&mut conn, target).await?;
+    Ok(crate::TestOutcome {
+        server: version.lines().next().unwrap_or_default().trim().to_owned(),
+        schemas,
+    })
+}
+
+/// User schemas of the database (system and fixed-role schemas filtered out), sorted by name.
+async fn list_schemas(conn: &mut Conn, target: &str) -> Result<Vec<String>, Error> {
     let mut schemas = Vec::new();
     for r in &rows(
-        &mut conn,
+        conn,
         "SELECT name FROM sys.schemas \
          WHERE name NOT IN ('sys', 'INFORMATION_SCHEMA', 'guest') AND name NOT LIKE 'db[_]%' \
          ORDER BY name",
@@ -117,10 +128,7 @@ pub(crate) async fn ping(target: &str, options: &Options) -> Result<crate::TestO
     {
         schemas.push(s(r, "name", target)?);
     }
-    Ok(crate::TestOutcome {
-        server: version.lines().next().unwrap_or_default().trim().to_owned(),
-        schemas,
-    })
+    Ok(schemas)
 }
 
 fn qerr(target: &str, e: &tiberius::error::Error) -> Error {

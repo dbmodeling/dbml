@@ -8,6 +8,7 @@ use crate::constants as k;
 use db_introspect::Dialect;
 use db_introspect::saved::{SavedConnection, SavedConnections};
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::input::{Backspace, Escape, MoveDown, MoveUp};
 use gpui_kit::component::menu::PopupMenuItem;
 
 fn label(g: &Glass, text: &'static str, width: f32) -> Div {
@@ -63,6 +64,7 @@ pub(super) fn render_form(
     duplicate: Option<SavedConnection>,
     name_clash: bool,
     weak_tls: bool,
+    schema_query: &str,
 ) -> Div {
     let is_file = st.dialect == Dialect::Sqlite;
     let name_group = name_group_row(w, st, saved, g, menu_focus, connecting);
@@ -174,7 +176,7 @@ pub(super) fn render_form(
     if is_file {
         form.child(sqlite_row(w, g))
     } else {
-        network_fields(form, w, st, g)
+        network_fields(form, w, st, g, schema_query)
             .child(save_password_row(w, st, g, connecting))
             .children(missing_pw_banner)
             .children(target_changed_banner)
@@ -498,7 +500,13 @@ fn sqlite_row(w: &ConnectWidgets, g: &Glass) -> Div {
 }
 
 /// Bancos de rede: host/porta, banco, usuário/senha (com mostrar/ocultar) e schemas.
-fn network_fields(form: Div, w: &ConnectWidgets, st: &ConnectModel, g: &Glass) -> Div {
+fn network_fields(
+    form: Div,
+    w: &ConnectWidgets,
+    st: &ConnectModel,
+    g: &Glass,
+    schema_query: &str,
+) -> Div {
     let eye = {
         let w = w.clone();
         let text = crate::i18n::t(if st.revealed {
@@ -545,7 +553,237 @@ fn network_fields(form: Div, w: &ConnectWidgets, st: &ConnectModel, g: &Glass) -
                     .child(eye),
             ),
     )
-    .child(row(g, "Schemas", &w.schemas))
+    .child(schemas_row(w, st, g, schema_query))
+}
+
+/// Foca o input do campo Schemas e abre o dropdown (quando há lista carregada).
+fn focus_schemas(w: &ConnectWidgets, window: &mut Window, cx: &mut App) {
+    let handle = w.schemas.read(cx).focus_handle(cx);
+    window.focus(&handle, cx);
+    w.model.update(cx, |m, cx| {
+        m.open_schema_menu();
+        cx.notify();
+    });
+}
+
+/// Um chip selecionado: nome + `×`. Fora da lista carregada fica esmaecido.
+fn schema_chip(w: &ConnectWidgets, st: &ConnectModel, g: &Glass, ix: usize, name: &str) -> Div {
+    let missing = st.schema_not_found(name);
+    let remove_w = w.clone();
+    let remove_name = name.to_owned();
+    let remove_text = crate::i18n::t("Remover schema {}").replace("{}", name);
+    div()
+        .h(px(k::DB_SCHEMA_CHIP_H_PX))
+        .pl(px(k::DB_SCHEMA_CHIP_PAD_X_PX))
+        .pr(px(k::DB_SCHEMA_CHIP_PAD_R_PX))
+        .rounded(px(k::DB_SCHEMA_CHIP_RADIUS_PX))
+        .bg(if missing { g.input } else { g.sel })
+        .border_1()
+        .border_color(if missing { g.edge_soft } else { g.edge })
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(k::DB_SCHEMA_CHIP_GAP_PX))
+        .text_size(px(k::DB_SCHEMA_CHIP_FONT_PX))
+        .text_color(if missing { g.text_faint } else { g.text })
+        .when(missing, Styled::italic)
+        .child(name.to_owned())
+        .child(
+            div()
+                .id((k::ID_DB_SCHEMA_CHIP_REMOVE, ix))
+                .flex()
+                .items_center()
+                .rounded(px(k::DB_SCHEMA_CHIP_RADIUS_PX))
+                .text_color(g.text_muted)
+                .cursor_pointer()
+                .hover(|d| d.bg(g.hover).text_color(g.text))
+                .tooltip(move |window, cx| Tooltip::new(remove_text.clone()).build(window, cx))
+                // mouse down (e não click): o foco continua no input e o dropdown aberto
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    remove_w.model.update(cx, |m, cx| {
+                        m.remove_schema(&remove_name);
+                        cx.notify();
+                    });
+                })
+                .child(Icon::new(IconName::X).size(px(k::DB_SCHEMA_CHIP_ICON_PX))),
+        )
+}
+
+/// Dropdown inline (no fluxo, logo abaixo do campo) com os schemas carregados.
+fn schema_menu(w: &ConnectWidgets, st: &ConnectModel, g: &Glass, query: &str) -> Stateful<Div> {
+    let options = st.schema_options(query);
+    let empty = options.is_empty().then(|| {
+        div()
+            .px(px(k::DB_SCHEMA_OPTION_PAD_X_PX))
+            .py(px(k::DB_SCHEMA_MENU_PAD_PX))
+            .text_size(px(k::DB_SCHEMA_CHIP_FONT_PX))
+            .text_color(g.text_faint)
+            .child(crate::i18n::t(
+                "Nenhum schema encontrado. Enter adiciona o texto.",
+            ))
+    });
+    let items = options.into_iter().enumerate().map(|(ix, opt)| {
+        let highlighted = st.schema_highlight == Some(ix);
+        let toggle_w = w.clone();
+        let name = opt.name.clone();
+        div()
+            .id((k::ID_DB_SCHEMA_OPTION, ix))
+            .h(px(k::DB_SCHEMA_OPTION_H_PX))
+            .px(px(k::DB_SCHEMA_OPTION_PAD_X_PX))
+            .rounded(px(k::DB_SCHEMA_CHIP_RADIUS_PX))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(k::DB_SCHEMA_CHIP_GAP_PX))
+            .text_size(px(k::DB_SCHEMA_CHIP_FONT_PX))
+            .text_color(g.text)
+            .cursor_pointer()
+            .when(highlighted, |d| d.bg(g.hover))
+            .hover(|d| d.bg(g.hover))
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+                toggle_w.model.update(cx, |m, cx| {
+                    m.toggle_schema(&name);
+                    cx.notify();
+                });
+            })
+            .child(
+                div()
+                    .w(px(k::DB_SCHEMA_CHECK_PX))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .text_color(g.accent)
+                    .when(opt.selected, |d| {
+                        d.child(Icon::new(IconName::Check).size(px(k::DB_SCHEMA_CHECK_PX)))
+                    }),
+            )
+            .child(opt.name)
+    });
+    div()
+        .id(k::ID_DB_SCHEMA_MENU)
+        .max_h(px(k::DB_SCHEMA_MENU_MAX_H_PX))
+        .overflow_y_scroll()
+        .p(px(k::DB_SCHEMA_MENU_PAD_PX))
+        .rounded(px(k::DB_FIELD_RADIUS_PX))
+        .bg(g.modal)
+        .border_1()
+        .border_color(g.edge_strong)
+        .flex()
+        .flex_col()
+        .children(empty)
+        .children(items)
+}
+
+/// Schemas: chips + input; com a lista do Testar/Conectar, um dropdown filtrável abaixo.
+fn schemas_row(w: &ConnectWidgets, st: &ConnectModel, g: &Glass, query: &str) -> Div {
+    let chips = st
+        .schemas
+        .iter()
+        .enumerate()
+        .map(|(ix, name)| schema_chip(w, st, g, ix, name));
+    let focus_w = w.clone();
+    let field = div()
+        .id(k::ID_DB_SCHEMAS_FIELD)
+        .min_h(px(k::DB_FIELD_H_PX))
+        .px(px(k::DB_FIELD_PAD_X_PX))
+        .py(px(k::DB_SCHEMA_FIELD_PAD_Y_PX))
+        .rounded(px(k::DB_FIELD_RADIUS_PX))
+        .bg(g.input_solid)
+        .border_1()
+        .border_color(if st.schema_menu_open {
+            g.accent
+        } else {
+            g.edge_strong
+        })
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(k::DB_SCHEMA_CHIP_GAP_PX))
+        .cursor_text()
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            window.prevent_default();
+            focus_schemas(&focus_w, window, cx);
+        })
+        .children(chips)
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(k::DB_SCHEMA_INPUT_MIN_W_PX))
+                .child(Input::new(&w.schemas).small().appearance(false)),
+        );
+
+    let (up_w, down_w, esc_w, back_w, out_w) =
+        (w.clone(), w.clone(), w.clone(), w.clone(), w.clone());
+    let menu = st.schema_menu_open.then(|| schema_menu(w, st, g, query));
+    let combo = div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .gap(px(k::DB_SCHEMA_MENU_GAP_PX))
+        // fase de captura: antes do próprio input (que moveria o cursor) e do diálogo (Esc)
+        .capture_action(move |_: &MoveUp, _, cx| {
+            let q = up_w.schemas.read(cx).value().to_string();
+            up_w.model.update(cx, |m, cx| {
+                if m.has_schema_list() {
+                    m.move_schema_highlight(-1, &q);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            });
+        })
+        .capture_action(move |_: &MoveDown, _, cx| {
+            let q = down_w.schemas.read(cx).value().to_string();
+            down_w.model.update(cx, |m, cx| {
+                if m.has_schema_list() {
+                    m.move_schema_highlight(1, &q);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            });
+        })
+        .capture_action(move |_: &Escape, _, cx| {
+            esc_w.model.update(cx, |m, cx| {
+                // Esc fecha só o dropdown; com ele fechado, segue para o diálogo
+                if m.schema_menu_open {
+                    m.close_schema_menu();
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            });
+        })
+        // o input só propaga Backspace quando não há o que apagar antes do cursor
+        .on_action(move |_: &Backspace, _, cx| {
+            if back_w.schemas.read(cx).value().is_empty() {
+                back_w.model.update(cx, |m, cx| {
+                    m.remove_last_schema();
+                    cx.notify();
+                });
+            }
+        })
+        .on_mouse_down_out(move |_, _, cx| {
+            if out_w.model.read(cx).schema_menu_open {
+                out_w.model.update(cx, |m, cx| {
+                    m.close_schema_menu();
+                    cx.notify();
+                });
+            }
+        })
+        .child(field)
+        .children(menu);
+    line()
+        .items_start()
+        .child(
+            div()
+                .h(px(k::DB_FIELD_H_PX))
+                .flex()
+                .items_center()
+                .child(label(g, "Schemas", k::DB_FIELD_LABEL_W_PX)),
+        )
+        .child(combo)
 }
 
 /// Linha "TLS": chave "Usar SSL" e, ligada, "Verificar certificado".

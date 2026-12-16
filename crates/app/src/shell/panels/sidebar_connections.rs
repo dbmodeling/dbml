@@ -590,6 +590,7 @@ impl Shell {
                                 s.start_database_diff(&generated.dbml, db_src, cx);
                             } else {
                                 let dbml = generated.dbml.clone();
+                                s.ensure_doc_for_import(window, cx);
                                 s.edit_text(true, window, cx, move |_| Some(dbml));
                                 if let Some(doc) = s.doc() {
                                     doc.diagram.update(cx, |d, cx| {

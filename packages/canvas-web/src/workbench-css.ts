@@ -436,7 +436,8 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
 .wb .pane { height: 300px; display: flex; flex-direction: column; border-radius: 10px; border: 1px solid var(--edge-strong); background: var(--editor); overflow: hidden; }
 .wb .pane .ph { height: 30px; flex: none; display: flex; align-items: center; gap: 7px; padding: 0 10px; border-bottom: 1px solid var(--edge-soft); font-size: 11.5px; color: var(--faint); }
 .wb .pane textarea { flex: 1; min-height: 0; resize: none; border: 0; outline: 0; background: transparent; padding: 6px 12px; font: 12px/19px var(--mono); white-space: pre; user-select: text; -webkit-user-select: text; }
-.wb .mfooter { display: flex; align-items: center; gap: 8px; padding: 14px 18px 16px; }
+.wb .mfooter { display: flex; align-items: flex-start; gap: 8px; padding: 14px 18px 16px; }
+.wb .mfooter .mfooter-actions { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .wb .mfooter .sum { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); min-width: 0; }
 .wb .mfooter .btn { height: 32px; }
 .wb .mwarn { margin: 8px 18px 0; max-height: 90px; overflow: auto; font-size: 12px; color: var(--warning); }
@@ -468,6 +469,19 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
 .wb .menu.dd-list .mi[aria-selected="true"] { font-weight: 600; }
 .wb .menu.dd-list .mi[aria-disabled="true"] { cursor: default; color: var(--faint); }
 .wb .menu.dd-list .mi[aria-disabled="true"]:hover { background: none; }
+.wb .mform .chips-field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 32px; padding: 3px 6px; border-radius: 7px; background: var(--input-solid);
+  border: 1px solid var(--edge-strong); cursor: text; min-width: 0; }
+.wb .mform .chips-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+.wb .mform .chips { display: contents; }
+.wb .mform .chip { display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 2px 0 8px; border-radius: 6px; font: 12px var(--mono);
+  background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); max-width: 100%; }
+.wb .mform .chip .chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb .mform .chip.missing { background: var(--hover); color: var(--muted); border: 1px dashed var(--edge-strong); }
+.wb .mform .chip .chip-x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; color: var(--muted); flex: none; }
+.wb .mform .chip .chip-x:hover { background: var(--hover); color: var(--text); }
+.wb .mform .chips-field input[type=text] { flex: 1 1 80px; min-width: 60px; height: 24px; padding: 0 4px; border: 0; background: transparent; box-shadow: none; }
+.wb .mform .chips-field input[type=text]:focus { border: 0; box-shadow: none; }
+.wb .menu.schemas-list { max-height: 220px; overflow-y: auto; }
 .wb .mform .chk { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .wb .mform .tls-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; min-height: 28px; }
 .wb .mform .sw-wrap, .wb .mform .chk-inl { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text); cursor: pointer; user-select: none; }

@@ -7,6 +7,7 @@ fn merges_replace_and_append() {
         dbml: "Table b {\n  id int\n}\n".into(),
         warnings: vec![],
         tables: 1,
+        available_schemas: vec![],
     }));
     assert!(m.can_apply());
     let existing = "Table a {\n  id int\n}\n";
@@ -31,9 +32,32 @@ fn changing_engine_clears_the_previous_result() {
 }
 
 #[test]
+fn editing_target_fields_after_connect_clears_the_result() {
+    let mut m = ConnectModel::new(Dialect::Postgres);
+    m.finish(Ok(Generated {
+        dbml: "Table b {\n  id int\n}\n".into(),
+        warnings: vec![],
+        tables: 1,
+        available_schemas: vec![],
+    }));
+    let same = m.fields.clone();
+    m.edit_fields(same.clone(), "");
+    assert!(m.can_apply(), "refresh sem mudança mantém o resultado");
+    m.edit_fields(
+        FormFields {
+            host: "outro".into(),
+            ..same
+        },
+        "",
+    );
+    assert_eq!(m.status, Status::Idle);
+    assert!(!m.can_apply());
+}
+
+#[test]
 fn test_result_never_enables_apply() {
     let mut m = ConnectModel::new(Dialect::Postgres);
-    m.finish_test(Ok("Conectado a X.".into()));
+    m.finish_test(Ok(outcome("X", &[])));
     assert_eq!(m.status, Status::Tested("Conectado a X.".into()));
     assert!(!m.can_apply());
     m.finish_test(Err("nope".into()));
@@ -46,17 +70,199 @@ fn test_result_never_enables_apply() {
 }
 
 #[test]
-fn summarizes_schemas_and_truncates_long_lists() {
+fn summary_counts_schemas_without_listing_names() {
     assert_eq!(
         summarize_test("SQLite 3.45", &[]),
         "Conectado a SQLite 3.45."
     );
     assert_eq!(
         summarize_test("PG 16", &["a".into(), "b".into()]),
-        "Conectado a PG 16. Schemas: a, b."
+        "Conectado a PG 16 · 2 schemas"
     );
     let many: Vec<String> = (0..11).map(|i| format!("s{i}")).collect();
-    assert!(summarize_test("X", &many).ends_with("s7 (+3 a mais)."));
+    let text = summarize_test("X", &many);
+    assert_eq!(text, "Conectado a X · 11 schemas");
+    assert!(!text.contains("a mais") && !text.contains("s7"), "{text}");
+}
+
+fn outcome(server: &str, schemas: &[&str]) -> db_introspect::TestOutcome {
+    db_introspect::TestOutcome {
+        server: server.into(),
+        schemas: schemas.iter().map(|s| (*s).to_owned()).collect(),
+    }
+}
+
+fn generated(schemas: &[&str]) -> Generated {
+    Generated {
+        dbml: "Table b {\n  id int\n}\n".into(),
+        warnings: vec![],
+        tables: 1,
+        available_schemas: schemas.iter().map(|s| (*s).to_owned()).collect(),
+    }
+}
+
+fn names(m: &ConnectModel, query: &str) -> Vec<(String, bool)> {
+    m.schema_options(query)
+        .into_iter()
+        .map(|o| (o.name, o.selected))
+        .collect()
+}
+
+#[test]
+fn test_and_connect_load_the_schema_list() {
+    let mut m = ConnectModel::new(Dialect::Postgres);
+    assert!(!m.has_schema_list());
+    m.finish_test(Ok(outcome("PG 16", &["public", "sales"])));
+    assert_eq!(m.available_schemas, vec!["public", "sales"]);
+    assert_eq!(
+        m.status,
+        Status::Tested("Conectado a PG 16 · 2 schemas".into())
+    );
+    m.finish(Ok(generated(&["audit", "public"])));
+    assert_eq!(m.available_schemas, vec!["audit", "public"]);
+    assert!(m.has_schema_list());
+}
+
+#[test]
+fn changing_engine_or_target_discards_the_list_but_keeps_the_chips() {
+    let mut m = ConnectModel::new(Dialect::Postgres);
+    m.finish_test(Ok(outcome("PG", &["public", "sales"])));
+    m.toggle_schema("sales");
+    m.set_dialect(Dialect::Mysql);
+    assert_eq!(m.available_schemas, Vec::<String>::new());
+    assert_eq!(m.schemas, vec!["sales"]);
+
+    m.finish_test(Ok(outcome("MySQL", &["app"])));
+    let same = m.fields.clone();
+    m.edit_fields(same.clone(), "");
+    assert!(m.has_schema_list(), "refresh sem mudança mantém a lista");
+    m.edit_fields(
+        FormFields {
+            database: "outro".into(),
+            ..same
+        },
+        "",
+    );
+    assert!(!m.has_schema_list());
+    assert_eq!(m.schemas, vec!["sales"]);
+
+    m.finish_test(Ok(outcome("MySQL", &["app"])));
+    m.edit_string("postgres://u@h2:5432/db").unwrap();
+    assert!(
+        !m.has_schema_list(),
+        "string com outro alvo descarta a lista"
+    );
+}
+
+#[test]
+fn toggling_a_schema_adds_and_removes_the_chip_in_order() {
+    let mut m = ConnectModel::new(Dialect::Postgres);
+    m.finish_test(Ok(outcome("PG", &["a", "b", "c"])));
+    m.toggle_schema("c");
+    m.toggle_schema("a");
+    assert_eq!(m.schemas, vec!["c", "a"]);
+    assert_eq!(
+        names(&m, ""),
+        vec![("a".into(), true), ("b".into(), false), ("c".into(), true)]
+    );
+    m.toggle_schema("c");
+    assert_eq!(m.schemas, vec!["a"]);
+    m.remove_schema("a");
+    assert_eq!(m.schemas, Vec::<String>::new());
+}
+
+#[test]
+fn free_text_becomes_chips_trimmed_deduped_and_split_on_commas() {
+    let mut m = ConnectModel::new(Dialect::Postgres);
+    assert!(m.add_schema_text("  public "));
+    assert!(m.add_schema_text("sales, public,, hr"));
+    assert!(!m.add_schema_text("   "));
+    assert!(!m.add_schema_text(" , "));
+    assert_eq!(m.schemas, vec!["public", "sales", "hr"]);
+}
+
+#[test]
+fn backspace_on_empty_input_removes_the_last_chip() {
+    let mut m = ConnectModel::new(Dialect::Postgres);
+    assert_eq!(m.remove_last_schema(), None);
+    m.add_schema_text("a, b");
+    assert_eq!(m.remove_last_schema(), Some("b".into()));
+    assert_eq!(m.schemas, vec!["a"]);
+}
+
+#[test]
+fn query_filters_options_case_insensitively() {
+    let mut m = ConnectModel::new(Dialect::Postgres);
+    m.finish_test(Ok(outcome(
+        "PG",
+        &["public", "Sales", "sales_archive", "hr"],
+    )));
+    assert_eq!(
+        names(&m, " SAL"),
+        vec![("Sales".into(), false), ("sales_archive".into(), false)]
+    );
+    assert_eq!(names(&m, "zzz"), Vec::new());
+}
+
+#[test]
+fn chips_missing_from_the_loaded_list_are_flagged() {
+    let mut m = ConnectModel::new(Dialect::Postgres);
+    m.add_schema_text("ghost");
+    assert!(!m.schema_not_found("ghost"), "sem lista, nada é marcado");
+    m.finish_test(Ok(outcome("PG", &["public"])));
+    assert!(m.schema_not_found("ghost"));
+    assert!(!m.schema_not_found("public"));
+}
+
+#[test]
+fn keyboard_navigates_and_toggles_the_dropdown() {
+    let mut m = ConnectModel::new(Dialect::Postgres);
+    m.open_schema_menu();
+    assert!(!m.schema_menu_open, "sem lista carregada não abre");
+    m.finish_test(Ok(outcome("PG", &["a", "b", "c"])));
+    m.open_schema_menu();
+    assert!(m.schema_menu_open);
+    assert_eq!(m.schema_highlight, None);
+    m.move_schema_highlight(1, "");
+    assert_eq!(m.schema_highlight, Some(0));
+    m.move_schema_highlight(-1, "");
+    assert_eq!(m.schema_highlight, Some(2), "sobe dando a volta");
+    m.move_schema_highlight(1, "");
+    assert_eq!(m.schema_highlight, Some(0), "desce dando a volta");
+    m.move_schema_highlight(1, "");
+    assert!(m.commit_schema_input(""), "Enter alterna o destacado");
+    assert_eq!(m.schemas, vec!["b"]);
+    assert!(m.schema_menu_open, "alternar mantém a lista aberta");
+
+    // filtro: o destaque vale dentro das opções filtradas
+    m.schema_query_changed();
+    assert_eq!(m.schema_highlight, None);
+    m.move_schema_highlight(1, "c");
+    assert!(m.commit_schema_input("c"));
+    assert_eq!(m.schemas, vec!["b", "c"]);
+
+    // sem destaque, Enter vira chip do texto livre
+    m.schema_query_changed();
+    assert!(m.commit_schema_input("novo"));
+    assert_eq!(m.schemas, vec!["b", "c", "novo"]);
+    assert!(!m.commit_schema_input("  "));
+
+    m.close_schema_menu();
+    assert!(!m.schema_menu_open);
+    assert_eq!(m.schema_highlight, None);
+}
+
+#[test]
+fn saved_connection_prefills_and_persists_the_chips() {
+    let mut m = ConnectModel::new(Dialect::Postgres);
+    m.add_schema_text("sales, hr");
+    let conn = m
+        .to_saved_connection(ConnectionId::new("c1"), m.schemas.clone(), false)
+        .unwrap();
+    assert_eq!(conn.schemas, vec!["sales", "hr"]);
+    let back = ConnectModel::from_saved(&conn, false, true);
+    assert_eq!(back.schemas, vec!["sales", "hr"]);
+    assert!(!back.has_schema_list());
 }
 
 #[test]
@@ -229,6 +435,7 @@ fn reveal_goes_back_to_hidden_on_engine_change_success_and_close() {
         dbml: "Table a {\n  id int\n}\n".into(),
         warnings: vec![],
         tables: 1,
+        available_schemas: vec![],
     }));
     assert!(!m.revealed);
     m.toggle_reveal();

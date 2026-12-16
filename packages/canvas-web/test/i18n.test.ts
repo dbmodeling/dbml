@@ -22,8 +22,8 @@ describe('i18n', () => {
 
   it('translates interpolated connection summaries', () => {
     setLanguage('en');
-    expect(summarizeTest('db', ['public'])).toBe('Connected to db. Schemas: public.');
-    expect(summarizeTest('db', Array(9).fill('s'))).toContain('(+1 more)');
+    expect(summarizeTest('db', ['public'])).toBe('Connected to db · 1 schemas');
+    expect(summarizeTest('db', [])).toBe('Connected to db.');
   });
 
   it('localizes common diagnostics without altering schema identifiers', () => {

@@ -518,7 +518,7 @@ impl Diagram {
                                             .id((ID_DIFF_BRING_PREFIX, ix))
                                             .role(Role::Button)
                                             .aria_label(
-                                                t("Trazer {} para o modelo")
+                                                t(bring_hint(item.status))
                                                     .replace("{}", &item.label),
                                             )
                                             .focusable()
@@ -528,9 +528,12 @@ impl Diagram {
                                             .rounded(px(DIFF_PANEL_PAD_PX / 2.))
                                             .text_color(g.text_muted)
                                             .hover(|s| s.bg(g.selected))
-                                            .tooltip(|window, cx| {
-                                                Tooltip::new(crate::i18n::t("Trazer para o modelo"))
-                                                    .build(window, cx)
+                                            .tooltip({
+                                                let hint = t(bring_hint(item.status))
+                                                    .replace("{}", &item.label);
+                                                move |window, cx| {
+                                                    Tooltip::new(hint.clone()).build(window, cx)
+                                                }
                                             })
                                             .on_click(cx.listener(move |_, _, _, cx| {
                                                 cx.stop_propagation();
@@ -557,7 +560,7 @@ impl Diagram {
                                     .font_family(FONT_MONO)
                                     .child(db.label.clone()),
                             )
-                            .child(t("+ só no modelo · − só no banco"))
+                            .child(t("+ falta no banco · − falta no modelo"))
                     }))
                     .child(Self::diff_actions(d, g))
                     .child(list)
@@ -590,5 +593,15 @@ impl Diagram {
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
             .child(header)
             .child(body)
+    }
+}
+
+/// O que "trazer" faz com o item no DBML, pelo lado em que ele falta (chave i18n; `{}` = item).
+const fn bring_hint(status: crate::diff_view::DiffStatus) -> &'static str {
+    match status {
+        // só no modelo: trazer o banco remove do DBML
+        crate::diff_view::DiffStatus::Added => "Remover {} do modelo (não existe no banco)",
+        crate::diff_view::DiffStatus::Removed => "Trazer {} do banco para o modelo",
+        crate::diff_view::DiffStatus::Modified => "Igualar {} no modelo ao banco",
     }
 }
