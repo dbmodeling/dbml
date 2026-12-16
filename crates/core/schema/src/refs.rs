@@ -7,6 +7,14 @@ use serde::{Deserialize, Serialize};
 use crate::model::format_qualified;
 use crate::props::CustomProperty;
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if passes field references"
+)]
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// Directed relationship edge between two columns.
 ///
 /// `kind` follows the DBML arrow operator (`>` many-to-one, `<` one-to-many, etc.).
@@ -21,6 +29,12 @@ pub struct Ref {
     pub to: Endpoint,
     /// Relationship cardinality.
     pub kind: RefKind,
+    /// Whether the `from` side is marked optional (`?`) in DBML (e.g. `?>`, `?-?`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub from_optional: bool,
+    /// Whether the `to` side is marked optional (`?`) in DBML (e.g. `>?`, `?-?`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub to_optional: bool,
     /// Optional `ON DELETE` referential action.
     #[serde(default)]
     pub on_delete: Option<RefAction>,
@@ -194,5 +208,30 @@ impl RefKind {
             "<>" => Some(Self::ManyToMany),
             _ => None,
         }
+    }
+
+    /// Parses a DBML relationship operator, including optional `?` markers on either or both sides
+    /// (e.g. `?>`, `>?`, `?<`, `<?`, `?-?`, `?<>?`).
+    ///
+    /// Returns `(kind, from_optional, to_optional)`.
+    #[must_use]
+    pub fn parse_dbml_op(s: &str) -> Option<(Self, bool, bool)> {
+        let s = s.trim();
+        let (from_optional, rest) = match s.strip_prefix('?') {
+            Some(r) => (true, r),
+            None => (false, s),
+        };
+        let (to_optional, core) = match rest.strip_suffix('?') {
+            Some(r) => (true, r),
+            None => (false, rest),
+        };
+        let kind = Self::from_dbml_op(core)?;
+        Some((kind, from_optional, to_optional))
+    }
+
+    /// Returns `true` if `token` can be part of a DBML relationship operator (`<`, `>`, `-`, `?`).
+    #[must_use]
+    pub fn is_op_token(token: &str) -> bool {
+        matches!(token, "<" | ">" | "-" | "?" | "<>")
     }
 }

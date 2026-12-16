@@ -28,6 +28,8 @@ pub enum DisabledReason {
     /// Não foi possível determinar o executável/diretório do app (Windows) ou o bundle `.app`
     /// (macOS: binário avulso, de desenvolvimento, fora de um bundle).
     UnknownAppLocation,
+    /// Windows: o processo roda de um pacote MSIX (Microsoft Store), que a própria Store atualiza.
+    StorePackage,
     /// Windows: diretório do app sob `%ProgramFiles%` (instalação por máquina).
     ProgramFiles,
     /// macOS: bundle sob App Translocation.
@@ -74,6 +76,14 @@ pub trait PolicyEnv {
     /// implementações antigas da trait.
     fn macos_pkg_owns(&self, bundle: &Path) -> bool {
         let _ = bundle;
+        false
+    }
+    /// Windows: o processo tem identidade de pacote MSIX, isto é, foi instalado pela Microsoft
+    /// Store (`GetCurrentPackageFullName`). Quem atualiza é a Store; o app não troca o próprio
+    /// binário (a pasta `WindowsApps` é somente leitura e a política da Store proíbe).
+    ///
+    /// O padrão é `false`, para ambientes que não são o Windows e para implementações antigas.
+    fn windows_store_package(&self) -> bool {
         false
     }
 }
@@ -349,6 +359,33 @@ impl PolicyEnv for SystemEnv {
             false
         }
     }
+
+    fn windows_store_package(&self) -> bool {
+        #[cfg(windows)]
+        {
+            current_process_has_package()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+}
+
+/// Windows: o processo tem identidade de pacote (MSIX), por FFI com `windows-sys`.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn current_process_has_package() -> bool {
+    use windows_sys::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+
+    // Pergunta só o tamanho (buffer nulo): sem pacote a resposta é `APPMODEL_ERROR_NO_PACKAGE`;
+    // com pacote, "buffer insuficiente".
+    let mut len: u32 = 0;
+    // SAFETY: `len` é um `u32` local válido e buffer nulo com tamanho 0 é o uso documentado para
+    // consultar o tamanho; a função não escreve no buffer.
+    let status = unsafe { GetCurrentPackageFullName(&raw mut len, std::ptr::null_mut()) };
+    status != APPMODEL_ERROR_NO_PACKAGE
 }
 
 /// Saída de `pkgutil --file-info /Applications/DB Modeling.app`, lida **uma vez por processo** e
@@ -477,14 +514,17 @@ fn is_app_translocated(env: &dyn PolicyEnv, app_dir: &Path) -> bool {
 /// Ordem de precedência:
 /// 1. variável `DBM_UPDATE_EXPLANATION` (opt-out manual; os pacotes `.deb`/`.rpm` não instalam
 ///    mais arquivo de explicação, eles se atualizam como as demais instalações);
-/// 2. SO desconhecido, ou local do app indeterminado (Windows/macOS): falha fechada;
-/// 3. Windows com o app sob `%ProgramFiles%` ou sem escrita;
-/// 4. macOS com o bundle em App Translocation;
-/// 5. macOS com o bundle da instalação do `.pkg` (`/Applications/DB Modeling.app`, recibo
+/// 2. SO desconhecido: falha fechada;
+/// 3. Windows com identidade de pacote MSIX (instalação pela Microsoft Store, que atualiza o app)
+///    — antes do local do app, porque o pacote fica em `%ProgramFiles%\WindowsApps`;
+/// 4. local do app indeterminado (Windows/macOS): falha fechada; Windows com o app sob
+///    `%ProgramFiles%` ou sem escrita;
+/// 5. macOS com o bundle em App Translocation;
+/// 6. macOS com o bundle da instalação do `.pkg` (`/Applications/DB Modeling.app`, recibo
 ///    `com.dbmodeling.app`, dono `root`): elegível como [`MacosInstallKind::Package`], **antes**
 ///    da sonda de escrita, porque um usuário padrão não escreve em `/Applications` e mesmo assim
 ///    pode atualizar pedindo a senha de um administrador;
-/// 6. macOS sem escrita no diretório pai do bundle ou com algum item que o `rsync` não consegue
+/// 7. macOS sem escrita no diretório pai do bundle ou com algum item que o `rsync` não consegue
 ///    atualizar (diretório sem escrita ou de outro dono, flag imutável): `SystemManaged` se a
 ///    raiz do bundle é de outro dono (cópia do `root` sem recibo ou fora de `/Applications`);
 ///    `NotWritable` se é do usuário. Fora isso, [`MacosInstallKind::Bundle`].
@@ -503,6 +543,9 @@ pub fn install_kind(env: &dyn PolicyEnv) -> Result<Option<MacosInstallKind>, Dis
     };
     if os == TargetOs::Linux {
         return Ok(None);
+    }
+    if os == TargetOs::Windows && env.windows_store_package() {
+        return Err(DisabledReason::StorePackage);
     }
     let Some(app_dir) = env.app_dir() else {
         return Err(DisabledReason::UnknownAppLocation);

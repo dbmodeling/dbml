@@ -181,7 +181,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(doc) = self.doc() else { return };
-        let (schema, pos, edges, tables, enum_name, relation) = {
+        let (schema, pos, edges, tables, enum_name, relation, collapsed) = {
             let d = doc.diagram.read(cx);
             let (selected, enum_name, mut tables) = d.selection_state();
             tables.extend(selected);
@@ -192,6 +192,8 @@ impl Shell {
                 tables,
                 enum_name,
                 d.selected_ref().cloned(),
+                // PNG, JPEG e SVG saem como na tela: blocos no lugar dos grupos recolhidos (D10)
+                d.shown_collapsed(),
             )
         };
         let theme = if self.mode == Mode::Dark {
@@ -214,8 +216,8 @@ impl Shell {
                         )
                     }),
                 };
-                let svg = diagram_export::to_svg_with_selection(
-                    &schema, &pos, &edges, &theme, &selection,
+                let svg = diagram_export::to_svg_with_collapsed(
+                    &schema, &pos, &edges, &theme, &selection, &collapsed,
                 );
                 let fonts = &crate::FONTS;
                 match kind {

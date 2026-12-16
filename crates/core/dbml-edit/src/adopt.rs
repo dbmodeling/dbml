@@ -454,7 +454,7 @@ impl Doc<'_> {
         };
         let op = rest
             .iter()
-            .take_while(|t| matches!(t.text(), "<" | ">" | "-" | "<>"))
+            .take_while(|t| schema::RefKind::is_op_token(t.text()))
             .count();
         let Some((right, _)) = rest.get(op..).and_then(endpoint) else {
             return false;

@@ -118,6 +118,15 @@ pub const PART_EXTENSION: &str = "part";
 #[cfg(unix)]
 pub const PART_FILE_UNIX_MODE: u32 = 0o600;
 
+// --- Datas de pasta (Windows) -----------------------------------------------------------------
+
+/// `FILE_WRITE_ATTRIBUTES` (Win32): basta para trocar a data de uma pasta, sem abri-la para escrita.
+#[cfg(windows)]
+pub const WIN_FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+/// `FILE_FLAG_BACKUP_SEMANTICS` (Win32): obrigatório para abrir um handle de pasta.
+#[cfg(windows)]
+pub const WIN_FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+
 // --- Gancho de teste (só debug ou feature `harness`) -------------------------------------------
 
 /// Variável com a origem (esquema + host + porta) que substitui a do GitHub; só em debug ou

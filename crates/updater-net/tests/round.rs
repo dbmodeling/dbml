@@ -961,10 +961,9 @@ fn rodada_com_confirmacao_nunca_vai_a_installing() {
 fn age_version_dir(cached_path: &std::path::Path) -> std::path::PathBuf {
     let dir = cached_path.parent().expect("pasta da versão").to_path_buf();
     let old = SystemTime::now() - Duration::from_hours(48);
-    fs::File::open(&dir)
-        .expect("abrir a pasta")
-        .set_modified(old)
-        .expect("mtime");
+    // `File::open` numa pasta dá "Access is denied" no Windows: o helper usa
+    // `FILE_FLAG_BACKUP_SEMANTICS`.
+    updater_net::private_dir::set_dir_modified(&dir, old).expect("mtime");
     dir
 }
 

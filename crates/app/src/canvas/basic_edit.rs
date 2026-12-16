@@ -52,6 +52,68 @@ impl Diagram {
         }
     }
 
+    /// Grupos recolhidos que valem agora: só os que o esquema tem e que têm alguma tabela
+    /// (grupo inexistente ou vazio não gera bloco).
+    pub fn collapsed_groups(&self) -> std::collections::BTreeSet<String> {
+        self.schema
+            .groups
+            .iter()
+            .filter(|g| !g.tables.is_empty() && self.collapsed_groups.contains(&g.name))
+            .map(|g| g.name.clone())
+            .collect()
+    }
+
+    /// Nomes recolhidos como estão no sidecar, inclusive os que o esquema ainda não tem. É o que
+    /// o sidecar grava, para não perder o estado enquanto o texto está sendo editado.
+    pub fn collapsed_group_names(&self) -> &std::collections::BTreeSet<String> {
+        &self.collapsed_groups
+    }
+
+    /// Troca o conjunto de grupos recolhidos (leitura do sidecar ou estado vindo da sala).
+    /// Não altera posições nem o texto.
+    pub fn set_collapsed_groups(&mut self, groups: std::collections::BTreeSet<String>) {
+        if self.collapsed_groups != groups {
+            self.collapsed_groups = groups;
+            self.collapse_rev = self.collapse_rev.wrapping_add(1);
+        }
+        self.sync_selection_with_blocks();
+    }
+
+    /// Recolhe ou expande um grupo. Recolher grupo inexistente ou vazio é ignorado. Devolve
+    /// `true` se o conjunto mudou.
+    pub fn set_group_collapsed(&mut self, name: &str, collapsed: bool) -> bool {
+        let changed = if collapsed {
+            let exists = self
+                .schema
+                .groups
+                .iter()
+                .any(|g| g.name == name && !g.tables.is_empty());
+            exists && self.collapsed_groups.insert(name.to_string())
+        } else {
+            self.collapsed_groups.remove(name)
+        };
+        if changed {
+            self.collapse_rev = self.collapse_rev.wrapping_add(1);
+        }
+        changed
+    }
+
+    /// Leva o recolhimento junto quando o grupo é renomeado (mesmo cuidado das tabelas). Devolve
+    /// `true` se o grupo `old` estava recolhido.
+    pub fn rename_group(&mut self, old: &str, new: &str) -> bool {
+        if old == new || !self.collapsed_groups.remove(old) {
+            return false;
+        }
+        self.collapsed_groups.insert(new.to_string());
+        self.collapse_rev = self.collapse_rev.wrapping_add(1);
+        for block in &mut self.selected_blocks {
+            if block == old {
+                *block = new.to_string();
+            }
+        }
+        true
+    }
+
     /// Passa a seleção (ou o padrão do diagrama quando `all` é `true`) para o próximo nível.
     /// Devolve `false` se nada mudou.
     pub fn cycle_detail(&mut self, all: bool) -> bool {
@@ -217,22 +279,26 @@ impl Diagram {
         if self.diff.is_some() {
             return;
         }
+        // tabelas escondidas ficam de fora: o bloco entra no lugar delas
         let mut names: Vec<String> = self
             .schema
             .tables
             .iter()
             .map(schema::Table::qualified_name)
+            .filter(|n| !self.is_hidden(n))
             .collect();
         if let Some(i) = names.iter().position(|n| Some(n) == self.selected.as_ref()) {
             names.swap(0, i);
         }
         self.select_tables(names);
+        self.selected_blocks = self.block_rects().into_iter().map(|(g, _)| g).collect();
     }
 
     fn select_tables(&mut self, names: Vec<String>) {
         let mut names = names.into_iter();
         self.selected = names.next();
         self.multi = names.collect();
+        self.selected_blocks.clear();
         self.selected_enum = None;
         self.selected_ref = None;
     }
@@ -258,12 +324,17 @@ impl Diagram {
     /// Move as tabelas selecionadas; devolve as posições anteriores (um passo de desfazer).
     pub(super) fn nudge_selection(&mut self, dx: f32, dy: f32) -> Option<Positions> {
         let names = self.selection();
+        let blocks = self.selected_blocks.clone();
         self.edit_positions(|d| {
             for name in &names {
                 if let Some(p) = d.pos.get_mut(name) {
                     p.0 += dx;
                     p.1 += dy;
                 }
+            }
+            // bloco selecionado anda com as tabelas que esconde (D4)
+            for group in &blocks {
+                d.translate_group(group, dx, dy);
             }
         })
     }
@@ -337,7 +408,16 @@ impl Diagram {
             .as_ref()
             .and_then(|name| self.pos.get(name))
             .copied();
-        let anchor = if card.is_some() {
+        let block = self
+            .selected_blocks
+            .first()
+            .and_then(|group| self.block_rect(group));
+        let anchor = if card.is_none()
+            && let Some(rect) = block
+        {
+            self.ctx_on = CtxOn::Block;
+            Some((rect.x, rect.y))
+        } else if card.is_some() {
             self.ctx_on = CtxOn::Table;
             card
         } else if let Some((_, _, _, mid)) = self.selected_edge() {

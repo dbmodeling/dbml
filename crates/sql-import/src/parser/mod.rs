@@ -79,15 +79,59 @@ fn is_batch_separator(tokens: &[Token<'_>], i: usize, dialect: SqlDialect) -> bo
         && tokens.get(i + 1).is_none_or(|n| n.line != t.line)
 }
 
+/// Returns `true` if `stmt` is a Postgres `COPY ... FROM stdin` header whose data rows follow
+/// until a terminator line containing only `\.`.
+fn is_copy_from_stdin(stmt: &[Token<'_>], dialect: SqlDialect) -> bool {
+    if dialect != SqlDialect::Postgres || !stmt.first().is_some_and(|t| t.is_kw("copy")) {
+        return false;
+    }
+    stmt.windows(2)
+        .any(|w| matches!(w, [a, b] if a.is_kw("from") && b.is_kw("stdin")))
+}
+
+/// Returns `true` when `tokens[i..=i+1]` is the `pg_dump` `\.` end-of-data marker on its own line.
+fn is_copy_end_marker(tokens: &[Token<'_>], i: usize) -> bool {
+    let (Some(a), Some(b)) = (tokens.get(i), tokens.get(i + 1)) else {
+        return false;
+    };
+    matches!(a.kind, TokenKind::Unknown('\\'))
+        && matches!(b.kind, TokenKind::Punct('.'))
+        && a.line == b.line
+        && i.checked_sub(1)
+            .and_then(|p| tokens.get(p))
+            .is_none_or(|p| p.line != a.line)
+        && tokens.get(i + 2).is_none_or(|n| n.line != a.line)
+}
+
 fn statements<'t, 'a>(tokens: &'t [Token<'a>], dialect: SqlDialect) -> Vec<&'t [Token<'a>]> {
     let mut out = Vec::new();
     let mut start = 0;
-    for (i, t) in tokens.iter().enumerate() {
-        let sep = matches!(t.kind, TokenKind::Punct(';')) || is_batch_separator(tokens, i, dialect);
+    let mut i = 0;
+    while let Some(tok) = tokens.get(i) {
+        let sep =
+            matches!(tok.kind, TokenKind::Punct(';')) || is_batch_separator(tokens, i, dialect);
         if sep {
-            out.extend(tokens.get(start..i).filter(|s| !s.is_empty()));
+            if let Some(stmt) = tokens.get(start..i).filter(|s| !s.is_empty()) {
+                let copy_stdin = is_copy_from_stdin(stmt, dialect);
+                out.push(stmt);
+                if copy_stdin {
+                    // Skip inline `pg_dump` COPY data rows until the `\.` terminator line (#223).
+                    let mut j = i + 1;
+                    while j < tokens.len() {
+                        if is_copy_end_marker(tokens, j) {
+                            j += 2;
+                            break;
+                        }
+                        j += 1;
+                    }
+                    start = j;
+                    i = j;
+                    continue;
+                }
+            }
             start = i + 1;
         }
+        i += 1;
     }
     out.extend(tokens.get(start..).filter(|s| !s.is_empty()));
     out

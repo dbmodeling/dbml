@@ -138,6 +138,7 @@ fn canvas_basic_editing() {
         shortcuts_leave_the_editor_alone(f, cx);
         arrows_and_arrange(f, cx);
         detail_and_rename(f, cx);
+        group_collapse_undo(f, cx);
         keyboard_menu(f, cx);
         viewer_is_read_only(f, cx);
         configurable_bars(f, cx);
@@ -449,4 +450,55 @@ fn diff_panel_actions(f: &Fixture, cx: &mut App) {
         shell.with_diagram(cx, Diagram::exit_diff);
     });
     f.draw(cx);
+}
+
+/// Undo do recolhimento restaura a seleção anterior (Item 7) e undo de texto que devolve uma
+/// tabela a um grupo recolhido não o reexpande (Item 6).
+fn group_collapse_undo(f: &Fixture, cx: &mut App) {
+    let with_group = format!("{SRC}\nTableGroup g {{\n  a\n  b\n}}\n");
+    let without_b = format!("{SRC}\nTableGroup g {{\n  a\n}}\n");
+    let diagram = |cx: &App| f.shell.read(cx).doc().unwrap().diagram.clone();
+    f.focus_canvas(cx);
+
+    // adiciona o grupo `g { a, b }`
+    let wg = with_group.clone();
+    f.update(cx, |shell, window, cx| {
+        shell.edit_text(false, window, cx, |_| Some(wg));
+    });
+    f.draw(cx);
+
+    // seleciona `a` e `b`, recolhe o grupo e desfaz: a seleção anterior volta intacta
+    f.select(cx, &["a", "b"]);
+    f.keys(cx, "shift-k");
+    f.draw(cx);
+    assert!(diagram(cx).read(cx).collapsed_groups().contains("g"));
+    assert_eq!(f.selection(cx), Vec::<String>::new());
+    f.keys(cx, "ctrl-z");
+    f.draw(cx);
+    assert!(diagram(cx).read(cx).collapsed_groups().is_empty());
+    assert_eq!(f.selection(cx), ["a", "b"]);
+
+    // recolhe novamente, remove `b` do grupo no texto e desfaz o texto: `g` permanece recolhido
+    f.keys(cx, "shift-k");
+    f.draw(cx);
+    assert!(diagram(cx).read(cx).collapsed_groups().contains("g"));
+    let wb = without_b.clone();
+    f.update(cx, |shell, window, cx| {
+        shell.edit_text(false, window, cx, |_| Some(wb));
+    });
+    f.draw(cx);
+    assert!(diagram(cx).read(cx).collapsed_groups().contains("g"));
+    f.keys(cx, "ctrl-z");
+    f.draw(cx);
+    assert_eq!(f.text(cx), with_group);
+    assert!(
+        diagram(cx).read(cx).collapsed_groups().contains("g"),
+        "undo de texto não pode reexpandir o grupo recolhido"
+    );
+
+    // limpa o estado de teste voltando ao SRC original
+    f.keys(cx, "ctrl-z ctrl-z");
+    f.draw(cx);
+    assert_eq!(f.text(cx), SRC);
+    assert!(diagram(cx).read(cx).collapsed_groups().is_empty());
 }

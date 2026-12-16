@@ -188,48 +188,7 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
             .map(|t| item(t, t, CompletionKind::Type, "type"))
             .collect()
     } else if depth == 0 && ctx.trim().is_empty() {
-        vec![
-            item("Table", "Table ", CompletionKind::Keyword, "new table"),
-            item(
-                "TablePartial",
-                "TablePartial ",
-                CompletionKind::Keyword,
-                "reusable table partial",
-            ),
-            item("Ref", "Ref: ", CompletionKind::Keyword, "new relation"),
-            item(
-                "Dep",
-                "Dep: ",
-                CompletionKind::Keyword,
-                "data lineage dependency",
-            ),
-            item(
-                "Records",
-                "Records ",
-                CompletionKind::Keyword,
-                "sample data rows",
-            ),
-            item(
-                "Metadata",
-                "Metadata ",
-                CompletionKind::Keyword,
-                "custom properties block",
-            ),
-            item("Enum", "Enum ", CompletionKind::Keyword, "enumeration"),
-            item(
-                "TableGroup",
-                "TableGroup ",
-                CompletionKind::Keyword,
-                "table group",
-            ),
-            item(
-                "Project",
-                "Project ",
-                CompletionKind::Keyword,
-                "project metadata",
-            ),
-            item("Note", "Note: ", CompletionKind::Keyword, "note"),
-        ]
+        top_level_keywords()
     } else {
         Vec::new()
     };
@@ -242,6 +201,57 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
             c
         })
         .collect()
+}
+
+fn top_level_keywords() -> Vec<Completion> {
+    vec![
+        item("Table", "Table ", CompletionKind::Keyword, "new table"),
+        item(
+            "TablePartial",
+            "TablePartial ",
+            CompletionKind::Keyword,
+            "reusable table partial",
+        ),
+        item("Ref", "Ref: ", CompletionKind::Keyword, "new relation"),
+        item(
+            "Dep",
+            "Dep: ",
+            CompletionKind::Keyword,
+            "data lineage dependency",
+        ),
+        item(
+            "Records",
+            "Records ",
+            CompletionKind::Keyword,
+            "sample data rows",
+        ),
+        item(
+            "Metadata",
+            "Metadata ",
+            CompletionKind::Keyword,
+            "custom properties block",
+        ),
+        item("Enum", "Enum ", CompletionKind::Keyword, "enumeration"),
+        item(
+            "TableGroup",
+            "TableGroup ",
+            CompletionKind::Keyword,
+            "table group",
+        ),
+        item(
+            "DiagramView",
+            "DiagramView ",
+            CompletionKind::Keyword,
+            "named diagram view",
+        ),
+        item(
+            "Project",
+            "Project ",
+            CompletionKind::Keyword,
+            "project metadata",
+        ),
+        item("Note", "Note: ", CompletionKind::Keyword, "note"),
+    ]
 }
 
 /// Coleta nomes de `TablePartial` declarados no documento para completar após `~`.

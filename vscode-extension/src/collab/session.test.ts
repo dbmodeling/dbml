@@ -111,7 +111,8 @@ describe('CollabSession (extension host)', () => {
     code.onLocalLayout({ tables: { users: { x: 1, y: 2 } }, groups: { core: { color: '#00ff00' } } }, []);
     await settle();
     expect(desk.exportLayout().colors).toEqual({});
-    expect(desk.exportLayout().groups.core).toEqual({ color: '#00ff00', collapsed: false });
+    // expandir remove a chave na sala (ticket 03 da #196): `collapsed: false` nunca aparece
+    expect(desk.exportLayout().groups.core).toEqual({ color: '#00ff00' });
   });
 
   it('CRLF: Host semeia a sala com LF mesmo com o documento em CRLF', async () => {

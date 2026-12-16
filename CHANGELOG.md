@@ -4,18 +4,32 @@ All notable changes to **DB Modeling** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — Preparation for v1.0.0
+## [Unreleased]
+
+### Added
+- **Microsoft Store:** each stable release tag now submits the Windows MSIX to Partner Center (`publish-msstore` job). The `.exe` installer stays available.
+- **Desktop (Windows):** the Store copy (MSIX package identity) turns off the built-in updater and says updates arrive through the Store; `.exe` installs keep updating themselves.
+
+## [0.9.1] — 2026-12-16
 
 ### Added
 - **Public `1.x` stability contracts:**
   - Canonical `.dbml.layout.json` sidecar specification ([docs/contrato-sidecar-v1.md](docs/contrato-sidecar-v1.md)) with deterministic key sorting, unknown-key preservation, and backwards-compatible legacy `detail` parsing.
   - Canonical `dbml` CLI interface and exit-code specification ([docs/contrato-cli-v1.md](docs/contrato-cli-v1.md)) protected by contract tests.
 - **Canonical card detail levels (`#15`):** diagram-wide default + per-table overrides (`full`, `keys_only`, `collapsed`) with composite PK/unique index and `Ref` endpoint detection, CRDT live-room sync, Viewer read-only enforcement, and direct statusbar/Inspector controls.
+- **Collapsible table groups (`#196`):** collapse a `TableGroup` into a single block (name, color, table count) on Desktop, CLI Web and VS Code; relations leaving the group are merged into one line with a counter, internal ones are hidden, and dragging the block moves the hidden tables together. Palette actions (`Shift+K`, collapse/expand all), context menus, undo, live-room sync, Compare mode always expanded, and PNG/JPEG/SVG export as shown on screen. Stored only in the sidecar (`groups.<name>.collapsed`); DBML is untouched.
 - **Smart alignment guides & optional grid snap (`#16`):** `6px` edge/center alignment snapping with temporary guide lines during active card drags, `Alt` bypass across Desktop, CLI Web, and VS Code, plus optional `16px` grid snap toggle on Desktop and CLI Web.
 
 ### Changed
+- First-run sample (`example.dbml`) is now opened only on first launch and replaced with a richer multi-domain sample (`#227`, `#228`).
+- Sidecars that already contain `groups.<name>.collapsed: true` (written by hand or by a live room) now open with that group collapsed; `collapsed: false` is no longer written.
 - Aligned license references across documentation (`docs/riscos.md`, `Cargo.toml`, `README.md`, `LICENSE`) to **Apache-2.0**.
 - Updated `README.md` and `docs/06-roadmap.md` to reflect the current v1.0 readiness state.
+
+### Fixed
+- **DBML syntax, FK editing, SQL import/export and types (`#217`–`#226`):** parser, editor, and SQL round-trip fixes.
+- **Web workbench polish (`#229`–`#232`):** i18n/pluralization fixes, new table placement, Files panel, and Compare read-only status.
+- **Auto-update on Windows & macOS:** kept downloaded Windows update folder alive before user restart, and added macOS `.pkg` authenticated update flow.
 
 ## [0.9.0]
 

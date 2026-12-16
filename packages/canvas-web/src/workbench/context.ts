@@ -13,6 +13,7 @@ import type { ConnectDbDialog } from './connect-dialog';
 import type { DiffController } from './diff-controller';
 import type { DocumentController, HistoryStack } from './document-controller';
 import type { EditorView } from './editor-view';
+import type { GroupCollapseController } from './group-collapse-controller';
 import type { GuideController } from './guide-controller';
 import type { ImportSqlDialog } from './import-dialog';
 import type { InputController } from './input-controller';
@@ -34,6 +35,7 @@ export interface WorkbenchContext {
   readonly history: HistoryStack;
   readonly bars: BarsController;
   readonly canvas: CanvasController;
+  readonly groups: GroupCollapseController;
   readonly render: RenderLoop;
   readonly world: WorldView;
   readonly chrome: ChromeView;

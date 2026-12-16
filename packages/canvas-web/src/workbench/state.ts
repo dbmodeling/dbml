@@ -2,7 +2,14 @@
  * Estado do workbench (documento, seleção, viewport, UI) e tipos compartilhados.
  */
 
-import { CONNECTIONS_LIMITS, CONNECTIONS_PANE_ID, DIFF_PANE_ID, type BarsSub, type ToolsDock } from '../constants';
+import {
+  CONNECTIONS_LIMITS,
+  CONNECTIONS_PANE_ID,
+  DIFF_PANE_ID,
+  UNTITLED_DOC_NAME,
+  type BarsSub,
+  type ToolsDock,
+} from '../constants';
 import {
   Diagnostic,
   HostTransport,
@@ -47,6 +54,8 @@ export type Drag =
   | { kind: 'cards'; start: Pt; last: Pt; base: Record<string, Pt> }
   | { kind: 'enum'; name: string; last: Pt }
   | { kind: 'group'; name: string; last: Pt }
+  /** Bloco de grupo recolhido: arrasta as tabelas escondidas juntas (D4). */
+  | { kind: 'block'; name: string; last: Pt }
   | { kind: 'marquee'; start: Pt; now: Pt; base: string[] }
   | { kind: 'link'; table: string; col: string; now: Pt };
 
@@ -62,6 +71,12 @@ export interface Snapshot {
   edges: Record<string, EdgeStyle>;
   /** Nível de detalhe dos cartões (preferência local salva no sidecar). */
   detail: DetailConfig;
+  /** Grupos recolhidos (sidecar), em ordem; ausente em fotos antigas = não mexe no recolhimento. */
+  collapsed?: string[];
+  /** Grupos cujo recolhimento este passo mudou (em sala ao vivo, desfazer/refazer só mexe neles). */
+  collapsedChanged?: string[];
+  /** Blocos de grupos recolhidos selecionados. */
+  selectedBlocks?: string[];
 }
 
 /** Estado mutável compartilhado por todos os controllers/views do workbench. */
@@ -85,7 +100,7 @@ export class WorkbenchState {
   autosave = true;
   connection: ConnectionState = 'online';
   autosaveTimer?: number;
-  title = 'example.dbml';
+  title = UNTITLED_DOC_NAME;
   files: WorkspaceFileEntry[] = [];
   schema: Schema = { tables: [], refs: [], groups: [] };
   lastValid: Schema | null = null;
@@ -100,12 +115,16 @@ export class WorkbenchState {
   dragStartPositions: Record<string, Pt> | null = null;
   /** Último nível de detalhe enviado à `Session` (JSON), para só reenviar quando mudar. */
   detailKey = '{}';
+  /** Últimos grupos recolhidos enviados à `Session` (JSON), para só reenviar quando mudar. */
+  collapsedKey = '[]';
   /** Coluna cujo botão de mover recebe o foco quando o inspector for redesenhado. */
   focusColMove: { column: string; up: boolean } | null = null;
   /** Instante (ms) do último menu de contexto aberto pelo teclado. */
   contextMenuKeyAt = Number.NEGATIVE_INFINITY;
 
   selection: string[] = [];
+  /** Blocos selecionados (nomes de grupos recolhidos); nunca há tabela escondida em `selection`. */
+  selectedBlocks: string[] = [];
   selectedEnum: string | null = null;
   selectedRef: SelectedRef = null;
   top: string | null = null;

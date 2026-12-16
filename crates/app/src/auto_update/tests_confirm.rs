@@ -22,24 +22,10 @@ use super::*;
 use crate::update_install::{InstallError, Installer};
 use crate::updater_ui::{InstallFailure, UpdateNotice, UpdateView};
 
-/// Data de modificação de uma **pasta**. No Windows, `File::open` numa pasta dá
-/// `Access is denied`: é preciso `FILE_FLAG_BACKUP_SEMANTICS` e o direito de gravar atributos.
+/// Data de modificação de uma **pasta**; delega ao helper de produção, que no Windows abre a
+/// pasta com `FILE_FLAG_BACKUP_SEMANTICS`.
 fn set_dir_mtime(dir: &Path, when: SystemTime) {
-    #[cfg(windows)]
-    let handle = {
-        use std::os::windows::fs::OpenOptionsExt;
-        /// `FILE_WRITE_ATTRIBUTES` (Win32): basta para trocar a data, sem abrir para escrita.
-        const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
-        /// `FILE_FLAG_BACKUP_SEMANTICS` (Win32): obrigatório para abrir um handle de pasta.
-        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
-        std::fs::OpenOptions::new()
-            .access_mode(FILE_WRITE_ATTRIBUTES)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
-            .open(dir)
-    };
-    #[cfg(not(windows))]
-    let handle = std::fs::File::open(dir);
-    handle.expect("abrir").set_modified(when).expect("mtime");
+    updater_net::private_dir::set_dir_modified(dir, when).expect("mtime");
 }
 
 const WAIT: Duration = Duration::from_secs(10);

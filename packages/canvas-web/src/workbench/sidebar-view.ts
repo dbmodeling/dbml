@@ -57,6 +57,8 @@ export class SidebarView extends WorkbenchPart {
 
   private filesHtml(): string {
     const folder = this.ctx.chrome.projectName().toUpperCase();
+    const hasOpenDoc = !this.s.files.length && Boolean(this.s.title);
+    const count = this.s.files.length || (hasOpenDoc ? 1 : 0);
     const list = this.s.files.length
       ? this.s.files
           .map(
@@ -64,13 +66,17 @@ export class SidebarView extends WorkbenchPart {
           <span style="color:${f.active ? 'var(--accent)' : 'var(--faint)'};display:flex">${ICON('FileCode', 14)}</span><span class="nm">${esc(f.name)}</span><span class="grow"></span><span class="cnt-mono">${f.active ? `${this.s.schema.tables.length} tab` : ''}</span></button>`
           )
           .join('')
-      : `<div class="pempty">${t("Nenhum arquivo .dbml encontrado no workspace.")}</div>`;
+      : hasOpenDoc
+        ? `<div class="trow frow on" aria-current="true">
+            <span style="color:var(--accent);display:flex">${ICON('FileCode', 14)}</span><span class="nm">${esc(this.s.title)}</span><span class="grow"></span><span class="cnt-mono">${this.s.schema.tables.length} tab</span></div>
+          <div class="pempty">${t("Este painel lista os arquivos .dbml de uma pasta aberta.")}</div>`
+        : `<div class="pempty">${t("Nenhum arquivo .dbml encontrado no workspace.")}</div>`;
     return `<div class="phead">${t("Projeto")}<span class="grow"></span>
         <button class="ib sm" data-act="NewFile" title="${t("Novo arquivo · Ctrl+N")}">${ICON('FilePlus', 14)}</button>
         <button class="ib sm" data-act="ToggleSidebar" title="${t("Fechar painel · Ctrl+B")}">${ICON('ChevronsLeft', 14)}</button></div>
         <div class="pbody">
           <div class="psec">
-            <div class="pshd"><span style="color:var(--faint);display:flex">${ICON('ChevronDown', 13)}</span><span>${esc(folder)}</span><span class="pill">${this.s.files.length}</span></div>
+            <div class="pshd"><span style="color:var(--faint);display:flex">${ICON('ChevronDown', 13)}</span><span>${esc(folder)}</span><span class="pill">${count}</span></div>
             ${list}
           </div>
           <div class="grow" style="border-top:1px solid var(--edge-soft)"></div>

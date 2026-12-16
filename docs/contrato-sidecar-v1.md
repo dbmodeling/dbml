@@ -47,7 +47,7 @@ Este documento define o contrato público da série **`1.x`**. Mudanças incompa
 | `version` | `number` (opcional) | `1` | Versão do schema do sidecar. |
 | `tables` | `Record<string, { x: number, y: number }>` | `{}` | Coordenadas de mundo de tabelas (`"<schema>.<tabela>"` ou `"<tabela>"`) e enums (`"enum:<nome>"`). Valores não finitos são descartados na leitura. |
 | `colors` | `Record<string, string>` | `{}` | Cor hexadecimal (`#rrggbb`) por tabela qualificada. Omitida quando vazia. |
-| `groups` | `Record<string, { color?: string, collapsed?: boolean }>` | `{}` | Cor e estado de colapso por nome de `TableGroup`. Omitida quando vazia. |
+| `groups` | `Record<string, { color?: string, collapsed?: boolean }>` | `{}` | Cor e estado de recolhimento por nome de `TableGroup`. `collapsed` só é gravado quando `true` (`false` é lido como expandido e removido quando o recolhimento daquele documento é regravado); entrada sem `color` nem `collapsed` é removida; nome de grupo inexistente é ignorado na leitura. Omitida quando vazia. |
 | `edges` | `Record<string, { straight?: boolean, dx?: number, dy?: number }>` | `{}` | Estilo e deslocamento manual de relações (`"<from_table>.<from_col>-><to_table>.<to_col>"`). |
 | `show_lineage` | `boolean` | `true` | Visibilidade das linhas de linhagem (`dep`). Omitida quando `true`. |
 | `detail` | `{ default?: DetailLevel, tables?: Record<string, DetailLevel> }` | `default: "full"`, `tables: {}` | Nível de detalhe dos cartões: `"full"`, `"keys_only"` ou `"collapsed"`. `default` é omitido quando `"full"`, overrides iguais a `default` são removidos na normalização e a chave `detail` é removida quando vazia. |

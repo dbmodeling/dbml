@@ -76,6 +76,8 @@ pub(super) fn create<'a>(
             "local",
             "fulltext",
             "spatial",
+            "clustered",
+            "nonclustered",
         ]
         .iter()
         .any(|k| cur.eat_kw(k))
@@ -141,7 +143,7 @@ pub(super) fn create_index<'a>(
     let name = if cur.at_kw("on") {
         None
     } else {
-        Some(cur.ident()?)
+        Some(cur.name()?.name)
     };
     cur.expect_kw("on")?;
     cur.eat_kw("only");

@@ -2,7 +2,7 @@
  * Ligação de eventos DOM, delegação de `data-act` e atalhos de teclado.
  */
 
-import { CANVAS_EDIT, CONNECTIONS_PANE_ID, CONNECTIONS_UI, JUNCTION_INPUT_ID, RAIL_SIDE } from '../constants';
+import { CANVAS_EDIT, CONNECTIONS_PANE_ID, CONNECTIONS_UI, GROUP_COLLAPSE_UI, JUNCTION_INPUT_ID, RAIL_SIDE } from '../constants';
 import { CLIPBOARD_ACTIONS, TEXT_FIELD_YIELD_ACTIONS, catalog } from '../actions';
 import { MINIMAP_H, MINIMAP_W } from '../minimap';
 import { WorkbenchPart } from './part';
@@ -220,7 +220,8 @@ export class InputController extends WorkbenchPart {
   /** Setas com o foco no canvas movem as tabelas selecionadas (8 unidades; com Shift, 1). */
   private moveSelectionByArrow(e: KeyboardEvent, ae: HTMLElement | null, typing: boolean): boolean {
     const dir = ARROW_DIRECTION[e.key];
-    if (!dir || typing || e.ctrlKey || e.metaKey || e.altKey || this.ctx.edit.modalOpen() || !this.s.selection.length) return false;
+    if (!dir || typing || e.ctrlKey || e.metaKey || e.altKey || this.ctx.edit.modalOpen()) return false;
+    if (!this.s.selection.length && !this.s.selectedBlocks.length) return false;
     if (ae && ae !== document.body && !this.s.els['surface'].contains(ae)) return false;
     const step = e.shiftKey ? CANVAS_EDIT.MOVE_STEP_FINE : CANVAS_EDIT.MOVE_STEP;
     e.preventDefault();
@@ -250,6 +251,21 @@ export class InputController extends WorkbenchPart {
       ? ae?.closest<HTMLElement>('.card') ?? null
       : null;
     if (focusedCard && this.ctx.canvas.cardKey(focusedCard, e)) {
+      e.preventDefault();
+      return;
+    }
+    // bloco de grupo recolhido focado: Enter expande, setas movem
+    const focusedBlock = !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !this.s.shortcutsOpen
+      ? ae?.closest<HTMLElement>('[data-block]') ?? null
+      : null;
+    if (focusedBlock && this.ctx.canvas.blockKey(focusedBlock, e)) {
+      e.preventDefault();
+      return;
+    }
+    // Enter no canvas com blocos selecionados: expande-os
+    if (e.key === GROUP_COLLAPSE_UI.KEY_EXPAND && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
+      this.s.selectedBlocks.length && !this.ctx.edit.modalOpen() &&
+      (!ae || ae === document.body || this.s.els['surface'].contains(ae)) && this.ctx.groups.expandSelectedBlocks()) {
       e.preventDefault();
       return;
     }

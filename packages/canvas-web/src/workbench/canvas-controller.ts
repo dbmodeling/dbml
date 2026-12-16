@@ -2,9 +2,9 @@
  * Viewport (pan/zoom/fit), foco em tabelas e a máquina de estados de arrasto do canvas (ponteiro, roda, teclado nos cartões).
  */
 
-import { edgeKey, qualifiedTableName } from '../types';
+import { edgeKey, qualifiedEndpointTable, qualifiedTableName } from '../types';
 import { CARD_W, MIN_ZOOM, MAX_ZOOM } from '../glass';
-import { CANVAS_EDIT, TOOLS_DOCK, TOOLS_ISLAND } from '../constants';
+import { CANVAS_EDIT, COLLAB_UI, GROUP_COLLAPSE_UI, TOOLS_DOCK, TOOLS_ISLAND } from '../constants';
 import { cardHeightOf } from '../card-detail';
 import { MINIMAP_H, MINIMAP_W, panForMapPoint } from '../minimap';
 import { t as translate } from '../i18n';
@@ -34,12 +34,14 @@ export class CanvasController extends WorkbenchPart {
     const r = this.s.els['surface'].getBoundingClientRect();
     if (!this.s.scene || r.width === 0) return;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    // só nós visíveis: tabelas escondidas contam pelo bloco
     for (const t of this.s.scene.tables) {
+      if (t.collapsed_in) continue;
       const p = this.s.positions[t.name] || t;
       x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y);
       x1 = Math.max(x1, p.x + CARD_W); y1 = Math.max(y1, p.y + t.h);
     }
-    for (const g of this.s.scene.groups) {
+    for (const g of [...this.s.scene.groups, ...(this.s.scene.blocks ?? [])]) {
       x0 = Math.min(x0, g.x); y0 = Math.min(y0, g.y);
       x1 = Math.max(x1, g.x + g.w); y1 = Math.max(y1, g.y + g.h);
     }
@@ -88,6 +90,12 @@ export class CanvasController extends WorkbenchPart {
   }
 
   focusTable(name: string, highlightCol: string | null = null): void {
+    // tabela escondida: expande o grupo antes; se não puder (quem só vê a sala), foca o bloco
+    const stillHidden = this.ctx.groups.revealTable(name);
+    if (stillHidden) {
+      this.focusBlock(stillHidden);
+      return;
+    }
     const p = this.s.positions[name];
     const t = this.s.schema.tables.find((x) => qualifiedTableName(x) === name);
     if (!p || !t) return;
@@ -114,6 +122,32 @@ export class CanvasController extends WorkbenchPart {
         y: r.height / 2 - (p.y + height / 2) * targetZoom,
       };
     });
+  }
+
+  /** Seleciona o bloco e centraliza a vista nele (navegação sem poder expandir). */
+  focusBlock(group: string): void {
+    const b = this.ctx.groups.block(group);
+    if (!b) return;
+    this.ctx.collab.stopFollowing();
+    this.ctx.groups.selectBlock(group, false);
+    this.ctx.render.renderAll();
+    const r = this.s.els['surface'].getBoundingClientRect();
+    const targetZoom = this.s.zoom < 0.85 ? 1 : this.s.zoom;
+    this.ctx.render.glide(() => {
+      this.s.zoom = targetZoom;
+      this.s.pan = { x: r.width / 2 - (b.x + b.w / 2) * targetZoom, y: r.height / 2 - (b.y + b.h / 2) * targetZoom };
+    });
+  }
+
+  /** Retângulo de mundo do nó que mostra `table`: o bloco, se ela estiver escondida (presença da sala). */
+  nodeRectOfTable(table: string): { x: number; y: number; w: number; h: number } | null {
+    const group = this.ctx.groups.hiddenGroup(table);
+    const b = group ? this.ctx.groups.block(group) : undefined;
+    if (b) return { x: b.x, y: b.y, w: b.w, h: b.h };
+    const p = this.s.positions[table];
+    if (!p) return null;
+    const t = this.s.schema.tables.find((x) => qualifiedTableName(x) === table);
+    return { x: p.x, y: p.y, w: CARD_W, h: t ? cardHeightOf(t, this.visualOf(table)) : COLLAB_UI.FALLBACK_CARD_H };
   }
 
   focusEnum(name: string): void {
@@ -157,6 +191,12 @@ export class CanvasController extends WorkbenchPart {
           if (!visited.has(e.to_table)) next.add(e.to_table);
         }
       }
+      // relações com tabelas escondidas não estão em `edges` (viram ligações de bloco): o esquema conta
+      for (const r of this.s.schema.refs) {
+        const a = qualifiedEndpointTable(r.from), b = qualifiedEndpointTable(r.to);
+        if (frontier.has(a) && !visited.has(b)) next.add(b);
+        if (frontier.has(b) && !visited.has(a)) next.add(a);
+      }
       for (const n of next) visited.add(n);
       frontier = next;
     }
@@ -177,6 +217,7 @@ export class CanvasController extends WorkbenchPart {
 
   selectEdge(hit: HTMLElement): void {
     this.s.selection = [];
+    this.s.selectedBlocks = [];
     this.s.selectedEnum = null;
     this.s.selectedRef = { from_table: hit.dataset.fromTable!, from_col: hit.dataset.fromCol!, to_table: hit.dataset.toTable!, to_col: hit.dataset.toCol! };
   }
@@ -239,6 +280,13 @@ export class CanvasController extends WorkbenchPart {
       this.ctx.doc.dispatch({ action: 'add_column', payload: { table: plus.dataset.addcol! } });
       return;
     }
+    // botões de recolher/expandir: o clique (delegado) age; nada de arrasto ou seleção
+    if (t.closest(`[data-act="${GROUP_COLLAPSE_UI.ACT_TOGGLE}"]`)) return;
+    const blk = t.closest<HTMLElement>('[data-block]');
+    if (blk) {
+      this.onBlockDown(blk.dataset.block!, e, wp);
+      return;
+    }
     const gl = t.closest('[data-group]') as HTMLElement | null;
     if (gl) {
       this.s.selectedRef = null;
@@ -266,6 +314,7 @@ export class CanvasController extends WorkbenchPart {
       this.s.selectedRef = null;
       this.s.selectedEnum = null;
       const name = card.dataset.table!;
+      if (!e.shiftKey && !this.s.selection.includes(name)) this.s.selectedBlocks = [];
       if (e.shiftKey) {
         this.s.selection = this.s.selection.includes(name) ? this.s.selection.filter((n) => n !== name) : [...this.s.selection, name];
       } else if (!this.s.selection.includes(name)) {
@@ -301,7 +350,24 @@ export class CanvasController extends WorkbenchPart {
     }
     const base = e.shiftKey ? [...this.s.selection] : [];
     this.s.selection = base;
+    if (!e.shiftKey) this.s.selectedBlocks = [];
     this.s.drag = { kind: 'marquee', start: wp, now: wp, base };
+    this.ctx.render.scheduleRender();
+  }
+
+  /** Bloco: seleciona (Shift soma), duplo clique expande e arrastar move as tabelas escondidas (D4). */
+  private onBlockDown(group: string, e: MouseEvent, wp: Pt): void {
+    if (e.detail >= 2) {
+      this.ctx.groups.toggleGroup(group);
+      return;
+    }
+    this.ctx.groups.selectBlock(group, e.shiftKey);
+    if (this.ctx.collab.isViewer()) {
+      this.ctx.render.scheduleRender();
+      return;
+    }
+    this.s.dragStartPositions = this.ctx.history.clonePositions();
+    this.s.drag = { kind: 'block', name: group, last: wp };
     this.ctx.render.scheduleRender();
   }
 
@@ -339,6 +405,11 @@ export class CanvasController extends WorkbenchPart {
         if (p) { p.x += dx; p.y += dy; }
       }
       this.queueEdges();
+    } else if (d.kind === 'block') {
+      const dx = wp.x - d.last.x, dy = wp.y - d.last.y;
+      d.last = wp;
+      this.ctx.groups.translateGroup(d.name, dx, dy);
+      this.queueEdges();
     } else if (d.kind === 'marquee') {
       d.now = wp;
       this.ctx.world.drawMarquee();
@@ -371,11 +442,13 @@ export class CanvasController extends WorkbenchPart {
         minY = Math.min(minY, ry);
         maxX = Math.max(maxX, rx + CARD_W);
         maxY = Math.max(maxY, ry + h);
-      } else {
+      } else if (!this.ctx.groups.hiddenGroup(name)) {
         const op = this.s.positions[name];
         if (op) others.push({ x: op.x, y: op.y, w: CARD_W, h });
       }
     }
+    // guias de alinhamento seguem só o que está visível: os blocos no lugar das tabelas escondidas
+    for (const b of this.s.scene?.blocks ?? []) others.push({ x: b.x, y: b.y, w: b.w, h: b.h });
 
     let snapDx = 0;
     let snapDy = 0;
@@ -418,7 +491,10 @@ export class CanvasController extends WorkbenchPart {
         const edges = session.route_edges(this.s.positions);
         const groups = canvasGroups(this.s.scene.groups, this.s.schema, this.s.positions, this.s.scene.tables);
         const lineage_edges = session.route_lineage_edges?.(this.s.positions) ?? this.s.scene.lineage_edges;
-        this.s.scene = { ...this.s.scene, edges, lineage_edges, groups };
+        const grouped_links = this.s.scene.blocks?.length
+          ? session.route_grouped_links?.(this.s.positions) ?? this.s.scene.grouped_links
+          : this.s.scene.grouped_links;
+        this.s.scene = { ...this.s.scene, edges, lineage_edges, groups, grouped_links };
       } else {
         this.s.scene = this.s.wasm.compute_scene(this.s.source, this.s.positions);
       }
@@ -451,13 +527,26 @@ export class CanvasController extends WorkbenchPart {
         const sel = [...d.base];
         for (const t of this.s.schema.tables) {
           const qname = qualifiedTableName(t);
+          if (this.ctx.groups.hiddenGroup(qname)) continue;
           const p = this.s.positions[qname];
           if (p && p.x < x1 && p.x + CARD_W > x0 && p.y < y1 && p.y + cardHeightOf(t, this.visualOf(qname)) > y0 && !sel.includes(qname)) sel.push(qname);
         }
         this.s.selection = sel;
+        for (const b of this.s.scene?.blocks ?? []) {
+          if (b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0 && !this.s.selectedBlocks.includes(b.group)) {
+            this.s.selectedBlocks = [...this.s.selectedBlocks, b.group];
+          }
+        }
       }
     } else if (d.kind === 'link') {
       const el = document.elementFromPoint(this.s.lastMouse.x, this.s.lastMouse.y) as HTMLElement | null;
+      // bloco não recebe relação: orienta a expandir o grupo
+      const targetBlock = el?.closest<HTMLElement>('[data-block]')?.dataset.block;
+      if (targetBlock) {
+        this.ctx.chrome.toast(translate(GROUP_COLLAPSE_UI.LINK_REFUSED, targetBlock));
+        this.ctx.render.scheduleRender();
+        return;
+      }
       const targetCard = el?.closest('.card') as HTMLElement | null;
       const targetTable = targetCard?.dataset.table;
       if (targetTable && targetTable !== d.table) {
@@ -467,6 +556,12 @@ export class CanvasController extends WorkbenchPart {
         });
       }
     } else {
+      if (d.kind === 'block') {
+        for (const name of this.ctx.groups.block(d.name)?.tables ?? []) {
+          const p = this.s.positions[name];
+          if (p) this.ctx.collab.notifyLocalTablePos(name, p.x, p.y);
+        }
+      }
       if (this.s.dragStartPositions && !this.ctx.history.positionsEqual(this.s.dragStartPositions, this.s.positions)) {
         this.ctx.history.pushHistory({ ...this.ctx.history.captureSnapshot(), positions: this.s.dragStartPositions });
       }
@@ -498,6 +593,26 @@ export class CanvasController extends WorkbenchPart {
     }
     this.ctx.doc.queueSaveLayout();
     this.ctx.render.invalidate(Dirty.World | Dirty.Islands | Dirty.Status);
+  }
+
+  /** Teclado no bloco focado: Enter expande; setas movem as tabelas escondidas (Shift = 1px, senão 8px). */
+  blockKey(el: HTMLElement, e: KeyboardEvent): boolean {
+    const group = el.dataset.block;
+    if (!group) return false;
+    if (e.key === GROUP_COLLAPSE_UI.KEY_EXPAND) {
+      this.ctx.groups.toggleGroup(group);
+      this.s.els['surface'].focus();
+      return true;
+    }
+    const arrows: Record<string, Pt> = {
+      ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+    };
+    const dir = arrows[e.key];
+    if (!dir) return false;
+    if (!this.s.selectedBlocks.includes(group)) this.ctx.groups.selectBlock(group, false);
+    const step = e.shiftKey ? CANVAS_EDIT.MOVE_STEP_FINE : CANVAS_EDIT.MOVE_STEP;
+    this.moveCards([...this.s.selection], dir.x * step, dir.y * step, [...this.s.selectedBlocks]);
+    return true;
   }
 
   /** Teclado no cartão focado: Enter seleciona; setas movem (Shift = 1px, senão 8px). */
@@ -534,11 +649,26 @@ export class CanvasController extends WorkbenchPart {
    * Move cartões pelo teclado: um passo de desfazer, posição salva e reenviada à sala. Quem só vê
    * (Viewer da sala) não move: avisa e nada muda.
    */
-  moveCards(keys: string[], dx: number, dy: number): void {
+  moveCards(keys: string[], dx: number, dy: number, blocks: string[] = []): void {
     if (this.ctx.collab.blockViewerEdit()) return;
     const moving = keys.filter((k) => this.s.positions[k]);
-    if (!moving.length) return;
+    const movingBlocks = blocks.filter((g) => this.ctx.groups.block(g));
+    if (!moving.length && !movingBlocks.length) return;
     this.ctx.history.pushHistory();
+    for (const group of movingBlocks) {
+      for (const name of this.ctx.groups.translateGroup(group, dx, dy)) {
+        const p = this.s.positions[name];
+        if (p) this.ctx.collab.notifyLocalTablePos(name, p.x, p.y);
+      }
+    }
+    if (!moving.length) {
+      this.recomputeEdges();
+      this.ctx.doc.queueSaveLayout();
+      this.ctx.render.scheduleRender();
+      const b = this.ctx.groups.block(movingBlocks[0])!;
+      this.ctx.render.announce(translate('{} movida para x {}, y {}', movingBlocks.length > 1 ? translate('{} itens', movingBlocks.length) : movingBlocks[0], Math.round(b.x), Math.round(b.y)));
+      return;
+    }
     for (const k of moving) {
       const p = this.s.positions[k];
       p.x += dx;

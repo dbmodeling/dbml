@@ -4,6 +4,7 @@ import {
   DETAIL_LEVEL,
   DETAIL_NEXT,
   SIDECAR,
+  SIDECAR_GROUP,
   type DetailLevel,
 } from './constants.js';
 import type { WorldPoint } from './scene-types.js';
@@ -171,4 +172,61 @@ export function cycleDetailConfig(cfg: DetailConfig, targets: readonly string[])
     else tables[id] = next;
   }
   return normalizeDetail({ default: cfg.default, tables });
+}
+
+/** Entradas de `groups` do sidecar que são objetos (o resto é lixo e some). */
+function groupEntries(layout: unknown): Record<string, Record<string, unknown>> {
+  const raw = isRecord(layout) ? layout[SIDECAR.GROUPS] : undefined;
+  const out: Record<string, Record<string, unknown>> = {};
+  if (!isRecord(raw)) return out;
+  for (const [name, entry] of Object.entries(raw)) if (isRecord(entry)) out[name] = entry;
+  return out;
+}
+
+/** Sidecar com `groups` trocado; mapa vazio remove a chave e preserva as demais. */
+function withGroupEntries(layout: unknown, groups: Record<string, Record<string, unknown>>): Record<string, unknown> {
+  const { [SIDECAR.GROUPS]: _, ...rest } = isRecord(layout) ? layout : {};
+  return Object.keys(groups).length > 0 ? { ...rest, [SIDECAR.GROUPS]: groups } : rest;
+}
+
+/** Nomes dos grupos com `collapsed: true`. Não confere se o grupo existe no `.dbml`. */
+export function readCollapsedGroups(layout: unknown): Set<string> {
+  const names = new Set<string>();
+  for (const [name, entry] of Object.entries(groupEntries(layout))) {
+    if (entry[SIDECAR_GROUP.COLLAPSED] === true) names.add(name);
+  }
+  return names;
+}
+
+/**
+ * Sidecar com o recolhimento de um grupo trocado, preservando a cor e o resto do sidecar.
+ * `collapsed: false` não é gravado e a entrada que fica sem campos some (e `groups` vazio sai).
+ */
+export function withGroupCollapsed(layout: unknown, name: string, collapsed: boolean): Record<string, unknown> {
+  const groups = groupEntries(layout);
+  const { [SIDECAR_GROUP.COLLAPSED]: _, ...rest } = groups[name] ?? {};
+  const entry = collapsed ? { ...rest, [SIDECAR_GROUP.COLLAPSED]: true } : rest;
+  if (Object.keys(entry).length > 0) groups[name] = entry;
+  else delete groups[name];
+  return withGroupEntries(layout, groups);
+}
+
+/** Renomear grupo leva a entrada inteira (cor e recolhimento) para o novo nome. */
+export function renameGroupKey(layout: unknown, oldName: string, newName: string): Record<string, unknown> {
+  const groups = groupEntries(layout);
+  if (oldName === newName || !(oldName in groups)) return (isRecord(layout) ? layout : {}) as Record<string, unknown>;
+  const { [oldName]: entry, ...rest } = groups;
+  return withGroupEntries(layout, { ...rest, [newName]: entry });
+}
+
+/** Aplica `groups` bruto (atualização remota da sala) no sidecar em memória; `collapsed: false` e entradas vazias saem. */
+export function withRawSidecarGroups(layout: unknown, rawGroups: unknown): Record<string, unknown> {
+  const clean: Record<string, Record<string, unknown>> = {};
+  for (const [name, entry] of Object.entries(isRecord(rawGroups) ? rawGroups : {})) {
+    if (!isRecord(entry)) continue;
+    const { [SIDECAR_GROUP.COLLAPSED]: collapsed, ...rest } = entry;
+    const next = collapsed === true ? { ...rest, [SIDECAR_GROUP.COLLAPSED]: true } : rest;
+    if (Object.keys(next).length > 0) clean[name] = next;
+  }
+  return withGroupEntries(layout, clean);
 }

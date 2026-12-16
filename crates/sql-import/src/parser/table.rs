@@ -100,11 +100,17 @@ pub(super) fn table_item<'a>(
     };
     if c.eat_kw("primary") {
         c.eat_kw("key");
+        if !c.eat_kw("clustered") {
+            c.eat_kw("nonclustered");
+        }
         return Ok(Item::Constraint(TableConstraint::PrimaryKey(col_list(c)?)));
     }
     if c.eat_kw("unique") {
         if !c.eat_kw("key") {
             c.eat_kw("index");
+        }
+        if !c.eat_kw("clustered") {
+            c.eat_kw("nonclustered");
         }
         let name = if c.at_punct('(') {
             constraint_name
@@ -140,28 +146,43 @@ pub(super) fn table_item<'a>(
     if c.at_kw("like") {
         return c.fail("LIKE clause in CREATE TABLE is not supported");
     }
-    if mysql
-        && ["key", "index", "fulltext", "spatial"]
-            .iter()
-            .any(|k| c.eat_kw(k))
-    {
-        if !c.eat_kw("key") {
-            c.eat_kw("index");
-        }
-        let name = if c.at_punct('(') {
-            None
+    if mysql {
+        let special = if c.eat_kw("fulltext") {
+            Some("FULLTEXT")
+        } else if c.eat_kw("spatial") {
+            Some("SPATIAL")
         } else {
-            Some(c.ident()?)
+            None
         };
-        let (inner, _) = c.balanced();
-        return Ok(Item::Index(Index {
-            name,
-            table: table.clone(),
-            cols: index_cols(inner),
-            unique: false,
-            line,
-            col,
-        }));
+        let is_index = special.is_some() || c.eat_kw("key") || c.eat_kw("index");
+        if is_index {
+            if let Some(mod_kw) = special {
+                warns.push(ImportWarning {
+                    line,
+                    column: col,
+                    message: format!(
+                        "{mod_kw} index modifier cannot be represented in DBML; imported as a regular index"
+                    ),
+                });
+            }
+            if !c.eat_kw("key") {
+                c.eat_kw("index");
+            }
+            let name = if c.at_punct('(') {
+                None
+            } else {
+                Some(c.ident()?)
+            };
+            let (inner, _) = c.balanced();
+            return Ok(Item::Index(Index {
+                name,
+                table: table.clone(),
+                cols: index_cols(inner),
+                unique: false,
+                line,
+                col,
+            }));
+        }
     }
     column(c, dialect, warns).map(Item::Column)
 }

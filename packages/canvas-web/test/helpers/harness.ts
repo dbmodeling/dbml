@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import { mountWorkbench, type Workbench } from '../../src/workbench';
 import type { WorkbenchParts } from '../../src/workbench/index';
 import type {
@@ -80,6 +80,15 @@ export function installDomStubs(): void {
   Element.prototype.animate = (() => ({ cancel() {}, onfinish: null })) as unknown as Element['animate'];
 }
 
+const mountedWorkbenches = new Set<Workbench>();
+
+afterEach(() => {
+  for (const workbench of mountedWorkbenches) {
+    workbench.destroy();
+  }
+  mountedWorkbenches.clear();
+});
+
 export function mount(transport: HostTransport = fakeTransport(), wasm: WasmApi = fakeWasm()): {
   root: HTMLElement;
   workbench: Workbench;
@@ -87,6 +96,7 @@ export function mount(transport: HostTransport = fakeTransport(), wasm: WasmApi 
   const root = document.createElement('div');
   document.body.appendChild(root);
   const workbench = mountWorkbench(root, transport, wasm);
+  mountedWorkbenches.add(workbench);
   return { root, workbench };
 }
 

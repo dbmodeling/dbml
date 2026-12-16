@@ -23,6 +23,8 @@ env:
   RSIGN2_VERSION: "0.6.7"
   # Versão exata do @vscode/vsce que empacota a extensão VS Code (.vsix) no job `web-bundle`.
   VSCE_VERSION: "4.1.1"
+  # Versão exata do Microsoft Store Developer CLI (msstore) que publica o MSIX (job `publish-msstore`).
+  MSSTORE_CLI_VERSION: "v0.4.5"
 
 # Assinatura (veja SECURITY.md):
 #   Repository variable  SIGNING_REQUIRED=true  => o build FALHA se os segredos de assinatura
@@ -710,3 +712,73 @@ jobs:
           fi
           vsix="$(ls vsix-dist/*.vsix)"
           npx -y "@vscode/vsce@${VSCE_VERSION}" publish --packagePath "${vsix}" --skip-duplicate
+
+  publish-msstore:
+    name: Publicar MSIX na Microsoft Store
+    needs: [publish]
+    runs-on: windows-latest
+
+    steps:
+      - name: Conferir tag e credenciais do Partner Center
+        id: gate
+        shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+          MSSTORE_TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}
+          MSSTORE_SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID }}
+          MSSTORE_CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID }}
+          MSSTORE_CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
+          MSSTORE_PRODUCT_ID: ${{ secrets.MSSTORE_PRODUCT_ID }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::notice::Tag '${tag}' é pré-release: o MSIX não vai para a Microsoft Store."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for name in MSSTORE_TENANT_ID MSSTORE_SELLER_ID MSSTORE_CLIENT_ID MSSTORE_CLIENT_SECRET MSSTORE_PRODUCT_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::warning::Segredo ${name} ausente: MSIX não publicado na Microsoft Store (só na Release)."
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+      - name: Baixar artefatos Windows
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: artifacts-windows
+          path: windows-dist
+
+      - name: Instalar Microsoft Store Developer CLI
+        if: steps.gate.outputs.run == 'true'
+        uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+        with:
+          version: ${{ env.MSSTORE_CLI_VERSION }}
+
+      # Os segredos entram só por `env:` (nunca interpolados no script). O `publish` reaproveita a
+      # submissão pendente (ou copia a última publicada), troca o pacote (`--replacePackages`) e envia
+      # para certificação; as opções de publicação vêm da submissão anterior no Partner Center.
+      - name: Publicar na Microsoft Store
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        env:
+          MSSTORE_TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}
+          MSSTORE_SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID }}
+          MSSTORE_CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID }}
+          MSSTORE_CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
+          MSSTORE_PRODUCT_ID: ${{ secrets.MSSTORE_PRODUCT_ID }}
+        run: |
+          set -euo pipefail
+          msix="windows-dist/db-modeling-windows-x86_64.msix"
+          [ -f "$msix" ] || { echo "::error::MSIX não encontrado em ${msix}."; exit 1; }
+          msstore reconfigure \
+            --tenantId "$MSSTORE_TENANT_ID" \
+            --sellerId "$MSSTORE_SELLER_ID" \
+            --clientId "$MSSTORE_CLIENT_ID" \
+            --clientSecret "$MSSTORE_CLIENT_SECRET"
+          msstore publish "$msix" --appId "$MSSTORE_PRODUCT_ID" --replacePackages

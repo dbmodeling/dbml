@@ -2,8 +2,31 @@
  * Mundo do diagrama: cartões, grupos, arestas, fantasmas do diff, marquee, minimapa e legenda.
  */
 
-import { DBML_2026_UI, DIFF_EDGE_WIDTH, MINIMAP_GHOST_DASH, DIFF_STATUS_COLOR_VAR, SNAP_AXIS, SNAP_GUIDE_STYLE } from '../constants';
-import { edgeKey, qualifiedTableName, type Column, type EnumVisual, type RoutedEdge, type SceneGeometry, type TableVisual } from '../types';
+import {
+  DBML_2026_UI,
+  DIFF_EDGE_WIDTH,
+  DIFF_STATUS_COLOR_VAR,
+  GROUP_BLOCK_STYLE,
+  GROUP_BLOCK_TABLES_LABEL,
+  GROUP_COLLAPSE_UI,
+  MINIMAP_GHOST_DASH,
+  SNAP_AXIS,
+  SNAP_GUIDE_STYLE,
+} from '../constants';
+import {
+  edgeKey,
+  qualifiedEndpointTable,
+  qualifiedTableName,
+  type Column,
+  type EnumVisual,
+  type GroupBlock,
+  type GroupedLink,
+  type NodeRef,
+  type RoutedEdge,
+  type SceneGeometry,
+  type TableVisual,
+} from '../types';
+import { blockInFocus, hiddenGroupOf } from '../group-collapse';
 import { CARD_W, HEADER_H, ROW_H, getGlass, hexWithAlpha } from '../glass';
 import { cardHeightOf, hiddenColumns, visibleColumns } from '../card-detail';
 import { MINIMAP_H, MINIMAP_PAD, MINIMAP_W, computeMinimapTransform, worldToMap } from '../minimap';
@@ -32,6 +55,14 @@ type Glass = ReturnType<typeof getGlass>;
 
 /** Opacidade do que fica fora do subgrafo no modo Foco. */
 const FOCUS_DIM = 0.18;
+
+/** Cardinalidade nas pontas de uma relação (igual a `scene.rs`: `N`/`1`). */
+const REF_LABELS: Record<import('../types').RefKind, [string, string]> = {
+  ManyToOne: ['N', '1'],
+  OneToMany: ['1', 'N'],
+  OneToOne: ['1', '1'],
+  ManyToMany: ['N', 'N'],
+};
 
 /** Dados de um render do mundo, compartilhados pelos construtores de marcação. */
 interface WorldPass {
@@ -72,11 +103,12 @@ export class WorldView extends WorkbenchPart {
     const lineageSvg = this.s.extraLayout.show_lineage !== false
       ? (sc.lineage_edges || []).map((le) => this.lineageEdgeSvg(le)).join('')
       : '';
-    let svg = sc.edges.map((e) => this.edgeSvg(pass, e)).join('') + lineageSvg + this.linkDraftSvg(g) + this.snapGuidesSvg(g);
+    let svg = sc.edges.map((e) => this.edgeSvg(pass, e)).join('') + lineageSvg + this.groupedLinksSvg(pass) + this.linkDraftSvg(g) + this.snapGuidesSvg(g);
     if (dv) svg = renderGhostEdges(removedEdges(dv, this.s.schema.tables, this.s.positions, pass.ghostPos)) + svg;
     let html = `<svg class="edges" aria-hidden="true">${svg}</svg>`;
     html += this.groupsHtml(pass);
-    // cartões
+    for (const block of sc.blocks ?? []) html += this.blockHtml(pass, block);
+    // cartões (as tabelas escondidas em blocos não são desenhadas)
     const order = [...sc.tables].sort((a, b) => Number(a.name === this.s.top) - Number(b.name === this.s.top));
     for (const tv of order) html += this.tableCardHtml(pass, tv);
     for (const ev of sc.enums || []) html += this.enumCardHtml(pass, ev);
@@ -178,12 +210,99 @@ export class WorldView extends WorkbenchPart {
       const c = gr.color;
       const gDim = focusSub && !gr.tables.some((tb) => focusSub.tables.has(tb)) ? `opacity:${FOCUS_DIM};` : '';
       html += `<div class="group" role="group" aria-label="${esc(translate('Grupo {}', gr.name))}" style="${gDim}left:${gr.x}px;top:${gr.y}px;width:${gr.w}px;height:${gr.h}px;border-color:${hexWithAlpha(c, dark ? 0.18 : 0.22)};background:${hexWithAlpha(c, dark ? 0.06 : 0.07)}">
-        <div class="gl" data-group="${esc(gr.name)}" style="color:${c}">${ICON('Layers', 13)}${esc(gr.name)}<span class="gpill" style="background:${hexWithAlpha(c, 0.14)}">${gr.count}</span></div></div>`;
+        <div class="gl" data-group="${esc(gr.name)}" style="color:${c}">${ICON('Layers', 13)}${esc(gr.name)}<span class="gpill" style="background:${hexWithAlpha(c, 0.14)}">${gr.count}</span>${this.groupToggleHtml(gr.name, true)}</div></div>`;
     }
     return html;
   }
 
+  /** Botão de recolher (etiqueta do grupo) ou expandir (bloco); escondido no modo Comparar (D9). */
+  private groupToggleHtml(group: string, collapse: boolean): string {
+    if (this.s.diff.status !== 'off') return '';
+    const label = esc(translate(collapse ? GROUP_COLLAPSE_UI.COLLAPSE_GROUP : GROUP_COLLAPSE_UI.EXPAND_GROUP, group));
+    return `<button type="button" class="gtoggle" data-act="${GROUP_COLLAPSE_UI.ACT_TOGGLE}" data-group="${esc(group)}" aria-label="${label}" title="${label}">${ICON(collapse ? 'ChevronUp' : 'ChevronDown', GROUP_COLLAPSE_UI.BUTTON_ICON)}</button>`;
+  }
+
+  /** Bloco de grupo recolhido: nome, cor, "N tabelas" e botão de expandir; foco por teclado. */
+  private blockHtml({ dark, focusSub }: WorldPass, b: GroupBlock): string {
+    const c = b.color;
+    const on = this.s.selectedBlocks.includes(b.group);
+    const tables = translate(b.count === 1 ? GROUP_BLOCK_TABLES_LABEL.ONE : GROUP_BLOCK_TABLES_LABEL.MANY, b.count);
+    const label = translate(GROUP_COLLAPSE_UI.BLOCK_LABEL, b.group, tables) + (on ? `, ${translate('selecionada')}` : '');
+    const dim = focusSub && !blockInFocus(this.s.scene, b.group, focusSub.tables) ? `opacity:${FOCUS_DIM};` : '';
+    const tint = dark ? GROUP_BLOCK_STYLE.TINT_ALPHA_DARK : GROUP_BLOCK_STYLE.TINT_ALPHA_LIGHT;
+    return `<div class="gblock${on ? ' sel' : ''}" role="group" tabindex="0" aria-label="${esc(label)}" title="${esc(translate(GROUP_COLLAPSE_UI.BLOCK_HINT, b.group))}" data-block="${esc(b.group)}" style="${dim}left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px;border-color:${hexWithAlpha(c, GROUP_BLOCK_STYLE.BORDER_ALPHA)}">
+        <div class="gb-tint" style="background:${hexWithAlpha(c, tint)}"></div>
+        <div class="gb-head" style="color:${c}">${ICON('Layers', GROUP_BLOCK_STYLE.ICON_SIZE)}<span class="gb-name">${esc(b.group)}</span>${this.groupToggleHtml(b.group, false)}</div>
+        <div class="gb-count">${esc(tables)}</div></div>`;
+  }
+
+  /** Nó visível de uma ponta de relação: o bloco, se a tabela estiver escondida. */
+  private nodeOf(table: string): NodeRef {
+    const group = hiddenGroupOf(this.s.scene, table);
+    return group ? { kind: 'group_block', name: group } : { kind: 'table', name: table };
+  }
+
+  /** O nó está no subgrafo do modo Foco (bloco conta se alguma tabela contar). */
+  private nodeInFocus(focusTables: Set<string>, node: NodeRef): boolean {
+    return node.kind === 'table' ? focusTables.has(node.name) : blockInFocus(this.s.scene, node.name, focusTables);
+  }
+
+  /**
+   * Ligações que tocam blocos (D5/D6): uma linha por par de nós, com contador a partir de 2
+   * relações. Com uma só relação, mantém a cardinalidade. Não são selecionáveis nem editáveis.
+   */
+  private groupedLinksSvg({ sc, g, sel, focusSub }: WorldPass): string {
+    const showLineage = this.s.extraLayout.show_lineage !== false;
+    let svg = '';
+    for (const link of sc.grouped_links ?? []) {
+      if (!link.svg_path || (link.kind === 'lineage' && !showLineage)) continue;
+      const touches = (n: NodeRef) => (n.kind === 'table' ? sel.has(n.name) : this.s.selectedBlocks.includes(n.name));
+      const lit = link.kind === 'relation' && (touches(link.from) || touches(link.to));
+      const dim = focusSub && !(this.nodeInFocus(focusSub.tables, link.from) && this.nodeInFocus(focusSub.tables, link.to)) ? FOCUS_DIM : 1;
+      const col = link.kind === 'lineage' ? esc(link.color || DBML_2026_UI.LINEAGE_DEFAULT_COLOR) : lit ? g.accent : g.relStroke;
+      const BLOCK = GROUP_BLOCK_STYLE;
+      svg += `<g class="glink"${dim < 1 ? ` opacity="${dim}"` : ''}>`;
+      svg += link.kind === 'lineage'
+        ? `<path d="${esc(link.svg_path)}" fill="none" stroke="${col}" stroke-width="${DBML_2026_UI.LINEAGE_STROKE_WIDTH}" stroke-dasharray="${DBML_2026_UI.LINEAGE_DASH}" stroke-linejoin="round"/>`
+        : `<path class="glink-path" d="${esc(link.svg_path)}" fill="none" stroke="${col}" stroke-width="${BLOCK.LINK_STROKE_WIDTH}" stroke-linejoin="round"/>`;
+      svg += `<circle cx="${link.ax}" cy="${link.ay}" r="${BLOCK.LINK_DOT_RADIUS}" fill="${col}"/><circle cx="${link.bx}" cy="${link.by}" r="${BLOCK.LINK_DOT_RADIUS}" fill="${col}"/>`;
+      if (link.count >= BLOCK.COUNTER_MIN) svg += this.linkCounterSvg(g, link, col);
+      else if (link.kind === 'relation') svg += this.singleLinkLabelsSvg(g, link, lit);
+      svg += '</g>';
+    }
+    return svg;
+  }
+
+  /** Selo com o número de relações agrupadas, no meio da rota. */
+  private linkCounterSvg(g: Glass, link: GroupedLink, stroke: string): string {
+    const BLOCK = GROUP_BLOCK_STYLE;
+    const label = String(link.count);
+    // largura aproximada pela fonte mono (o export mede com precisão)
+    const w = label.length * BLOCK.COUNTER_FONT_SIZE * GROUP_COLLAPSE_UI.COUNTER_CHAR_W + BLOCK.COUNTER_PAD_W;
+    const { x, y } = link.label_pos;
+    const title = esc(translate(GROUP_COLLAPSE_UI.GROUPED_LINKS, link.count));
+    return `<g class="glink-badge"><title>${title}</title><rect x="${x - w / 2}" y="${y - BLOCK.COUNTER_HEIGHT / 2}" width="${w}" height="${BLOCK.COUNTER_HEIGHT}" rx="${BLOCK.COUNTER_HEIGHT / 2}" fill="${g.card}" stroke="${stroke}" stroke-width="${BLOCK.COUNTER_STROKE_WIDTH}"/><text class="glink-count" text-anchor="middle" x="${x}" y="${y + BLOCK.COUNTER_BASELINE}" fill="${g.textMuted}">${label}</text></g>`;
+  }
+
+  /** Ligação com uma única relação: a cardinalidade da relação original nas duas pontas. */
+  private singleLinkLabelsSvg(g: Glass, link: GroupedLink, lit: boolean): string {
+    const same = (a: NodeRef, b: NodeRef) => a.kind === b.kind && a.name === b.name;
+    let labels: [string, string] | null = null;
+    for (const r of this.s.schema.refs) {
+      const from = this.nodeOf(qualifiedEndpointTable(r.from)), to = this.nodeOf(qualifiedEndpointTable(r.to));
+      const [start, end] = REF_LABELS[r.kind];
+      if (same(from, link.from) && same(to, link.to)) labels = [start, end];
+      else if (same(from, link.to) && same(to, link.from)) labels = [end, start];
+      if (labels) break;
+    }
+    if (!labels) return '';
+    const { CARD_LABEL_DX: dx, CARD_LABEL_DY: dy } = GROUP_COLLAPSE_UI;
+    const lf = `font-family="Geist Mono, monospace" font-size="10" font-weight="500" fill="${lit ? g.accent : g.textFaint}"`;
+    return `<text text-anchor="middle" x="${link.ax + link.sa * dx}" y="${link.ay - dy}" ${lf}>${labels[0]}</text><text text-anchor="middle" x="${link.bx + link.sb * dx}" y="${link.by - dy}" ${lf}>${labels[1]}</text>`;
+  }
+
   private tableCardHtml(pass: WorldPass, tv: TableVisual): string {
+    if (tv.collapsed_in) return '';
     const { g, sel, focusSub, dv } = pass;
     const t = this.s.schema.tables.find((x) => qualifiedTableName(x) === tv.name);
     const p = this.s.positions[tv.name];
@@ -193,6 +312,7 @@ export class WorldView extends WorkbenchPart {
     const tDiff = dv?.tables.get(qname);
     const idxCols = new Set<string>();
     for (const ix of t.indexes || []) {
+      if (ix.pk) continue;
       for (const ic of ix.columns || []) {
         if (ic.kind === 'column') idxCols.add(ic.value);
       }
@@ -208,7 +328,7 @@ export class WorldView extends WorkbenchPart {
       : '';
     const recBadge =
       (t.record_count ?? 0) > 0
-        ? `<span class="badge idx" title="${translate('Registros (Records)')}">${t.record_count} rows</span>`
+        ? `<span class="badge idx" title="${translate('Registros (Records)')}">${t.record_count === 1 ? translate('{} registro', 1) : translate('{} registros', t.record_count ?? 0)}</span>`
         : '';
     const hiddenNote = hiddenCount ? ` (${hiddenCount === 1 ? translate('+1 escondida') : translate('+{} escondidas', hiddenCount)})` : '';
     const hiddenTitle = hiddenCount ? (hiddenCount === 1 ? translate('+1 coluna') : translate('+{} colunas', hiddenCount)) : '';
@@ -283,13 +403,14 @@ export class WorldView extends WorkbenchPart {
   /** Troca o DOM do mundo preservando o foco do cartão e reanexando os fantasmas que somem. */
   private commitWorld(w: HTMLElement, html: string): void {
     const focused = document.activeElement instanceof HTMLElement && w.contains(document.activeElement)
-      ? document.activeElement.closest<HTMLElement>('.card')
+      ? document.activeElement.closest<HTMLElement>('.card, .gblock')
       : null;
     const focusKey = focused?.dataset.table !== undefined
-      ? `[data-table="${cssQ(focused.dataset.table)}"]`
-      : focused?.dataset.enum !== undefined ? `[data-enum="${cssQ(focused.dataset.enum)}"]` : null;
+      ? `.card[data-table="${cssQ(focused.dataset.table)}"]`
+      : focused?.dataset.enum !== undefined ? `.card[data-enum="${cssQ(focused.dataset.enum)}"]`
+      : focused?.dataset.block !== undefined ? `.gblock[data-block="${cssQ(focused.dataset.block)}"]` : null;
     w.innerHTML = html;
-    if (focusKey) w.querySelector<HTMLElement>(`.card${focusKey}`)?.focus({ preventScroll: true });
+    if (focusKey) w.querySelector<HTMLElement>(focusKey)?.focus({ preventScroll: true });
     this.ctx.render.announceSelection();
     // cartões excluídos somem aos poucos (clones fora do fluxo de eventos)
     const now = performance.now();
@@ -343,11 +464,17 @@ export class WorldView extends WorkbenchPart {
     let minX = vpX, minY = vpY, maxX = vpX + vpW, maxY = vpY + vpH;
     for (const tv of this.s.scene.tables) {
       const p = this.s.positions[tv.name];
-      if (!p) continue;
+      if (!p || tv.collapsed_in) continue;
       minX = Math.min(minX, p.x);
       minY = Math.min(minY, p.y);
       maxX = Math.max(maxX, p.x + CARD_W);
       maxY = Math.max(maxY, p.y + tv.h);
+    }
+    for (const b of this.s.scene.blocks ?? []) {
+      minX = Math.min(minX, b.x);
+      minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.w);
+      maxY = Math.max(maxY, b.y + b.h);
     }
     for (const ev of this.s.scene.enums || []) {
       const p = this.s.positions[`enum:${ev.name}`] || ev;
@@ -379,9 +506,16 @@ export class WorldView extends WorkbenchPart {
       const b = worldToMap(xf, r.x + r.w, r.y + r.h);
       svg += `<rect class="minimap-ghost" x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}" width="${Math.max(3, b.x - a.x).toFixed(1)}" height="${Math.max(3, b.y - a.y).toFixed(1)}" rx="2" fill="none" stroke="${DIFF_STATUS_COLOR_VAR.removed}" stroke-width="1" stroke-dasharray="${MINIMAP_GHOST_DASH}"/>`;
     }
+    for (const b of this.s.scene.blocks ?? []) {
+      const a = worldToMap(xf, b.x, b.y);
+      const z = worldToMap(xf, b.x + b.w, b.y + b.h);
+      const on = this.s.selectedBlocks.includes(b.group);
+      const alpha = dark ? GROUP_COLLAPSE_UI.MINIMAP_FILL_ALPHA_DARK : GROUP_COLLAPSE_UI.MINIMAP_FILL_ALPHA_LIGHT;
+      svg += `<rect class="mm-block" x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}" width="${Math.max(3, z.x - a.x).toFixed(1)}" height="${Math.max(3, z.y - a.y).toFixed(1)}" rx="3" fill="${on ? g.accent : hexWithAlpha(b.color, alpha)}" stroke="${hexWithAlpha(b.color, GROUP_BLOCK_STYLE.BORDER_ALPHA)}" stroke-width="1"/>`;
+    }
     for (const tv of this.s.scene.tables) {
       const p = this.s.positions[tv.name];
-      if (!p) continue;
+      if (!p || tv.collapsed_in) continue;
       const a = worldToMap(xf, p.x, p.y);
       const b = worldToMap(xf, p.x + CARD_W, p.y + tv.h);
       const isSel = sel.has(tv.name);

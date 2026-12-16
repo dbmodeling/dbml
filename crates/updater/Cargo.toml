@@ -31,6 +31,8 @@ windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
+    # `GetCurrentPackageFullName`: detecta a instalação pela Microsoft Store (ver `policy`).
+    "Win32_Storage_Packaging_Appx",
 ] }
 
 [dev-dependencies]

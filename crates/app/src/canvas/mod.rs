@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use diff_mode::DiffSession;
 use layout::{CARD_W, card_h};
-use layout_routing::{ENUM_W, PLACE_GAP, auto_layout, enum_h, enum_key};
+use layout_routing::{ENUM_W, PLACE_GAP, auto_layout, auto_layout_collapsed, enum_h, enum_key};
 pub use migration_panel::DatabaseSource;
 
 const MIN_ZOOM: f32 = 0.2;
@@ -23,6 +23,8 @@ const MAX_ZOOM: f32 = 2.5;
 mod basic_edit;
 mod cards;
 mod diff_mode;
+mod group_blocks;
+mod group_collapse;
 mod input;
 mod layout_routing;
 mod migration_panel;
@@ -35,6 +37,7 @@ mod tools_island;
 mod viewport;
 
 pub use basic_edit::arrange_min;
+pub use group_collapse::CollapseChange;
 pub use layout_routing::group_color;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -131,6 +134,10 @@ enum CtxOn {
     Background,
     Table,
     Edge,
+    /// etiqueta da moldura de um grupo expandido
+    Group,
+    /// bloco de um grupo recolhido
+    Block,
 }
 
 pub type RefPair = ((String, String), (String, String));
@@ -149,6 +156,14 @@ struct RouteCache {
     geoms: HashMap<usize, Option<Rc<RefGeom>>>,
 }
 
+/// Cache O(1) de `tabela qualificada -> grupo recolhido`, válido enquanto `(schema_rev, collapse_rev)`
+/// não muda.
+#[derive(Default)]
+struct HiddenCache {
+    key: Option<(u64, u64)>,
+    map: HashMap<String, String>,
+}
+
 struct LayoutMotion {
     from: HashMap<String, (f32, f32)>,
     to: HashMap<String, (f32, f32)>,
@@ -161,6 +176,20 @@ pub struct Diagram {
     detail: schema::DetailConfig,
     /// `schema` com as colunas escondidas pelo nível de detalhe; `None` = nenhuma tabela recolhida
     detail_view: Option<Schema>,
+    /// grupos recolhidos (`groups.<nome>.collapsed` do sidecar); nomes que o esquema não tem
+    /// ficam guardados, mas não valem (ver [`Diagram::collapsed_groups`])
+    collapsed_groups: std::collections::BTreeSet<String>,
+    /// incrementa a cada alteração de `collapsed_groups`; chave do cache O(1) de tabelas escondidas
+    collapse_rev: u64,
+    /// cache O(1) `tabela qualificada -> grupo recolhido`, válido para `(schema_rev, collapse_rev)`
+    hidden_cache: RefCell<HiddenCache>,
+    /// blocos (grupos recolhidos) selecionados, além das tabelas
+    selected_blocks: Vec<String>,
+    /// recolhidos e seleção antes da última mudança ainda não lida pelo shell (um passo de
+    /// desfazer, gravação do sidecar e publicação na sala; ver `take_collapse_change`)
+    collapse_before: Option<CollapseChange>,
+    /// nós e ligações visíveis, válidos enquanto a impressão digital das rotas não muda
+    graph_cache: RefCell<Option<(u64, Rc<layout::VisibleGraph>)>>,
     /// Posição de mundo por nome de tabela (sobrevive a reparse).
     pos: HashMap<String, (f32, f32)>,
     pan: (f32, f32),
@@ -247,6 +276,12 @@ impl Diagram {
         let mut d = Self {
             schema: Schema::default(),
             detail: schema::DetailConfig::default(),
+            collapsed_groups: std::collections::BTreeSet::new(),
+            collapse_rev: 0,
+            hidden_cache: RefCell::default(),
+            selected_blocks: Vec::new(),
+            collapse_before: None,
+            graph_cache: RefCell::default(),
             detail_view: None,
             pos: HashMap::new(),
             pan: (0., 0.),
@@ -421,7 +456,29 @@ impl Diagram {
         if let Some(layout) = self.layout_motion.take() {
             self.pos = layout.to;
         }
+        // renomeação de grupo no texto leva o recolhimento junto (D12); tabela criada em (ou
+        // movida para) um grupo recolhido expande o grupo — sempre respeitando Comparar e Viewer
+        let (renamed, grown) = if self.diff.is_none() && !self.layout_locked() {
+            (
+                self.renamed_collapsed_groups(&schema),
+                self.grown_collapsed_groups(&schema),
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
         self.schema = schema;
+        if !renamed.is_empty() || !grown.is_empty() {
+            let before = self.collapse_before_state(false);
+            for (old, new) in &renamed {
+                self.rename_group(old, new);
+            }
+            for group in &grown {
+                if self.collapsed_groups.remove(group) {
+                    self.collapse_rev = self.collapse_rev.wrapping_add(1);
+                }
+            }
+            self.record_collapse(before);
+        }
         self.refresh_detail_view();
         let drawn = self.drawn_schema();
         let auto = auto_layout(drawn);
@@ -453,6 +510,7 @@ impl Diagram {
         }
         self.appearing.retain(|key, _| self.pos.contains_key(key));
         self.refresh_diff();
+        self.sync_selection_with_blocks();
     }
 
     /// Aplica posições salvas (sidecar de layout): cartões presentes mantêm o lugar salvo, os que
@@ -472,7 +530,8 @@ impl Diagram {
         self.advance_motion(Instant::now(), motion::disabled());
         let from = self.pos.clone();
         self.layout_motion = None;
-        self.pos = auto_layout(self.drawn_schema());
+        // grupo recolhido entra como um nó do tamanho do bloco (D7)
+        self.pos = auto_layout_collapsed(self.drawn_schema(), &self.shown_collapsed(), &from);
         self.fit();
         if !motion::disabled() && from != self.pos {
             self.layout_motion = Some(LayoutMotion {
@@ -549,7 +608,9 @@ impl Diagram {
         self.selected_enum = selected_enum;
         self.selected_ref = None;
         self.multi = multi;
+        self.collapse_before = None;
         self.refresh_diff();
+        self.sync_selection_with_blocks();
     }
 
     pub fn set_viewport(&mut self, zoom: f32, pan: (f32, f32)) {
@@ -597,10 +658,21 @@ impl Diagram {
 
     /// Seleciona a tabela e centraliza a vista nela em um zoom legível.
     pub fn focus_table(&mut self, name: &str) {
-        let Some(t) = self.drawn_schema().table(name) else {
+        let Some(qname) = self
+            .drawn_schema()
+            .table(name)
+            .map(schema::Table::qualified_name)
+        else {
             return;
         };
-        let qname = t.qualified_name();
+        // tabela escondida: expande o grupo antes; sem poder expandir (Viewer), foca o bloco
+        if let Some(group) = self.reveal_table(&qname) {
+            self.focus_block(&group);
+            return;
+        }
+        let Some(t) = self.drawn_schema().table(&qname) else {
+            return;
+        };
         let (x, y) = self
             .positions()
             .get(&qname)
@@ -616,6 +688,7 @@ impl Diagram {
         ]);
         self.selected = Some(qname.clone());
         self.multi.clear();
+        self.selected_blocks.clear();
         self.selected_enum = None;
         self.selected_ref = None;
         self.highlighted_column = None;
@@ -653,6 +726,7 @@ impl Diagram {
         ]);
         self.selected = None;
         self.multi.clear();
+        self.selected_blocks.clear();
         self.selected_ref = None;
         self.highlighted_column = None;
         self.selected_enum = Some(en_name);
@@ -677,9 +751,14 @@ impl Diagram {
         }
     }
 
-    /// Todas as tabelas selecionadas (principal primeiro).
+    /// Todas as tabelas selecionadas (principal primeiro). Tabela escondida em um bloco nunca
+    /// entra: nenhuma ação (copiar, excluir…) alcança o que o usuário não vê.
     pub fn selection(&self) -> Vec<String> {
-        self.selected.iter().chain(&self.multi).cloned().collect()
+        let names = self.selected.iter().chain(&self.multi);
+        if self.shown_collapsed().is_empty() {
+            return names.cloned().collect();
+        }
+        names.filter(|n| !self.is_hidden(n)).cloned().collect()
     }
 
     fn is_selected(&self, name: &str) -> bool {
@@ -688,10 +767,15 @@ impl Diagram {
 
     pub fn select(&mut self, name: &str) {
         if self.schema.table(name).is_some() {
+            if let Some(group) = self.reveal_table(name) {
+                self.select_block(&group, false);
+                return;
+            }
             self.selected = Some(name.to_string());
             self.selected_enum = None;
             self.selected_ref = None;
             self.multi.clear();
+            self.selected_blocks.clear();
         }
     }
 
@@ -706,6 +790,7 @@ impl Diagram {
             self.selected = None;
             self.selected_ref = None;
             self.multi.clear();
+            self.selected_blocks.clear();
         }
     }
 
@@ -715,6 +800,7 @@ impl Diagram {
 
     pub fn deselect(&mut self) {
         self.multi.clear();
+        self.selected_blocks.clear();
         self.selected = None;
         self.selected_enum = None;
         self.selected_ref = None;
@@ -749,5 +835,7 @@ impl Diagram {
     }
 }
 
+#[cfg(test)]
+mod collapse_tests;
 #[cfg(test)]
 mod tests;

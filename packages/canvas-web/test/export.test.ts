@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { exportToMermaid, exportToSvg } from '../src/export';
-import { Schema } from '../src/types';
+import { Schema, SceneGeometry } from '../src/types';
 
 describe('Diagram Export', () => {
   const schema: Schema = {
@@ -81,5 +81,70 @@ describe('Diagram Export', () => {
     expect(svg).toContain('transform="translate(600 100)"');
     expect(svg).toContain('>Active</text>');
     expect(svg).toContain('class="column-badge middle" text-anchor="end" fill="#6b6e75">UQ</text>');
+  });
+
+  describe('grupos recolhidos (#196)', () => {
+    const grouped: Schema = {
+      ...schema,
+      groups: [{ name: 'Núcleo', tables: ['users', 'posts'], color: '#4ab074' }],
+    };
+    const sceneOf = (extra: Partial<SceneGeometry>): SceneGeometry => ({
+      positions: {},
+      tables: [
+        { name: 'users', x: 50, y: 50, w: 260, h: 120, fk_columns: [], collapsed_in: 'Núcleo' },
+        { name: 'posts', x: 350, y: 50, w: 260, h: 120, fk_columns: [], collapsed_in: 'Núcleo' },
+      ],
+      groups: [],
+      edges: [],
+      ...extra,
+    });
+    const block = { group: 'Núcleo', x: 50, y: 50, w: 260, h: 96, color: '#4ab074', count: 2, tables: ['users', 'posts'] };
+    const link = (count: number) => ({
+      kind: 'relation' as const,
+      from: { kind: 'table' as const, name: 'outside' },
+      to: { kind: 'group_block' as const, name: 'Núcleo' },
+      count, ax: 700, ay: 70, bx: 310, by: 98, sa: -1, sb: 1,
+      points: [{ x: 700, y: 70 }, { x: 310, y: 98 }],
+      svg_path: 'M 700.00 70.00 L 310.00 98.00',
+      label_pos: { x: 505, y: 84 },
+    });
+
+    it('desenha o bloco no lugar das tabelas escondidas e não desenha a moldura', () => {
+      const svg = exportToSvg(grouped, positions, sceneOf({ blocks: [block] }));
+      expect(svg).toContain('>Núcleo</text>');
+      expect(svg).toContain('>2 tabelas</text>');
+      expect(svg).toContain('transform="translate(50 50)"');
+      expect(svg).not.toContain('class="header-title middle"');
+      expect(svg).not.toContain('class="group-label middle"');
+    });
+
+    it('mostra o contador da ligação agrupada só a partir de duas relações', () => {
+      const many = exportToSvg(grouped, positions, sceneOf({ blocks: [block], grouped_links: [link(3)] }));
+      expect(many).toContain('M 700.00 70.00 L 310.00 98.00');
+      expect(many).toContain('class="link-counter" text-anchor="middle"');
+      expect(many).toContain('>3</text>');
+      const single = exportToSvg(grouped, positions, sceneOf({ blocks: [block], grouped_links: [link(1)] }));
+      expect(single).toContain('M 700.00 70.00 L 310.00 98.00');
+      expect(single).not.toContain('class="link-counter" text-anchor="middle"');
+    });
+
+    it('usa o singular com uma tabela', () => {
+      const svg = exportToSvg(grouped, positions, sceneOf({ blocks: [{ ...block, count: 1, tables: ['users'] }] }));
+      expect(svg).toContain('>1 tabela</text>');
+    });
+
+    it('sem blocos o SVG é o mesmo, com ou sem os campos novos', () => {
+      const visible: SceneGeometry = {
+        positions: {},
+        tables: [
+          { name: 'users', x: 50, y: 50, w: 260, h: 120, fk_columns: [] },
+          { name: 'posts', x: 350, y: 50, w: 260, h: 120, fk_columns: [] },
+        ],
+        groups: [],
+        edges: [],
+      };
+      expect(exportToSvg(schema, positions, { ...visible, blocks: [], grouped_links: [] }))
+        .toBe(exportToSvg(schema, positions, visible));
+    });
   });
 });

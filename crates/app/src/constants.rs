@@ -123,6 +123,8 @@ pub const LOG_TRUNCATED_SUFFIX: &str = "...[truncated]";
 pub const SETTING_ONBOARDING_DONE: &str = "onboarding_done";
 pub const SETTING_LAST_SEEN_VERSION: &str = "last_seen_version";
 pub const MAX_VERSION_LEN: usize = 32;
+/// Nome da aba virtual usada ao abrir o esquema de exemplo (`sample.dbml`, #227).
+pub const SAMPLE_DOC_NAME: &str = "example.dbml";
 
 /// Variáveis de harness que suprimem o disparo automático do tour/novidades.
 pub const ENV_NO_GUIDE: &str = "DBM_NO_GUIDE";
@@ -840,10 +842,74 @@ pub const NUDGE_SHORTCUT_KEY: &str = "right";
 pub const ALIGN_MIN: usize = 2;
 /// Tecla de menu de contexto dos teclados de PC.
 pub const KEY_MENU: &str = "menu";
+/// Tecla `Enter` (expande o bloco selecionado no canvas).
+pub const KEY_ENTER: &str = "enter";
 /// Distância do canto do cartão até o menu de contexto aberto pelo teclado.
 pub const KEYBOARD_MENU_OFFSET_PX: f32 = 24.0;
 /// Chave do sidecar com o nível de detalhe por tabela (mesma do Web e do VS Code).
 pub const SIDECAR_DETAIL: &str = "detail";
+/// Chave do sidecar com os metadados por grupo (`groups.<nome>.{color,collapsed}`; mesma do Web e do VS Code).
+pub const SIDECAR_GROUPS: &str = "groups";
+/// Campo `collapsed` de cada grupo no sidecar: o grupo abre recolhido em bloco.
+pub const SIDECAR_GROUP_COLLAPSED: &str = "collapsed";
+
+// ---- grupos recolhidos (#196) ----
+
+/// Zoom abaixo do qual navegar até um nó aproxima a vista para 100%.
+pub const FOCUS_MIN_ZOOM: f32 = 0.85;
+/// Command palette (categoria Canvas): alterna os grupos da seleção (`Shift+K`).
+pub const CMD_GROUP_TOGGLE_COLLAPSE: &str = "Grupo: recolher/expandir";
+/// Command palette: recolhe todos os grupos do diagrama.
+pub const CMD_GROUPS_COLLAPSE_ALL: &str = "Grupos: recolher todos";
+/// Command palette: expande todos os grupos do diagrama.
+pub const CMD_GROUPS_EXPAND_ALL: &str = "Grupos: expandir todos";
+/// Atalho exibido no menu de contexto para alternar o grupo.
+pub const GROUP_TOGGLE_KEYS: &str = "Shift+K";
+/// Contagem do bloco: uma tabela / `{}` tabelas.
+pub const GROUP_BLOCK_ONE_TABLE: &str = "1 tabela";
+pub const GROUP_BLOCK_N_TABLES: &str = "{} tabelas";
+/// Rótulo acessível do bloco: nome, contagem e estado.
+pub const GROUP_BLOCK_ARIA: &str = "Grupo {} recolhido, {}";
+/// Rótulos acessíveis dos botões de recolher (etiqueta da moldura) e expandir (bloco).
+pub const GROUP_COLLAPSE_BUTTON_ARIA: &str = "Recolher grupo {}";
+pub const GROUP_EXPAND_BUTTON_ARIA: &str = "Expandir grupo {}";
+/// Rótulo acessível do contador de uma ligação agrupada.
+pub const GROUP_LINK_COUNT_ARIA: &str = "{} relações agrupadas";
+/// Dica com um bloco selecionado.
+pub const GROUP_BLOCK_HINT: &str =
+    "Grupo {} recolhido · Enter ou duplo clique expande · Shift+K alterna · arraste para mover";
+/// Dica ao arrastar uma relação sobre um bloco: não dá para soltar nele.
+pub const GROUP_LINK_DROP_HINT: &str =
+    "Grupo {} recolhido: expanda-o para ligar a uma de suas tabelas";
+/// Prefixos dos IDs de elemento do bloco, do botão de expandir e do botão de recolher.
+pub const ID_GROUP_BLOCK_PREFIX: &str = "group-block";
+pub const ID_GROUP_EXPAND_PREFIX: &str = "group-expand";
+pub const ID_GROUP_COLLAPSE_PREFIX: &str = "group-collapse";
+pub const ID_GROUP_LINK_COUNT_PREFIX: &str = "group-link-count";
+/// Bloco: raio da borda, espaçamento interno, tamanho do título, da contagem e dos ícones (mundo).
+pub const GROUP_BLOCK_RADIUS: f32 = 14.0;
+pub const GROUP_BLOCK_PAD: f32 = 14.0;
+pub const GROUP_BLOCK_GAP: f32 = 8.0;
+pub const GROUP_BLOCK_TITLE_PX: f32 = 14.0;
+pub const GROUP_BLOCK_COUNT_PX: f32 = 12.0;
+pub const GROUP_BLOCK_ICON_PX: f32 = 15.0;
+/// Bloco: opacidade do fundo e da borda na cor do grupo (escuro, claro).
+pub const GROUP_BLOCK_BG_ALPHA: (f32, f32) = (0.16, 0.14);
+pub const GROUP_BLOCK_BORDER_ALPHA: (f32, f32) = (0.55, 0.6);
+/// Botão de recolher/expandir (etiqueta e bloco): lado e raio (mundo).
+pub const GROUP_TOGGLE_BUTTON: f32 = 18.0;
+pub const GROUP_TOGGLE_RADIUS: f32 = 5.0;
+/// Presença da sala no bloco: diâmetro do ponto do participante e espaço entre eles (mundo).
+pub const GROUP_PRESENCE_DOT: f32 = 16.0;
+pub const GROUP_PRESENCE_GAP: f32 = 4.0;
+/// Presença da sala no bloco: largura do anel na cor do participante (px de tela).
+pub const GROUP_PRESENCE_RING_PX: f32 = 2.0;
+/// Contador da ligação agrupada: altura, padding horizontal e tamanho do texto (mundo).
+pub const GROUP_LINK_COUNT_H: f32 = 18.0;
+pub const GROUP_LINK_COUNT_PAD: f32 = 6.0;
+pub const GROUP_LINK_COUNT_PX: f32 = 10.5;
+/// Largura do contador por dígito (mundo), para centralizar o selo no meio da ligação.
+pub const GROUP_LINK_COUNT_DIGIT_W: f32 = 7.0;
 /// Chave do sidecar com a visibilidade da linhagem (mesma do Web e do VS Code).
 pub const SIDECAR_SHOW_LINEAGE: &str = "show_lineage";
 /// Preferência "Incluir dados de exemplo" do export SQL.

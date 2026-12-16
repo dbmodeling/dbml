@@ -127,6 +127,16 @@ fn style_of(layout: &SidecarLayoutSnapshot) -> SidecarLayoutSnapshot {
     }
 }
 
+/// Grupos recolhidos (`groups.<nome>.collapsed`) de um layout da sala.
+fn collapsed_of(layout: &SidecarLayoutSnapshot) -> std::collections::BTreeSet<String> {
+    layout
+        .groups
+        .iter()
+        .filter(|(_, group)| group.collapsed)
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
 /// Posições do canvas (mundo) → snapshot de layout semeado na sala.
 fn layout_from_positions(positions: HashMap<String, (f32, f32)>) -> SidecarLayoutSnapshot {
     let tables = positions
@@ -648,8 +658,13 @@ impl Shell {
         let canvas = self.docs[i].diagram.clone();
         let positions = positions_from_layout(layout);
         let remote_detail = layout.detail.clone();
+        let remote_collapsed = collapsed_of(layout);
         canvas.update(cx, |c, cx| {
             c.merge_remote_positions(&positions, cx);
+            if c.collapsed_group_names() != &remote_collapsed {
+                c.set_collapsed_groups(remote_collapsed);
+                cx.notify();
+            }
             if c.detail() != &remote_detail {
                 c.set_detail(remote_detail);
                 cx.notify();
@@ -703,6 +718,29 @@ impl Shell {
         self.collab_style = next;
     }
 
+    /// Publica na sala os grupos recolhidos da aba (quando é a da sala e pode publicar). A cor do
+    /// grupo continua vindo do estado da sala.
+    pub(super) fn publish_collab_collapsed(
+        &mut self,
+        doc_id: u64,
+        collapsed: &std::collections::BTreeSet<String>,
+    ) {
+        if !self.collab_owns(doc_id) || !self.collab_bridge.can_publish() {
+            return;
+        }
+        let mut next = self.collab_style.clone();
+        for (name, group) in &mut next.groups {
+            group.collapsed = collapsed.contains(name);
+        }
+        for name in collapsed {
+            next.groups.entry(name.clone()).or_default().collapsed = true;
+        }
+        for change in StyleChange::diff(&self.collab_style, &next) {
+            self.collab_bridge.push_local_style(change);
+        }
+        self.collab_style = next;
+    }
+
     /// Estado ao vivo no canvas: só a aba ligada mostra a sala; as demais ficam neutras.
     pub(super) fn sync_canvas_collab_state(&self, cx: &mut Context<Self>) {
         let active = self.collab_bridge.is_active();
@@ -732,6 +770,14 @@ impl Shell {
             let style = crate::session::load_style(path);
             layout.colors = style.colors;
             layout.groups = style.groups;
+        }
+        // o recolhimento da sessão é a fonte; a cor do grupo continua vindo do sidecar
+        let collapsed = doc.diagram.read(cx).collapsed_group_names();
+        for (name, group) in &mut layout.groups {
+            group.collapsed = collapsed.contains(name);
+        }
+        for name in collapsed {
+            layout.groups.entry(name.clone()).or_default().collapsed = true;
         }
         layout.detail = doc.diagram.read(cx).detail().clone();
         (dbml, layout)

@@ -19,6 +19,7 @@ impl Shell {
             pos: doc.history.share_pos(d.positions()),
             edges: d.edges().clone(),
             detail: d.detail().clone(),
+            collapsed: d.collapsed_group_names().clone(),
             selected,
             selected_enum,
             multi,
@@ -52,19 +53,18 @@ impl Shell {
         }
         let val = ed.read(cx).value().to_string();
         let suppress = self.suppress_history;
+        let mut text_changed = false;
         if let Some(doc) = self.docs.iter_mut().find(|d| &d.editor == ed) {
             let now = std::time::Instant::now();
-            if !suppress
-                && val.as_str() != doc.last_text.as_ref()
-                && !doc.history.extend_text_run(now)
-            {
+            text_changed = val.as_str() != doc.last_text.as_ref();
+            if !suppress && text_changed && !doc.history.extend_text_run(now) {
                 let snap = Self::snapshot_of(doc, cx);
                 doc.history.push_text_edit(snap, now);
             }
             doc.last_text = std::sync::Arc::from(val.as_str());
             doc.dirty = doc.last_text.as_ref() != doc.saved_text.as_ref();
         }
-        self.schedule_analysis(ed, !suppress, cx);
+        self.schedule_analysis(ed, !suppress && text_changed, cx);
         if !suppress && let Some(i) = self.doc_index(ed) {
             self.schedule_autosave(i, window, cx);
         }
@@ -73,6 +73,10 @@ impl Shell {
     }
 
     fn on_diagram_observed(&mut self, d: &Entity<Diagram>, cx: &mut Context<Self>) {
+        // recolher/expandir feito no canvas: um passo de desfazer, sidecar e sala
+        if let Some(before) = d.update(cx, |d, _| d.take_collapse_change()) {
+            self.commit_collapse_change(d, before, cx);
+        }
         if let Some(i) = self.docs.iter().position(|doc| &doc.diagram == d) {
             // `save_layout` ignora a aba ligada à sala quando este Desktop é convidado
             self.save_layout(i, cx);
@@ -197,6 +201,51 @@ impl Shell {
         }
     }
 
+    /// Registra uma mudança de recolhimento feita no canvas: passo de desfazer com o estado e
+    /// seleção de antes (`change`), gravação do sidecar e publicação na sala.
+    fn commit_collapse_change(
+        &mut self,
+        d: &Entity<Diagram>,
+        change: crate::canvas::CollapseChange,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self.docs.iter_mut().find(|doc| &doc.diagram == d) else {
+            return;
+        };
+        if change.push_history {
+            let mut snap = Self::snapshot_of(doc, cx);
+            snap.collapsed = change.before;
+            snap.selected = change.selected;
+            snap.selected_enum = change.selected_enum;
+            snap.multi = change.multi;
+            doc.history.push(snap);
+        }
+        let doc_id = doc.id;
+        let collapsed = d.read(cx).collapsed_group_names().clone();
+        if let Some(doc) = self.docs.iter().find(|doc| doc.id == doc_id) {
+            Self::save_collapsed_groups(doc, self.collab_blocks_disk(doc_id), cx);
+        }
+        self.publish_collab_collapsed(doc_id, &collapsed);
+    }
+
+    /// Grava no sidecar os grupos recolhidos (mesmas regras de [`Self::save_edges`]). O `.dbml`
+    /// nunca é tocado.
+    pub(super) fn save_collapsed_groups(doc: &Doc, blocked: bool, cx: &App) {
+        if let Some(path) = edges_sidecar_target(doc.path.as_deref(), blocked)
+            && let Err(e) = crate::session::save_collapsed_groups(
+                path,
+                doc.diagram.read(cx).collapsed_group_names(),
+            )
+        {
+            eprintln!(
+                "{}",
+                crate::i18n::t("não foi possível gravar o layout de {}: {}")
+                    .replacen("{}", &path.display().to_string(), 1)
+                    .replacen("{}", &e.to_string(), 1)
+            );
+        }
+    }
+
     pub(super) fn add_doc(
         &mut self,
         text: String,
@@ -221,11 +270,16 @@ impl Shell {
             .as_deref()
             .map(crate::session::load_detail)
             .unwrap_or_default();
+        let collapsed_groups = path
+            .as_deref()
+            .map(crate::session::load_collapsed_groups)
+            .unwrap_or_default();
         let tour_bounds = self.tour_bounds.clone();
         let diagram = cx.new(|cx| {
             let mut d = Diagram::new(dbml_analysis::analyze(&text), cx);
             d.set_edges(edges);
             d.set_detail(detail);
+            d.set_collapsed_groups(collapsed_groups);
             d.seed_positions(saved_positions);
             d.show_lineage = show_lineage;
             d.tour_bounds = Some(tour_bounds);

@@ -14,6 +14,12 @@ import { WorkbenchPart } from './part';
 /** Itens do menu: ação do catálogo ou separador (`null`). */
 type MenuEntry = ActionId | null;
 
+/** Alvo do menu: tabela(s), fundo, etiqueta de grupo expandido ou bloco de grupo recolhido. */
+type MenuKind = 'table' | 'canvas' | 'group' | 'block';
+
+/** Ações de recolher/expandir; nenhum menu de grupo ou bloco tem "Excluir" (tabelas escondidas). */
+const GROUP_ENTRIES: readonly MenuEntry[] = ['ToggleGroupCollapse', null, 'CollapseAllGroups', 'ExpandAllGroups'];
+
 const KEY = { UP: 'ArrowUp', DOWN: 'ArrowDown', HOME: 'Home', END: 'End', ESCAPE: 'Escape', TAB: 'Tab' } as const;
 
 /** Regiões flutuantes do canvas que mantêm o menu nativo do navegador. */
@@ -31,6 +37,20 @@ export class ContextMenuController extends WorkbenchPart {
       return true;
     }
     e.preventDefault();
+    const block = target.closest<HTMLElement>('[data-block]');
+    if (block) {
+      if (!this.s.selectedBlocks.includes(block.dataset.block!)) this.ctx.groups.selectBlock(block.dataset.block!, false);
+      this.ctx.render.scheduleRender();
+      this.show('block', e.clientX, e.clientY);
+      return true;
+    }
+    const label = target.closest<HTMLElement>('.gl[data-group]');
+    if (label) {
+      this.ctx.groups.selectGroupTables(label.dataset.group!);
+      this.ctx.render.scheduleRender();
+      this.show('group', e.clientX, e.clientY);
+      return true;
+    }
     const card = target.closest<HTMLElement>('.card[data-table]');
     if (card) this.selectForMenu(card.dataset.table!);
     this.show(card ? 'table' : 'canvas', e.clientX, e.clientY);
@@ -45,6 +65,15 @@ export class ContextMenuController extends WorkbenchPart {
     const focused = ae?.closest<HTMLElement>('.card[data-table]');
     if (focused && !this.s.selection.includes(focused.dataset.table!)) this.selectForMenu(focused.dataset.table!);
     const first = this.s.selection[0];
+    const focusedBlock = ae?.closest<HTMLElement>('[data-block]')?.dataset.block;
+    if (focusedBlock && !this.s.selectedBlocks.includes(focusedBlock)) this.ctx.groups.selectBlock(focusedBlock, false);
+    const blockName = focusedBlock ?? (first ? undefined : this.s.selectedBlocks[0]);
+    if (blockName) {
+      const el = this.s.els['world'].querySelector<HTMLElement>(`[data-block="${cssQ(blockName)}"]`);
+      const r = (el ?? this.s.els['surface']).getBoundingClientRect();
+      this.show('block', r.left + CANVAS_EDIT.MENU_KEY_OFFSET, r.top + CANVAS_EDIT.MENU_KEY_OFFSET);
+      return;
+    }
     const card = first ? this.s.els['world'].querySelector<HTMLElement>(`.card[data-table="${cssQ(first)}"]`) : null;
     const anchor = (card ?? this.s.els['surface']).getBoundingClientRect();
     this.show(first ? 'table' : 'canvas', anchor.left + CANVAS_EDIT.MENU_KEY_OFFSET, anchor.top + CANVAS_EDIT.MENU_KEY_OFFSET);
@@ -59,9 +88,11 @@ export class ContextMenuController extends WorkbenchPart {
     this.ctx.render.scheduleRender();
   }
 
-  private entries(kind: 'table' | 'canvas'): MenuEntry[] {
+  private entries(kind: MenuKind): MenuEntry[] {
+    if (kind === 'block' || kind === 'group') return [...GROUP_ENTRIES];
     if (kind === 'canvas') {
-      return ['NewTable', 'NewEnum', 'PasteTables', 'SelectAllTables', null, 'Relayout', 'FitView'];
+      const groups: MenuEntry[] = this.s.schema.groups.length ? [null, 'CollapseAllGroups', 'ExpandAllGroups'] : [];
+      return ['NewTable', 'NewEnum', 'PasteTables', 'SelectAllTables', null, 'Relayout', 'FitView', ...groups];
     }
     const count = this.s.selection.length;
     const grouped = this.s.schema.groups.some((g) => g.tables.some((n) => this.s.selection.includes(n)));
@@ -75,11 +106,11 @@ export class ContextMenuController extends WorkbenchPart {
       entries.push(null, 'AlignLeft', 'AlignCenterX', 'AlignRight', 'AlignTop', 'AlignCenterY', 'AlignBottom');
       if (count >= CANVAS_EDIT.DISTRIBUTE_MIN) entries.push('DistributeX', 'DistributeY');
     }
-    entries.push(null, 'GroupSelection', ...(grouped ? (['UngroupSelection'] as const) : []), null, 'DeleteSelection');
+    entries.push(null, 'GroupSelection', ...(grouped ? (['UngroupSelection', 'ToggleGroupCollapse'] as const) : []), null, 'DeleteSelection');
     return entries;
   }
 
-  private show(kind: 'table' | 'canvas', x: number, y: number): void {
+  private show(kind: MenuKind, x: number, y: number): void {
     const labels = new Map(catalog().map((a) => [a.id, a]));
     const rows = this.entries(kind).map((entry) => {
       if (!entry) return '<hr role="separator">';

@@ -121,7 +121,7 @@ export const ACP_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1
 export const ACP_REGISTRY_FALLBACK_URL =
   'https://github.com/agentclientprotocol/registry/releases/latest/download/registry.json';
 /** Versão anunciada em `clientInfo` no `initialize` do ACP. */
-export const ACP_CLIENT_VERSION = '0.9.0';
+export const ACP_CLIENT_VERSION = '0.9.1';
 export const ACP_PERMISSION_ID_PREFIX = 'perm-';
 export const ACP_DEFAULT_STOP_REASON = 'end_turn';
 export const ACP_REGISTRY_SOURCE = 'registry';
@@ -272,6 +272,9 @@ export const DIAGRAM_ACTION_COMMAND = {
   DISTRIBUTE_Y: 'dbmodeling.distributeY',
   TOGGLE_CARD_DETAIL: 'dbmodeling.toggleCardDetail',
   TOGGLE_ALL_CARD_DETAIL: 'dbmodeling.toggleAllCardDetail',
+  TOGGLE_GROUP_COLLAPSE: 'dbmodeling.toggleGroupCollapse',
+  COLLAPSE_ALL_GROUPS: 'dbmodeling.collapseAllGroups',
+  EXPAND_ALL_GROUPS: 'dbmodeling.expandAllGroups',
 } as const;
 
 /** Textos do QuickPick "Ir para tabela…" (pt-BR). */

@@ -27,7 +27,8 @@ use cst::extract_note;
 use dbml_syntax::{SyntaxKind, parse};
 use dep::{disambiguate_dep_endpoint, top_level_dep};
 use project::{
-    PartialTemplate, enum_def, group, resolve_aliases, table, table_partial, top_level_ref,
+    PartialTemplate, diagram_view, enum_def, group, resolve_aliases, table, table_partial,
+    top_level_ref,
 };
 use props::apply_metadata_block;
 use records::{count_record_rows, extract_records, parse_records_header};
@@ -114,6 +115,7 @@ pub fn analyze(text: &str) -> Schema {
             SyntaxKind::Dep => schema.deps.extend(top_level_dep(&node)),
             SyntaxKind::Records => top_records.push(node),
             SyntaxKind::Metadata => metadata_blocks.push(node),
+            SyntaxKind::DiagramView => schema.views.extend(diagram_view(&node)),
             _ => {}
         }
     }

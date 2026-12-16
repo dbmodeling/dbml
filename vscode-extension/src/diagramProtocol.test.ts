@@ -205,6 +205,13 @@ describe('parseHostMessage', () => {
     expect(parseHostMessage({ type: DIAGRAM_EVENT.CLIPBOARD_TEXT, id: 1 })).toBeNull();
   });
 
+  it('collab_layout leva os grupos da sala e descarta valor que não é objeto', () => {
+    const groups = { core: { collapsed: true } };
+    expect(parseHostMessage({ type: DIAGRAM_EVENT.COLLAB_LAYOUT, tables: {}, groups })).toEqual({ type: 'collab_layout', tables: {}, groups });
+    expect(parseHostMessage({ type: DIAGRAM_EVENT.COLLAB_LAYOUT, tables: {}, groups: [] })).toEqual({ type: 'collab_layout', tables: {} });
+    expect(parseHostMessage({ type: DIAGRAM_EVENT.COLLAB_LAYOUT, tables: {} })).toEqual({ type: 'collab_layout', tables: {} });
+  });
+
   it('rejeita tipo desconhecido e formato inválido', () => {
     for (const raw of [null, 'x', {}, { type: 'nope' }, { type: DIAGRAM_EVENT.REVEAL, kind: 'x', name: 'a' }, { type: DIAGRAM_EVENT.SET_ZOOM, value: 'big' }, { type: DIAGRAM_EVENT.INIT }]) {
       expect(parseHostMessage(raw)).toBeNull();

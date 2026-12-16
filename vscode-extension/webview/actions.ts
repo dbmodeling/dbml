@@ -58,6 +58,9 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
   { id: ACTION_ID.DISTRIBUTE_Y, label: 'Distribuir na vertical', shortLabel: 'Distribuir V', icon: 'kebab-vertical' },
   { id: ACTION_ID.TOGGLE_CARD_DETAIL, label: 'Alternar detalhe do cartão', shortLabel: 'Detalhe', icon: 'fold', shortcut: 'C' },
   { id: ACTION_ID.TOGGLE_ALL_CARD_DETAIL, label: 'Alternar detalhe de todas as tabelas', shortLabel: 'Detalhe (todas)', icon: 'fold-down' },
+  { id: ACTION_ID.TOGGLE_GROUP_COLLAPSE, label: 'Grupo: recolher/expandir', shortLabel: 'Recolher grupo', icon: 'collapse-all', shortcut: 'Shift+K' },
+  { id: ACTION_ID.COLLAPSE_ALL_GROUPS, label: 'Grupos: recolher todos', shortLabel: 'Recolher grupos', icon: 'fold-up' },
+  { id: ACTION_ID.EXPAND_ALL_GROUPS, label: 'Grupos: expandir todos', shortLabel: 'Expandir grupos', icon: 'expand-all' },
 ];
 
 export type ActionHandlers = Readonly<Record<ActionId, () => void>>;

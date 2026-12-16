@@ -43,6 +43,26 @@ export class Session {
         return takeFromExternrefTable0(ret[0]);
     }
     /**
+     * Auto-layout (`{ positions }`) com os grupos recolhidos como blocos (D7). `positions` são as
+     * posições atuais (guiam o arranjo interno dos grupos recolhidos); não altera nada na sessão.
+     *
+     * # Errors
+     *
+     * Returns a [`JsValue`] error if JSON serialization fails.
+     * @param {string} source
+     * @param {any} positions_js
+     * @returns {any}
+     */
+    auto_layout(source, positions_js) {
+        const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.session_auto_layout(this.__wbg_ptr, ptr0, len0, positions_js);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+    /**
      * Mesmo retorno de `compute_scene(source, positions)`, reaproveitando a análise da versão.
      *
      * # Errors
@@ -56,6 +76,26 @@ export class Session {
         const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.session_compute_scene(this.__wbg_ptr, ptr0, len0, positions_js);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+    /**
+     * Como `compute_scene`, mas com todos os grupos expandidos e sem alterar o estado da sessão:
+     * o Modo Comparar nunca esconde diferenças (D9).
+     *
+     * # Errors
+     *
+     * Returns a [`JsValue`] error if JSON serialization fails.
+     * @param {string} source
+     * @param {any} positions_js
+     * @returns {any}
+     */
+    compute_scene_expanded(source, positions_js) {
+        const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.session_compute_scene_expanded(this.__wbg_ptr, ptr0, len0, positions_js);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }
@@ -89,6 +129,23 @@ export class Session {
         return takeFromExternrefTable0(ret[0]);
     }
     /**
+     * Ligações agrupadas (`GroupedLink[]`) que tocam os blocos, para `positions`, sem reanalisar.
+     * Exige `analyze`/`compute_scene` prévio.
+     *
+     * # Errors
+     *
+     * Same as `route_edges`.
+     * @param {any} positions_js
+     * @returns {any}
+     */
+    route_grouped_links(positions_js) {
+        const ret = wasm.session_route_grouped_links(this.__wbg_ptr, positions_js);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
+    }
+    /**
      * Arestas de linhagem (`RoutedLineageEdge[]`) para `positions`, nas mesmas condições de
      * `route_edges`.
      *
@@ -106,6 +163,22 @@ export class Session {
         return takeFromExternrefTable0(ret[0]);
     }
     /**
+     * Grupos recolhidos (`string[]` com nomes de `TableGroup`): valem para `compute_scene`, as
+     * rotas e o auto-layout seguintes, sem reanalisar. Nome inexistente é ignorado; lista vazia
+     * expande tudo. O estado salvo (sidecar) é de quem chama.
+     *
+     * # Errors
+     *
+     * Returns a [`JsValue`] error if `groups_js` is not a list of strings.
+     * @param {any} groups_js
+     */
+    set_collapsed_groups(groups_js) {
+        const ret = wasm.session_set_collapsed_groups(this.__wbg_ptr, groups_js);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * Nível de detalhe dos cartões: `{ default?: "full" | "keys_only" | "collapsed", tables?: { tabela: nível } }`
      * (aceita também o formato legado `{ tabela: "keys" | "header" }`). Vale para `compute_scene` e as rotas
      * seguintes, sem reanalisar.
@@ -120,6 +193,29 @@ export class Session {
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
+    }
+    /**
+     * Posições com as tabelas de `group` deslocadas por `(dx, dy)`, para arrastar o bloco de um
+     * grupo recolhido (D4).
+     *
+     * # Errors
+     *
+     * Returns a [`JsValue`] error if there is no analysed document yet, `positions_js` is not
+     * a `{name: {x, y}}` object, or JSON serialization fails.
+     * @param {any} positions_js
+     * @param {string} group
+     * @param {number} dx
+     * @param {number} dy
+     * @returns {any}
+     */
+    translate_group(positions_js, group, dx, dy) {
+        const ptr0 = passStringToWasm0(group, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.session_translate_group(this.__wbg_ptr, positions_js, ptr0, len0, dx, dy);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return takeFromExternrefTable0(ret[0]);
     }
 }
 if (Symbol.dispose) Session.prototype[Symbol.dispose] = Session.prototype.free;
@@ -1038,7 +1134,7 @@ function __wbg_get_imports() {
             const ret = Object.entries(arg0);
             return ret;
         },
-        __wbg_error_ed79452053c24c94: function(arg0, arg1) {
+        __wbg_error_703a55ade8b1372c: function(arg0, arg1) {
             console.error(getStringFromWasm0(arg0, arg1));
         },
         __wbg_get_658f6698067d9515: function() { return handleError(function (arg0, arg1) {

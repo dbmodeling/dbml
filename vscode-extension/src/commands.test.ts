@@ -110,7 +110,7 @@ describe('menu do botão direito do diagrama (webview/context)', () => {
   const items = menus['webview/context'];
   const commandIds = new Set<string>(manifest.contributes.commands.map((c: { command: string }) => c.command));
   const sections = Object.values(CONTEXT_MENU.SECTION) as string[];
-  const contextKeys: string[] = [CONTEXT_MENU.TABLE_COUNT_KEY, CONTEXT_MENU.GROUPED_KEY, CONTEXT_MENU.READ_ONLY_KEY];
+  const contextKeys: string[] = [CONTEXT_MENU.TABLE_COUNT_KEY, CONTEXT_MENU.GROUPED_KEY, CONTEXT_MENU.READ_ONLY_KEY, CONTEXT_MENU.HAS_GROUPS_KEY];
 
   const sectionOf = (item: MenuItem): string | undefined => item.when?.match(new RegExp(`${CONTEXT_MENU.SECTION_KEY} == (\\w+)`))?.[1];
   const commandsIn = (section: string) => items.filter((i) => sectionOf(i) === section).map((i) => i.command ?? i.submenu);
@@ -147,6 +147,23 @@ describe('menu do botão direito do diagrama (webview/context)', () => {
         DIAGRAM_ACTION_COMMAND.DELETE_SELECTION,
       ])
     );
+  });
+
+  it('grupo e bloco têm recolher/expandir e "todos", sem Excluir; o fundo traz os "todos" e a tabela agrupada o alternar', () => {
+    const toggles = [
+      DIAGRAM_ACTION_COMMAND.TOGGLE_GROUP_COLLAPSE,
+      DIAGRAM_ACTION_COMMAND.COLLAPSE_ALL_GROUPS,
+      DIAGRAM_ACTION_COMMAND.EXPAND_ALL_GROUPS,
+    ];
+    for (const section of [CONTEXT_MENU.SECTION.GROUP, CONTEXT_MENU.SECTION.BLOCK]) {
+      expect(commandsIn(section)).toEqual(expect.arrayContaining(toggles));
+      expect(commandsIn(section)).not.toContain(DIAGRAM_ACTION_COMMAND.DELETE_SELECTION);
+    }
+    expect(commandsIn(CONTEXT_MENU.SECTION.CANVAS)).toEqual(expect.arrayContaining(toggles.slice(1)));
+    expect(commandsIn(CONTEXT_MENU.SECTION.TABLE)).toContain(DIAGRAM_ACTION_COMMAND.TOGGLE_GROUP_COLLAPSE);
+    for (const cmd of toggles) {
+      expect(items.filter((i) => i.command === cmd).every((i) => i.when!.includes(`!${CONTEXT_MENU.READ_ONLY_KEY}`)), cmd).toBe(true);
+    }
   });
 
   it('o menu do fundo traz nova tabela, novo enum, colar, selecionar tudo, auto-layout e ajustar à tela', () => {

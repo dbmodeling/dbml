@@ -90,6 +90,8 @@ pub enum SyntaxKind {
     DepEdge,
     /// Top-level `Metadata <Kind> <target> { ... }` block.
     Metadata,
+    /// Top-level `DiagramView <name> { ... }` block (DBML April 2026).
+    DiagramView,
 }
 
 impl SyntaxKind {
@@ -144,6 +146,7 @@ impl Language for DbmlLang {
             33 => SyntaxKind::Dep,
             34 => SyntaxKind::DepEdge,
             35 => SyntaxKind::Metadata,
+            36 => SyntaxKind::DiagramView,
             #[expect(
                 clippy::panic,
                 reason = "rowan::Language::kind_from_raw requires infallible conversion for known SyntaxKind discriminants"

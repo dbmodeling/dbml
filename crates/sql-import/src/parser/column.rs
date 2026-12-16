@@ -112,7 +112,13 @@ pub(super) fn column_type(c: &mut Cursor<'_, '_>) -> (String, Option<Vec<String>
                     );
                 } else {
                     // Truncated input can leave dangling commas or nothing at all (`varchar(`).
-                    let args = render(inner);
+                    // Strip Oracle length semantics (`VARCHAR2(30 BYTE)` / `CHAR(10 CHAR)`) (#224).
+                    let filtered: Vec<Token<'_>> = inner
+                        .iter()
+                        .filter(|tok| !(tok.is_kw("byte") || tok.is_kw("char")))
+                        .cloned()
+                        .collect();
+                    let args = render(&filtered);
                     let args = args.trim_matches(',');
                     if !args.is_empty() {
                         ty.push('(');
@@ -153,6 +159,9 @@ pub(super) fn column_constraint<'a>(
         col.default = Some(default_expr(c));
     } else if c.eat_kw("primary") {
         c.eat_kw("key");
+        if !c.eat_kw("clustered") {
+            c.eat_kw("nonclustered");
+        }
         col.primary_key = true;
     } else if c.eat_kw("key") {
         col.primary_key = true;
@@ -241,9 +250,33 @@ pub(super) fn column_constraint<'a>(
         c.bump();
     } else if c.eat_kw("on") {
         // `ON UPDATE CURRENT_TIMESTAMP(6)` (MySQL) / `ON CONFLICT REPLACE` (SQLite)
-        c.bump();
+        let is_update = c.eat_kw("update");
+        if !is_update {
+            c.bump();
+        }
         c.bump();
         c.skip_balanced();
+        if is_update && dialect == SqlDialect::Mysql {
+            warns.push(ImportWarning {
+                line,
+                column: pos_col,
+                message: format!(
+                    "ON UPDATE clause on column `{}` cannot be represented in DBML and was skipped",
+                    col.name
+                ),
+            });
+        }
+    } else if c.eat_kw("unsigned") {
+        if dialect == SqlDialect::Mysql {
+            warns.push(ImportWarning {
+                line,
+                column: pos_col,
+                message: format!(
+                    "UNSIGNED modifier on column `{}` cannot be represented in DBML and was skipped",
+                    col.name
+                ),
+            });
+        }
     } else if c.eat_kw("initially") {
         c.bump();
     } else {

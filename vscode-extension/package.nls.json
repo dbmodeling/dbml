@@ -99,5 +99,8 @@
   "command.distributeY.title": "Distribute Vertically",
   "command.toggleCardDetail.title": "Toggle Card Detail",
   "command.toggleAllCardDetail.title": "Toggle Detail of All Tables",
+  "command.toggleGroupCollapse.title": "Group: Collapse/Expand",
+  "command.collapseAllGroups.title": "Groups: Collapse All",
+  "command.expandAllGroups.title": "Groups: Expand All",
   "submenu.arrange.label": "Align and Distribute"
 }

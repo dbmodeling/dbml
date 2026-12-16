@@ -350,6 +350,49 @@ fn export_layout_is_deterministic_btreemap_with_groups() {
 }
 
 #[test]
+fn export_layout_omits_expanded_group_without_color() {
+    let doc = CollabDoc::with_client_id(7);
+    let _ = doc.set_group_collapsed("core", true, ORIGIN_LOCAL);
+    let _ = doc.set_group_collapsed("core", false, ORIGIN_LOCAL);
+    let _ = doc.set_group_collapsed("solto", false, ORIGIN_LOCAL);
+    let _ = doc.set_group_color("tinto", Some("#4eb068"), ORIGIN_LOCAL);
+    let _ = doc.set_group_collapsed("tinto", false, ORIGIN_LOCAL);
+
+    let snap = doc.export_layout();
+    assert!(
+        !snap.groups.contains_key("core"),
+        "grupo vazio sai do sidecar"
+    );
+    assert!(!snap.groups.contains_key("solto"));
+    assert_eq!(
+        snap.groups.get("tinto"),
+        Some(&GroupLayout {
+            color: Some("#4eb068".into()),
+            collapsed: false,
+        })
+    );
+    let json = snap.to_json_pretty().expect("json");
+    assert!(!json.contains("collapsed"), "collapsed:false não é gravado");
+}
+
+#[test]
+fn collapsed_group_roundtrips_between_two_docs() {
+    let host = CollabDoc::with_client_id(1);
+    let guest = CollabDoc::with_client_id(2);
+    let update = host.set_group_collapsed("core", true, ORIGIN_LOCAL);
+    guest
+        .apply_sync_update(&update)
+        .expect("aplica update remoto");
+    assert!(guest.export_layout().groups["core"].collapsed);
+
+    let update = host.set_group_collapsed("core", false, ORIGIN_LOCAL);
+    guest
+        .apply_sync_update(&update)
+        .expect("aplica update remoto");
+    assert!(guest.export_layout().groups.is_empty());
+}
+
+#[test]
 fn golden_interop_vectors_match_expected_bytes() {
     // 1. Golden AES-256-GCM encrypted frame
     let key = RoomKey::from_bytes(GOLDEN_KEY_BYTES);

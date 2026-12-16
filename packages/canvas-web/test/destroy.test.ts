@@ -77,6 +77,30 @@ describe('Workbench.destroy', () => {
     workbench.destroy();
     expect(() => workbench.destroy()).not.toThrow();
   });
+
+  it('cancela saveLayout pendente e ignora falha tardia após destroy()', async () => {
+    vi.useFakeTimers();
+    let rejectSave!: (reason?: unknown) => void;
+    const saveLayout = vi.fn(
+      () => new Promise<void>((_, reject) => {
+        rejectSave = reject;
+      }),
+    );
+    const transport = Object.assign(fakeTransport(), { saveLayout });
+    const { workbench } = mount(transport);
+    const parts = partsOf(workbench);
+    const toastSpy = vi.spyOn(parts.chrome, 'toast');
+
+    parts.doc.queueSaveLayout();
+    workbench.destroy();
+    vi.advanceTimersByTime(1_000);
+    expect(saveLayout).not.toHaveBeenCalled();
+
+    // Mesmo que uma rejeição chegue depois de destroy(), não tenta abrir toast
+    parts.doc.layoutFailed(new Error('late failure'));
+    expect(toastSpy).not.toHaveBeenCalled();
+    expect(rejectSave).toBeUndefined();
+  });
 });
 
 describe('WebSocketTransport.close', () => {

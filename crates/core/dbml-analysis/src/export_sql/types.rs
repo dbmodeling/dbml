@@ -146,15 +146,25 @@ pub(super) fn write_column_type(
         }
     }
 
-    let (base, params) = match ty.find('(') {
-        Some(idx) => (ty[..idx].trim(), Some(&ty[idx..])),
-        None => (ty.trim(), None),
+    // Strip surrounding DBML quotes (e.g. `"character varying"`, `"text[]"`) and extract trailing
+    // array dimensions `[]` so they are emitted unquoted as `TEXT[]`, `INTEGER[]`, etc. (#226).
+    let unquoted = ty.trim().trim_matches('"').trim();
+    let mut elem = unquoted;
+    let mut array_dims = 0usize;
+    while let Some(rest) = elem.strip_suffix("[]") {
+        array_dims += 1;
+        elem = rest.trim_end();
+    }
+
+    let (base, params) = match elem.find('(') {
+        Some(idx) => (elem[..idx].trim(), Some(&elem[idx..])),
+        None => (elem.trim(), None),
     };
     let low = base.to_ascii_lowercase();
     match (dialect, low.as_str()) {
         (SqlDialect::Postgres, "int" | "integer") => out.push_str("INTEGER"),
         (SqlDialect::Postgres | SqlDialect::SqlServer, "bigint") => out.push_str("BIGINT"),
-        (SqlDialect::Postgres, "double") => out.push_str("DOUBLE PRECISION"),
+        (SqlDialect::Postgres, "double" | "double precision") => out.push_str("DOUBLE PRECISION"),
         (SqlDialect::Postgres, "bool" | "boolean") => out.push_str("BOOLEAN"),
         (SqlDialect::Postgres, "json" | "jsonb") => out.push_str("JSONB"),
         (SqlDialect::Postgres, "uuid") => out.push_str("UUID"),
@@ -208,6 +218,9 @@ pub(super) fn write_column_type(
                 out.push_str(p);
             }
         }
+    }
+    for _ in 0..array_dims {
+        out.push_str("[]");
     }
 }
 

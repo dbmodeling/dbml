@@ -235,7 +235,46 @@ pub(crate) fn set_column_type(text: &str, table: &str, col: &str, ty: &str) -> O
     Some(apply(text, vec![edit]))
 }
 
+/// Infere `(tabela_destino, coluna_pk)` para transformar `table.col` em uma `Ref:` real (#218).
+///
+/// Prioriza correspondência pelo nome da coluna (`user_id` / `id_user` -> `users`/`user`,
+/// `category_id` -> `categories`), senão usa a primeira outra tabela do documento.
+fn infer_fk_target(root: &SyntaxNode, table: &str, col: &str) -> Option<(String, String)> {
+    let candidates: Vec<String> = tables(root)
+        .filter_map(|t| table_qualified_name(&t))
+        .filter(|q| q != table)
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    let lower = col.to_ascii_lowercase();
+    let stem = lower
+        .strip_suffix("_id")
+        .or_else(|| lower.strip_prefix("id_"))
+        .unwrap_or("");
+    let matched = if stem.is_empty() {
+        None
+    } else {
+        candidates.iter().find(|q| {
+            let bare = bare_table_name(q).to_ascii_lowercase();
+            bare == stem
+                || bare == format!("{stem}s")
+                || bare == format!("{stem}es")
+                || stem
+                    .strip_suffix('y')
+                    .is_some_and(|prefix| bare == format!("{prefix}ies"))
+        })
+    };
+    let target_table = matched.unwrap_or(&candidates[0]).clone();
+    let (target_col, _) = primary_key_of(root, &target_table)
+        .unwrap_or_else(|| ("id".to_string(), "int".to_string()));
+    Some((target_table, target_col))
+}
+
 /// Liga/desliga `pk`, `not null` ou `unique` nas opções `[...]` da coluna (própria ou herdada).
+///
+/// Para `fk` com `on == true`, nunca grava `[fk]` (não existe no DBML oficial, #218): cria uma
+/// relação `Ref: table.col > destino.pk` inferida a partir do schema.
 #[must_use]
 pub(crate) fn set_column_flag(
     text: &str,
@@ -247,6 +286,10 @@ pub(crate) fn set_column_flag(
     let root = parse(text).syntax();
     let t_node = find_table(&root, table)?;
     let (c, _) = find_effective_column(&root, &t_node, col)?;
+    if flag.eq_ignore_ascii_case("fk") && on {
+        let (to_table, to_col) = infer_fk_target(&root, table, col)?;
+        return Some(add_ref(text, (table, col), (&to_table, &to_col)));
+    }
     let toks = sig(&c);
     let open = toks.iter().position(|k| k.kind() == SyntaxKind::LBracket);
     let close = toks.iter().position(|k| k.kind() == SyntaxKind::RBracket);

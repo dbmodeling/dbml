@@ -296,6 +296,28 @@ mod tests {
     }
 
     #[test]
+    fn png_follows_the_svg_with_a_collapsed_group() {
+        let (mut s, p) = sample();
+        s.groups = vec![schema::Group {
+            name: "g".into(),
+            tables: vec!["a".into()],
+            ..Default::default()
+        }];
+        let collapsed = std::collections::HashSet::from(["g".to_owned()]);
+        let svg = crate::to_svg_with_collapsed(
+            &s,
+            &p,
+            &HashMap::new(),
+            &Theme::dark(),
+            &crate::Selection::default(),
+            &collapsed,
+        );
+        assert!(svg.contains(">1 tabela</text>"));
+        let png = svg_to_png(&svg, &[INTER], 1.0).unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    }
+
+    #[test]
     fn png_should_have_signature_and_diagram_size() {
         let (s, p) = sample();
         let svg = to_svg(&s, &p, &HashMap::new(), &Theme::dark());

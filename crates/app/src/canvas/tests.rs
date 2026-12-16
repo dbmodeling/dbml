@@ -419,7 +419,7 @@ fn tool_island_order_and_separators() {
     }
 }
 
-fn diff_session(base: &str, head: &Schema) -> DiffSession {
+pub(super) fn diff_session(base: &str, head: &Schema) -> DiffSession {
     let base = dbml_analysis::analyze(base);
     let view = crate::diff_view::build_diff_view(&schema::diff_schemas(&base, head));
     DiffSession {
@@ -436,6 +436,7 @@ fn diff_session(base: &str, head: &Schema) -> DiffSession {
             selected: None,
             selected_enum: None,
             multi: Vec::new(),
+            selected_blocks: Vec::new(),
             selected_ref: None,
             focus_mode: false,
             highlighted_column: None,
@@ -541,6 +542,9 @@ fn context_menu_items_per_target() {
             "Auto-layout",
             "Ajustar à tela",
             "Alternar editor DBML",
+            "-",
+            "Grupos: recolher todos",
+            "Grupos: expandir todos",
         ]
     );
     assert_eq!(
@@ -649,6 +653,56 @@ fn detail_level_changes_every_visible_measure() {
             assert!(d.detail().tables.is_empty());
             assert!(d.cycle_detail(true));
             assert!(d.detail().is_empty() && d.detail_view.is_none());
+        });
+        cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
+    });
+}
+
+/// Estado de grupos recolhidos da sessão: ignora grupo inexistente ou vazio, leva o estado na
+/// renomeação e nunca mexe no esquema nem nas posições.
+#[cfg(target_os = "linux")]
+#[::core::prelude::v1::test]
+fn collapsed_groups_state_ignores_unknown_and_follows_rename() {
+    use std::collections::BTreeSet;
+    gpui_kit::platform::headless().run(|cx| {
+        gpui_kit::init(cx);
+        let diagram = cx.new(|cx| {
+            Diagram::new(
+                dbml_analysis::analyze(
+                    "Table a {\n id int\n}\nTable b {\n id int\n}\nTableGroup core {\n a\n b\n}\nTableGroup vazio {\n}",
+                ),
+                cx,
+            )
+        });
+        diagram.update(cx, |d, _| {
+            d.pos.insert("a".into(), (10., 20.));
+            let names = |d: &Diagram| d.collapsed_groups().into_iter().collect::<Vec<_>>();
+            assert_eq!(names(d), Vec::<String>::new());
+
+            assert!(d.set_group_collapsed("core", true));
+            assert!(!d.set_group_collapsed("core", true), "repetir não muda nada");
+            assert!(!d.set_group_collapsed("fantasma", true), "grupo inexistente é ignorado");
+            assert!(!d.set_group_collapsed("vazio", true), "grupo vazio não gera bloco");
+            assert_eq!(names(d), vec!["core".to_string()]);
+            assert_eq!(d.pos["a"], (10., 20.), "recolher não move tabela");
+
+            // a lista persistível preserva nomes ainda ausentes do esquema (edição de texto em curso)
+            d.set_collapsed_groups(BTreeSet::from(["core".into(), "depois".into()]));
+            assert_eq!(names(d), vec!["core".to_string()]);
+            assert_eq!(d.collapsed_group_names().len(), 2);
+
+            // renomear no texto já leva o estado junto automaticamente (D12)
+            d.set_schema(dbml_analysis::analyze(
+                "Table a {\n id int\n}\nTable b {\n id int\n}\nTableGroup novo {\n a\n b\n}",
+            ));
+            assert_eq!(names(d), vec!["novo".to_string()]);
+            assert!(!d.rename_group("core", "outro"), "origem já foi renomeada");
+            assert!(d.rename_group("novo", "outro"));
+            assert!(d.collapsed_group_names().contains("outro"));
+            assert!(d.rename_group("outro", "novo"));
+
+            assert!(d.set_group_collapsed("novo", false));
+            assert!(!d.collapsed_group_names().contains("novo"));
         });
         cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });

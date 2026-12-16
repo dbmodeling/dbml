@@ -46,10 +46,10 @@ fn lint_top_level_ref(
     let parsed_from = crate::cst::endpoint(&body_strs);
     let op_start = parsed_from.as_ref().map_or(0, |(_, len)| *len);
     let mut op_idx = op_start;
-    while op_idx < body.len() && matches!(body[op_idx].text(), "<" | ">" | "-") {
+    while op_idx < body.len() && schema::RefKind::is_op_token(body[op_idx].text()) {
         op_idx += 1;
     }
-    let has_op = parsed_from.is_some() && op_idx > op_start;
+    let has_op = parsed_from.is_some() && RefOp::from_tokens(&body[op_start..op_idx]).is_some();
     let parsed_to = if has_op {
         crate::cst::endpoint(&body_strs[op_idx..])
     } else {
@@ -176,7 +176,7 @@ fn lint_inline_ref(
     }
     let body = &tail[1..];
     let mut op_end = 0;
-    while op_end < body.len() && matches!(body[op_end].text(), "<" | ">" | "-") {
+    while op_end < body.len() && schema::RefKind::is_op_token(body[op_end].text()) {
         op_end += 1;
     }
     let body_strs: Vec<&str> = body[op_end..].iter().map(|k| k.text()).collect();
@@ -289,24 +289,23 @@ enum RefOp {
 }
 
 impl RefOp {
-    fn from_tokens(toks: &[SyntaxToken]) -> Option<Self> {
-        match toks {
-            [t] if t.text() == ">" => Some(Self::ManyToOne),
-            [t] if t.text() == "<" => Some(Self::OneToMany),
-            [t] if t.text() == "-" => Some(Self::OneToOne),
-            [a, b] if a.text() == "<" && b.text() == ">" => Some(Self::ManyToMany),
-            _ => None,
+    fn from_kind(kind: schema::RefKind) -> Self {
+        match kind {
+            schema::RefKind::ManyToOne => Self::ManyToOne,
+            schema::RefKind::OneToMany => Self::OneToMany,
+            schema::RefKind::OneToOne => Self::OneToOne,
+            schema::RefKind::ManyToMany => Self::ManyToMany,
         }
     }
 
+    fn from_tokens(toks: &[SyntaxToken]) -> Option<Self> {
+        let op: String = toks.iter().map(SyntaxToken::text).collect();
+        schema::RefKind::parse_dbml_op(&op).map(|(k, _, _)| Self::from_kind(k))
+    }
+
     fn from_token_refs(toks: &[&SyntaxToken]) -> Option<Self> {
-        match toks {
-            [t] if t.text() == ">" => Some(Self::ManyToOne),
-            [t] if t.text() == "<" => Some(Self::OneToMany),
-            [t] if t.text() == "-" => Some(Self::OneToOne),
-            [a, b] if a.text() == "<" && b.text() == ">" => Some(Self::ManyToMany),
-            _ => None,
-        }
+        let op: String = toks.iter().map(|t| t.text()).collect();
+        schema::RefKind::parse_dbml_op(&op).map(|(k, _, _)| Self::from_kind(k))
     }
 }
 

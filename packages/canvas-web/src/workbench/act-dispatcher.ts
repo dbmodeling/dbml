@@ -11,6 +11,7 @@ import {
   DETAIL_UI_ACT,
   DIFF_ACT,
   JUNCTION_ACTION,
+  GROUP_COLLAPSE_UI,
   JUNCTION_INPUT_ID,
   TOOLS_ISLAND,
   type BarsSub,
@@ -122,6 +123,7 @@ export class ActDispatcher extends WorkbenchPart {
         this.ctx.doc.dispatch({ action: 'group_tables', payload: { name: d.group!, tables: [d.table!] } });
         return true;
       case 'toggle-sec': this.toggleSection(d.sec!); return true;
+      case GROUP_COLLAPSE_UI.ACT_TOGGLE: this.ctx.overlays.closeMenus(); if (d.group) this.ctx.groups.toggleGroup(d.group); return true;
       case 'palette-run': { const item = this.ctx.overlays.paletteItems()[Number(d.index)]; this.ctx.overlays.closePalette(); if (item) this.ctx.overlays.runPaletteItem(item); return true; }
       case 'quick-search-run': { const item = this.ctx.overlays.quickSearchItems()[Number(d.index)]; this.ctx.overlays.closeModal(); if (item) this.ctx.overlays.runQuickSearchItem(item); return true; }
       default: return false;
