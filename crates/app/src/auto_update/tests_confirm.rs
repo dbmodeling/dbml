@@ -22,6 +22,26 @@ use super::*;
 use crate::update_install::{InstallError, Installer};
 use crate::updater_ui::{InstallFailure, UpdateNotice, UpdateView};
 
+/// Data de modificação de uma **pasta**. No Windows, `File::open` numa pasta dá
+/// `Access is denied`: é preciso `FILE_FLAG_BACKUP_SEMANTICS` e o direito de gravar atributos.
+fn set_dir_mtime(dir: &Path, when: SystemTime) {
+    #[cfg(windows)]
+    let handle = {
+        use std::os::windows::fs::OpenOptionsExt;
+        /// `FILE_WRITE_ATTRIBUTES` (Win32): basta para trocar a data, sem abrir para escrita.
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+        /// `FILE_FLAG_BACKUP_SEMANTICS` (Win32): obrigatório para abrir um handle de pasta.
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        std::fs::OpenOptions::new()
+            .access_mode(FILE_WRITE_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(dir)
+    };
+    #[cfg(not(windows))]
+    let handle = std::fs::File::open(dir);
+    handle.expect("abrir").set_modified(when).expect("mtime");
+}
+
 const WAIT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(10);
 const PKG_BODY: &str = "pacote pkg fictício do macos\n";
@@ -333,10 +353,7 @@ fn versao_pronta_esperando_o_clique_por_dias_sobrevive_a_limpeza_das_rodadas() {
         .modified()
         .expect("mtime");
     // dois dias esperando: a pasta passa do limite de 24 h da limpeza de órfãos
-    std::fs::File::open(&dir)
-        .expect("abrir")
-        .set_modified(SystemTime::now() - Duration::from_hours(48))
-        .expect("mtime");
+    set_dir_mtime(&dir, SystemTime::now() - Duration::from_hours(48));
 
     controller.check_now(); // a rodada manual varre órfãos logo no início
 
@@ -633,10 +650,7 @@ fn old_entry(cache: &Path) -> PathBuf {
     std::fs::create_dir_all(&old).expect("dir");
     std::fs::write(old.join("x.dmg"), b"x").expect("arquivo");
     let when = SystemTime::now() - Duration::from_hours(48);
-    std::fs::File::open(&old)
-        .expect("abrir")
-        .set_modified(when)
-        .expect("mtime");
+    set_dir_mtime(&old, when);
     old
 }
 
