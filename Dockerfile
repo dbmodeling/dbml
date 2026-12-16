@@ -52,6 +52,10 @@ FROM rust:1.99.1-bookworm AS cli-builder
 
 WORKDIR /src
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pkg-config libdbus-1-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY --from=web-builder /src/crates/cli/web ./crates/cli/web
@@ -69,7 +73,7 @@ LABEL org.opencontainers.image.title="DB Modeling Web Server" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl libdbus-1-3 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 dbml \
     && useradd --uid 1000 --gid dbml --create-home --shell /usr/sbin/nologin dbml \
