@@ -34,6 +34,46 @@ pub fn translate_group<S: BuildHasher>(
     dx: f32,
     dy: f32,
 ) {
+    translate_members(schema, positions, group, dx, dy, |_| true);
+}
+
+/// Como [`translate_group`] para o arrasto de um bloco recolhido: pula as tabelas cujo nó visível
+/// é o bloco de OUTRO grupo recolhido (tabela em dois grupos recolhidos fica com o primeiro, na
+/// ordem do schema, igual a `visible_graph`), para o arrasto não puxar a tabela de outro bloco.
+pub fn translate_collapsed_group<S: BuildHasher, C: BuildHasher>(
+    schema: &Schema,
+    positions: &mut HashMap<String, Pos, S>,
+    group: &str,
+    dx: f32,
+    dy: f32,
+    collapsed: &HashSet<String, C>,
+) {
+    // dono de cada tabela posicionada: o primeiro grupo recolhido que a contém
+    let mut owner: HashMap<String, &str> = HashMap::new();
+    for g in schema.groups.iter().filter(|g| collapsed.contains(&g.name)) {
+        for qualified in g
+            .tables
+            .iter()
+            .filter_map(|name| schema.table(name).map(schema::Table::qualified_name))
+            .filter(|qualified| positions.contains_key(qualified))
+        {
+            owner.entry(qualified).or_insert(g.name.as_str());
+        }
+    }
+    translate_members(schema, positions, group, dx, dy, |qualified| {
+        owner.get(qualified).is_none_or(|&o| o == group)
+    });
+}
+
+/// Desloca as tabelas de `group` aceitas por `keep` (recebe o nome qualificado).
+fn translate_members<S: BuildHasher>(
+    schema: &Schema,
+    positions: &mut HashMap<String, Pos, S>,
+    group: &str,
+    dx: f32,
+    dy: f32,
+    keep: impl Fn(&str) -> bool,
+) {
     let Some(group) = schema.groups.iter().find(|g| g.name == group) else {
         return;
     };
@@ -42,6 +82,7 @@ pub fn translate_group<S: BuildHasher>(
         .tables
         .iter()
         .filter_map(|name| schema.table(name).map(schema::Table::qualified_name))
+        .filter(|qualified| keep(qualified))
         .collect();
     for name in members {
         if let Some(pos) = positions.get_mut(&name) {
@@ -296,6 +337,59 @@ mod tests {
         let mut positions: HashMap<String, Pos> = HashMap::from([("a".to_owned(), pos(0.0, 0.0))]);
         translate_group(&s, &mut positions, "G", DRAG_DX, DRAG_DY);
         assert_eq!(positions["a"], pos(DRAG_DX, DRAG_DY));
+    }
+
+    #[test]
+    fn translate_collapsed_group_nao_move_tabela_que_pertence_a_outro_bloco() {
+        // `t` está em G1 e G2, ambos recolhidos: o bloco visível dela é o de G1 (primeiro no schema)
+        let s = schema_of(
+            &["t", "u", "v"],
+            &[("G1", &["t", "u"]), ("G2", &["t", "v"])],
+        );
+        let positions: HashMap<String, Pos> = HashMap::from([
+            ("t".to_owned(), pos(10.0, 20.0)),
+            ("u".to_owned(), pos(300.0, 80.0)),
+            ("v".to_owned(), pos(600.0, 90.0)),
+        ]);
+        let collapsed = HashSet::from(["G1".to_owned(), "G2".to_owned()]);
+
+        let mut moved = positions.clone();
+        translate_collapsed_group(&s, &mut moved, "G2", DRAG_DX, DRAG_DY, &collapsed);
+        assert_eq!(moved["t"], positions["t"], "t pertence ao bloco de G1");
+        assert_eq!(moved["u"], positions["u"]);
+        assert_eq!(moved["v"], pos(600.0 + DRAG_DX, 90.0 + DRAG_DY));
+
+        let mut moved = positions.clone();
+        translate_collapsed_group(&s, &mut moved, "G1", DRAG_DX, DRAG_DY, &collapsed);
+        assert_eq!(moved["t"], pos(10.0 + DRAG_DX, 20.0 + DRAG_DY));
+        assert_eq!(moved["u"], pos(300.0 + DRAG_DX, 80.0 + DRAG_DY));
+        assert_eq!(moved["v"], positions["v"]);
+    }
+
+    #[test]
+    fn translate_collapsed_group_sem_outros_recolhidos_equivale_a_translate_group() {
+        let s = schema_of(
+            &["t", "u", "v"],
+            &[("G1", &["t", "u"]), ("G2", &["t", "v"])],
+        );
+        let positions: HashMap<String, Pos> = HashMap::from([
+            ("t".to_owned(), pos(10.0, 20.0)),
+            ("u".to_owned(), pos(300.0, 80.0)),
+            ("v".to_owned(), pos(600.0, 90.0)),
+        ]);
+        // só G2 recolhido: `t` fica com G2 (G1 expandido não a esconde)
+        let mut a = positions.clone();
+        let mut b = positions;
+        translate_collapsed_group(
+            &s,
+            &mut a,
+            "G2",
+            DRAG_DX,
+            DRAG_DY,
+            &HashSet::from(["G2".to_owned()]),
+        );
+        translate_group(&s, &mut b, "G2", DRAG_DX, DRAG_DY);
+        assert_eq!(a, b);
     }
 
     /// Tamanhos, arestas, clusters e posições atuais de um cenário de teste.

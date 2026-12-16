@@ -53,19 +53,18 @@ impl Shell {
         }
         let val = ed.read(cx).value().to_string();
         let suppress = self.suppress_history;
+        let mut text_changed = false;
         if let Some(doc) = self.docs.iter_mut().find(|d| &d.editor == ed) {
             let now = std::time::Instant::now();
-            if !suppress
-                && val.as_str() != doc.last_text.as_ref()
-                && !doc.history.extend_text_run(now)
-            {
+            text_changed = val.as_str() != doc.last_text.as_ref();
+            if !suppress && text_changed && !doc.history.extend_text_run(now) {
                 let snap = Self::snapshot_of(doc, cx);
                 doc.history.push_text_edit(snap, now);
             }
             doc.last_text = std::sync::Arc::from(val.as_str());
             doc.dirty = doc.last_text.as_ref() != doc.saved_text.as_ref();
         }
-        self.schedule_analysis(ed, !suppress, cx);
+        self.schedule_analysis(ed, !suppress && text_changed, cx);
         if !suppress && let Some(i) = self.doc_index(ed) {
             self.schedule_autosave(i, window, cx);
         }
@@ -202,20 +201,25 @@ impl Shell {
         }
     }
 
-    /// Registra uma mudança de recolhimento feita no canvas: passo de desfazer com o estado
-    /// `before`, gravação do sidecar e publicação na sala.
+    /// Registra uma mudança de recolhimento feita no canvas: passo de desfazer com o estado e
+    /// seleção de antes (`change`), gravação do sidecar e publicação na sala.
     fn commit_collapse_change(
         &mut self,
         d: &Entity<Diagram>,
-        before: std::collections::BTreeSet<String>,
+        change: crate::canvas::CollapseChange,
         cx: &mut Context<Self>,
     ) {
         let Some(doc) = self.docs.iter_mut().find(|doc| &doc.diagram == d) else {
             return;
         };
-        let mut snap = Self::snapshot_of(doc, cx);
-        snap.collapsed = before;
-        doc.history.push(snap);
+        if change.push_history {
+            let mut snap = Self::snapshot_of(doc, cx);
+            snap.collapsed = change.before;
+            snap.selected = change.selected;
+            snap.selected_enum = change.selected_enum;
+            snap.multi = change.multi;
+            doc.history.push(snap);
+        }
         let doc_id = doc.id;
         let collapsed = d.read(cx).collapsed_group_names().clone();
         if let Some(doc) = self.docs.iter().find(|doc| doc.id == doc_id) {

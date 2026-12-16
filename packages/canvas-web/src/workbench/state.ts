@@ -66,6 +66,8 @@ export interface Snapshot {
   detail: DetailConfig;
   /** Grupos recolhidos (sidecar), em ordem; ausente em fotos antigas = não mexe no recolhimento. */
   collapsed?: string[];
+  /** Grupos cujo recolhimento este passo mudou (em sala ao vivo, desfazer/refazer só mexe neles). */
+  collapsedChanged?: string[];
   /** Blocos de grupos recolhidos selecionados. */
   selectedBlocks?: string[];
 }

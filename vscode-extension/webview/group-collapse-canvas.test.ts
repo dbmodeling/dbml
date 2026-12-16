@@ -271,4 +271,82 @@ describe.skipIf(!parser)('grupos recolhidos no canvas do webview (núcleo Wasm r
     expect(rect).toMatchObject({ x: 400, y: 0 });
     expect(boundsOfTableOrBlock(model, 'users')).toMatchObject({ x: 0, y: 0 });
   });
+
+  it('Enter só expande blocos quando o foco está no canvas (nunca em botão da barra)', () => {
+    const s = boot();
+    s.click(block(s));
+    const toolbarBtn = s.root.children[1].findAll((el) => el.tag === 'button')[0];
+    expect(toolbarBtn).toBeDefined();
+    toolbarBtn.focus();
+    const onBtn = s.key(KEY.ENTER, { target: toolbarBtn });
+    expect(onBtn.defaultPrevented).toBe(false);
+    expect(blocks(s)).toHaveLength(1);
+
+    block(s).focus();
+    const onBlock = s.key(KEY.ENTER, { target: block(s) });
+    expect(onBlock.defaultPrevented).toBe(true);
+    expect(blocks(s)).toHaveLength(0);
+  });
+
+  it('recolher com a moldura do grupo selecionada transfere a seleção de GROUP para BLOCK', () => {
+    const s = boot(EXPANDED);
+    const groupFrame = s.svg().findAll((el) => el.attrs[DATA.KIND] === NODE_KIND.GROUP)[0];
+    expect(groupFrame).toBeDefined();
+    s.click(groupFrame);
+    expect(groupFrame.classList.contains(CLS.SELECTED)).toBe(true);
+    shiftK(s);
+    expect(blocks(s)).toHaveLength(1);
+    expect(block(s).classList.contains(CLS.SELECTED)).toBe(true);
+  });
+
+  it('nome inexistente no TableGroup não expande grupo recolhido; criar a tabela depois expande', () => {
+    const s = boot();
+    const withGhost = SOURCE.replace('  items\n}', '  items\n  ghost\n}');
+    s.dispatch({
+      type: DIAGRAM_EVENT.UPDATE,
+      documentId: 'file:///a.dbml',
+      version: 4,
+      saved: false,
+      title: 'a.dbml',
+      source: withGhost,
+      layout: COLLAPSED,
+    });
+    expect(blocks(s)).toHaveLength(1);
+
+    const withGhostTable = withGhost + 'Table ghost {\n  id int [pk]\n}\n';
+    s.dispatch({
+      type: DIAGRAM_EVENT.UPDATE,
+      documentId: 'file:///a.dbml',
+      version: 5,
+      saved: false,
+      title: 'a.dbml',
+      source: withGhostTable,
+      layout: COLLAPSED,
+    });
+    expect(blocks(s)).toHaveLength(0);
+    expect(cardNames(s)).toContain('ghost');
+  });
+
+  it('undo em sala ao vivo restaura só os grupos que o passo mudou', () => {
+    const twoGroups = SOURCE + 'TableGroup auth {\n  users\n}\n';
+    const s = boot(EXPANDED, twoGroups);
+    s.dispatch({ type: DIAGRAM_EVENT.COLLAB_STATE, active: true, role: 'editor', readOnly: false, following: null, peers: [] });
+    // usuário local recolhe `sales`
+    const salesToggle = toggles(s).find((t) => t.attrs[DATA.GROUP_TOGGLE] === 'sales')!;
+    s.ptr(EVENT.POINTER_DOWN, salesToggle);
+    expect(blocks(s).map((b) => b.attrs[DATA.NAME])).toEqual(['sales']);
+    // peer remoto recolhe `auth`
+    s.dispatch({
+      type: DIAGRAM_EVENT.COLLAB_LAYOUT,
+      tables: POSITIONS,
+      groups: { sales: { collapsed: true }, auth: { collapsed: true } },
+    });
+    expect(blocks(s).map((b) => b.attrs[DATA.NAME]).sort()).toEqual(['auth', 'sales']);
+    // undo local expande só `sales`, mantendo `auth` recolhido
+    undo(s);
+    expect(blocks(s).map((b) => b.attrs[DATA.NAME])).toEqual(['auth']);
+    // redo volta a recolher só `sales`, sem mexer em `auth`
+    redo(s);
+    expect(blocks(s).map((b) => b.attrs[DATA.NAME]).sort()).toEqual(['auth', 'sales']);
+  });
 });

@@ -204,12 +204,20 @@ fn grupo_recolhido_vira_bloco_sem_moldura_nem_tabelas() {
 }
 
 #[test]
-fn ligacao_agrupada_de_uma_relacao_nao_mostra_contador() {
+fn ligacao_agrupada_de_uma_relacao_mostra_cardinalidade_sem_contador() {
     let (mut schema, positions) = amostra();
     schema.refs.pop();
     let svg = recolhido(&schema, &positions);
     assert_eq!(svg.matches("<path d=\"M ").count(), 1);
-    assert!(!svg.contains(">1</text>") && !svg.contains(">2</text>"));
+    assert!(
+        svg.contains(">N</text>") && svg.contains(">1</text>"),
+        "uma única relação no bloco deve mostrar cardinalidade normal: {svg}"
+    );
+    assert!(
+        !svg.contains("height=\"16\""),
+        "não deve desenhar pílula de contador para uma relação: {svg}"
+    );
+    assert!(!svg.contains(">2</text>"));
 }
 
 #[test]

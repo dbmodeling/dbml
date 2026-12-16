@@ -242,6 +242,10 @@ impl Shell {
         let cur_text = doc.editor.read(cx).value().to_string();
         let new_text = snap.text.to_string();
         let schema = dbml_analysis::analyze(&new_text);
+        // cancela qualquer análise pendente de antes do undo para que `set_schema` atrasado não
+        // reexpanda grupos recolhidos
+        doc.parse_gen += 1;
+        doc.parse_task = None;
         doc.last_text = snap.text;
         doc.dirty = doc.last_text.as_ref() != doc.saved_text.as_ref();
         let editor = doc.editor.clone();
@@ -256,6 +260,9 @@ impl Shell {
         let collapsed_changed = *diagram.read(cx).collapsed_group_names() != snap.collapsed;
         let old_pos = diagram.read(cx).positions_snapshot();
         diagram.update(cx, |d, cx| {
+            // restaura recolhidos antes de `apply_snapshot` para que `sync_selection_with_blocks`
+            // enxergue o estado restaurado e não limpe a seleção de tabelas que voltaram a aparecer
+            d.set_collapsed_groups(snap.collapsed);
             d.apply_snapshot(
                 schema,
                 std::sync::Arc::unwrap_or_clone(snap.pos),
@@ -265,7 +272,6 @@ impl Shell {
             );
             d.set_edges(snap.edges);
             d.set_detail(snap.detail);
-            d.set_collapsed_groups(snap.collapsed);
             cx.notify();
         });
         if edges_changed && let Some(doc) = self.docs.get(self.active) {

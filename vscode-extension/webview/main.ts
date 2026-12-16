@@ -63,6 +63,7 @@ import {
   NUDGE,
   PLACEHOLDER_TAG,
   POSITION_UNDO_LIMIT,
+  QUALIFIER_SEPARATOR,
   ROLE_ALERT,
   ROLE_STATUS,
   VIEW,
@@ -153,6 +154,8 @@ type Channel = 'outline' | 'diagnostics' | 'status' | 'selection';
 interface LayoutStep {
   positions: Record<string, WorldPoint>;
   collapsed: string[];
+  /** Grupos cujo recolhimento este passo mudou (em sala ao vivo, desfazer/refazer só mexe neles). */
+  collapsedChanged?: string[];
 }
 const positionKey = (move: NodeMove): string => (move.kind === NODE_KIND.ENUM ? enumPositionKey(move.id) : move.id);
 const selectionKey = (s: DiagramSelection | null): string => (s ? `${s.kind}\u0000${s.name}` : '');
@@ -287,7 +290,7 @@ export class DiagramApp {
       },
       navigate: (direction) => this.navigate(direction),
       nudge: (direction, fine) => this.nudge(direction, fine),
-      activate: () => this.expandSelectedBlocks(),
+      activate: (target) => this.expandSelectedBlocks(target),
       undoPosition: () => this.undoPosition(),
       redoPosition: () => this.redoPosition(),
     });
@@ -306,6 +309,8 @@ export class DiagramApp {
       case DIAGRAM_EVENT.INIT:
         this.snapshot = withoutType(message);
         this.layoutData = message.layout;
+        this.groupNames = undefined;
+        this.groupMembers = undefined;
         this.clearPositionHistory();
         this.currentPhase = DIAGRAM_PHASE.INITIALIZED;
         this.draw();
@@ -1290,9 +1295,10 @@ export class DiagramApp {
   }
 
   /** Empilha o estado atual como um passo de desfazer (e descarta o refazer). */
-  private pushLayoutStep(): void {
+  private pushLayoutStep(collapsedChanged?: string[]): void {
     const step = this.layoutStep();
     if (!step) return;
+    if (collapsedChanged?.length) step.collapsedChanged = [...collapsedChanged];
     this.positionUndo.push(step);
     if (this.positionUndo.length > POSITION_UNDO_LIMIT) this.positionUndo.shift();
     this.positionRedo = [];
@@ -1302,6 +1308,7 @@ export class DiagramApp {
     const current = this.layoutStep();
     if (!current || this.readOnly || this.positionUndo.length === 0) return false;
     const previous = this.positionUndo.pop()!;
+    if (previous.collapsedChanged) current.collapsedChanged = [...previous.collapsedChanged];
     this.positionRedo.push(current);
     this.applyLayoutStep(previous);
     return true;
@@ -1311,6 +1318,7 @@ export class DiagramApp {
     const current = this.layoutStep();
     if (!current || this.readOnly || this.positionRedo.length === 0) return false;
     const next = this.positionRedo.pop()!;
+    if (next.collapsedChanged) current.collapsedChanged = [...next.collapsedChanged];
     this.positionUndo.push(current);
     this.applyLayoutStep(next);
     return true;
@@ -1319,17 +1327,20 @@ export class DiagramApp {
   private applyLayoutStep(step: LayoutStep): void {
     for (const key of Object.keys(step.positions)) this.pendingMoved.add(key);
     this.layoutData = withPositions(this.layoutData, step.positions);
-    this.layoutData = this.withCollapsedSet(this.layoutData, new Set(step.collapsed));
+    const scope = this.collab ? (step.collapsedChanged ?? []) : undefined;
+    this.layoutData = this.withCollapsedSet(this.layoutData, new Set(step.collapsed), scope);
     this.draw();
     this.scheduleLayoutSave();
   }
 
-  /** Sidecar com exatamente `collapsed` recolhidos (preserva a cor e as demais chaves de cada grupo). */
-  private withCollapsedSet(layout: unknown, collapsed: ReadonlySet<string>): unknown {
+  /** Sidecar com exatamente `collapsed` recolhidos (preserva a cor e demais chaves); com `scope`, só mexe neles. */
+  private withCollapsedSet(layout: unknown, collapsed: ReadonlySet<string>, scope?: readonly string[]): unknown {
     let next = layout;
     const current = readCollapsedGroups(layout);
-    for (const name of current) if (!collapsed.has(name)) next = withGroupCollapsed(next, name, false);
-    for (const name of collapsed) if (!current.has(name)) next = withGroupCollapsed(next, name, true);
+    const keys = scope ?? [...new Set([...current, ...collapsed])];
+    for (const name of keys) {
+      if (current.has(name) !== collapsed.has(name)) next = withGroupCollapsed(next, name, collapsed.has(name));
+    }
     return next;
   }
 
@@ -1435,7 +1446,7 @@ export class DiagramApp {
     const raw = readCollapsedGroups(this.layoutData);
     const effective = changes.filter(([name, collapsed]) => raw.has(name) !== collapsed && (!collapsed || (live.get(name)?.length ?? 0) > 0));
     if (effective.length === 0) return false;
-    this.pushLayoutStep();
+    this.pushLayoutStep(effective.map(([name]) => name));
     const collapsedNow = new Set(effective.filter(([, c]) => c).map(([name]) => name));
     const expandedNow = new Set(effective.filter(([, c]) => !c).map(([name]) => name));
     for (const [name, collapsed] of effective) this.layoutData = withGroupCollapsed(this.layoutData, name, collapsed);
@@ -1445,7 +1456,7 @@ export class DiagramApp {
     return true;
   }
 
-  /** Ao recolher, as tabelas selecionadas do grupo dão lugar ao bloco; ao expandir, o bloco às tabelas. */
+  /** Ao recolher, tabelas e molduras selecionadas do grupo dão lugar ao bloco; ao expandir, o bloco às tabelas. */
   private selectionAfterCollapse(
     members: ReadonlyMap<string, readonly string[]>,
     collapsed: ReadonlySet<string>,
@@ -1461,7 +1472,11 @@ export class DiagramApp {
     };
     for (const node of this.selection?.all ?? []) {
       const group =
-        node.kind === NODE_KIND.TABLE ? [...collapsed].find((g) => members.get(g)?.includes(node.id)) : undefined;
+        node.kind === NODE_KIND.TABLE
+          ? [...collapsed].find((g) => members.get(g)?.includes(node.id))
+          : node.kind === NODE_KIND.GROUP && collapsed.has(node.id)
+            ? node.id
+            : undefined;
       if (group !== undefined) push({ kind: NODE_KIND.BLOCK, id: group });
       else if (node.kind === NODE_KIND.BLOCK && expanded.has(node.id)) {
         for (const table of members.get(node.id) ?? []) push({ kind: NODE_KIND.TABLE, id: table });
@@ -1493,8 +1508,17 @@ export class DiagramApp {
     return this.editCollapsed(names.map((name) => [name, collapsed] as const));
   }
 
-  /** Enter: expande os blocos selecionados e o bloco com o foco do teclado (Tab). */
-  private expandSelectedBlocks(): boolean {
+  /** `true` quando o alvo está no canvas (ou no fundo neutro), nunca num botão da barra ou campo fora do canvas. */
+  private isCanvasTarget(target: EventTarget | null | undefined): boolean {
+    if (!target) return true;
+    const doc = this.root.ownerDocument;
+    if (target === doc || target === doc.body || target === this.root) return true;
+    return Boolean(this.view?.element.contains?.(target as Node));
+  }
+
+  /** Enter no canvas: expande os blocos selecionados e o bloco com o foco do teclado (Tab). */
+  private expandSelectedBlocks(target?: EventTarget | null): boolean {
+    if (!this.isCanvasTarget(this.root.ownerDocument.activeElement) || !this.isCanvasTarget(target)) return false;
     const focused = hitNode(this.root.ownerDocument.activeElement);
     const names = new Set(this.selectedIds(NODE_KIND.BLOCK));
     if (focused?.kind === NODE_KIND.BLOCK) names.add(focused.id);
@@ -1502,14 +1526,20 @@ export class DiagramApp {
   }
 
   /**
-   * Tabela criada num grupo recolhido, ou movida para ele (texto ou Properties), expande o grupo, como um
-   * passo de desfazer. Tabela cujo grupo anterior sumiu do texto (grupo renomeado) não conta: o
-   * recolhimento já foi levado junto. `true` se o sidecar mudou.
+   * Tabela existente criada num grupo recolhido, ou movida para ele (texto ou Properties), expande o grupo,
+   * como um passo de desfazer. Nomes que ainda não existem em `tables` e tabelas cujo grupo anterior sumiu
+   * do texto (grupo renomeado) não contam. `true` se o sidecar mudou.
    */
   private reopenJoinedGroups(): boolean {
     const previous = this.groupMembers;
+    const schema = this.pipeline?.analysis?.schema;
+    const existingTables = new Set(
+      (schema?.tables ?? []).map((t) => (t.schema ? `${t.schema}${QUALIFIER_SEPARATOR}${t.name}` : t.name))
+    );
     const members = new Map<string, string>();
-    for (const g of this.pipeline?.analysis?.schema.groups ?? []) for (const t of g.tables) if (!members.has(t)) members.set(t, g.name);
+    for (const g of schema?.groups ?? []) {
+      for (const t of g.tables) if (existingTables.has(t) && !members.has(t)) members.set(t, g.name);
+    }
     this.groupMembers = members;
     if (!previous || this.readOnly) return false;
     const live = new Set(members.values());
@@ -1522,7 +1552,7 @@ export class DiagramApp {
       reopen.add(group);
     }
     if (reopen.size === 0) return false;
-    this.pushLayoutStep();
+    this.pushLayoutStep([...reopen]);
     for (const group of reopen) this.layoutData = withGroupCollapsed(this.layoutData, group, false);
     this.scheduleLayoutSave();
     return true;

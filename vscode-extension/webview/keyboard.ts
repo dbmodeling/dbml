@@ -54,8 +54,8 @@ export interface KeyboardHost {
   navigate(direction: Direction): void;
   /** Alt+seta (`fine` = com Shift): move as tabelas selecionadas. */
   nudge(direction: Direction, fine: boolean): void;
-  /** Enter: expande os blocos selecionados; `true` se fez algo (senão o Enter segue adiante). */
-  activate?(): boolean;
+  /** Enter: expande os blocos selecionados (só com foco no canvas); `true` se fez algo. */
+  activate?(target: EventTarget | null): boolean;
   /** Ctrl+Z depois de movimento/alinhamento: devolve `true` se desfez posição (senão passa ao VS Code). */
   undoPosition?(): boolean;
   /** Ctrl+Shift+Z / Ctrl+Y: devolve `true` se refez posição (senão passa ao VS Code). */
@@ -84,7 +84,7 @@ export class KeyboardController {
       this.host.clearSelection();
       return;
     }
-    if (e.key === KEY.ENTER && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && this.host.activate?.()) {
+    if (e.key === KEY.ENTER && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && this.host.activate?.(e.target)) {
       e.preventDefault();
       return;
     }

@@ -384,8 +384,9 @@ impl Shell {
         let schema = dbml_analysis::analyze(text);
         diagram.update(cx, |d, cx| {
             d.set_detail(detail);
-            d.set_collapsed_groups(collapsed_groups);
             d.set_schema(schema);
+            d.set_collapsed_groups(collapsed_groups);
+            d.take_collapse_change();
             d.set_edges(edges);
             d.seed_positions(saved_positions);
             d.show_lineage = show_lineage;

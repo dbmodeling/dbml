@@ -215,8 +215,9 @@ export class WorldView extends WorkbenchPart {
     return html;
   }
 
-  /** Botão de recolher (etiqueta do grupo) ou expandir (bloco); o clique é delegado (`data-act`). */
+  /** Botão de recolher (etiqueta do grupo) ou expandir (bloco); escondido no modo Comparar (D9). */
   private groupToggleHtml(group: string, collapse: boolean): string {
+    if (this.s.diff.status !== 'off') return '';
     const label = esc(translate(collapse ? GROUP_COLLAPSE_UI.COLLAPSE_GROUP : GROUP_COLLAPSE_UI.EXPAND_GROUP, group));
     return `<button type="button" class="gtoggle" data-act="${GROUP_COLLAPSE_UI.ACT_TOGGLE}" data-group="${esc(group)}" aria-label="${label}" title="${label}">${ICON(collapse ? 'ChevronUp' : 'ChevronDown', GROUP_COLLAPSE_UI.BUTTON_ICON)}</button>`;
   }

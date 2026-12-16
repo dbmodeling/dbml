@@ -14,8 +14,9 @@
 
 use crate::line_index::LineIndex;
 use crate::scene::{
-    auto_layout_schema_collapsed, compute_scene_collapsed, route_edges_collapsed,
-    route_grouped_links_internal, route_lineage_edges_collapsed, translate_group_positions,
+    auto_layout_schema_collapsed, compute_scene_collapsed, resolve_table_positions,
+    route_edges_collapsed, route_grouped_links_internal, route_lineage_edges_collapsed,
+    translate_collapsed_group_positions,
 };
 use crate::types::{
     AnalysisResult, GroupedLink, LayoutResult, NodeCoordinate, RoutedEdge, RoutedLineageEdge,
@@ -24,7 +25,6 @@ use crate::types::{
 use crate::{compute_scene_internal, convert_diagnostic, enum_names, to_js_json};
 use schema::{DetailConfig, Schema};
 use std::borrow::Cow;
-use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use wasm_bindgen::prelude::*;
 
@@ -39,8 +39,6 @@ pub struct AnalyzedDocument {
     enums: Vec<String>,
     /// Grupos recolhidos (#196): valem para a cena, as rotas e o auto-layout.
     collapsed: HashSet<String>,
-    /// Slots do auto-layout, calculados sob demanda para tabelas sem posição em `route_edges`.
-    auto_positions: OnceCell<HashMap<String, NodeCoordinate>>,
 }
 
 impl AnalyzedDocument {
@@ -61,7 +59,6 @@ impl AnalyzedDocument {
             diagnostics,
             enums,
             collapsed: HashSet::new(),
-            auto_positions: OnceCell::new(),
         }
     }
 
@@ -86,7 +83,6 @@ impl AnalyzedDocument {
     /// Troca o nível de detalhe dos cartões; vale para a cena e as rotas seguintes.
     pub fn set_detail(&mut self, config: &DetailConfig) {
         self.view = (!config.is_empty()).then(|| self.schema.with_detail_config(config));
-        self.auto_positions = OnceCell::new();
     }
 
     /// Troca o conjunto de grupos recolhidos; vale para a cena e as rotas seguintes.
@@ -95,7 +91,6 @@ impl AnalyzedDocument {
             return;
         }
         self.collapsed.clone_from(groups);
-        self.auto_positions = OnceCell::new();
     }
 
     /// Grupos recolhidos que a cena aplica.
@@ -139,7 +134,8 @@ impl AnalyzedDocument {
         auto_layout_schema_collapsed(self.view(), &self.collapsed, current)
     }
 
-    /// Posições com as tabelas de `group` deslocadas por `(dx, dy)` (arrasto do bloco, D4).
+    /// Posições com as tabelas de `group` deslocadas por `(dx, dy)` (arrasto do bloco, D4),
+    /// pulando tabelas que pertencem ao bloco de outro grupo recolhido.
     #[must_use]
     pub fn translate_group(
         &self,
@@ -148,7 +144,7 @@ impl AnalyzedDocument {
         dx: f32,
         dy: f32,
     ) -> HashMap<String, NodeCoordinate> {
-        translate_group_positions(self.view(), positions, group, dx, dy)
+        translate_collapsed_group_positions(self.view(), positions, group, dx, dy, &self.collapsed)
     }
 
     /// Roteia só as arestas com `positions` (chamado a cada quadro do arrasto): sem reparse,
@@ -203,12 +199,9 @@ impl AnalyzedDocument {
         if complete {
             return Cow::Borrowed(positions);
         }
-        let mut merged = self
-            .auto_positions
-            .get_or_init(|| auto_layout_schema_collapsed(self.view(), &self.collapsed, None))
-            .clone();
-        merged.extend(positions.iter().map(|(k, v)| (k.clone(), *v)));
-        Cow::Owned(merged)
+        // mesmo caminho da cena: as posições informadas guiam o auto-layout dos blocos
+        let (resolved, _) = resolve_table_positions(self.view(), Some(positions), &self.collapsed);
+        Cow::Owned(resolved)
     }
 }
 

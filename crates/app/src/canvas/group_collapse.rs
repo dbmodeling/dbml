@@ -13,6 +13,19 @@ use schema::Schema;
 
 use super::Diagram;
 
+/// Estado de recolhimento e seleção antes de uma mudança no canvas, lido uma vez pelo shell
+/// para gravar o passo de desfazer, o sidecar e a publicação na sala.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollapseChange {
+    pub before: BTreeSet<String>,
+    pub selected: Option<String>,
+    pub selected_enum: Option<String>,
+    pub multi: Vec<String>,
+    /// `true` para ações diretas de recolher/expandir (abre passo no histórico); `false` para
+    /// efeitos colaterais de edição de texto (`set_schema`), cujo passo já foi aberto pelo texto.
+    pub push_history: bool,
+}
+
 impl Diagram {
     // ---- estado em vigor ----
 
@@ -68,20 +81,47 @@ impl Diagram {
         layout::visible_graph(self.drawn_schema(), &rects, &self.shown_collapsed())
     }
 
+    /// Mapa `tabela qualificada -> grupo recolhido`, cacheado por `(schema_rev, collapse_rev)`
+    /// para que `is_hidden` e `hidden_group` custem O(1) sem recalcular `route_fingerprint`.
+    fn hidden_map(&self) -> std::cell::Ref<'_, HashMap<String, String>> {
+        let key = (self.schema_rev, self.collapse_rev);
+        if self.hidden_cache.borrow().key != Some(key) {
+            let mut cache = self.hidden_cache.borrow_mut();
+            cache.map.clear();
+            for group in self
+                .schema
+                .groups
+                .iter()
+                .filter(|g| self.collapsed_groups.contains(&g.name))
+            {
+                for name in &group.tables {
+                    if let Some(table) = self.schema.table(name) {
+                        cache
+                            .map
+                            .entry(table.qualified_name())
+                            .or_insert_with(|| group.name.clone());
+                    }
+                }
+            }
+            cache.key = Some(key);
+        }
+        std::cell::Ref::map(self.hidden_cache.borrow(), |c| &c.map)
+    }
+
     /// Grupo recolhido que esconde `table` (nome qualificado), se houver.
     pub(super) fn hidden_group(&self, table: &str) -> Option<String> {
-        if self.shown_collapsed().is_empty() {
+        if self.diff.is_some() || self.collapsed_groups.is_empty() {
             return None;
         }
-        match self.visible().node_of_table(table) {
-            NodeId::GroupBlock(group) => Some(group),
-            NodeId::Table(_) => None,
-        }
+        self.hidden_map().get(table).cloned()
     }
 
     /// `true` se `table` (nome qualificado) está escondida em um bloco.
     pub(super) fn is_hidden(&self, table: &str) -> bool {
-        self.hidden_group(table).is_some()
+        if self.diff.is_some() || self.collapsed_groups.is_empty() {
+            return false;
+        }
+        self.hidden_map().contains_key(table)
     }
 
     /// Blocos visíveis: (grupo, retângulo de mundo), na ordem dos grupos.
@@ -130,16 +170,29 @@ impl Diagram {
 
     // ---- passo para o shell ----
 
-    /// Recolhidos de antes da última mudança do usuário, se o conjunto mudou desde então. Lido uma
-    /// vez só: o shell grava um passo de desfazer, o sidecar e publica na sala.
-    pub fn take_collapse_change(&mut self) -> Option<BTreeSet<String>> {
-        let before = self.collapse_before.take()?;
-        (before != self.collapsed_groups).then_some(before)
+    /// Recolhidos e seleção de antes da última mudança, se o conjunto mudou desde então. Lido uma
+    /// vez só: o shell grava o passo de desfazer, o sidecar e publica na sala.
+    pub fn take_collapse_change(&mut self) -> Option<CollapseChange> {
+        let change = self.collapse_before.take()?;
+        (change.before != self.collapsed_groups).then_some(change)
+    }
+
+    /// Captura o conjunto de recolhidos e a seleção atual antes de mutá-los.
+    pub(super) fn collapse_before_state(&self, push_history: bool) -> CollapseChange {
+        CollapseChange {
+            before: self.collapsed_groups.clone(),
+            selected: self.selected.clone(),
+            selected_enum: self.selected_enum.clone(),
+            multi: self.multi.clone(),
+            push_history,
+        }
     }
 
     /// Guarda o estado de antes (o mais antigo, se várias mudanças chegarem antes do shell ler).
-    pub(super) fn record_collapse(&mut self, before: BTreeSet<String>) {
-        if self.collapse_before.is_none() {
+    pub(super) fn record_collapse(&mut self, before: CollapseChange) {
+        if let Some(existing) = &mut self.collapse_before {
+            existing.push_history |= before.push_history;
+        } else {
             self.collapse_before = Some(before);
         }
     }
@@ -150,9 +203,9 @@ impl Diagram {
         if self.diff.is_some() || self.layout_locked() {
             return false;
         }
-        let before = self.collapsed_groups.clone();
+        let before = self.collapse_before_state(true);
         edit(self);
-        if self.collapsed_groups == before {
+        if self.collapsed_groups == before.before {
             return false;
         }
         self.record_collapse(before);
@@ -168,15 +221,10 @@ impl Diagram {
         if shown.is_empty() {
             return;
         }
-        let graph = self.visible();
-        let hidden = |name: &str| match graph.node_of_table(name) {
-            NodeId::GroupBlock(group) => Some(group),
-            NodeId::Table(_) => None,
-        };
         let names: Vec<String> = self.selected.iter().chain(&self.multi).cloned().collect();
         let mut kept = Vec::new();
         for name in names {
-            match hidden(&name) {
+            match self.hidden_group(&name) {
                 Some(group) if !self.selected_blocks.contains(&group) => {
                     self.selected_blocks.push(group);
                 }
@@ -190,18 +238,18 @@ impl Diagram {
         if self
             .selected_ref
             .as_ref()
-            .is_some_and(|(f, t)| hidden(&f.0).is_some() || hidden(&t.0).is_some())
+            .is_some_and(|(f, t)| self.is_hidden(&f.0) || self.is_hidden(&t.0))
         {
             self.selected_ref = None;
         }
         if self
             .highlighted_column
             .as_ref()
-            .is_some_and(|(t, _)| hidden(t).is_some())
+            .is_some_and(|(t, _)| self.is_hidden(t))
         {
             self.highlighted_column = None;
         }
-        if self.top.as_deref().is_some_and(|t| hidden(t).is_some()) {
+        if self.top.as_deref().is_some_and(|t| self.is_hidden(t)) {
             self.top = None;
         }
     }
@@ -336,19 +384,75 @@ impl Diagram {
         self.select_block(group, false);
     }
 
-    /// Desloca as tabelas do grupo (arrasto e setas no bloco, D4).
+    /// Desloca as tabelas do grupo (arrasto e setas no bloco, D4). Tabelas pertencentes ao bloco
+    /// de outro grupo recolhido não se movem.
     pub(super) fn translate_group(&mut self, group: &str, dx: f32, dy: f32) {
         let mut positions: HashMap<String, Pos> = self
             .pos
             .iter()
             .map(|(k, &(x, y))| (k.clone(), Pos { x, y }))
             .collect();
-        layout::translate_group(&self.schema, &mut positions, group, dx, dy);
+        let collapsed = self.shown_collapsed();
+        layout::translate_collapsed_group(&self.schema, &mut positions, group, dx, dy, &collapsed);
         for (name, p) in positions {
             if let Some(slot) = self.pos.get_mut(&name) {
                 *slot = (p.x, p.y);
             }
         }
+    }
+
+    /// Detecta grupos recolhidos renomeados no texto DBML (D12): um grupo recolhido sumiu e um
+    /// grupo novo apareceu com exatamente o mesmo conjunto não-vazio de tabelas (correspondência
+    /// única nos dois sentidos).
+    pub(super) fn renamed_collapsed_groups(&self, next: &Schema) -> Vec<(String, String)> {
+        if self.collapsed_groups.is_empty() {
+            return Vec::new();
+        }
+        let members = |schema: &Schema, group: &schema::Group| -> BTreeSet<String> {
+            group
+                .tables
+                .iter()
+                .filter_map(|t| schema.table(t).map(schema::Table::qualified_name))
+                .collect()
+        };
+        let old_names: HashSet<&str> = self.schema.groups.iter().map(|g| g.name.as_str()).collect();
+        let new_names: HashSet<&str> = next.groups.iter().map(|g| g.name.as_str()).collect();
+        let removed: Vec<(&str, BTreeSet<String>)> = self
+            .schema
+            .groups
+            .iter()
+            .filter(|g| {
+                !new_names.contains(g.name.as_str()) && self.collapsed_groups.contains(&g.name)
+            })
+            .filter_map(|g| {
+                let m = members(&self.schema, g);
+                (!m.is_empty()).then_some((g.name.as_str(), m))
+            })
+            .collect();
+        if removed.is_empty() {
+            return Vec::new();
+        }
+        let added: Vec<(&str, BTreeSet<String>)> = next
+            .groups
+            .iter()
+            .filter(|g| !old_names.contains(g.name.as_str()))
+            .filter_map(|g| {
+                let m = members(next, g);
+                (!m.is_empty()).then_some((g.name.as_str(), m))
+            })
+            .collect();
+        let mut out = Vec::new();
+        for (old_name, old_m) in &removed {
+            let unique_old = removed.iter().filter(|(_, m)| m == old_m).count() == 1;
+            if !unique_old {
+                continue;
+            }
+            let mut matches = added.iter().filter(|(_, m)| m == old_m);
+            if let (Some((new_name, _)), None) = (matches.next(), matches.next()) {
+                out.push(((*old_name).to_string(), (*new_name).to_string()));
+            }
+        }
+        out
     }
 
     /// Grupos recolhidos que ganham tabela de `next` (criada ou movida para dentro): expandem.

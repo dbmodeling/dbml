@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use layout::{HEADER_H, LinkKind, NodeId, Rect, TABLE_COLORS, VisibleNode, card_h};
-use schema::Schema;
+use layout::{HEADER_H, LinkKind, NodeId, Rect, RefId, TABLE_COLORS, VisibleNode, card_h};
+use schema::{RefKind, Schema};
 
 use super::theme::{FONT, LAYERS, MONO, esc, hex, icon};
 use super::{Bounds, Scene};
@@ -51,6 +51,16 @@ const COUNT_PLACEHOLDER: &str = "{n}";
 const LINK_STROKE_WIDTH: f32 = 1.4;
 /// Raio dos pontos de ponta da ligação.
 const LINK_DOT_RADIUS: f32 = 3.0;
+/// Raio do anel de destino na ligação de uma única relação (igual a `render_edge`).
+const LINK_END_RING_RADIUS: f32 = 3.5;
+/// Espessura da borda do anel de destino na ligação de uma única relação.
+const LINK_END_RING_STROKE: f32 = 1.5;
+/// Deslocamento horizontal do rótulo de cardinalidade a partir da extremidade.
+const CARDINALITY_OFFSET_X: f32 = 11.0;
+/// Deslocamento vertical do rótulo de cardinalidade acima da extremidade.
+const CARDINALITY_OFFSET_Y: f32 = 6.0;
+/// Corpo do rótulo de cardinalidade na ligação de uma única relação.
+const CARDINALITY_FONT_SIZE: f32 = 10.0;
 /// Menor número de relações para a ligação mostrar contador.
 const LINK_COUNTER_MIN: usize = 2;
 /// Largura fixa do contador somada à largura dos dígitos.
@@ -191,12 +201,12 @@ impl<S: std::hash::BuildHasher> Scene<'_, S> {
             };
             let (start, end) = (first[0], last[3]);
             let stroke = &theme.relation;
-            let _ = writeln!(
-                o,
-                "  <path d=\"{path}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{LINK_STROKE_WIDTH}\"/><circle cx=\"{}\" cy=\"{}\" r=\"{LINK_DOT_RADIUS}\" fill=\"{stroke}\"/><circle cx=\"{}\" cy=\"{}\" r=\"{LINK_DOT_RADIUS}\" fill=\"{stroke}\"/>",
-                start.x, start.y, end.x, end.y,
-            );
             if link.count() >= LINK_COUNTER_MIN {
+                let _ = writeln!(
+                    o,
+                    "  <path d=\"{path}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{LINK_STROKE_WIDTH}\"/><circle cx=\"{}\" cy=\"{}\" r=\"{LINK_DOT_RADIUS}\" fill=\"{stroke}\"/><circle cx=\"{}\" cy=\"{}\" r=\"{LINK_DOT_RADIUS}\" fill=\"{stroke}\"/>",
+                    start.x, start.y, end.x, end.y,
+                );
                 let m = &segments[segments.len() / 2];
                 let (mx, my) = (
                     (m[0].x + 3.0 * m[1].x + 3.0 * m[2].x + m[3].x) / 8.0,
@@ -213,6 +223,36 @@ impl<S: std::hash::BuildHasher> Scene<'_, S> {
                     theme.card,
                     my + COUNTER_BASELINE,
                     theme.text_muted,
+                );
+            } else if let [RefId::Relation(idx)] = link.refs.as_slice()
+                && let Some(r) = self.schema.refs.get(*idx)
+            {
+                let (from_label, to_label) = match r.kind {
+                    RefKind::ManyToOne => ("N", "1"),
+                    RefKind::OneToMany => ("1", "N"),
+                    RefKind::OneToOne => ("1", "1"),
+                    RefKind::ManyToMany => ("N", "N"),
+                };
+                let lx = start.x + (first[1].x - start.x).signum() * CARDINALITY_OFFSET_X;
+                let rx = end.x + (last[2].x - end.x).signum() * CARDINALITY_OFFSET_X;
+                let _ = writeln!(
+                    o,
+                    "  <path d=\"{path}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{LINK_STROKE_WIDTH}\"/><circle cx=\"{}\" cy=\"{}\" r=\"{LINK_DOT_RADIUS}\" fill=\"{stroke}\"/><circle cx=\"{}\" cy=\"{}\" r=\"{LINK_END_RING_RADIUS}\" fill=\"{}\" stroke=\"{stroke}\" stroke-width=\"{LINK_END_RING_STROKE}\"/><text x=\"{lx}\" y=\"{}\" text-anchor=\"middle\" font-family=\"{MONO}\" font-size=\"{CARDINALITY_FONT_SIZE}\" font-weight=\"500\" fill=\"{}\">{from_label}</text><text x=\"{rx}\" y=\"{}\" text-anchor=\"middle\" font-family=\"{MONO}\" font-size=\"{CARDINALITY_FONT_SIZE}\" font-weight=\"500\" fill=\"{}\">{to_label}</text>",
+                    start.x,
+                    start.y,
+                    end.x,
+                    end.y,
+                    theme.card,
+                    start.y - CARDINALITY_OFFSET_Y,
+                    theme.text_faint,
+                    end.y - CARDINALITY_OFFSET_Y,
+                    theme.text_faint,
+                );
+            } else {
+                let _ = writeln!(
+                    o,
+                    "  <path d=\"{path}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{LINK_STROKE_WIDTH}\"/><circle cx=\"{}\" cy=\"{}\" r=\"{LINK_DOT_RADIUS}\" fill=\"{stroke}\"/><circle cx=\"{}\" cy=\"{}\" r=\"{LINK_DOT_RADIUS}\" fill=\"{stroke}\"/>",
+                    start.x, start.y, end.x, end.y,
                 );
             }
         }

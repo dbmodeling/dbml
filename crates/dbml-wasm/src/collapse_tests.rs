@@ -307,3 +307,56 @@ fn sessao_arrasta_o_bloco_e_refaz_o_auto_layout() {
         auto_layout_schema_collapsed(&schema, &collapsed(&["nucleo"]), Some(&pos))
     );
 }
+
+#[test]
+fn tabela_escondida_sem_posicao_gera_o_mesmo_bloco_na_cena_e_nas_rotas() {
+    let mut core = SessionCore::default();
+    core.set_collapsed_groups(collapsed(&["nucleo"]));
+    let doc = core.update(SRC);
+    // `posts` (escondida no bloco) fica sem posição; a cena e as rotas precisam completar igual
+    let mut partial = positions();
+    partial.remove("posts");
+    // `users` longe do slot do auto-layout: muda a âncora do bloco só quando se usa `partial`
+    partial.insert("users".into(), coord(5000.0, 4000.0));
+    let scene = doc.scene(Some(&partial));
+    let routed = doc.route_grouped_links(&partial);
+    assert_eq!(
+        serde_json::to_value(&scene.grouped_links).unwrap(),
+        serde_json::to_value(&routed).unwrap(),
+        "ligações agrupadas divergem entre cena e rotas"
+    );
+    // as arestas entre tabelas visíveis também usam as mesmas posições completadas
+    assert_eq!(
+        serde_json::to_value(&scene.edges).unwrap(),
+        serde_json::to_value(doc.route_edges(&partial)).unwrap()
+    );
+}
+
+#[test]
+fn sessao_translate_group_nao_move_tabela_de_outro_bloco_recolhido() {
+    let src = r"
+Table t { id int [pk] }
+Table u { id int [pk] }
+Table v { id int [pk] }
+TableGroup G1 {
+  t
+  u
+}
+TableGroup G2 {
+  t
+  v
+}
+";
+    let mut core = SessionCore::default();
+    core.set_collapsed_groups(collapsed(&["G1", "G2"]));
+    let doc = core.update(src);
+    let pos = HashMap::from([
+        ("t".into(), coord(10.0, 20.0)),
+        ("u".into(), coord(300.0, 80.0)),
+        ("v".into(), coord(600.0, 90.0)),
+    ]);
+    let moved = doc.translate_group(&pos, "G2", 120.0, -40.0);
+    assert_eq!(moved["t"], pos["t"], "t pertence ao bloco de G1");
+    assert_eq!(moved["u"], pos["u"]);
+    assert_eq!(moved["v"], coord(720.0, 50.0));
+}

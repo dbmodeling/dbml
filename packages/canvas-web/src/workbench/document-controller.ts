@@ -13,7 +13,7 @@ import {
   qualifiedTableName,
 } from '../types';
 import { CARD_W } from '../glass';
-import { collapsedGroupNames, grownCollapsedGroups, renameGroupEntry, withGroupCollapsed, type GroupLayoutMap } from '../group-collapse';
+import { collapsedGroupNames, grownCollapsedGroups, renamedGroupPair, renameGroupEntry, withGroupCollapsed, type GroupLayoutMap } from '../group-collapse';
 import { CANVAS_EDIT } from '../constants';
 import { parseDetail, renameDetail, toSidecarDetail, type DetailConfig } from '../card-detail';
 import { ActionId, COLUMN_PRESET_ACTIONS } from '../actions';
@@ -173,7 +173,7 @@ export class DocumentController extends WorkbenchPart {
     return true;
   }
 
-  reanalyze(): void {
+  reanalyze(autoExpand = true): void {
     if (!this.s.wasm || this.s.engineFailed) return;
     this.syncDetail();
     const previous = this.s.schema;
@@ -193,7 +193,10 @@ export class DocumentController extends WorkbenchPart {
     } catch (e) {
       this.wasmFailed('analyzing DBML via Wasm', e);
     }
-    if (!this.freshDocument) this.expandGrownGroups(previous);
+    if (!this.freshDocument && autoExpand) {
+      this.carryRenamedGroup(previous);
+      this.expandGrownGroups(previous);
+    }
     this.s.selection = this.s.selection.filter((n) => this.s.schema.tables.some((t) => qualifiedTableName(t) === n));
     this.computeScene();
     this.ctx.diffs.syncDiff();
@@ -239,7 +242,17 @@ export class DocumentController extends WorkbenchPart {
   renameGroupLayout(from: string, to: string): void {
     const groups = this.s.extraLayout.groups;
     const next = renameGroupEntry(groups, from, to);
-    if (next !== groups) this.applyGroupLayout(next);
+    if (next !== groups) {
+      this.s.selectedBlocks = this.s.selectedBlocks.map((g) => (g === from ? to : g));
+      this.applyGroupLayout(next);
+    }
+  }
+
+  /** Se exatamente um `TableGroup` mudou de nome no texto, leva a entrada de `groups` junto (D12). */
+  private carryRenamedGroup(previous: import('../types').Schema): void {
+    if (this.ctx.collab.isViewer()) return;
+    const pair = renamedGroupPair(previous, this.s.schema);
+    if (pair) this.renameGroupLayout(pair[0], pair[1]);
   }
 
   /**
@@ -247,6 +260,7 @@ export class DocumentController extends WorkbenchPart {
    * desfazer da edição de texto (a foto de antes já guarda o grupo recolhido).
    */
   private expandGrownGroups(previous: import('../types').Schema): void {
+    if (this.s.diff.status !== 'off' || this.ctx.collab.isViewer()) return;
     const grown = grownCollapsedGroups(previous, this.s.schema, collapsedGroupNames(this.s.extraLayout.groups));
     for (const group of grown) this.applyGroupLayout(withGroupCollapsed(this.s.extraLayout.groups, group, false));
   }
@@ -706,8 +720,12 @@ export class HistoryStack extends WorkbenchPart {
     const currentDetail = parseDetail(this.s.extraLayout.detail);
     const detailChanged = JSON.stringify(currentDetail) !== JSON.stringify(snap.detail);
     const edgesChanged = JSON.stringify(this.s.edges) !== JSON.stringify(snap.edges);
+    const currentCollapsed = collapsedGroupNames(this.s.extraLayout.groups);
+    const wantCollapsed = new Set(snap.collapsed ?? []);
+    const collapsedScope = inRoom ? (snap.collapsedChanged ?? []) : null;
+    const collapsedKeys = collapsedScope ?? [...new Set([...currentCollapsed, ...wantCollapsed])];
     const collapsedChanged = !!snap.collapsed &&
-      JSON.stringify([...collapsedGroupNames(this.s.extraLayout.groups)].sort()) !== JSON.stringify(snap.collapsed);
+      collapsedKeys.some((g) => currentCollapsed.has(g) !== wantCollapsed.has(g));
     if (
       inRoom &&
       !collapsedChanged &&
@@ -724,7 +742,7 @@ export class HistoryStack extends WorkbenchPart {
     const { detail: _current, ...layout } = this.s.extraLayout;
     const restoredDetail = toSidecarDetail(snap.detail);
     this.s.extraLayout = restoredDetail ? { ...layout, detail: restoredDetail } : layout;
-    if (snap.collapsed) this.restoreCollapsed(snap.collapsed);
+    if (snap.collapsed) this.restoreCollapsed(snap.collapsed, collapsedScope);
     this.s.selection = [...snap.selection];
     this.s.selectedBlocks = [...(snap.selectedBlocks ?? [])];
     this.s.selectedEnum = snap.selectedEnum;
@@ -736,7 +754,7 @@ export class HistoryStack extends WorkbenchPart {
       this.ctx.doc.sendPatch(patch, previous);
       this.ctx.editor.syncEditorValue();
     }
-    this.ctx.doc.reanalyze();
+    this.ctx.doc.reanalyze(false);
     this.ctx.doc.queueSaveLayout();
     if (inRoom) {
       for (const [name, pos] of Object.entries(this.s.positions)) {
@@ -750,12 +768,13 @@ export class HistoryStack extends WorkbenchPart {
     this.ctx.render.glide(() => { this.s.positions = to; });
   }
 
-  /** Volta os grupos recolhidos da foto (cor e demais campos do grupo ficam). */
-  private restoreCollapsed(names: string[]): void {
+  /** Volta os grupos recolhidos da foto (cor e demais campos do grupo ficam); com `scope`, só mexe nesses grupos. */
+  private restoreCollapsed(names: string[], scope: readonly string[] | null = null): void {
     const want = new Set(names);
     let groups = this.s.extraLayout.groups;
     const current = collapsedGroupNames(groups);
-    for (const group of new Set([...current, ...want])) {
+    const keys = scope ?? [...new Set([...current, ...want])];
+    for (const group of keys) {
       if (current.has(group) !== want.has(group)) groups = withGroupCollapsed(groups, group, want.has(group));
     }
     const { groups: _old, ...rest } = this.s.extraLayout;
@@ -767,7 +786,9 @@ export class HistoryStack extends WorkbenchPart {
     const prev = this.s.undoStack.pop();
     if (!prev) return;
     if (this.s.redoStack.length >= 100) this.s.redoStack.shift();
-    this.s.redoStack.push(this.captureSnapshot());
+    const redoSnap = this.captureSnapshot();
+    if (prev.collapsedChanged) redoSnap.collapsedChanged = [...prev.collapsedChanged];
+    this.s.redoStack.push(redoSnap);
     this.restoreSnapshot(prev);
   }
 
@@ -776,7 +797,9 @@ export class HistoryStack extends WorkbenchPart {
     const next = this.s.redoStack.pop();
     if (!next) return;
     if (this.s.undoStack.length >= 100) this.s.undoStack.shift();
-    this.s.undoStack.push(this.captureSnapshot());
+    const undoSnap = this.captureSnapshot();
+    if (next.collapsedChanged) undoSnap.collapsedChanged = [...next.collapsedChanged];
+    this.s.undoStack.push(undoSnap);
     this.restoreSnapshot(next);
   }
 }

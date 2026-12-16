@@ -196,6 +196,28 @@ pub fn translate_group_positions(
         .collect()
 }
 
+/// Como [`translate_group_positions`] para o arrasto de um bloco recolhido: pula tabelas que
+/// pertencem ao bloco de outro grupo recolhido (`layout::translate_collapsed_group`).
+#[must_use]
+pub(crate) fn translate_collapsed_group_positions<S: std::hash::BuildHasher>(
+    schema: &Schema,
+    positions: &HashMap<String, NodeCoordinate>,
+    group: &str,
+    dx: f32,
+    dy: f32,
+    collapsed: &HashSet<String, S>,
+) -> HashMap<String, NodeCoordinate> {
+    let mut moved: HashMap<String, layout::Pos> = positions
+        .iter()
+        .map(|(k, p)| (k.clone(), layout::Pos { x: p.x, y: p.y }))
+        .collect();
+    layout::translate_collapsed_group(schema, &mut moved, group, dx, dy, collapsed);
+    moved
+        .into_iter()
+        .map(|(k, p)| (k, NodeCoordinate { x: p.x, y: p.y }))
+        .collect()
+}
+
 /// Retângulo de cada tabela em `pos` (origem se faltar posição), na ordem de `schema.tables`.
 fn table_rects(
     schema: &Schema,
@@ -763,6 +785,23 @@ pub fn compute_scene_internal(
     compute_scene_collapsed(schema, provided_positions, &HashSet::new())
 }
 
+/// Posição final de todas as tabelas (e os retângulos já ocupados, base dos enums): o caminho
+/// único da cena e das rotas, para o bloco de um grupo recolhido ser o mesmo nos dois.
+///
+/// Tabelas com posição informada ficam fixas; as demais partem do slot do auto-layout (que usa as
+/// informadas como arranjo atual) e são afastadas se caírem em cima de um cartão já posicionado
+/// (ex.: import em modo append). Tabela sem posição alguma cai na origem.
+pub(crate) fn resolve_table_positions<S: std::hash::BuildHasher>(
+    schema: &Schema,
+    provided_positions: Option<&HashMap<String, NodeCoordinate>>,
+    collapsed: &HashSet<String, S>,
+) -> (HashMap<String, NodeCoordinate>, Vec<layout::Rect>) {
+    let mut pos = auto_layout_schema_collapsed(schema, collapsed, provided_positions);
+    let fixed = place_tables(schema, &mut pos, provided_positions);
+    ensure_positions(&mut pos, schema);
+    (pos, fixed)
+}
+
 /// Como [`compute_scene_internal`], com os grupos de `collapsed` recolhidos (#196): o auto-layout
 /// trata o grupo como um nó, `groups` deixa de trazer a moldura dele, `blocks` traz o bloco,
 /// `edges` e `lineage_edges` só ligam nós visíveis e `grouped_links` traz o resto. As tabelas
@@ -778,12 +817,7 @@ pub fn compute_scene_collapsed<S: std::hash::BuildHasher>(
     provided_positions: Option<&HashMap<String, NodeCoordinate>>,
     collapsed: &HashSet<String, S>,
 ) -> SceneGeometry {
-    let mut pos = auto_layout_schema_collapsed(schema, collapsed, provided_positions);
-    // Tabelas com posição informada ficam fixas; as demais partem do slot do auto-layout e são
-    // afastadas se caírem em cima de um cartão já posicionado (ex.: import em modo append).
-    let mut fixed = place_tables(schema, &mut pos, provided_positions);
-
-    ensure_positions(&mut pos, schema);
+    let (mut pos, mut fixed) = resolve_table_positions(schema, provided_positions, collapsed);
 
     let enums = place_enums(schema, &mut pos, &mut fixed, provided_positions);
 

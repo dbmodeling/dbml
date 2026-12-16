@@ -21,7 +21,8 @@ pub use collapse::{
     visible_graph,
 };
 pub use collapse_layout::{
-    CollapsedClusters, clustered_collapsed, compute_diagram_positions_collapsed, translate_group,
+    CollapsedClusters, clustered_collapsed, compute_diagram_positions_collapsed,
+    translate_collapsed_group, translate_group,
 };
 pub use layered::{clustered, compute_diagram_positions, layered};
 pub use routing::{

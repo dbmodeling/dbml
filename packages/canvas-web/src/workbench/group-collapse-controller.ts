@@ -33,10 +33,12 @@ export class GroupCollapseController extends WorkbenchPart {
     const changed = [...new Set([...before, ...next])].filter((g) => before.has(g) !== next.has(g));
     if (!changed.length) return false;
     const snap = this.ctx.history.captureSnapshot();
-    let applied = false;
-    for (const group of changed) applied = this.ctx.doc.setGroupCollapsed(group, next.has(group)) || applied;
-    if (!applied) return false;
-    this.ctx.history.pushHistory(snap);
+    const applied: string[] = [];
+    for (const group of changed) {
+      if (this.ctx.doc.setGroupCollapsed(group, next.has(group))) applied.push(group);
+    }
+    if (!applied.length) return false;
+    this.ctx.history.pushHistory({ ...snap, collapsedChanged: applied });
     this.ctx.doc.computeScene();
     this.ctx.render.scheduleRender();
     return true;

@@ -72,14 +72,17 @@ impl Diagram {
     /// Troca o conjunto de grupos recolhidos (leitura do sidecar ou estado vindo da sala).
     /// Não altera posições nem o texto.
     pub fn set_collapsed_groups(&mut self, groups: std::collections::BTreeSet<String>) {
-        self.collapsed_groups = groups;
+        if self.collapsed_groups != groups {
+            self.collapsed_groups = groups;
+            self.collapse_rev = self.collapse_rev.wrapping_add(1);
+        }
         self.sync_selection_with_blocks();
     }
 
     /// Recolhe ou expande um grupo. Recolher grupo inexistente ou vazio é ignorado. Devolve
     /// `true` se o conjunto mudou.
     pub fn set_group_collapsed(&mut self, name: &str, collapsed: bool) -> bool {
-        if collapsed {
+        let changed = if collapsed {
             let exists = self
                 .schema
                 .groups
@@ -88,23 +91,26 @@ impl Diagram {
             exists && self.collapsed_groups.insert(name.to_string())
         } else {
             self.collapsed_groups.remove(name)
+        };
+        if changed {
+            self.collapse_rev = self.collapse_rev.wrapping_add(1);
         }
+        changed
     }
 
     /// Leva o recolhimento junto quando o grupo é renomeado (mesmo cuidado das tabelas). Devolve
     /// `true` se o grupo `old` estava recolhido.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "usado pelas ações de recolher/expandir dos próximos tickets"
-        )
-    )]
     pub fn rename_group(&mut self, old: &str, new: &str) -> bool {
         if old == new || !self.collapsed_groups.remove(old) {
             return false;
         }
         self.collapsed_groups.insert(new.to_string());
+        self.collapse_rev = self.collapse_rev.wrapping_add(1);
+        for block in &mut self.selected_blocks {
+            if block == old {
+                *block = new.to_string();
+            }
+        }
         true
     }
 

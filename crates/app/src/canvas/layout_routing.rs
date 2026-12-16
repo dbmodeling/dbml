@@ -269,11 +269,15 @@ impl Diagram {
     }
 
     /// Alvo válido de uma relação em arraste: coluna (ou cartão) de outra tabela.
+    /// Um bloco recolhido está por cima das tabelas e recusa a relação (orienta a expandir).
     pub(super) fn link_target(
         &self,
         from: &(String, String),
         at: (f32, f32),
     ) -> Option<(String, String)> {
+        if self.block_at(at).is_some() {
+            return None;
+        }
         self.column_at(at)
             .or_else(|| self.table_at(at))
             .filter(|to| to.0 != from.0)

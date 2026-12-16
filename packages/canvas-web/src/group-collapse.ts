@@ -4,7 +4,7 @@
  * fica sem campos some.
  */
 
-import type { SceneGeometry, Schema, SidecarLayout } from './types';
+import { qualifiedTableName, type SceneGeometry, type Schema, type SidecarLayout } from './types';
 
 export type GroupLayoutMap = NonNullable<SidecarLayout['groups']>;
 
@@ -79,15 +79,31 @@ export function selectionGroups(selection: readonly string[], blocks: readonly s
   return out;
 }
 
-/** Grupos recolhidos que ganharam tabela de `prev` para `next`; grupo que não existia não conta. */
+/**
+ * Grupos recolhidos que ganharam tabela existente de `prev` para `next`; grupo novo e nomes que
+ * ainda não existem em `tables` não contam.
+ */
 export function grownCollapsedGroups(prev: Schema, next: Schema, collapsed: ReadonlySet<string>): string[] {
+  const prevExisting = new Set(prev.tables.map(qualifiedTableName));
+  const nextExisting = new Set(next.tables.map(qualifiedTableName));
   return next.groups
     .filter((g) => collapsed.has(g.name))
     .filter((g) => {
       const old = prev.groups.find((o) => o.name === g.name);
-      return !!old && g.tables.some((t) => !old.tables.includes(t));
+      if (!old) return false;
+      const oldExisting = new Set(old.tables.filter((t) => prevExisting.has(t)));
+      return g.tables.some((t) => nextExisting.has(t) && !oldExisting.has(t));
     })
     .map((g) => g.name);
+}
+
+/** Se exatamente um grupo trocou de nome entre `prev` e `next`, devolve `[antigo, novo]`. */
+export function renamedGroupPair(prev: Schema, next: Schema): [string, string] | null {
+  const prevSet = new Set(prev.groups.map((g) => g.name));
+  const nextSet = new Set(next.groups.map((g) => g.name));
+  const removed = [...prevSet].filter((name) => !nextSet.has(name));
+  const added = [...nextSet].filter((name) => !prevSet.has(name));
+  return removed.length === 1 && added.length === 1 ? [removed[0], added[0]] : null;
 }
 
 /** Modo Foco: o bloco é vizinho se alguma de suas tabelas estiver no subgrafo. */

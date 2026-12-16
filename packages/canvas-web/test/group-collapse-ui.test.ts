@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import * as wasmModule from '../src/wasm/dbml_wasm.js';
 import { catalog } from '../src/actions';
 import { GROUP_COLLAPSE_UI } from '../src/constants';
-import { blockInFocus, grownCollapsedGroups, selectionGroups, swapHiddenSelection } from '../src/group-collapse';
+import { blockInFocus, grownCollapsedGroups, renamedGroupPair, selectionGroups, swapHiddenSelection } from '../src/group-collapse';
 import type { Schema, SceneGeometry, SidecarLayout, WasmApi } from '../src/types';
 import { fakeTransport, frame, installDomStubs, mount, partsOf } from './helpers/harness';
 
@@ -88,10 +88,25 @@ describe('regras puras', () => {
     expect(selectionGroups(['a', 'b'], ['core'], schema)).toEqual(['core']);
   });
 
-  it('grupo recolhido que ganha tabela expande; grupo novo não conta', () => {
+  it('grupo recolhido que ganha tabela existente expande; grupo novo e tabela inexistente não contam', () => {
     const next = { ...schema, groups: [{ name: 'core', tables: ['a', 'b', 'users'] }, { name: 'novo', tables: ['x'] }] } as Schema;
     expect(grownCollapsedGroups(schema, next, new Set(['core', 'novo']))).toEqual(['core']);
     expect(grownCollapsedGroups(schema, schema, new Set(['core']))).toEqual([]);
+    const ghost = { ...schema, groups: [{ name: 'core', tables: ['a', 'b', 'fantasma'] }, { name: 'pay', tables: ['users'] }] } as Schema;
+    expect(grownCollapsedGroups(schema, ghost, new Set(['core']))).toEqual([]);
+    const materialized = {
+      ...ghost,
+      tables: [...schema.tables, { name: 'fantasma' }],
+    } as unknown as Schema;
+    expect(grownCollapsedGroups(ghost, materialized, new Set(['core']))).toEqual(['core']);
+  });
+
+  it('renamedGroupPair detecta troca única de nome de grupo', () => {
+    const renamed = { ...schema, groups: [{ name: 'billing', tables: ['a', 'b'] }, { name: 'pay', tables: ['users'] }] } as Schema;
+    expect(renamedGroupPair(schema, renamed)).toEqual(['core', 'billing']);
+    expect(renamedGroupPair(schema, schema)).toBeNull();
+    const added = { ...schema, groups: [...schema.groups, { name: 'extra', tables: ['users'] }] } as Schema;
+    expect(renamedGroupPair(schema, added)).toBeNull();
   });
 
   it('Foco: o bloco é vizinho se alguma tabela for', () => {
@@ -257,19 +272,79 @@ describe('canvas com grupo recolhido', () => {
     expect(toast).toHaveBeenCalledWith(expect.stringContaining('core'));
   });
 
-  it('modo Comparar mostra tudo expandido sem mudar o estado salvo', () => {
-    const { parts } = setup({ groups: { core: { collapsed: true } } });
+  it('modo Comparar mostra tudo expandido sem mudar o estado salvo e esconde o botão de recolher', () => {
+    const { parts, world, render } = setup({ groups: { core: { collapsed: true } } });
     expect(parts.state.scene?.blocks?.length).toBe(1);
     parts.state.diff = { status: 'loading' };
     parts.doc.refreshDetail();
+    render();
     expect(parts.state.scene?.blocks ?? []).toEqual([]);
     expect(parts.state.scene?.tables.every((tv) => !tv.collapsed_in)).toBe(true);
+    expect(world().querySelector('.gl [data-act="group-toggle"]')).toBeNull();
     // ações recusadas no Comparar
     parts.actions.runAction('ExpandAllGroups');
     expect(parts.doc.collapsedGroups()).toEqual(new Set(['core']));
     parts.state.diff = { status: 'off' };
     parts.doc.refreshDetail();
     expect(parts.state.scene?.blocks?.length).toBe(1);
+    parts.groups.toggleGroup('core');
+    render();
+    expect(world().querySelector('.gl [data-act="group-toggle"]')).not.toBeNull();
+  });
+
+  it('nome inexistente adicionado ao grupo recolhido no texto não expande o grupo', () => {
+    const { parts } = setup({ groups: { core: { collapsed: true } } });
+    parts.doc.applyPatch(parts.doc.fullReplace(SOURCE.replace('  b\n}', '  b\n  fantasma\n}')));
+    expect(parts.doc.collapsedGroups()).toEqual(new Set(['core']));
+  });
+
+  it('restaurar snapshot no desfazer não reexpande grupo recolhido', () => {
+    const { parts } = setup({ groups: { core: { collapsed: true } } });
+    parts.history.pushHistory();
+    // remove tabela `b` do grupo e do schema enquanto o grupo está recolhido
+    const withoutB = SOURCE.replace(/Table b \{[^}]*\}\n/, '').replace('  b\n', '');
+    parts.doc.applyPatch(parts.doc.fullReplace(withoutB));
+    expect(parts.doc.collapsedGroups()).toEqual(new Set(['core']));
+    // desfazer traz `b` de volta ao grupo `core`: o grupo deve continuar recolhido
+    parts.history.undo();
+    expect(parts.doc.collapsedGroups()).toEqual(new Set(['core']));
+    expect(parts.state.scene?.blocks?.map((b) => b.group)).toEqual(['core']);
+  });
+
+  it('renomear TableGroup no texto preserva cor, recolhimento e seleção do bloco (D12)', () => {
+    const { parts } = setup({ groups: { core: { collapsed: true, color: '#3b82f6' } } });
+    parts.state.selectedBlocks = ['core'];
+    parts.doc.applyPatch(parts.doc.fullReplace(SOURCE.replace('TableGroup core {', 'TableGroup billing {')));
+    expect(parts.state.extraLayout.groups).toEqual({ billing: { collapsed: true, color: '#3b82f6' } });
+    expect(parts.doc.collapsedGroups()).toEqual(new Set(['billing']));
+    expect(parts.state.scene?.blocks?.map((b) => b.group)).toEqual(['billing']);
+    expect(parts.state.selectedBlocks).toEqual(['billing']);
+  });
+
+  it('undo em sala ao vivo restaura só os grupos que o passo mudou', () => {
+    const twoGroupsSource = SOURCE + 'TableGroup auth {\n  users\n}\n';
+    const { parts, transport } = setup();
+    transport.update(twoGroupsSource, { tables: structuredClone(POSITIONS) } as SidecarLayout, {
+      saved: true,
+      documentId: '/ws/two.dbml',
+    });
+    vi.spyOn(parts.collab, 'isActive').mockReturnValue(true);
+    // usuário local recolhe `core`
+    parts.groups.toggleGroup('core');
+    expect(parts.doc.collapsedGroups()).toEqual(new Set(['core']));
+    // peer remoto recolhe `auth`
+    parts.state.extraLayout = {
+      ...parts.state.extraLayout,
+      groups: { core: { collapsed: true }, auth: { collapsed: true } },
+    };
+    parts.doc.refreshDetail();
+    expect(parts.doc.collapsedGroups()).toEqual(new Set(['core', 'auth']));
+    // desfazer o passo local expande só `core`, mantendo `auth` recolhido
+    parts.history.undo();
+    expect(parts.doc.collapsedGroups()).toEqual(new Set(['auth']));
+    // refazer volta a recolher só `core`, sem mexer em `auth`
+    parts.history.redo();
+    expect(parts.doc.collapsedGroups()).toEqual(new Set(['core', 'auth']));
   });
 
   it('estado vindo da sala recolhe sem recarregar', () => {

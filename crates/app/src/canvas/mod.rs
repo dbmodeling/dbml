@@ -37,6 +37,7 @@ mod tools_island;
 mod viewport;
 
 pub use basic_edit::arrange_min;
+pub use group_collapse::CollapseChange;
 pub use layout_routing::group_color;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -155,6 +156,14 @@ struct RouteCache {
     geoms: HashMap<usize, Option<Rc<RefGeom>>>,
 }
 
+/// Cache O(1) de `tabela qualificada -> grupo recolhido`, válido enquanto `(schema_rev, collapse_rev)`
+/// não muda.
+#[derive(Default)]
+struct HiddenCache {
+    key: Option<(u64, u64)>,
+    map: HashMap<String, String>,
+}
+
 struct LayoutMotion {
     from: HashMap<String, (f32, f32)>,
     to: HashMap<String, (f32, f32)>,
@@ -170,11 +179,15 @@ pub struct Diagram {
     /// grupos recolhidos (`groups.<nome>.collapsed` do sidecar); nomes que o esquema não tem
     /// ficam guardados, mas não valem (ver [`Diagram::collapsed_groups`])
     collapsed_groups: std::collections::BTreeSet<String>,
+    /// incrementa a cada alteração de `collapsed_groups`; chave do cache O(1) de tabelas escondidas
+    collapse_rev: u64,
+    /// cache O(1) `tabela qualificada -> grupo recolhido`, válido para `(schema_rev, collapse_rev)`
+    hidden_cache: RefCell<HiddenCache>,
     /// blocos (grupos recolhidos) selecionados, além das tabelas
     selected_blocks: Vec<String>,
-    /// recolhidos antes da última mudança feita pelo usuário ainda não lida pelo shell (um passo
-    /// de desfazer, gravação do sidecar e publicação na sala; ver `take_collapse_change`)
-    collapse_before: Option<std::collections::BTreeSet<String>>,
+    /// recolhidos e seleção antes da última mudança ainda não lida pelo shell (um passo de
+    /// desfazer, gravação do sidecar e publicação na sala; ver `take_collapse_change`)
+    collapse_before: Option<CollapseChange>,
     /// nós e ligações visíveis, válidos enquanto a impressão digital das rotas não muda
     graph_cache: RefCell<Option<(u64, Rc<layout::VisibleGraph>)>>,
     /// Posição de mundo por nome de tabela (sobrevive a reparse).
@@ -264,6 +277,8 @@ impl Diagram {
             schema: Schema::default(),
             detail: schema::DetailConfig::default(),
             collapsed_groups: std::collections::BTreeSet::new(),
+            collapse_rev: 0,
+            hidden_cache: RefCell::default(),
             selected_blocks: Vec::new(),
             collapse_before: None,
             graph_cache: RefCell::default(),
@@ -441,13 +456,26 @@ impl Diagram {
         if let Some(layout) = self.layout_motion.take() {
             self.pos = layout.to;
         }
-        // tabela criada em (ou movida para) um grupo recolhido expande o grupo
-        let grown = self.grown_collapsed_groups(&schema);
+        // renomeação de grupo no texto leva o recolhimento junto (D12); tabela criada em (ou
+        // movida para) um grupo recolhido expande o grupo — sempre respeitando Comparar e Viewer
+        let (renamed, grown) = if self.diff.is_none() && !self.layout_locked() {
+            (
+                self.renamed_collapsed_groups(&schema),
+                self.grown_collapsed_groups(&schema),
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
         self.schema = schema;
-        if !grown.is_empty() {
-            let before = self.collapsed_groups.clone();
+        if !renamed.is_empty() || !grown.is_empty() {
+            let before = self.collapse_before_state(false);
+            for (old, new) in &renamed {
+                self.rename_group(old, new);
+            }
             for group in &grown {
-                self.collapsed_groups.remove(group);
+                if self.collapsed_groups.remove(group) {
+                    self.collapse_rev = self.collapse_rev.wrapping_add(1);
+                }
             }
             self.record_collapse(before);
         }
@@ -482,6 +510,7 @@ impl Diagram {
         }
         self.appearing.retain(|key, _| self.pos.contains_key(key));
         self.refresh_diff();
+        self.sync_selection_with_blocks();
     }
 
     /// Aplica posições salvas (sidecar de layout): cartões presentes mantêm o lugar salvo, os que
@@ -579,6 +608,7 @@ impl Diagram {
         self.selected_enum = selected_enum;
         self.selected_ref = None;
         self.multi = multi;
+        self.collapse_before = None;
         self.refresh_diff();
         self.sync_selection_with_blocks();
     }

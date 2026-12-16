@@ -436,6 +436,7 @@ pub(super) fn diff_session(base: &str, head: &Schema) -> DiffSession {
             selected: None,
             selected_enum: None,
             multi: Vec::new(),
+            selected_blocks: Vec::new(),
             selected_ref: None,
             focus_mode: false,
             highlighted_column: None,
@@ -690,13 +691,15 @@ fn collapsed_groups_state_ignores_unknown_and_follows_rename() {
             assert_eq!(names(d), vec!["core".to_string()]);
             assert_eq!(d.collapsed_group_names().len(), 2);
 
-            // renomear leva o estado junto
+            // renomear no texto já leva o estado junto automaticamente (D12)
             d.set_schema(dbml_analysis::analyze(
                 "Table a {\n id int\n}\nTable b {\n id int\n}\nTableGroup novo {\n a\n b\n}",
             ));
-            assert!(d.rename_group("core", "novo"));
             assert_eq!(names(d), vec!["novo".to_string()]);
-            assert!(!d.rename_group("core", "outro"), "origem não recolhida: nada a levar");
+            assert!(!d.rename_group("core", "outro"), "origem já foi renomeada");
+            assert!(d.rename_group("novo", "outro"));
+            assert!(d.collapsed_group_names().contains("outro"));
+            assert!(d.rename_group("outro", "novo"));
 
             assert!(d.set_group_collapsed("novo", false));
             assert!(!d.collapsed_group_names().contains("novo"));
