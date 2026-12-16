@@ -644,6 +644,7 @@ export class DocumentController extends WorkbenchPart {
   }
 
   layoutFailed(error: unknown, dbmlSaved = false): void {
+    if (this.s.destroyed) return;
     console.error('Diagram layout save failed:', error);
     this.ctx.chrome.toast(t(dbmlSaved
       ? 'O DBML foi salvo, mas o layout do diagrama não foi gravado. Tente salvar novamente.'
@@ -665,6 +666,7 @@ export class DocumentController extends WorkbenchPart {
   }
 
   async saveLayout(): Promise<void> {
+    if (this.s.destroyed) return;
     if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
     this.s.saveTimer = null;
     const layout: SidecarLayout = {
@@ -678,8 +680,10 @@ export class DocumentController extends WorkbenchPart {
   }
 
   queueSaveLayout(): void {
+    if (this.s.destroyed) return;
     if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
     this.s.saveTimer = window.setTimeout(() => {
+      if (this.s.destroyed) return;
       void this.saveLayout().catch((error) => this.layoutFailed(error));
     }, 300);
   }

@@ -297,7 +297,9 @@ export class ChromeView extends WorkbenchPart {
     msg: string,
     options?: { durationMs?: number; actionLabel?: string; onAction?: () => void }
   ): void {
+    if (this.s.destroyed) return;
     const toastEl = this.s.els['toast'];
+    if (!toastEl) return;
     this.ensureToastListeners(toastEl);
     window.clearTimeout(this.s.toastTimer);
     this.s.toastActionHandler = options?.onAction ?? null;

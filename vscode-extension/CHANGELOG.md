@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.1 — 2026-12-16
 
 ### Added
 - **Collapsible table groups (`#196`)**: collapse a `TableGroup` into one block with merged relation lines and a counter; commands `Group: Collapse/Expand` (`Shift+K` in the canvas), `Groups: Collapse All` and `Groups: Expand All`, context menus, undo, live-room sync and image export as shown.

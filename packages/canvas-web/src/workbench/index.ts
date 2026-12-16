@@ -237,7 +237,9 @@ export class Workbench {
     for (const timer of [this.s.autosaveTimer, this.s.saveTimer, this.s.sessionTimer, this.s.toastTimer]) {
       if (timer) window.clearTimeout(timer);
     }
+    this.s.autosaveTimer = undefined;
     this.s.saveTimer = this.s.sessionTimer = null;
+    this.s.toastTimer = 0;
     this.s.styleEl?.remove();
     this.s.styleEl = null;
     this.s.session?.free();

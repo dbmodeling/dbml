@@ -81,6 +81,45 @@
   ],
   "releases": [
     {
+      "version": "0.9.1",
+      "date": "2026-12-16",
+      "highlights": [
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Grupos de tabelas recolhíveis",
+            "en": "Collapsible table groups"
+          },
+          "detail": {
+            "pt": "Recolha um TableGroup em um único bloco (Shift+K ou menu de contexto) com contador de tabelas, relações mescladas, desfazer, sincronização em salas ao vivo e exportação de imagem fiel à tela.",
+            "en": "Collapse any TableGroup into a single block (Shift+K or context menu) with table count, merged relation lines, undo, live-room sync and WYSIWYG image export."
+          }
+        },
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Níveis de detalhe nos cartões e guias de alinhamento",
+            "en": "Card detail levels and smart alignment guides"
+          },
+          "detail": {
+            "pt": "Alterne o nível de detalhe do diagrama ou por tabela (Completo, Só chaves, Recolhido) e alinhe cartões com guias magnéticas inteligentes (6 px, Alt para ignorar) e grade opcional de 16 px.",
+            "en": "Switch diagram-wide or per-table detail levels (Full, Keys only, Collapsed) and align cards with smart snapping guides (6 px, hold Alt to bypass) plus optional 16 px grid snap."
+          }
+        },
+        {
+          "kind": "fixed",
+          "title": {
+            "pt": "Sintaxe DBML, SQL, experiência inicial e auto-update",
+            "en": "DBML syntax, SQL, first-run experience and auto-update"
+          },
+          "detail": {
+            "pt": "Correções de sintaxe DBML, edição de FKs, importação/exportação SQL, modelo de exemplo mais rico apenas no primeiro uso, ajustes de i18n na Web e correções no auto-update do macOS e Windows.",
+            "en": "Fixes for DBML syntax, FK editing, SQL import/export, richer sample model opened only on first run, Web i18n polish, and macOS/Windows auto-update improvements."
+          }
+        }
+      ]
+    },
+    {
       "version": "0.9.0",
       "date": "2026-12-15",
       "highlights": [
