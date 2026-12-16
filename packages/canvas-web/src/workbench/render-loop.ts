@@ -266,7 +266,7 @@ export class RenderLoop extends WorkbenchPart {
   }
 
   announceSelection(): void {
-    const names = [...this.s.selection, ...(this.s.selectedEnum ? [this.s.selectedEnum] : [])];
+    const names = [...this.s.selection, ...this.s.selectedBlocks, ...(this.s.selectedEnum ? [this.s.selectedEnum] : [])];
     const signature = names.join('\u0000');
     if (signature === this.s.announcedSelection) return;
     this.s.announcedSelection = signature;

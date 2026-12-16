@@ -49,6 +49,7 @@ export const ACTION_ICON: Partial<Record<ActionId, IconName>> = {
   OpenPalette: 'Command', QuickSearch: 'Search', ToggleFocusMode: 'Scan', ToggleDiff: 'GitCompare', CompareDatabase: 'Database', GenerateMigration: 'Database', CycleFocusDepth: 'Layers',
   CopyTables: 'Copy', DuplicateTables: 'Copy', SelectAllTables: 'SquareDashed', ShowShortcuts: 'Keyboard', ShowTour: 'Info', ShowWhatsNew: 'WandSparkles', AddPresetUuidPk: 'Fingerprint', AddPresetBigIntPk: 'KeyRound',
   AddPresetTimestamps: 'Clock', AddPresetSoftDelete: 'Archive',
+  ToggleGroupCollapse: 'ChevronsUpDown', CollapseAllGroups: 'Layers', ExpandAllGroups: 'Layers',
 };
 
 /** Seção Exibir do menu principal (hospeda o submenu Aparência) e atributo que mantém o menu aberto após o clique. */

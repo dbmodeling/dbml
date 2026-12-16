@@ -56,6 +56,9 @@ export type ActionId =
   | 'CycleCardDetail'
   | 'CycleAllCardDetail'
   | 'ToggleGridSnap'
+  | 'ToggleGroupCollapse'
+  | 'CollapseAllGroups'
+  | 'ExpandAllGroups'
   | 'RevealInDbml'
   | 'OpenContextMenu'
   | 'AlignLeft' | 'AlignCenterX' | 'AlignRight' | 'AlignTop' | 'AlignCenterY' | 'AlignBottom'
@@ -155,7 +158,7 @@ export const COLUMN_PRESET_ACTIONS: { action: ActionId; preset: ColumnPresetId; 
 ];
 
 import type { ArrangeHow, ColumnPresetId } from './types';
-import { COLLAB_PALETTE, RAIL_BUTTON, RAIL_BUTTON_LABEL, RAIL_HIDEABLE, TOOLS_DOCK, RAIL_SIDE } from './constants';
+import { COLLAB_PALETTE, GROUP_COLLAPSE_UI, RAIL_BUTTON, RAIL_BUTTON_LABEL, RAIL_HIDEABLE, TOOLS_DOCK, RAIL_SIDE } from './constants';
 import type { RailHideableId, RailSide, ToolsDock } from './constants';
 import { t } from './i18n';
 import { formatShortcutKeys } from './platform';
@@ -275,6 +278,10 @@ export function catalog(): ActionEntry[] {
     e('c', ['C'], 'CycleCardDetail', 'Canvas', 'Alternar detalhe do cartão'),
     e('', [], 'CycleAllCardDetail', 'Canvas', 'Alternar detalhe de todas as tabelas'),
     e('', [], 'ToggleGridSnap', 'Canvas', 'Alinhar à grade'),
+    // `Shift+K` sem Ctrl: livre no Web e no Desktop (lá `secondary-shift-k` é outra ação)
+    e(GROUP_COLLAPSE_UI.KEY_TOGGLE, ['Shift', 'K'], 'ToggleGroupCollapse', 'Canvas', GROUP_COLLAPSE_UI.LABEL_TOGGLE),
+    e('', [], 'CollapseAllGroups', 'Canvas', GROUP_COLLAPSE_UI.LABEL_COLLAPSE_ALL),
+    e('', [], 'ExpandAllGroups', 'Canvas', GROUP_COLLAPSE_UI.LABEL_EXPAND_ALL),
     e('', [], 'RevealInDbml', 'Canvas', 'Ver tabela no DBML'),
     e('', ['Shift', 'F10'], 'OpenContextMenu', 'Canvas', 'Abrir menu de contexto'),
     e('', [], 'AlignLeft', 'Alinhar', 'Alinhar à esquerda'),

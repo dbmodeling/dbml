@@ -1084,3 +1084,34 @@ export const GROUP_BLOCK_TABLES_LABEL = {
   ONE: '{} tabela',
   MANY: '{} tabelas',
 } as const;
+
+/**
+ * Recolher/expandir grupos no canvas (#196): rótulos da paleta (chaves de tradução, iguais às do
+ * Desktop), ação `data-act` dos botões da etiqueta e do bloco, atalho e textos de ajuda.
+ */
+export const GROUP_COLLAPSE_UI = {
+  LABEL_TOGGLE: 'Grupo: recolher/expandir',
+  LABEL_COLLAPSE_ALL: 'Grupos: recolher todos',
+  LABEL_EXPAND_ALL: 'Grupos: expandir todos',
+  /** `data-act` dos botões de recolher (etiqueta) e expandir (bloco); o grupo vai em `data-group`. */
+  ACT_TOGGLE: 'group-toggle',
+  KEY_TOGGLE: 'shift-k',
+  KEY_EXPAND: 'Enter',
+  /** Rótulo acessível do bloco: nome e "N tabelas". */
+  BLOCK_LABEL: 'Grupo {} recolhido, {}',
+  BLOCK_HINT: 'Grupo {} recolhido · Enter ou duplo clique expande · Shift+K alterna · arraste para mover',
+  COLLAPSE_GROUP: 'Recolher grupo {}',
+  EXPAND_GROUP: 'Expandir grupo {}',
+  GROUPED_LINKS: '{} relações agrupadas',
+  LINK_REFUSED: 'Grupo {} recolhido: expanda-o para ligar a uma de suas tabelas',
+  /** Tamanho do ícone dos botões de recolher/expandir. */
+  BUTTON_ICON: 12,
+  /** Afastamento (px) do rótulo de cardinalidade em relação à ponta da ligação única. */
+  CARD_LABEL_DX: 11,
+  CARD_LABEL_DY: 6,
+  /** Largura média de um dígito da fonte mono, em frações do tamanho (selo do contador no canvas). */
+  COUNTER_CHAR_W: 0.62,
+  /** Opacidade do preenchimento do bloco no minimapa. */
+  MINIMAP_FILL_ALPHA_DARK: 0.4,
+  MINIMAP_FILL_ALPHA_LIGHT: 0.45,
+} as const;

@@ -33,7 +33,9 @@ export class TableEditController extends WorkbenchPart {
   /** Ctrl+A: todas as tabelas (vale também para quem só visualiza a sala). */
   selectAll(): void {
     if (this.s.diff.status !== 'off') return;
-    this.s.selection = this.s.schema.tables.map(qualifiedTableName);
+    // só o que está visível: tabelas escondidas dão lugar aos blocos
+    this.s.selection = this.s.schema.tables.map(qualifiedTableName).filter((n) => !this.ctx.groups.hiddenGroup(n));
+    this.s.selectedBlocks = (this.s.scene?.blocks ?? []).map((b) => b.group);
     this.s.selectedEnum = null;
     this.s.selectedRef = null;
     this.ctx.render.scheduleRender();
@@ -159,7 +161,7 @@ export class TableEditController extends WorkbenchPart {
 
   /** Setas no canvas: move as tabelas selecionadas (8 unidades; com Shift, 1). */
   moveSelection(dx: number, dy: number): void {
-    this.ctx.canvas.moveCards([...this.s.selection], dx, dy);
+    this.ctx.canvas.moveCards([...this.s.selection], dx, dy, [...this.s.selectedBlocks]);
   }
 
   /** Alinha ou distribui as tabelas selecionadas (2+; distribuir, 3+) com um passo de desfazer. */

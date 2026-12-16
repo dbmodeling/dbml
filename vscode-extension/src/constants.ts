@@ -272,6 +272,9 @@ export const DIAGRAM_ACTION_COMMAND = {
   DISTRIBUTE_Y: 'dbmodeling.distributeY',
   TOGGLE_CARD_DETAIL: 'dbmodeling.toggleCardDetail',
   TOGGLE_ALL_CARD_DETAIL: 'dbmodeling.toggleAllCardDetail',
+  TOGGLE_GROUP_COLLAPSE: 'dbmodeling.toggleGroupCollapse',
+  COLLAPSE_ALL_GROUPS: 'dbmodeling.collapseAllGroups',
+  EXPAND_ALL_GROUPS: 'dbmodeling.expandAllGroups',
 } as const;
 
 /** Textos do QuickPick "Ir para tabela…" (pt-BR). */

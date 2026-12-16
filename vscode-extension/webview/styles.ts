@@ -69,6 +69,21 @@ const RULES: readonly string[] = [
   `.${CLS.ROW_MARK_FK} { fill: none; stroke: ${v(THEME_VAR.FG_MUTED)}; stroke-width: ${DRAW.EDGE_W}; stroke-linecap: round; }`,
   `.${CLS.ROW_NAME} { fill: ${v(THEME_VAR.FG)}; font-family: ${v(THEME_VAR.FONT_CODE)}; font-size: ${px(DRAW.FONT_CODE)}; dominant-baseline: central; }`,
   `.${CLS.ROW_TYPE} { fill: ${v(THEME_VAR.FG_MUTED)}; font-family: ${v(THEME_VAR.FONT_CODE)}; font-size: ${px(DRAW.FONT_CODE)}; dominant-baseline: central; }`,
+  // Grupo recolhido: bloco, ligações agrupadas e o contador.
+  `.${CLS.BLOCK} { outline: none; filter: drop-shadow(0 ${px(DRAW.CARD_SHADOW_Y)} ${px(DRAW.CARD_SHADOW_BLUR)} ${v(THEME_VAR.WIDGET_SHADOW)}); }`,
+  `.${CLS.BLOCK_BODY} { stroke-width: ${DRAW.BORDER_W}; }`,
+  `.${CLS.BLOCK}:focus-visible .${CLS.BLOCK_BODY}, .${CLS.BLOCK}.${CLS.SELECTED} .${CLS.BLOCK_BODY} { stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.FOCUS_W}; stroke-opacity: 1; }`,
+  `.${CLS.BLOCK_TITLE} { fill: ${v(THEME_VAR.FG)}; font-weight: ${DRAW.TITLE_WEIGHT}; dominant-baseline: central; }`,
+  `.${CLS.BLOCK_COUNT} { fill: ${v(THEME_VAR.FG_MUTED)}; font-size: ${px(DRAW.FONT_SMALL)}; dominant-baseline: central; }`,
+  `.${CLS.GROUPED_LINK} path { fill: none; stroke: ${v(THEME_VAR.EDGE)}; stroke-width: ${DRAW.GROUPED_LINK_W}; stroke-opacity: ${DRAW.EDGE_OPACITY}; pointer-events: none; }`,
+  // Relação única no bloco: cardinalidade sempre visível (a ligação não tem hover nem seleção).
+  `.${CLS.GROUPED_LINK} .${CLS.EDGE_LABEL} { opacity: 1; }`,
+  `.${CLS.LINK_COUNTER} rect { fill: ${v(THEME_VAR.CARD_BG)}; stroke: ${v(THEME_VAR.CARD_BORDER)}; stroke-width: ${DRAW.BORDER_W}; }`,
+  `.${CLS.LINK_COUNTER_TEXT} { fill: ${v(THEME_VAR.FG_MUTED)}; font-size: ${px(DRAW.LINK_COUNTER_FONT)}; text-anchor: middle; dominant-baseline: central; }`,
+  `.${CLS.GROUP_TOGGLE} { cursor: pointer; }`,
+  `.${CLS.GROUP_TOGGLE} circle { fill: ${v(THEME_VAR.CARD_BG)}; stroke: ${v(THEME_VAR.CARD_BORDER)}; stroke-width: ${DRAW.BORDER_W}; }`,
+  `.${CLS.GROUP_TOGGLE}:hover circle { stroke: ${v(THEME_VAR.FOCUS)}; }`,
+  `.${CLS.GROUP_TOGGLE_ICON} { fill: none; stroke: ${v(THEME_VAR.FG_MUTED)}; stroke-width: ${DRAW.EDGE_W}; stroke-linecap: round; stroke-linejoin: round; }`,
   // Criar relação, adicionar coluna e retângulo de seleção (só na tela; a exportação omite).
   `.${CLS.PORT} { fill: ${v(THEME_VAR.CARD_BG)}; stroke: ${v(THEME_VAR.FOCUS)}; stroke-width: ${DRAW.FOCUS_W}; visibility: hidden; cursor: crosshair; }`,
   `.${CLS.ROW_HIT} { fill: transparent; }`,

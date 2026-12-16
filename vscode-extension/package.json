@@ -477,6 +477,24 @@
         "category": "DB Modeling"
       },
       {
+        "command": "dbmodeling.toggleGroupCollapse",
+        "title": "%command.toggleGroupCollapse.title%",
+        "icon": "$(collapse-all)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.collapseAllGroups",
+        "title": "%command.collapseAllGroups.title%",
+        "icon": "$(fold-up)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.expandAllGroups",
+        "title": "%command.expandAllGroups.title%",
+        "icon": "$(expand-all)",
+        "category": "DB Modeling"
+      },
+      {
         "command": "dbmodeling.filterSchema",
         "title": "%command.filterSchema.title%",
         "icon": "$(filter)",
@@ -1087,6 +1105,18 @@
           "when": "dbmodeling.diagramActive"
         },
         {
+          "command": "dbmodeling.toggleGroupCollapse",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.collapseAllGroups",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
+          "command": "dbmodeling.expandAllGroups",
+          "when": "dbmodeling.diagramActive"
+        },
+        {
           "command": "dbmodeling.filterSchema",
           "when": "dbmodeling.diagramActive"
         },
@@ -1167,6 +1197,11 @@
           "group": "2_view@2"
         },
         {
+          "command": "dbmodeling.toggleGroupCollapse",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingTable && dbmodelingGrouped && !dbmodelingReadOnly",
+          "group": "4_group@3"
+        },
+        {
           "submenu": "dbmodeling.arrangeMenu",
           "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingTable && dbmodelingTableCount >= 2 && !dbmodelingReadOnly",
           "group": "3_arrange@1"
@@ -1222,9 +1257,49 @@
           "group": "3_layout@3"
         },
         {
+          "command": "dbmodeling.collapseAllGroups",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingCanvas && dbmodelingHasGroups && !dbmodelingReadOnly",
+          "group": "3_layout@4"
+        },
+        {
+          "command": "dbmodeling.expandAllGroups",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingCanvas && dbmodelingHasGroups && !dbmodelingReadOnly",
+          "group": "3_layout@5"
+        },
+        {
           "command": "dbmodeling.deleteSelection",
           "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingOther && !dbmodelingReadOnly",
           "group": "1_edit@1"
+        },
+        {
+          "command": "dbmodeling.toggleGroupCollapse",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingGroup && !dbmodelingReadOnly",
+          "group": "1_group@1"
+        },
+        {
+          "command": "dbmodeling.collapseAllGroups",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingGroup && !dbmodelingReadOnly",
+          "group": "1_group@2"
+        },
+        {
+          "command": "dbmodeling.expandAllGroups",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingGroup && !dbmodelingReadOnly",
+          "group": "1_group@3"
+        },
+        {
+          "command": "dbmodeling.toggleGroupCollapse",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingBlock && !dbmodelingReadOnly",
+          "group": "1_group@1"
+        },
+        {
+          "command": "dbmodeling.collapseAllGroups",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingBlock && !dbmodelingReadOnly",
+          "group": "1_group@2"
+        },
+        {
+          "command": "dbmodeling.expandAllGroups",
+          "when": "activeCustomEditorId == dbmodeling.editor && webviewSection == dbmodelingBlock && !dbmodelingReadOnly",
+          "group": "1_group@3"
         }
       ],
       "dbmodeling.arrangeMenu": [

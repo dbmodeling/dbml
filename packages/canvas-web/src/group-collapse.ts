@@ -4,7 +4,7 @@
  * fica sem campos some.
  */
 
-import type { SidecarLayout } from './types';
+import type { SceneGeometry, Schema, SidecarLayout } from './types';
 
 export type GroupLayoutMap = NonNullable<SidecarLayout['groups']>;
 
@@ -36,4 +36,62 @@ export function renameGroupEntry(groups: GroupLayoutMap | undefined, from: strin
   if (!groups || from === to || !(from in groups)) return groups;
   const { [from]: entry, ...rest } = groups;
   return { ...rest, [to]: entry };
+}
+
+// ───────────── regras do canvas (espelham `crates/app/src/canvas/group_collapse.rs`) ─────────────
+
+/** Grupo recolhido que esconde `table` (nome qualificado) na cena, se houver. */
+export function hiddenGroupOf(scene: SceneGeometry | null | undefined, table: string): string | null {
+  return scene?.tables.find((tv) => tv.name === table)?.collapsed_in ?? null;
+}
+
+/**
+ * Seleção coerente com os blocos: tabela escondida dá lugar ao bloco do seu grupo e bloco que já
+ * não existe sai da seleção.
+ */
+export function swapHiddenSelection(
+  selection: readonly string[],
+  blocks: readonly string[],
+  scene: SceneGeometry | null | undefined,
+): { selection: string[]; blocks: string[] } {
+  const live = new Set((scene?.blocks ?? []).map((b) => b.group));
+  const nextBlocks = blocks.filter((g) => live.has(g));
+  const kept: string[] = [];
+  for (const name of selection) {
+    const group = hiddenGroupOf(scene, name);
+    if (!group) kept.push(name);
+    else if (!nextBlocks.includes(group)) nextBlocks.push(group);
+  }
+  return { selection: kept, blocks: nextBlocks };
+}
+
+/** Grupos da seleção: o das tabelas selecionadas e os blocos selecionados, sem repetir. */
+export function selectionGroups(selection: readonly string[], blocks: readonly string[], schema: Schema): string[] {
+  const out: string[] = [];
+  const add = (group: string) => {
+    if (!out.includes(group)) out.push(group);
+  };
+  for (const table of selection) {
+    const group = schema.groups.find((g) => g.tables.includes(table));
+    if (group) add(group.name);
+  }
+  blocks.forEach(add);
+  return out;
+}
+
+/** Grupos recolhidos que ganharam tabela de `prev` para `next`; grupo que não existia não conta. */
+export function grownCollapsedGroups(prev: Schema, next: Schema, collapsed: ReadonlySet<string>): string[] {
+  return next.groups
+    .filter((g) => collapsed.has(g.name))
+    .filter((g) => {
+      const old = prev.groups.find((o) => o.name === g.name);
+      return !!old && g.tables.some((t) => !old.tables.includes(t));
+    })
+    .map((g) => g.name);
+}
+
+/** Modo Foco: o bloco é vizinho se alguma de suas tabelas estiver no subgrafo. */
+export function blockInFocus(scene: SceneGeometry | null | undefined, group: string, focusTables: ReadonlySet<string>): boolean {
+  const block = scene?.blocks?.find((b) => b.group === group);
+  return !!block && block.tables.some((t) => focusTables.has(t));
 }

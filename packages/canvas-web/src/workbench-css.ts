@@ -163,6 +163,17 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
 .wb .group .gl { position: absolute; top: 12px; left: 16px; display: flex; align-items: center; gap: 7px;
   font-size: 12px; font-weight: 600; cursor: move; }
 .wb .group .gl .gpill { padding: 0 6px; border-radius: 9px; font: 500 10.5px/16px var(--mono); }
+.wb .gtoggle { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: inherit; cursor: pointer; opacity: .7; }
+.wb .gtoggle:hover, .wb .gtoggle:focus-visible { opacity: 1; background: var(--hover); }
+/* bloco de grupo recolhido (#196): ocupa o lugar das tabelas escondidas */
+.wb .gblock { position: absolute; border: 1px solid; border-radius: 16px; background: var(--card); box-shadow: var(--card-shadow); cursor: move; }
+.wb .gblock .gb-tint { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.wb .gblock.sel { box-shadow: var(--card-shadow-sel); border-color: var(--accent) !important; }
+.wb .gblock .gb-head { position: relative; display: flex; align-items: center; gap: 8px; padding: 12px 10px 0 16px; font-size: 13px; font-weight: 600; }
+.wb .gblock .gb-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb .gblock .gb-count { position: absolute; left: 16px; bottom: 14px; font: 11px var(--mono); color: var(--muted); }
+.wb .world svg.edges .glink-count { font: 500 10.5px var(--mono); }
 .wb .card { position: absolute; width: 260px; background: var(--card); border: 1px solid var(--edge-soft); border-radius: 12px; box-shadow: var(--card-shadow); }
 .wb.translucent .card { background: var(--card-translucent); backdrop-filter: blur(14px) saturate(150%); }
 .wb .card.sel { box-shadow: var(--card-shadow-sel); border-color: var(--accent); }

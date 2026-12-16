@@ -13,7 +13,7 @@ import {
   qualifiedTableName,
 } from '../types';
 import { CARD_W } from '../glass';
-import { collapsedGroupNames, renameGroupEntry, withGroupCollapsed, type GroupLayoutMap } from '../group-collapse';
+import { collapsedGroupNames, grownCollapsedGroups, renameGroupEntry, withGroupCollapsed, type GroupLayoutMap } from '../group-collapse';
 import { CANVAS_EDIT } from '../constants';
 import { parseDetail, renameDetail, toSidecarDetail, type DetailConfig } from '../card-detail';
 import { ActionId, COLUMN_PRESET_ACTIONS } from '../actions';
@@ -23,6 +23,9 @@ import type { Pt, Snapshot } from './state';
 import { WorkbenchPart } from './part';
 
 export class DocumentController extends WorkbenchPart {
+  /** Documento recém-aberto: grupo com o mesmo nome no documento anterior não conta como "cresceu". */
+  private freshDocument = false;
+
   // ───────────────────────── documento / análise ─────────────────────────
 
   setDocument(
@@ -117,14 +120,16 @@ export class DocumentController extends WorkbenchPart {
     }
     this.s.hostSource = source;
     if (source === this.s.source && !first) {
-      if (detailChanged) this.computeScene();
+      if (detailChanged || this.collapseChanged()) this.computeScene();
       this.ctx.render.renderChrome();
       this.ctx.render.scheduleRender();
       return;
     }
     this.s.source = source;
     this.ctx.editor.syncEditorValue();
+    this.freshDocument = first;
     this.reanalyze();
+    this.freshDocument = false;
     // outro arquivo: a base do git é a do arquivo novo
     if (documentChanged && this.s.diff.status !== 'off') this.ctx.diffs.startDiff();
     this.ctx.render.renderAll();
@@ -171,6 +176,7 @@ export class DocumentController extends WorkbenchPart {
   reanalyze(): void {
     if (!this.s.wasm || this.s.engineFailed) return;
     this.syncDetail();
+    const previous = this.s.schema;
     try {
       const r = this.analysisSession()?.analyze(this.s.source) ?? this.s.wasm.parse_and_analyze(this.s.source);
       const hasError = (r.diagnostics as Diagnostic[]).some((d) => d.severity === 'error');
@@ -187,6 +193,7 @@ export class DocumentController extends WorkbenchPart {
     } catch (e) {
       this.wasmFailed('analyzing DBML via Wasm', e);
     }
+    if (!this.freshDocument) this.expandGrownGroups(previous);
     this.s.selection = this.s.selection.filter((n) => this.s.schema.tables.some((t) => qualifiedTableName(t) === n));
     this.computeScene();
     this.ctx.diffs.syncDiff();
@@ -200,6 +207,7 @@ export class DocumentController extends WorkbenchPart {
     // a sessão nova não conhece o nível de detalhe: reenvia o do documento
     this.s.detailKey = '{}';
     this.pushDetail(this.s.session);
+    this.s.collapsedKey = '[]';
     return this.s.session;
   }
 
@@ -232,6 +240,43 @@ export class DocumentController extends WorkbenchPart {
     const groups = this.s.extraLayout.groups;
     const next = renameGroupEntry(groups, from, to);
     if (next !== groups) this.applyGroupLayout(next);
+  }
+
+  /**
+   * Tabela criada em ou movida para um grupo recolhido expande o grupo. Fica no mesmo passo de
+   * desfazer da edição de texto (a foto de antes já guarda o grupo recolhido).
+   */
+  private expandGrownGroups(previous: import('../types').Schema): void {
+    const grown = grownCollapsedGroups(previous, this.s.schema, collapsedGroupNames(this.s.extraLayout.groups));
+    for (const group of grown) this.applyGroupLayout(withGroupCollapsed(this.s.extraLayout.groups, group, false));
+  }
+
+  /** Grupos que a cena desenha recolhidos: no modo Comparar tudo aparece expandido (D9). */
+  effectiveCollapsed(): string[] {
+    if (this.s.diff.status !== 'off') return [];
+    return [...this.collapsedGroups()].sort();
+  }
+
+  /** Os grupos recolhidos vigentes diferem dos que a sessão conhece. */
+  private collapseChanged(): boolean {
+    return !!this.s.session?.set_collapsed_groups && JSON.stringify(this.effectiveCollapsed()) !== this.s.collapsedKey;
+  }
+
+  /** Envia os grupos recolhidos vigentes à sessão; `true` se mudou (a cena precisa ser recalculada). */
+  private syncCollapsed(): boolean {
+    const session = this.analysisSession();
+    if (!session?.set_collapsed_groups) return false;
+    const groups = this.effectiveCollapsed();
+    const key = JSON.stringify(groups);
+    if (key === this.s.collapsedKey) return false;
+    try {
+      session.set_collapsed_groups(groups);
+    } catch (e) {
+      this.wasmFailed('set_collapsed_groups', e);
+      return false;
+    }
+    this.s.collapsedKey = key;
+    return true;
   }
 
   private applyGroupLayout(groups: GroupLayoutMap | undefined): void {
@@ -282,7 +327,9 @@ export class DocumentController extends WorkbenchPart {
 
   /** Reaplica o nível de detalhe (o modo Comparar mostra tudo) e recalcula a cena se mudou. */
   refreshDetail(): void {
-    if (this.syncDetail()) this.computeScene();
+    // também os grupos recolhidos: o modo Comparar e a sala mudam o que vale sem ação local
+    const detail = this.syncDetail();
+    if (detail || this.collapseChanged()) this.computeScene();
   }
 
   computeScene(): void {
@@ -297,6 +344,7 @@ export class DocumentController extends WorkbenchPart {
       known[this.s.pendingNew] = this.s.pendingPos ?? { x: Math.round(c.x - CARD_W / 2), y: Math.round(c.y - 60) };
       this.s.positions[this.s.pendingNew] = known[this.s.pendingNew];
     }
+    this.syncCollapsed();
     try {
       this.s.scene = this.analysisSession()?.compute_scene(this.s.source, known) ?? this.s.wasm.compute_scene(this.s.source, known);
       this.s.edgesDirty = false;
@@ -308,6 +356,7 @@ export class DocumentController extends WorkbenchPart {
     }
     this.s.pendingNew = null;
     this.s.pendingPos = null;
+    this.ctx.groups.syncSelection();
   }
 
   // ───────────────────────── comandos / patches ─────────────────────────
@@ -514,7 +563,10 @@ export class DocumentController extends WorkbenchPart {
     if (!this.s.wasm || this.s.engineFailed) return;
     try {
       if (recordHistory) this.ctx.history.pushHistory();
-      const r = this.s.wasm.compute_layout(this.s.source, {});
+      // grupos recolhidos entram como blocos (D7); as posições atuais guiam o arranjo interno
+      const session = this.analysisSession();
+      this.syncCollapsed();
+      const r = session?.auto_layout?.(this.s.source, this.s.positions) ?? this.s.wasm.compute_layout(this.s.source, {});
       this.ctx.render.glide(() => {
         this.s.positions = { ...r.positions };
         this.computeScene();
@@ -611,7 +663,7 @@ export class HistoryStack extends WorkbenchPart {
     return true;
   }
 
-  captureSnapshot() {
+  captureSnapshot(): Snapshot {
     return {
       source: this.s.source,
       positions: this.clonePositions(),
@@ -620,6 +672,8 @@ export class HistoryStack extends WorkbenchPart {
       selectedRef: this.s.selectedRef ? { ...this.s.selectedRef } : null,
       edges: structuredClone(this.s.edges),
       detail: parseDetail(this.s.extraLayout.detail),
+      collapsed: [...collapsedGroupNames(this.s.extraLayout.groups)].sort(),
+      selectedBlocks: [...(this.s.selectedBlocks ?? [])],
     };
   }
 
@@ -630,7 +684,8 @@ export class HistoryStack extends WorkbenchPart {
       last.source === snap.source &&
       this.positionsEqual(last.positions, snap.positions) &&
       JSON.stringify(last.edges) === JSON.stringify(snap.edges) &&
-      JSON.stringify(last.detail) === JSON.stringify(snap.detail)
+      JSON.stringify(last.detail) === JSON.stringify(snap.detail) &&
+      JSON.stringify(last.collapsed) === JSON.stringify(snap.collapsed)
     ) {
       return;
     }
@@ -651,8 +706,11 @@ export class HistoryStack extends WorkbenchPart {
     const currentDetail = parseDetail(this.s.extraLayout.detail);
     const detailChanged = JSON.stringify(currentDetail) !== JSON.stringify(snap.detail);
     const edgesChanged = JSON.stringify(this.s.edges) !== JSON.stringify(snap.edges);
+    const collapsedChanged = !!snap.collapsed &&
+      JSON.stringify([...collapsedGroupNames(this.s.extraLayout.groups)].sort()) !== JSON.stringify(snap.collapsed);
     if (
       inRoom &&
+      !collapsedChanged &&
       snap.source !== this.s.source &&
       this.positionsEqual(snap.positions, this.s.positions) &&
       !detailChanged &&
@@ -666,7 +724,9 @@ export class HistoryStack extends WorkbenchPart {
     const { detail: _current, ...layout } = this.s.extraLayout;
     const restoredDetail = toSidecarDetail(snap.detail);
     this.s.extraLayout = restoredDetail ? { ...layout, detail: restoredDetail } : layout;
+    if (snap.collapsed) this.restoreCollapsed(snap.collapsed);
     this.s.selection = [...snap.selection];
+    this.s.selectedBlocks = [...(snap.selectedBlocks ?? [])];
     this.s.selectedEnum = snap.selectedEnum;
     this.s.selectedRef = snap.selectedRef ? { ...snap.selectedRef } : null;
     if (sourceChanged) {
@@ -688,6 +748,18 @@ export class HistoryStack extends WorkbenchPart {
     const to = this.s.positions;
     this.s.positions = from;
     this.ctx.render.glide(() => { this.s.positions = to; });
+  }
+
+  /** Volta os grupos recolhidos da foto (cor e demais campos do grupo ficam). */
+  private restoreCollapsed(names: string[]): void {
+    const want = new Set(names);
+    let groups = this.s.extraLayout.groups;
+    const current = collapsedGroupNames(groups);
+    for (const group of new Set([...current, ...want])) {
+      if (current.has(group) !== want.has(group)) groups = withGroupCollapsed(groups, group, want.has(group));
+    }
+    const { groups: _old, ...rest } = this.s.extraLayout;
+    this.s.extraLayout = groups ? { ...rest, groups } : rest;
   }
 
   undo(): void {

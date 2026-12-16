@@ -26,6 +26,7 @@ import type { WorkbenchContext } from './context';
 import { DiffController } from './diff-controller';
 import { DocumentController, HistoryStack } from './document-controller';
 import { EditorView } from './editor-view';
+import { GroupCollapseController } from './group-collapse-controller';
 import { GuideController } from './guide-controller';
 import { ImportSqlDialog } from './import-dialog';
 import { InputController } from './input-controller';
@@ -48,6 +49,7 @@ export class WorkbenchParts implements WorkbenchContext {
   readonly history: HistoryStack = new HistoryStack(this);
   readonly bars: BarsController = new BarsController(this);
   readonly canvas: CanvasController = new CanvasController(this);
+  readonly groups: GroupCollapseController = new GroupCollapseController(this);
   readonly render: RenderLoop = new RenderLoop(this);
   readonly world: WorldView = new WorldView(this);
   readonly chrome: ChromeView = new ChromeView(this);

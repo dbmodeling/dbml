@@ -290,13 +290,16 @@ export class ActionController extends WorkbenchPart {
           else this.ctx.diffs.exitDiff();
           return 'done';
         }
-        this.s.selection = []; this.s.selectedRef = null; this.s.selectedEnum = null; this.s.focusMode = false; this.s.highlightedColumn = null;
+        this.s.selection = []; this.s.selectedBlocks = []; this.s.selectedRef = null; this.s.selectedEnum = null; this.s.focusMode = false; this.s.highlightedColumn = null;
         return 'persist';
       case 'ToggleFocusMode':
         if (this.s.focusMode) this.s.focusMode = false;
         else if (this.s.selection.length > 0) this.s.focusMode = true;
         return 'persist';
       case 'ToggleDiff': this.ctx.diffs.toggleDiff(); return 'done';
+      case 'ToggleGroupCollapse': this.ctx.groups.toggleSelectedGroups(); return 'done';
+      case 'CollapseAllGroups': this.ctx.groups.setAllCollapsed(true); return 'done';
+      case 'ExpandAllGroups': this.ctx.groups.setAllCollapsed(false); return 'done';
       case 'GenerateMigration': this.ctx.diffs.openMigration(); return 'done';
       case 'CycleFocusDepth':
         this.s.focusDepth = this.s.focusDepth === 1 ? 2 : 1;

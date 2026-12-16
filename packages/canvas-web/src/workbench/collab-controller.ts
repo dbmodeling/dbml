@@ -48,8 +48,7 @@ import {
   parseInviteLink,
   resolveRoomWsUrl,
 } from '../../../collab-protocol/src/index';
-import { CARD_W } from '../glass';
-import { cardHeightOf, parseDetail, toSidecarDetail } from '../card-detail';
+import { parseDetail, toSidecarDetail } from '../card-detail';
 import { t } from '../i18n';
 import type { SidecarLayout } from '../types';
 import { STYLE_CHANGE, diffStyle, type LayoutStyleSnapshot } from './collab-style';
@@ -601,14 +600,13 @@ export class CollabController extends WorkbenchPart {
       if (!aw) continue;
 
       const tableKey = aw.dragging_table ?? aw.selected_table;
-      if (tableKey && this.s.positions[tableKey]) {
-        const pos = this.s.positions[tableKey];
-        const tbl = this.s.schema.tables.find((x) => x.name === tableKey);
-        const h = tbl ? cardHeightOf(tbl, this.ctx.canvas.visualOf(tableKey)) : COLLAB_UI.FALLBACK_CARD_H;
-        const sx = pos.x * this.s.zoom + this.s.pan.x;
-        const sy = pos.y * this.s.zoom + this.s.pan.y;
-        const sw = CARD_W * this.s.zoom;
-        const sh = h * this.s.zoom;
+      // tabela escondida em grupo recolhido: a presença aparece no bloco
+      const rect = tableKey ? this.ctx.canvas.nodeRectOfTable(tableKey) : null;
+      if (rect) {
+        const sx = rect.x * this.s.zoom + this.s.pan.x;
+        const sy = rect.y * this.s.zoom + this.s.pan.y;
+        const sw = rect.w * this.s.zoom;
+        const sh = rect.h * this.s.zoom;
         const pad = COLLAB_UI.HALO_PAD;
         html += `<div class="collab-halo" style="left:${sx - pad}px;top:${sy - pad}px;width:${sw + 2 * pad}px;height:${sh + 2 * pad}px;border-color:${esc(peer.info.color)}">
           <span class="collab-halo-tag" style="background:${esc(peer.info.color)}">${esc(peer.info.display_name.slice(0, COLLAB_UI.NAME_MAX_CHARS))}</span>

@@ -106,6 +106,10 @@ export const ACTION_ID = {
   // Nível de detalhe dos cartões (preferência local, no sidecar).
   TOGGLE_CARD_DETAIL: 'ToggleCardDetail',
   TOGGLE_ALL_CARD_DETAIL: 'ToggleAllCardDetail',
+  // Recolher e expandir grupos de tabelas (estado no sidecar, nunca no DBML).
+  TOGGLE_GROUP_COLLAPSE: 'ToggleGroupCollapse',
+  COLLAPSE_ALL_GROUPS: 'CollapseAllGroups',
+  EXPAND_ALL_GROUPS: 'ExpandAllGroups',
 } as const;
 export type ActionId = (typeof ACTION_ID)[keyof typeof ACTION_ID];
 
