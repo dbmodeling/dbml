@@ -325,3 +325,82 @@ fn comando_run_sem_arquivo_parseia_e_o_arquivo_fica_opcional() {
     }
     assert!(Cli::try_parse_from(["dbml"]).unwrap().file.is_none());
 }
+
+#[test]
+fn contrato_cli_v1_subcomandos_e_exit_codes_estaveis() {
+    let cases: &[&[&str]] = &[
+        &[
+            "dbml",
+            "run",
+            "schema.dbml",
+            "--port",
+            "3000",
+            "--host",
+            "127.0.0.1",
+            "--no-open",
+            "--no-watch",
+        ],
+        &["dbml", "serve", "schema.dbml", "-p", "4000", "--no-open"],
+        &[
+            "dbml",
+            "export",
+            "schema.dbml",
+            "--format",
+            "sql",
+            "--dialect",
+            "postgres",
+            "--with-records",
+            "-o",
+            "out.sql",
+            "--force",
+        ],
+        &[
+            "dbml",
+            "docs",
+            "schema.dbml",
+            "--format",
+            "html",
+            "-o",
+            "docs.html",
+            "--title",
+            "API",
+            "--force",
+        ],
+        &[
+            "dbml",
+            "diff",
+            "a.dbml",
+            "b.dbml",
+            "--format",
+            "sql",
+            "--dialect",
+            "mysql",
+            "--rename",
+            "a=b",
+            "--down",
+        ],
+        &[
+            "dbml",
+            "diff",
+            "a.dbml",
+            "--against",
+            "postgres://localhost/db",
+            "--schema",
+            "public",
+            "--password-stdin",
+            "--tls",
+            "auto",
+        ],
+        &["dbml", "import", "init.sql", "--dialect", "sqlite"],
+        &["dbml", "relay"],
+    ];
+    for argv in cases {
+        assert!(
+            Cli::try_parse_from(*argv).is_ok(),
+            "contrato CLI v1 quebrou para: {argv:?}"
+        );
+    }
+    assert_eq!(crate::diff::EXIT_SAME, 0);
+    assert_eq!(crate::diff::EXIT_DIFFERENT, 1);
+    assert_eq!(crate::diff::EXIT_ERROR, 2);
+}

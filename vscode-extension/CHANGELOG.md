@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Canonical card detail levels (`#15`)**: diagram default + per-table overrides (`full`, `keys_only`, `collapsed`) with legacy sidecar compatibility, mixed-selection reset, Viewer read-only enforcement, and live room CRDT sync.
+- **Smart alignment guides (`#16`)**: temporary alignment guide lines (`6px` edge/center snap) during active card drag, with `Alt` to temporarily bypass.
+
 ## 0.9.0 — 2026-12-15
 
 ### Added

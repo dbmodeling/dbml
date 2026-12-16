@@ -378,3 +378,46 @@ fn detail_levels_roundtrip_and_keep_the_other_keys() {
     assert!(save_detail(&dbml, &levels).is_err());
     assert_eq!(std::fs::read_to_string(&side).unwrap(), "[]");
 }
+
+#[test]
+fn contrato_sidecar_v1_preserva_chaves_desconhecidas_e_ordem_deterministica() {
+    use schema::{DetailConfig, DetailLevel, DetailLevels};
+    let dir = tempfile::tempdir().unwrap();
+    let dbml = dir.path().join("schema.dbml");
+    let side = dir.path().join("schema.dbml.layout.json");
+    std::fs::write(
+        &side,
+        r##"{
+  "version": 1,
+  "tables": { "public.users": { "x": 120, "y": 80 } },
+  "colors": { "public.users": "#589aed" },
+  "groups": { "auth": { "color": "#4eb068", "collapsed": false } },
+  "show_lineage": false,
+  "viewport": { "zoom": 1.0, "pan_x": 60, "pan_y": 60 },
+  "x_future": { "ok": true }
+}"##,
+    )
+    .unwrap();
+
+    let cfg = DetailConfig {
+        default: DetailLevel::Keys,
+        tables: DetailLevels::from([
+            ("z_audit".into(), DetailLevel::Header),
+            ("a_users".into(), DetailLevel::Full),
+        ]),
+    };
+    save_detail(&dbml, &cfg).unwrap();
+
+    let raw = std::fs::read_to_string(&side).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(v["version"], 1);
+    assert_eq!(v["x_future"]["ok"], true);
+    assert_eq!(v["show_lineage"], false);
+    assert_eq!(v["colors"]["public.users"], "#589aed");
+    assert_eq!(load_detail(&dbml), cfg);
+
+    // Ordem determinística das chaves em detail.tables (`a_users` antes de `z_audit`)
+    let pos_a = raw.find("\"a_users\"").unwrap();
+    let pos_z = raw.find("\"z_audit\"").unwrap();
+    assert!(pos_a < pos_z);
+}

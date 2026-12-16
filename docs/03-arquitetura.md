@@ -15,6 +15,10 @@ O [workbench](05-ux.md) reúne o editor DBML, o diagrama, a navegação do
 esquema e o inspetor. Desktop e Web têm renderizadores próprios e compartilham
 as operações de modelagem e a geometria do núcleo.
 
+Contratos públicos congelados na série `1.x`:
+- [Contrato do sidecar `.dbml.layout.json` (v1)](contrato-sidecar-v1.md)
+- [Contrato da CLI `dbml` (v1)](contrato-cli-v1.md)
+
 ## Estrutura do monorepo
 
 ```text
