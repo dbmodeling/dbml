@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Grupos recolhidos no canvas Web (#196): bloco, ligações agrupadas, ações, seleção, undo e integrações. */
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as wasmModule from '../src/wasm/dbml_wasm.js';
@@ -29,11 +29,26 @@ TableGroup core {
 
 const POSITIONS = { users: { x: 824, y: 32 }, a: { x: 32, y: 32 }, b: { x: 396, y: 32 } };
 
+const WASM_LOCAL_PATH = '../src/wasm/dbml_wasm_bg.wasm';
+const CLI_ASSETS_DIR = '../../../crates/cli/web/assets';
+const WASM_ASSET_PREFIX = 'dbml_wasm_bg-';
+const WASM_ASSET_SUFFIX = '.wasm';
+
 const wasm = wasmModule as unknown as WasmApi & { initSync(o: { module: BufferSource }): void };
 
+function readWasmBytes(): Buffer {
+  const localPath = resolve(__dirname, WASM_LOCAL_PATH);
+  if (existsSync(localPath)) return readFileSync(localPath);
+  const assetsDir = resolve(__dirname, CLI_ASSETS_DIR);
+  const asset = readdirSync(assetsDir).find(
+    (name) => name.startsWith(WASM_ASSET_PREFIX) && name.endsWith(WASM_ASSET_SUFFIX),
+  );
+  if (!asset) throw new Error(`dbml_wasm_bg.wasm not found in ${localPath} or ${assetsDir}`);
+  return readFileSync(resolve(assetsDir, asset));
+}
+
 beforeAll(() => {
-  const bytes = readFileSync(resolve(__dirname, '../src/wasm/dbml_wasm_bg.wasm'));
-  wasm.initSync({ module: bytes });
+  wasm.initSync({ module: readWasmBytes() });
 });
 
 function setup(layout: Partial<SidecarLayout> = {}) {
