@@ -80,4 +80,25 @@ describe('card-detail', () => {
     expect(toSidecarDetail(cfg)).toEqual({ default: DETAIL_LEVEL.KEYS_ONLY });
     expect(toSidecarDetail(emptyDetailConfig())).toBeUndefined();
   });
+
+  it('matches the v1 sidecar contract golden payload and deterministic key order', () => {
+    const golden = {
+      default: 'keys_only',
+      tables: {
+        'public.users': 'full',
+        audit_logs: 'collapsed',
+        redundant: 'keys_only',
+      },
+    };
+    const parsed = parseDetail(golden);
+    const serialized = toSidecarDetail(parsed);
+    expect(serialized).toEqual({
+      default: 'keys_only',
+      tables: {
+        audit_logs: 'collapsed',
+        'public.users': 'full',
+      },
+    });
+    expect(Object.keys(serialized?.tables ?? {})).toEqual(['audit_logs', 'public.users']);
+  });
 });

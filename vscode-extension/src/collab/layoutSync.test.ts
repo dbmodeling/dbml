@@ -78,10 +78,12 @@ describe('layoutSync (sidecar ↔ layout_tables/layout_groups)', () => {
       });
       expect(canonical.detail).toEqual({ default: 'keys_only', tables: { users: 'full' } });
 
-      const merged = mergeSnapshotIntoSidecar({ viewport: { zoom: 1 } }, canonical);
+      const merged = mergeSnapshotIntoSidecar({ viewport: { zoom: 1 }, x_future: { ok: true } }, canonical);
       expect(merged.detail).toEqual({ default: 'keys_only', tables: { users: 'full' } });
+      expect(merged.x_future).toEqual({ ok: true });
       const cleared = mergeSnapshotIntoSidecar(merged, snap({}));
       expect(cleared).not.toHaveProperty('detail');
+      expect(cleared.x_future).toEqual({ ok: true });
 
       const changes = diffStyle(legacy, canonical);
       expect(changes).toEqual(
