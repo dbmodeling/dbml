@@ -80,6 +80,7 @@ export type ActionId =
   | 'ShowShortcuts'
   | 'ShowTour'
   | 'ShowWhatsNew'
+  | 'OpenSample'
   | 'ExportSvg'
   | 'ExportPng'
   | 'ExportJpeg'
@@ -349,5 +350,6 @@ export function catalog(): ActionEntry[] {
     e('ctrl-/', ['Ctrl', '/'], 'ShowShortcuts', 'Ajuda', 'Atalhos de teclado'),
     e('', [], 'ShowTour', 'Ajuda', 'Tour guiado'),
     e('', [], 'ShowWhatsNew', 'Ajuda', 'O que há de novo'),
+    e('', [], 'OpenSample', 'Ajuda', 'Ver exemplo'),
   ];
 }

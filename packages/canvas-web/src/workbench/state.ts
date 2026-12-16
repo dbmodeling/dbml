@@ -2,7 +2,14 @@
  * Estado do workbench (documento, seleção, viewport, UI) e tipos compartilhados.
  */
 
-import { CONNECTIONS_LIMITS, CONNECTIONS_PANE_ID, DIFF_PANE_ID, type BarsSub, type ToolsDock } from '../constants';
+import {
+  CONNECTIONS_LIMITS,
+  CONNECTIONS_PANE_ID,
+  DIFF_PANE_ID,
+  UNTITLED_DOC_NAME,
+  type BarsSub,
+  type ToolsDock,
+} from '../constants';
 import {
   Diagnostic,
   HostTransport,
@@ -93,7 +100,7 @@ export class WorkbenchState {
   autosave = true;
   connection: ConnectionState = 'online';
   autosaveTimer?: number;
-  title = 'example.dbml';
+  title = UNTITLED_DOC_NAME;
   files: WorkspaceFileEntry[] = [];
   schema: Schema = { tables: [], refs: [], groups: [] };
   lastValid: Schema | null = null;

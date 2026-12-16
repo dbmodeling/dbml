@@ -204,6 +204,14 @@ impl Shell {
                 "",
                 false,
                 Box::new(ConnectDatabase),
+            ))
+            .child(item(
+                "empty-sample",
+                IconName::FileCode,
+                crate::i18n::t("Ver exemplo"),
+                "",
+                false,
+                Box::new(OpenSample),
             ));
         let home = std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))

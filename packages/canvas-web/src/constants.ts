@@ -444,6 +444,9 @@ export const GUIDE_STORAGE_KEY = {
   LAST_SEEN_VERSION: 'dbmodeling.lastSeenVersion',
 } as const;
 
+export const SAMPLE_DOC_NAME = 'example.dbml';
+export const UNTITLED_DOC_NAME = 'untitled.dbml';
+
 export const TOUR_GEOM = {
   HOLE_PAD_PX: 6,
   HOLE_MIN_POS_PX: 2,

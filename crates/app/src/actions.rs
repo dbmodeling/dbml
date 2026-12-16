@@ -33,6 +33,7 @@ actions!(
         ShowShortcuts,
         ShowTour,
         ShowWhatsNew,
+        OpenSample,
         ToggleTheme,
         ThemeLight,
         ThemeDark,
@@ -599,6 +600,7 @@ pub fn catalog() -> Vec<Entry> {
         e("ctrl-/", ShowShortcuts, "Ajuda", "Atalhos de teclado"),
         e("", ShowTour, "Ajuda", "Tour guiado"),
         e("", ShowWhatsNew, "Ajuda", "O que há de novo"),
+        e("", OpenSample, "Ajuda", "Ver exemplo"),
         // Sem atalho próprio (como Tour e Novidades): todas as três ficam na paleta (Ctrl+K) e no
         // menu do projeto; "Reiniciar" aparece na paleta e na title bar só com versão pendente.
         e("", CheckForUpdates, "Ajuda", "Verificar atualizações"),

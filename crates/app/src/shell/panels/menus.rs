@@ -67,6 +67,11 @@ fn main_menu(
             Box::new(ShowWhatsNew),
         )
         .menu_with_icon(
+            crate::i18n::t("Ver exemplo"),
+            Icon::new(IconName::FileCode),
+            Box::new(OpenSample),
+        )
+        .menu_with_icon(
             crate::i18n::t("Verificar atualizações"),
             Icon::new(IconName::RefreshCw),
             Box::new(CheckForUpdates),

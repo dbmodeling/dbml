@@ -149,6 +149,7 @@ export const translations: ReadonlyArray<readonly [string, string]> = [
   ["Paleta de comandos", "Command palette"],
   ["Atalhos de teclado", "Keyboard shortcuts"],
   ["Tour guiado", "Guided tour"],
+  ["Ver exemplo", "View example"],
   ["O que há de novo", "What's new"],
   ["Ver novidades desta versão", "See what's new in this version"],
   ["Novidades da versão {}", "What's new in v{}"],

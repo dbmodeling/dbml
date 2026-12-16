@@ -123,6 +123,8 @@ pub const LOG_TRUNCATED_SUFFIX: &str = "...[truncated]";
 pub const SETTING_ONBOARDING_DONE: &str = "onboarding_done";
 pub const SETTING_LAST_SEEN_VERSION: &str = "last_seen_version";
 pub const MAX_VERSION_LEN: usize = 32;
+/// Nome da aba virtual usada ao abrir o esquema de exemplo (`sample.dbml`, #227).
+pub const SAMPLE_DOC_NAME: &str = "example.dbml";
 
 /// Variáveis de harness que suprimem o disparo automático do tour/novidades.
 pub const ENV_NO_GUIDE: &str = "DBM_NO_GUIDE";

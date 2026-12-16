@@ -5,7 +5,8 @@
 import { CONNECTIONS_PANE_ID } from '../constants';
 import { edgeKey } from '../types';
 import { ARRANGE_ACTIONS, ActionId, railButtonOfAction } from '../actions';
-import { RAIL_SIDE, TOOLS_DOCK } from '../constants';
+import { RAIL_SIDE, SAMPLE_DOC_NAME, TOOLS_DOCK } from '../constants';
+import { SAMPLE_DBML } from '../sample-dbml';
 import { diagnosticMessage, setLanguage, t, t as translate } from '../i18n';
 import { exportToMermaid, exportToSvg, exportSvgStringToRasterBlob } from '../export';
 import { WorkbenchPart } from './part';
@@ -251,8 +252,14 @@ export class ActionController extends WorkbenchPart {
       case 'ShowShortcuts': this.ctx.overlays.openShortcuts(); return 'done';
       case 'ShowTour': this.ctx.guide.openTour(); return 'done';
       case 'ShowWhatsNew': this.ctx.guide.openWhatsNew(); return 'done';
+      case 'OpenSample': this.openSample(); return 'done';
       default: return null;
     }
+  }
+
+  private openSample(): void {
+    this.s.title = SAMPLE_DOC_NAME;
+    this.ctx.doc.setDocument(SAMPLE_DBML, { tables: {} }, { saved: true });
   }
 
   private toggleSchemaFilter(): void {

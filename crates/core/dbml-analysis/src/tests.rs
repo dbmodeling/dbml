@@ -362,3 +362,29 @@ Table t {
     assert!(sql.contains("\"b\" DOUBLE PRECISION"), "{sql}");
     assert!(sql.contains("\"c\" TIMESTAMP WITH TIME ZONE"), "{sql}");
 }
+
+#[test]
+fn sample_dbml_has_no_lint_warnings_and_exports_all_five_dialects() {
+    let sample = include_str!("../../../app/assets/sample.dbml");
+    let diags = crate::lint::lint(sample);
+    assert!(
+        diags.is_empty(),
+        "sample.dbml should have no lint diagnostics: {diags:?}"
+    );
+    let schema = analyze(sample);
+    assert_eq!(schema.tables.len(), 8);
+    for dialect in [
+        crate::SqlDialect::Postgres,
+        crate::SqlDialect::Mysql,
+        crate::SqlDialect::Sqlite,
+        crate::SqlDialect::SqlServer,
+        crate::SqlDialect::Oracle,
+    ] {
+        let sql = crate::try_export_sql_ddl(sample, dialect)
+            .unwrap_or_else(|e| panic!("sample.dbml failed {dialect} export: {e}"));
+        assert!(
+            sql.contains("CREATE TABLE"),
+            "missing CREATE TABLE in {dialect}:\n{sql}"
+        );
+    }
+}

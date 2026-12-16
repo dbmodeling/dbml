@@ -89,6 +89,7 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Paleta de comandos", "Command palette"),
     ("Atalhos de teclado", "Keyboard shortcuts"),
     ("Tour guiado", "Guided tour"),
+    ("Ver exemplo", "View example"),
     ("O que há de novo", "What's new"),
     (
         "Ver novidades desta versão",
