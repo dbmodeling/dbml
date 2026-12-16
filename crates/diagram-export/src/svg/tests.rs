@@ -157,10 +157,11 @@ fn amostra() -> (Schema, HashMap<String, (f32, f32)>) {
 
 #[test]
 fn sem_recolhidos_o_svg_e_identico_ao_golden() {
+    let golden = include_str!("testdata/sem_recolhidos.svg").replace("\r\n", "\n");
     let (schema, positions) = amostra();
     let none = crate::EdgeStyles::new();
     let svg = to_svg(&schema, &positions, &none, &Theme::dark());
-    assert_eq!(svg, include_str!("testdata/sem_recolhidos.svg"));
+    assert_eq!(svg, golden);
     let vazio = HashSet::new();
     let svg = to_svg_with_collapsed(
         &schema,
@@ -170,7 +171,7 @@ fn sem_recolhidos_o_svg_e_identico_ao_golden() {
         &Selection::default(),
         &vazio,
     );
-    assert_eq!(svg, include_str!("testdata/sem_recolhidos.svg"));
+    assert_eq!(svg, golden);
 }
 
 fn recolhido(schema: &Schema, positions: &HashMap<String, (f32, f32)>) -> String {
