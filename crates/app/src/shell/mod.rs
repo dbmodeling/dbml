@@ -564,6 +564,7 @@ impl Render for Shell {
             .on_action(cx.listener(Self::show_shortcuts))
             .on_action(cx.listener(Self::show_tour))
             .on_action(cx.listener(Self::show_whats_new))
+            .on_action(cx.listener(Self::open_sample))
             .on_action(cx.listener(Self::toggle_theme))
             .on_action(cx.listener(Self::theme_light))
             .on_action(cx.listener(Self::theme_dark))
