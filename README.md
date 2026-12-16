@@ -25,7 +25,7 @@
 
 The screenshots show the Web CLI workbench. The VS Code extension shares this interface. The desktop app renders its workbench in GPUI.
 
-[Architecture](docs/03-arquitetura.md) · [Workbench guide](docs/05-ux.md) · [SQL migrations and drift](docs/migracao-e-drift.en.md) · [Visual identity](docs/identidade-visual.md)
+[Architecture](docs/03-arquitetura.md) · [Workbench guide](docs/05-ux.md) · [SQL migrations and drift](docs/migracao-e-drift.en.md) · [Sidecar v1 contract](docs/contrato-sidecar-v1.md) · [CLI v1 contract](docs/contrato-cli-v1.md) · [Changelog](CHANGELOG.md) · [Visual identity](docs/identidade-visual.md)
 
 ## Why DB Modeling
 
@@ -44,9 +44,9 @@ Most visual database modeling tools either lock your schemas inside a cloud web 
 
 ## Highlights
 
-- **Strict DBML as the single source of truth** — `.dbml` files stay 100% pure and compatible with `dbdiagram.io`, including DBML 2025–2026 (`TablePartial`, custom properties, `Records`, and `dep` data lineage). Positions, colors, and local card detail levels (`"detail"`) are saved in a deterministic `<file>.dbml.layout.json` sidecar with sorted keys for clean Git diffs.
+- **Strict DBML as the single source of truth** — `.dbml` files stay 100% pure and compatible with `dbdiagram.io`, including DBML 2025–2026 (`TablePartial`, custom properties, `Records`, and `dep` data lineage). Positions, colors, and card detail configuration (`detail: { default?, tables? }`) are saved in a deterministic `<file>.dbml.layout.json` sidecar with sorted keys for clean Git diffs (see [Sidecar v1 contract](docs/contrato-sidecar-v1.md)).
 - **Shared modeling workflow across Desktop, Browser, and VS Code** — Shared Rust core (`schema`, `dbml-syntax`, `dbml-analysis`, `dbml-edit`, `layout`) compiled to native GPUI and WebAssembly (`dbml-wasm` + `canvas-web`), with Command Palette (`Ctrl+K`), Shortcuts (`Ctrl+/`), and native VS Code views (`Schema`, `Relationships`, `Problems`, `Connections`, and `Properties`).
-- **Bidirectional real-time canvas editing** — Edit in the DBML editor or visually on the canvas: tables, columns (including reordering), `PK`/`NOT NULL`/`UNIQUE`, groups, drag-to-connect `Ref:` foreign keys, copy/cut/paste/duplicate/select-all (pure DBML with cascading placement), right-click context menu, arrow-key movement (`Alt+Arrow` in VS Code), 8 align/distribute actions, and 3 card detail levels (`C`). Visual edits generate minimal textual patches (`dbml-edit`) preserving comments and formatting.
+- **Bidirectional real-time canvas editing** — Edit in the DBML editor or visually on the canvas: tables, columns (including reordering), `PK`/`NOT NULL`/`UNIQUE`, groups, drag-to-connect `Ref:` foreign keys, copy/cut/paste/duplicate/select-all (pure DBML with cascading placement), right-click context menu, arrow-key movement (`Alt+Arrow` in VS Code), 8 align/distribute actions, smart alignment guides (`6px`, `Alt` to bypass) with optional `16px` grid snap, and 3 card detail levels (`full`, `keys_only`, `collapsed` via `C`, statusbar, or Inspector). Visual edits generate minimal textual patches (`dbml-edit`) preserving comments and formatting.
 - **SQL migrations (up/down) and live database drift** — Compare your model against `git HEAD` or a live database (read-only), pull differences into DBML, or generate SQL up/down migration scripts for PostgreSQL, MySQL, SQLite, SQL Server, and Oracle with destructive-change warnings (`dbml diff --format sql --against`).
 - **End-to-end encrypted Live Rooms (Relay & P2P WebRTC)** — Collaborate in real time across Desktop, Browser, and VS Code with Editor/Viewer links, Follow mode, `dbml relay`, and direct serverless P2P rooms with automatic reconnect.
 - **AI Agents (ACP) & High-resolution Export** — Built-in ACP agent panel (Desktop and Web), plus **PNG (2x)**, **SVG**, Mermaid, and SQL DDL export with light/dark themes.
