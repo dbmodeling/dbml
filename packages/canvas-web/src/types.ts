@@ -223,6 +223,52 @@ export interface TableVisual {
   fk_columns: string[];
   /** Colunas escondidas pelo nível de detalhe do cartão; ausente = todas visíveis. */
   hidden_columns?: string[];
+  /** Grupo recolhido cujo bloco esconde a tabela: a posição vale, mas o cartão não é desenhado. */
+  collapsed_in?: string | null;
+}
+
+/** Bloco de um grupo recolhido: no canto superior esquerdo das tabelas escondidas, tamanho fixo. */
+export interface GroupBlock {
+  group: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Cor resolvida (`#rrggbb`). */
+  color: string;
+  /** Quantidade de tabelas escondidas. */
+  count: number;
+  /** Nomes qualificados das tabelas escondidas. */
+  tables: string[];
+}
+
+/** Nó visível de uma ligação: tabela (nome qualificado) ou bloco (nome do grupo). */
+export interface NodeRef {
+  kind: 'table' | 'group_block';
+  name: string;
+}
+
+/**
+ * Ligação que toca um bloco: as relações (ou a linhagem) do mesmo par de nós viram uma só, com
+ * `count` como contador (mostrado só acima de 1). Sem cardinalidade e não editável.
+ */
+export interface GroupedLink {
+  kind: 'relation' | 'lineage';
+  from: NodeRef;
+  to: NodeRef;
+  count: number;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  sa: number;
+  sb: number;
+  points: NodeCoordinate[];
+  svg_path: string;
+  /** Onde desenhar o contador (meio do comprimento da rota). */
+  label_pos: NodeCoordinate;
+  /** Cor da primeira declaração de linhagem, se houver. */
+  color?: string | null;
 }
 
 export interface EnumVisual {
@@ -242,6 +288,10 @@ export interface SceneGeometry {
   groups: GroupBox[];
   edges: RoutedEdge[];
   lineage_edges?: RoutedLineageEdge[];
+  /** Blocos dos grupos recolhidos; ausente sem grupos recolhidos. */
+  blocks?: GroupBlock[];
+  /** Ligações que tocam os blocos; ausente sem grupos recolhidos. */
+  grouped_links?: GroupedLink[];
 }
 
 export interface EdgeStyle { straight?: boolean; dx?: number; dy?: number }
@@ -630,6 +680,19 @@ export interface WasmSession {
   route_lineage_edges?(positions: Record<string, NodeCoordinate>): RoutedLineageEdge[];
   /** Nível de detalhe por tabela (`{tabela: 'keys'|'header'}`): vale para a cena e as rotas seguintes, sem reanalisar. */
   set_detail?(config: CardDetailConfig): void;
+  /**
+   * Grupos recolhidos (nomes de `TableGroup`): valem para a cena, as rotas e o auto-layout seguintes,
+   * sem reanalisar. Nome inexistente é ignorado e `[]` expande tudo. O estado salvo é do sidecar.
+   */
+  set_collapsed_groups?(groups: string[]): void;
+  /** Como `compute_scene`, mas com todos os grupos expandidos e sem mexer na sessão (Modo Comparar). */
+  compute_scene_expanded?(source: string, positions: Record<string, NodeCoordinate>): SceneGeometry;
+  /** Ligações agrupadas dos blocos para `positions` (sem reparse): barato por quadro de arrasto. */
+  route_grouped_links?(positions: Record<string, NodeCoordinate>): GroupedLink[];
+  /** Auto-layout com os grupos recolhidos como blocos; `positions` guia o arranjo interno deles. */
+  auto_layout?(source: string, positions: Record<string, NodeCoordinate>): { positions: Record<string, NodeCoordinate> };
+  /** Posições com as tabelas de `group` deslocadas por `(dx, dy)`: arrasto do bloco. */
+  translate_group?(positions: Record<string, NodeCoordinate>, group: string, dx: number, dy: number): Record<string, NodeCoordinate>;
   /** Quantas análises completas a sessão fez. */
   readonly analysis_count: number;
   free(): void;

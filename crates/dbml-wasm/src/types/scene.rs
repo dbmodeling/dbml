@@ -207,6 +207,94 @@ pub struct GroupBox {
     pub tables: Vec<String>,
 }
 
+/// Block that replaces the tables of a collapsed `TableGroup` (#196).
+///
+/// The rectangle sits at the top-left corner of the box of the hidden tables and has a fixed size.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupBlock {
+    /// Group name.
+    pub group: String,
+    /// Left X coordinate.
+    pub x: f32,
+    /// Top Y coordinate.
+    pub y: f32,
+    /// Block width.
+    pub w: f32,
+    /// Block height.
+    pub h: f32,
+    /// Resolved hex color (`[color]` of the group, or the palette color of its position).
+    pub color: String,
+    /// Number of tables hidden by the block.
+    pub count: usize,
+    /// Qualified names of the hidden tables.
+    pub tables: Vec<String>,
+}
+
+/// Kind of a visible node of the diagram.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeKind {
+    /// A table card.
+    Table,
+    /// The block of a collapsed group.
+    GroupBlock,
+}
+
+/// Reference to a visible node: a table (qualified name) or the block of a group (group name).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeRef {
+    /// Node kind.
+    pub kind: NodeKind,
+    /// Qualified table name or group name, according to `kind`.
+    pub name: String,
+}
+
+/// What a grouped link stands for; relations and lineage never mix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupedLinkKind {
+    /// `Ref` relations.
+    Relation,
+    /// `Dep` data lineage.
+    Lineage,
+}
+
+/// Link that touches a collapsed-group block: every relation (or lineage edge) between the same
+/// pair of visible nodes becomes one link, with `count` as the counter. It has no cardinality and
+/// is not editable.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupedLink {
+    /// Relations or lineage.
+    pub kind: GroupedLinkKind,
+    /// Origin node (that of the first grouped relation, or the upstream one for lineage).
+    pub from: NodeRef,
+    /// Destination node.
+    pub to: NodeRef,
+    /// Number of grouped relations; the counter is shown only when greater than 1.
+    pub count: usize,
+    /// Start X coordinate.
+    pub ax: f32,
+    /// Start Y coordinate.
+    pub ay: f32,
+    /// End X coordinate.
+    pub bx: f32,
+    /// End Y coordinate.
+    pub by: f32,
+    /// Exit side direction (`+1.0` right, `-1.0` left).
+    pub sa: f32,
+    /// Entry side direction (`+1.0` right, `-1.0` left).
+    pub sb: f32,
+    /// Orthogonal polyline waypoints in world coordinates.
+    pub points: Vec<NodeCoordinate>,
+    /// Rounded SVG path string (`M ... L ... Q ...`).
+    pub svg_path: String,
+    /// Where the counter is drawn (half of the route length).
+    pub label_pos: NodeCoordinate,
+    /// Custom hex color of the first lineage declaration, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
 /// Computed visual metadata for a table card.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TableVisual {
@@ -232,6 +320,9 @@ pub struct TableVisual {
     /// Columns hidden by the detail level of the card (empty at full detail).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_columns: Vec<String>,
+    /// Name of the collapsed group whose block hides this table (position is kept, nothing is drawn).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collapsed_in: Option<String>,
 }
 
 /// Computed visual metadata for an `Enum` card.
@@ -305,6 +396,12 @@ pub struct SceneGeometry {
     /// Orthogonally routed data lineage (`Dep`) edges (D10).
     #[serde(default)]
     pub lineage_edges: Vec<RoutedLineageEdge>,
+    /// Blocks of the collapsed groups (empty when none is collapsed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<GroupBlock>,
+    /// Links that touch a block, grouped by pair of nodes (empty when none is collapsed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grouped_links: Vec<GroupedLink>,
 }
 
 /// Canonical geometry metrics (world pixels) shared by every renderer.

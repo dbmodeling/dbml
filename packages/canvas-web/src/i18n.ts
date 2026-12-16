@@ -219,6 +219,7 @@ export const translations: ReadonlyArray<readonly [string, string]> = [
   ["aviso", "warning"],
   ["avisos", "warnings"],
   ["{} tabelas · {} relações", "{} tables · {} relationships"],
+  ["{} tabela", "{} table"],
   ["Buscar tabelas, colunas, comandos…", "Search tables, columns, commands…"],
   ["Buscar tabelas, colunas, comandos · Ctrl+K", "Search tables, columns, commands · Ctrl+K"],
   ["Diagrama · Ctrl+1", "Diagram · Ctrl+1"],

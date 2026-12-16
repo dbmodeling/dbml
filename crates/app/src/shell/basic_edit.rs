@@ -167,6 +167,55 @@ impl Shell {
         self.next_detail(true, window, cx);
     }
 
+    /// "Grupo: recolher/expandir" (`Shift+K`): alterna os grupos da seleção. O passo de desfazer,
+    /// o sidecar e a sala vêm do canvas (`take_collapse_change`).
+    pub(super) fn toggle_group_collapse(
+        &mut self,
+        _: &ToggleGroupCollapse,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_collapse_edit(window, cx, crate::canvas::Diagram::toggle_selected_groups);
+    }
+
+    /// "Grupos: recolher todos".
+    pub(super) fn collapse_all_groups(
+        &mut self,
+        _: &CollapseAllGroups,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_collapse_edit(window, cx, |d| d.set_all_groups_collapsed(true));
+    }
+
+    /// "Grupos: expandir todos".
+    pub(super) fn expand_all_groups(
+        &mut self,
+        _: &ExpandAllGroups,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_collapse_edit(window, cx, |d| d.set_all_groups_collapsed(false));
+    }
+
+    fn apply_collapse_edit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        edit: impl FnOnce(&mut crate::canvas::Diagram) -> bool,
+    ) {
+        if self.refuse_mutation(window, cx) {
+            return;
+        }
+        if let Some(doc) = self.docs.get(self.active) {
+            doc.diagram.update(cx, |d, cx| {
+                if edit(d) {
+                    cx.notify();
+                }
+            });
+        }
+    }
+
     pub(super) fn toggle_grid_snap(
         &mut self,
         _: &ToggleGridSnap,

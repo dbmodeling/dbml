@@ -2,7 +2,7 @@
 
 use crate::constants::{
     CARD_ROWS_TOP_PAD, DIFF_GHOST_OPACITY, DIFF_HALO_ALPHA, DIFF_HALO_SPREAD_PX, DIFF_ROW_TINT,
-    ID_DIFF_GHOST_PREFIX,
+    GROUP_COLLAPSE_BUTTON_ARIA, ID_DIFF_GHOST_PREFIX, ID_GROUP_COLLAPSE_PREFIX,
 };
 use crate::diff_view::DiffStatus;
 use crate::glass::{FONT_MONO, Glass, Mode, card_shadow, hex};
@@ -15,9 +15,10 @@ use gpui_kit::*;
 use layout::{CARD_W, GROUP_PAD, HEADER_H, ROW_H, card_h};
 
 use super::diff_mode::diff_color;
+use super::group_blocks::toggle_button;
 use super::layout_routing::{ENUM_ROW_H, ENUM_W, enum_h, enum_key, group_color};
 use super::render::{FOCUS_DIM, Frame};
-use super::{Diagram, DiagramEvent, Drag, Tool};
+use super::{CtxOn, Diagram, DiagramEvent, Drag, Tool};
 
 impl Diagram {
     /// Cartões de enum: valores (até 6), fantasmas do diff e destaque pela tabela selecionada.
@@ -356,6 +357,10 @@ impl Diagram {
     }
 
     /// Molduras de grupo (abaixo dos cartões): caixa que envolve as tabelas do grupo.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Declarative GPUI group frame builder; splitting obscures the label hierarchy."
+    )]
     pub(super) fn group_frames(
         &self,
         g: &Glass,
@@ -368,7 +373,14 @@ impl Diagram {
         let schema = self.drawn_schema();
         let mut out = Vec::new();
         let dark = g.mode == Mode::Dark;
-        for gr in &schema.groups {
+        // grupo recolhido: o bloco substitui a moldura
+        let collapsed = self.shown_collapsed();
+        let locked = self.layout_locked();
+        for gr in schema
+            .groups
+            .iter()
+            .filter(|gr| !collapsed.contains(&gr.name))
+        {
             let members: Vec<_> = gr
                 .tables
                 .iter()
@@ -401,6 +413,7 @@ impl Diagram {
                 _ => 1.0,
             };
             let name = gr.name.clone();
+            let (menu_name, collapse_name) = (gr.name.clone(), gr.name.clone());
             out.push(
                 div()
                     .id(SharedString::from(format!("group-{}", gr.name)))
@@ -458,6 +471,22 @@ impl Diagram {
                                     cx.notify();
                                 }),
                             )
+                            // menu de contexto do grupo: recolher/expandir (seleciona as tabelas)
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                                    if this.diff.is_some() {
+                                        return;
+                                    }
+                                    this.interrupt_motion();
+                                    window.focus(&this.focus, cx);
+                                    this.select_group_tables(&menu_name);
+                                    this.ctx_on = CtxOn::Group;
+                                    this.open_context_menu(e.position, window, cx);
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                }),
+                            )
                             .child(Icon::new(IconName::Layers).size(s(13.)))
                             .child(gr.name.clone())
                             .child(
@@ -469,7 +498,27 @@ impl Diagram {
                                     .rounded(s(9.))
                                     .bg(c.opacity(0.14))
                                     .child(members.len().to_string()),
-                            ),
+                            )
+                            .when(!locked && !f.in_diff, |d| {
+                                d.child(
+                                    toggle_button(
+                                        format!("{ID_GROUP_COLLAPSE_PREFIX}-{}", gr.name),
+                                        crate::i18n::t(GROUP_COLLAPSE_BUTTON_ARIA)
+                                            .replace("{}", &gr.name),
+                                        IconName::ChevronDown,
+                                        c,
+                                        z,
+                                    )
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                            this.toggle_group(&collapse_name);
+                                            cx.stop_propagation();
+                                            cx.notify();
+                                        }),
+                                    ),
+                                )
+                            }),
                     ),
             );
         }

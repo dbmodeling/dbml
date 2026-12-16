@@ -48,8 +48,16 @@ impl Diagram {
         let mut order: Vec<_> = schema.tables.iter().collect();
         order.sort_by_key(|t| self.top.as_deref() == Some(t.qualified_name().as_str()));
         let (vw, vh) = (f32::from(self.size.width), f32::from(self.size.height));
+        // tabelas escondidas em blocos (grupos recolhidos) não são montadas
+        let graph = (!self.shown_collapsed().is_empty()).then(|| self.visible());
         for t in order {
             let qname = t.qualified_name();
+            if graph
+                .as_ref()
+                .is_some_and(|g| matches!(g.node_of_table(&qname), layout::NodeId::GroupBlock(_)))
+            {
+                continue;
+            }
             let (x, y) = self
                 .pos
                 .get(&qname)
@@ -384,6 +392,7 @@ impl Diagram {
                             } else if !this.is_selected(&name) {
                                 this.selected = Some(name.clone());
                                 this.multi.clear();
+                                this.selected_blocks.clear();
                             }
                             this.selected_enum = None;
                             this.selected_ref = None;

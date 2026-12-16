@@ -320,9 +320,17 @@ export const SIDECAR = {
   SHOW_LINEAGE: 'show_lineage',
   /** Nível de detalhe dos cartões: `{ "<tabela qualificada>": "keys" | "header" }`; ausente = tudo visível. */
   DETAIL: 'detail',
+  /** Metadados por grupo: `{ "<grupo>": { color?, collapsed? } }`; `collapsed: false` não é gravado. */
+  GROUPS: 'groups',
   ZOOM: 'zoom',
   PAN_X: 'pan_x',
   PAN_Y: 'pan_y',
+} as const;
+
+/** Campos de cada entrada de `groups` no sidecar (mesmos do Desktop e do Web). */
+export const SIDECAR_GROUP = {
+  COLOR: 'color',
+  COLLAPSED: 'collapsed',
 } as const;
 
 // --- Ponte com o Wasm -------------------------------------------------------------------------

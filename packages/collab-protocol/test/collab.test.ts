@@ -587,6 +587,21 @@ describe('hidratação e reconexão (C5)', () => {
     client.destroy();
   });
 
+  it('grupo expandido sem cor não aparece no layout exportado e collapsed false não fica gravado', async () => {
+    const { client, push } = manualClient();
+    push(welcome('peer-h', 'host'));
+    await tick();
+    client.seedInitial('Table t { id int }');
+    client.setGroupCollapsed('core', true);
+    expect(client.exportLayout().groups).toEqual({ core: { collapsed: true } });
+    client.setGroupCollapsed('core', false);
+    expect(client.exportLayout().groups).toEqual({});
+    client.setGroupColor('tinto', '#589aed');
+    client.setGroupCollapsed('tinto', false);
+    expect(client.exportLayout().groups).toEqual({ tinto: { color: '#589aed' } });
+    client.destroy();
+  });
+
   it('Host que semeia fica hidratado na hora', () => {
     const hydrated = vi.fn();
     const { client } = manualClient({ onHydrated: hydrated });

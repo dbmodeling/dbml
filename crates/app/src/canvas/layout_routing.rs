@@ -4,7 +4,7 @@ use crate::glass::{TABLE_COLORS, hex};
 use diagram_export::{EdgeStyle, EdgeStyles};
 use gpui_kit::*;
 use schema::Schema;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use layout::{CARD_W, HEADER_H, ROW_H, card_h};
@@ -19,6 +19,9 @@ impl Diagram {
         self.drawn_schema().tables.iter().find_map(|t| {
             let qname = t.qualified_name();
             let &(x, y) = self.pos.get(&qname)?;
+            if self.is_hidden(&qname) {
+                return None;
+            }
             let inside =
                 p.0 >= x && p.0 <= x + CARD_W && p.1 >= y && p.1 <= y + card_h(t.columns.len());
             let row = ((p.1 - y - HEADER_H - 4.) / ROW_H).floor();
@@ -34,6 +37,9 @@ impl Diagram {
         self.drawn_schema().tables.iter().find_map(|t| {
             let qname = t.qualified_name();
             let &(x, y) = self.pos.get(&qname)?;
+            if self.is_hidden(&qname) {
+                return None;
+            }
             let inside =
                 p.0 >= x && p.0 <= x + CARD_W && p.1 >= y && p.1 <= y + card_h(t.columns.len());
             if !inside {
@@ -60,6 +66,10 @@ impl Diagram {
         let from_slot = ft.column_slot(&r.from.column)?;
         let to_slot = tt.column_slot(&r.to.column)?;
         let (source_key, target_key) = (ft.qualified_name(), tt.qualified_name());
+        // ponta escondida em um bloco: a relação entra na ligação agrupada do bloco
+        if self.is_hidden(&source_key) || self.is_hidden(&target_key) {
+            return None;
+        }
         let (ax, ay) = *self.pos.get(&source_key)?;
         let (bx, by) = *self.pos.get(&target_key)?;
         let ay = ay + slot_offset_y(from_slot);
@@ -71,10 +81,14 @@ impl Diagram {
         let segs = if style.is_some() {
             vec![curve]
         } else {
+            let ends = [
+                layout::NodeId::Table(source_key.clone()),
+                layout::NodeId::Table(target_key.clone()),
+            ];
             let obstacles: Vec<layout::Rect> = self
-                .table_rects()
+                .visible_rects()
                 .into_iter()
-                .filter(|(q, _)| *q != source_key && *q != target_key)
+                .filter(|(id, _)| !ends.contains(id))
                 .map(|(_, rect)| rect)
                 .collect();
             diagram_export::relation_segments(ax, ay, bx, by, &obstacles)
@@ -103,6 +117,9 @@ impl Diagram {
             acc.wrapping_add(e.finish())
         });
         styles.hash(&mut h);
+        // recolhimento e modo Comparar mudam os nós visíveis (e, com eles, os obstáculos)
+        self.diff.is_some().hash(&mut h);
+        self.collapsed_groups.hash(&mut h);
         h.finish()
     }
 
@@ -264,6 +281,16 @@ impl Diagram {
 }
 
 pub(super) fn auto_layout(schema: &Schema) -> HashMap<String, (f32, f32)> {
+    auto_layout_collapsed(schema, &HashSet::new(), &HashMap::new())
+}
+
+/// Auto-layout em que cada grupo de `collapsed` é um nó do tamanho do bloco e suas tabelas andam
+/// juntas a partir de `current`, preservando o arranjo interno (D7).
+pub(super) fn auto_layout_collapsed(
+    schema: &Schema,
+    collapsed: &HashSet<String>,
+    current: &HashMap<String, (f32, f32)>,
+) -> HashMap<String, (f32, f32)> {
     let col_counts: Vec<usize> = schema.tables.iter().map(|t| t.columns.len()).collect();
     let idx = |n: &str| {
         schema
@@ -302,7 +329,38 @@ pub(super) fn auto_layout(schema: &Schema) -> HashMap<String, (f32, f32)> {
         );
         c
     });
-    let pos = layout::compute_diagram_positions(&col_counts, &edges, clusters.as_deref());
+    let pos = match &clusters {
+        Some(clusters) if !collapsed.is_empty() => {
+            // um flag por grupo, na ordem; o último cluster (tabelas soltas) nunca recolhe
+            let flags: Vec<bool> = schema
+                .groups
+                .iter()
+                .map(|g| collapsed.contains(&g.name))
+                .chain(std::iter::once(false))
+                .collect();
+            let now: Vec<layout::Pos> = schema
+                .tables
+                .iter()
+                .map(|t| {
+                    let (x, y) = current
+                        .get(&t.qualified_name())
+                        .copied()
+                        .unwrap_or(crate::constants::DEFAULT_CARD_POS);
+                    layout::Pos { x, y }
+                })
+                .collect();
+            layout::compute_diagram_positions_collapsed(
+                &col_counts,
+                &edges,
+                clusters,
+                &layout::CollapsedClusters {
+                    collapsed: &flags,
+                    current: &now,
+                },
+            )
+        }
+        _ => layout::compute_diagram_positions(&col_counts, &edges, clusters.as_deref()),
+    };
     let mut map: HashMap<String, (f32, f32)> = schema
         .tables
         .iter()

@@ -1,8 +1,9 @@
 //! Vector SVG export of the positioned diagram, mirroring the canvas rendering.
 
+mod collapse;
 mod theme;
 
-use layout::{CARD_W, GROUP_PAD, HEADER_H, ROW_H, TABLE_COLORS, card_h};
+use layout::{CARD_W, GROUP_PAD, HEADER_H, ROW_H, TABLE_COLORS, VisibleGraph, card_h};
 use schema::{Column, EnumDef, Ref, RefKind, Schema, Table};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -49,19 +50,55 @@ pub fn to_svg_with_selection<S: std::hash::BuildHasher>(
     theme: &Theme,
     selection: &Selection<'_>,
 ) -> String {
+    to_svg_with_collapsed(
+        schema,
+        positions,
+        edges,
+        theme,
+        selection,
+        &HashSet::<String>::new(),
+    )
+}
+
+/// Like [`to_svg_with_selection`], with the groups in `collapsed` drawn as one block each.
+///
+/// The tables of a collapsed group are not drawn (their positions are kept), the group frame is
+/// replaced by the block, and relations that touch a block become one link per pair of nodes,
+/// with a counter when it stands for more than one relation. Unknown group names are ignored.
+/// With an empty set the output is identical to [`to_svg_with_selection`].
+#[must_use]
+pub fn to_svg_with_collapsed<S: std::hash::BuildHasher, C: std::hash::BuildHasher>(
+    schema: &Schema,
+    positions: &HashMap<String, (f32, f32), S>,
+    edges: &crate::EdgeStyles,
+    theme: &Theme,
+    selection: &Selection<'_>,
+    collapsed: &HashSet<String, C>,
+) -> String {
+    let graph = layout::visible_graph(schema, &collapse::table_rects(schema, positions), collapsed);
+    let hidden = schema
+        .tables
+        .iter()
+        .map(Table::qualified_name)
+        .filter(|name| matches!(graph.node_of_table(name), layout::NodeId::GroupBlock(_)))
+        .collect();
     let scene = Scene {
         schema,
         positions,
         edges,
         theme,
         selection,
+        graph,
+        hidden,
     };
     let mut bounds = Bounds::new();
     scene.grow_with_cards(&mut bounds);
     let groups = scene.group_boxes(&mut bounds);
     let mut o = String::new();
     scene.render_edges(&mut o, &mut bounds);
+    scene.render_grouped_links(&mut o, &mut bounds);
     scene.render_groups(&mut o, &groups);
+    scene.render_blocks(&mut o, &mut bounds);
     scene.render_tables(&mut o);
     scene.render_enums(&mut o);
     wrap_document(&o, bounds, theme)
@@ -105,6 +142,10 @@ struct Scene<'a, S> {
     edges: &'a crate::EdgeStyles,
     theme: &'a Theme,
     selection: &'a Selection<'a>,
+    /// Nós e ligações visíveis (blocos dos grupos recolhidos no lugar das tabelas).
+    graph: VisibleGraph,
+    /// Tabelas escondidas por um grupo recolhido.
+    hidden: HashSet<String>,
 }
 
 impl<S: std::hash::BuildHasher> Scene<'_, S> {
@@ -120,6 +161,9 @@ impl<S: std::hash::BuildHasher> Scene<'_, S> {
 
     fn grow_with_cards(&self, bounds: &mut Bounds) {
         for t in &self.schema.tables {
+            if self.hidden.contains(&t.qualified_name()) {
+                continue;
+            }
             if let Some((x, y)) = self.table_pos(t) {
                 bounds.grow(x, y, CARD_W, card_h(t.columns.len()));
             }
@@ -138,7 +182,14 @@ impl<S: std::hash::BuildHasher> Scene<'_, S> {
         for (i, g) in schema.groups.iter().enumerate() {
             let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
             let mut n = 0;
-            for t in g.tables.iter().filter_map(|name| schema.table(name)) {
+            // tabela escondida por um bloco não entra na moldura (grupo recolhido não tem moldura)
+            let visible = |t: &&Table| !self.hidden.contains(&t.qualified_name());
+            for t in g
+                .tables
+                .iter()
+                .filter_map(|name| schema.table(name))
+                .filter(visible)
+            {
                 if let Some((x, y)) = self.table_pos(t) {
                     n += 1;
                     x0 = x0.min(x);
@@ -180,6 +231,10 @@ impl<S: std::hash::BuildHasher> Scene<'_, S> {
         let (Some(a), Some(b)) = (self.schema.table(&ft), self.schema.table(&tt)) else {
             return;
         };
+        // relação com um lado escondido vira ligação agrupada do bloco
+        if self.hidden.contains(&a.qualified_name()) || self.hidden.contains(&b.qualified_name()) {
+            return;
+        }
         let (Some((ax, ay)), Some((bx, by))) = (self.table_pos(a), self.table_pos(b)) else {
             return;
         };
@@ -209,6 +264,7 @@ impl<S: std::hash::BuildHasher> Scene<'_, S> {
                 .tables
                 .iter()
                 .filter(|t| !std::ptr::eq(*t, a) && !std::ptr::eq(*t, b))
+                .filter(|t| !self.hidden.contains(&t.qualified_name()))
                 .filter_map(|t| {
                     let (x, y) = self.table_pos(t)?;
                     Some(layout::Rect {
@@ -218,6 +274,7 @@ impl<S: std::hash::BuildHasher> Scene<'_, S> {
                         h: card_h(t.columns.len()),
                     })
                 })
+                .chain(self.block_rects())
                 .collect();
             crate::relation_segments(ax, fy, bx, ty, &obstacles)
         };
@@ -303,6 +360,9 @@ impl<S: std::hash::BuildHasher> Scene<'_, S> {
             let Some(pos) = self.table_pos(t) else {
                 continue;
             };
+            if self.hidden.contains(&t.qualified_name()) {
+                continue;
+            }
             self.render_table(o, t, pos, &fks);
         }
     }

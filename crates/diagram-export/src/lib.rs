@@ -23,7 +23,7 @@ pub use mermaid::{CollisionScope, IdentCollision, MermaidExport, to_mermaid, to_
 pub use raster::{
     MAX_PIXELS, Raster, RasterError, svg_to_jpeg, svg_to_jpeg_fit, svg_to_png, svg_to_png_fit,
 };
-pub use svg::{Selection, Theme, to_svg, to_svg_with_selection};
+pub use svg::{Selection, Theme, to_svg, to_svg_with_collapsed, to_svg_with_selection};
 
 /// Estilos de relação por [`edge_key`], como em `edges` do sidecar.
 pub type EdgeStyles = std::collections::HashMap<String, EdgeStyle>;

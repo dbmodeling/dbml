@@ -45,8 +45,25 @@ impl Diagram {
                 crate::diff_view::diff_row_count(t, &s.view)
             })
         };
+        // grupos recolhidos: o bloco no lugar das tabelas que esconde
+        let graph = (!self.shown_collapsed().is_empty()).then(|| self.visible_at(pos));
+        let hidden = |name: &str| {
+            graph
+                .as_ref()
+                .is_some_and(|g| matches!(g.node_of_table(name), layout::NodeId::GroupBlock(_)))
+        };
+        let blocks = graph
+            .as_ref()
+            .map(super::group_collapse::block_rects_of)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(_, r)| r);
         let tables = self.drawn_schema().tables.iter().filter_map(|t| {
-            let &(x, y) = pos.get(&t.qualified_name())?;
+            let name = t.qualified_name();
+            if hidden(&name) {
+                return None;
+            }
+            let &(x, y) = pos.get(&name)?;
             Some(layout::Rect {
                 x,
                 y,
@@ -68,7 +85,7 @@ impl Diagram {
             .as_ref()
             .map(DiffSession::ghost_rects)
             .unwrap_or_default();
-        tables.chain(enums).chain(ghosts).collect()
+        tables.chain(blocks).chain(enums).chain(ghosts).collect()
     }
 
     pub(super) fn do_fit(&mut self) {
@@ -261,6 +278,12 @@ impl Diagram {
             )
             .into();
         }
+        // relação sobre um bloco: não dá para soltar; orienta a expandir o grupo
+        if let Some(Drag::Link { now, .. }) = &self.drag
+            && let Some(group) = self.block_at(*now)
+        {
+            return crate::i18n::t(crate::constants::GROUP_LINK_DROP_HINT).replace("{}", &group);
+        }
         match (&self.drag, self.tool) {
             (Some(Drag::Cards { .. }), _) => match self.multi.len() {
                 0 => crate::i18n::t("Movendo {}").replacen("{}", &self.selected.clone().unwrap_or_default(), 1),
@@ -276,6 +299,9 @@ impl Diagram {
             (Some(Drag::Edge { .. }), _) => crate::i18n::t("Curvando a relação: solte para gravar").into(),
             (Some(Drag::Minimap { .. }), _) => crate::i18n::t("Navegando pelo minimapa").into(),
             (None, Tool::Hand) => crate::i18n::t("Mão: arraste para mover a vista · V volta a Selecionar").into(),
+            (None, Tool::Select) if self.selection().is_empty() && !self.selected_blocks.is_empty() => {
+                crate::i18n::t(crate::constants::GROUP_BLOCK_HINT).replace("{}", &self.selected_blocks.join(", "))
+            }
             (None, Tool::Select) if !self.multi.is_empty() => {
                 crate::i18n::t("{} tabelas selecionadas · Ctrl+G agrupa").replace("{}", &(self.multi.len() + 1).to_string())
             }

@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { SIDECAR } from './constants.js';
-import { readSidecarDetail, readSidecarPositions, readSidecarViewport, renameDetailKey, withDetail, withViewport } from './layout-sidecar.js';
+import {
+  readCollapsedGroups,
+  readSidecarDetail,
+  readSidecarPositions,
+  readSidecarViewport,
+  renameDetailKey,
+  renameGroupKey,
+  withDetail,
+  withGroupCollapsed,
+  withRawSidecarGroups,
+  withViewport,
+} from './layout-sidecar.js';
 import { Viewport } from './viewport.js';
 
 describe('layout-sidecar', () => {
@@ -83,6 +94,41 @@ describe('layout-sidecar', () => {
       const layout = { detail: { tables: { posts: 'collapsed' } } };
       expect(renameDetailKey(layout, 'users', 'people')).toEqual(layout);
       expect(renameDetailKey(null, 'users', 'people')).toEqual({});
+    });
+  });
+
+  describe('groups (grupos recolhidos)', () => {
+    it('lê só os grupos com collapsed true', () => {
+      const layout = { groups: { core: { color: '#111111', collapsed: true }, off: { collapsed: false }, tinto: { color: '#222222' }, lixo: 3, txt: { collapsed: 'sim' } } };
+      expect(readCollapsedGroups(layout)).toEqual(new Set(['core']));
+      for (const raw of [null, undefined, 3, [], {}, { groups: 1 }, { groups: [] }]) expect(readCollapsedGroups(raw)).toEqual(new Set());
+    });
+
+    it('withGroupCollapsed não grava collapsed false, remove entrada vazia e preserva o resto', () => {
+      const layout = { tables: { a: { x: 1, y: 2 } }, groups: { core: { color: '#111111', collapsed: true }, pay: { collapsed: true } } };
+      expect(withGroupCollapsed(layout, 'core', false)).toEqual({ tables: layout.tables, groups: { core: { color: '#111111' }, pay: { collapsed: true } } });
+      expect(withGroupCollapsed(layout, 'pay', false)).toEqual({ tables: layout.tables, groups: { core: { color: '#111111', collapsed: true } } });
+      expect(withGroupCollapsed({ groups: { pay: { collapsed: true } }, tables: {} }, 'pay', false)).toEqual({ tables: {} });
+      expect(withGroupCollapsed(null, 'novo', true)).toEqual({ groups: { novo: { collapsed: true } } });
+      expect(withGroupCollapsed(null, 'novo', false)).toEqual({});
+      expect(layout.groups.core.collapsed).toBe(true);
+    });
+
+    it('renameGroupKey leva collapsed e cor para o novo nome', () => {
+      const layout = { groups: { core: { color: '#111111', collapsed: true }, outro: { collapsed: true } } };
+      expect(renameGroupKey(layout, 'core', 'novo')).toEqual({ groups: { novo: { color: '#111111', collapsed: true }, outro: { collapsed: true } } });
+      expect(renameGroupKey(layout, 'ghost', 'x')).toBe(layout);
+      expect(renameGroupKey(layout, 'core', 'core')).toBe(layout);
+      expect(renameGroupKey(null, 'a', 'b')).toEqual({});
+    });
+
+    it('withRawSidecarGroups aplica os grupos da sala e remove a chave quando vazios', () => {
+      const layout = { tables: {}, groups: { velho: { collapsed: true } } };
+      expect(withRawSidecarGroups(layout, { core: { color: '#111111', collapsed: true }, off: { collapsed: false }, lixo: 1 })).toEqual({
+        tables: {},
+        groups: { core: { color: '#111111', collapsed: true } },
+      });
+      expect(withRawSidecarGroups(layout, {})).toEqual({ tables: {} });
     });
   });
 });

@@ -378,3 +378,77 @@ fn detail_levels_roundtrip_and_keep_the_other_keys() {
     assert!(save_detail(&dbml, &levels).is_err());
     assert_eq!(std::fs::read_to_string(&side).unwrap(), "[]");
 }
+
+#[test]
+fn collapsed_groups_roundtrip_keep_color_and_other_keys() {
+    use std::collections::BTreeSet;
+    let dir = tempfile::tempdir().unwrap();
+    let dbml = dir.path().join("s.dbml");
+    let side = dir.path().join("s.dbml.layout.json");
+    let read = || -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(&side).unwrap()).unwrap()
+    };
+    let set =
+        |names: &[&str]| -> BTreeSet<String> { names.iter().map(|n| (*n).to_string()).collect() };
+
+    save_collapsed_groups(&dbml, &BTreeSet::new()).unwrap();
+    assert!(!side.exists(), "sem grupo recolhido não cria o sidecar");
+
+    // sidecar existente com `collapsed: true` abre recolhido; `false` e desconhecidos não contam
+    std::fs::write(
+        &side,
+        r##"{"viewport":{"zoom":2},"groups":{
+            "core":{"color":"#22c55e","collapsed":true},
+            "pay":{"collapsed":true},
+            "off":{"collapsed":false},
+            "tinto":{"color":"#ef4444"}}}"##,
+    )
+    .unwrap();
+    assert_eq!(load_collapsed_groups(&dbml), set(&["core", "pay"]));
+
+    // gravar preserva a cor e as outras chaves; entrada vazia some; `collapsed: false` não é gravado
+    save_collapsed_groups(&dbml, &set(&["core", "novo"])).unwrap();
+    let v = read();
+    assert_eq!(
+        v["groups"]["core"],
+        serde_json::json!({"color": "#22c55e", "collapsed": true})
+    );
+    assert_eq!(v["groups"]["novo"], serde_json::json!({"collapsed": true}));
+    assert_eq!(
+        v["groups"]["tinto"],
+        serde_json::json!({"color": "#ef4444"})
+    );
+    assert!(
+        v["groups"].get("pay").is_none(),
+        "grupo sem cor nem recolhimento some"
+    );
+    assert!(v["groups"].get("off").is_none());
+    assert_eq!(v["viewport"]["zoom"], 2);
+    assert_eq!(load_collapsed_groups(&dbml), set(&["core", "novo"]));
+
+    // expandir tudo: a cor fica; sem nada, a chave `groups` sai
+    save_collapsed_groups(&dbml, &BTreeSet::new()).unwrap();
+    assert_eq!(
+        read()["groups"],
+        serde_json::json!({"core": {"color": "#22c55e"}, "tinto": {"color": "#ef4444"}})
+    );
+    std::fs::write(&side, r#"{"groups":{"a":{"collapsed":true}},"tables":{}}"#).unwrap();
+    save_collapsed_groups(&dbml, &BTreeSet::new()).unwrap();
+    assert!(read().get("groups").is_none());
+
+    std::fs::write(&side, "[]").unwrap();
+    assert!(save_collapsed_groups(&dbml, &set(&["a"])).is_err());
+    assert_eq!(std::fs::read_to_string(&side).unwrap(), "[]");
+}
+
+#[test]
+fn collapsing_a_group_never_touches_the_dbml_text() {
+    use std::collections::BTreeSet;
+    let dir = tempfile::tempdir().unwrap();
+    let dbml = dir.path().join("s.dbml");
+    let text = "Table a { id int }\nTableGroup core { a }\n";
+    std::fs::write(&dbml, text).unwrap();
+    save_collapsed_groups(&dbml, &BTreeSet::from(["core".to_string()])).unwrap();
+    save_collapsed_groups(&dbml, &BTreeSet::new()).unwrap();
+    assert_eq!(std::fs::read_to_string(&dbml).unwrap(), text);
+}

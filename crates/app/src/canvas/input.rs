@@ -1,7 +1,10 @@
 //! Entrada do canvas: roda, pinça, teclado, mouse, fim de arrasto e menu de contexto.
 
 use crate::actions::{self, *};
-use crate::constants::{KEY_MENU, NUDGE_FINE_STEP, NUDGE_STEP};
+use crate::constants::{
+    CMD_GROUP_TOGGLE_COLLAPSE, CMD_GROUPS_COLLAPSE_ALL, CMD_GROUPS_EXPAND_ALL, GROUP_TOGGLE_KEYS,
+    KEY_ENTER, KEY_MENU, NUDGE_FINE_STEP, NUDGE_STEP,
+};
 use crate::glass::{FONT_MONO, Glass};
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::*;
@@ -106,6 +109,12 @@ impl Diagram {
             self.space = true;
             cx.notify();
         }
+        // `Enter` com bloco selecionado expande o grupo (um passo de desfazer)
+        if e.keystroke.key == KEY_ENTER && self.expand_selected_blocks() {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         // setas: movem a alça da relação ou as tabelas selecionadas (Shift = passo fino)
         let modifiers = e.keystroke.modifiers;
         let step = if modifiers.shift {
@@ -183,6 +192,7 @@ impl Diagram {
             if let Some(hit_ref) = self.ref_at(at) {
                 self.selected = None;
                 self.multi.clear();
+                self.selected_blocks.clear();
                 self.selected_ref = Some(hit_ref);
                 cx.notify();
                 return;
@@ -192,6 +202,7 @@ impl Diagram {
                 self.selected = None;
                 self.selected_ref = None;
                 self.multi.clear();
+                self.selected_blocks.clear();
                 self.focus_mode = false;
                 self.highlighted_column = None;
             }
@@ -237,19 +248,9 @@ impl Diagram {
             Some(Drag::Group { name, last }) => {
                 let (dx, dy) = (now.0 - last.0, now.1 - last.1);
                 *last = now;
-                let members = self
-                    .schema
-                    .groups
-                    .iter()
-                    .find(|g| &g.name == name)
-                    .map(|g| g.tables.clone())
-                    .unwrap_or_default();
-                for t in members {
-                    if let Some(p) = self.pos.get_mut(&t) {
-                        p.0 += dx;
-                        p.1 += dy;
-                    }
-                }
+                // moldura ou bloco: todas as tabelas do grupo andam juntas (D4)
+                let name = name.clone();
+                self.translate_group(&name, dx, dy);
             }
             Some(Drag::Cards { last }) => {
                 // move todas as tabelas selecionadas juntas com smart guides + grid snap opcional
@@ -305,6 +306,15 @@ impl Diagram {
         self.interrupt_motion();
         window.focus(&self.focus, cx);
         let at = self.to_world(e.position);
+        if let Some(group) = self.block_at(at) {
+            if !self.selected_blocks.contains(&group) {
+                self.select_block(&group, false);
+            }
+            self.ctx_on = CtxOn::Block;
+            self.open_context_menu(e.position, window, cx);
+            cx.notify();
+            return;
+        }
         let hit = self.table_at(at).map(|(t, _)| t);
         if let Some(t) = &hit
             && !self.is_selected(t)
@@ -371,15 +381,27 @@ impl Diagram {
             let (x0, x1) = (start.0.min(now.0), start.0.max(now.0));
             let (y0, y1) = (start.1.min(now.1), start.1.max(now.1));
             if x1 - x0 > 2. || y1 - y0 > 2. {
-                for (qname, card) in self.table_rects() {
-                    let hit =
-                        card.x < x1 && card.x + card.w > x0 && card.y < y1 && card.y + card.h > y0;
-                    if hit && !self.is_selected(&qname) {
-                        if self.selected.is_none() {
-                            self.selected = Some(qname);
-                        } else {
-                            self.multi.push(qname);
+                let touches =
+                    |r: layout::Rect| r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0;
+                // nós visíveis: tabela escondida nunca entra, o bloco sim
+                for (node, card) in self.visible_rects() {
+                    if !touches(card) {
+                        continue;
+                    }
+                    match node {
+                        layout::NodeId::Table(qname) if !self.is_selected(&qname) => {
+                            if self.selected.is_none() {
+                                self.selected = Some(qname);
+                            } else {
+                                self.multi.push(qname);
+                            }
                         }
+                        layout::NodeId::GroupBlock(group)
+                            if !self.selected_blocks.contains(&group) =>
+                        {
+                            self.selected_blocks.push(group);
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -466,7 +488,21 @@ fn menu_row(menu: PopupMenu, (label, keys, action, danger): CtxAction, g: &Glass
 pub(super) fn context_menu_items(on: CtxOn, selected: usize) -> Vec<CtxItem> {
     use crate::i18n::t;
     let it = |label, keys, action: Box<dyn Action>| CtxItem::Action((label, keys, action, false));
+    // grupos recolhidos (#196): as mesmas ações na etiqueta do grupo e no bloco; nunca "Excluir"
+    let group_items = || {
+        vec![
+            it(
+                t(CMD_GROUP_TOGGLE_COLLAPSE),
+                GROUP_TOGGLE_KEYS,
+                Box::new(ToggleGroupCollapse),
+            ),
+            CtxItem::Separator,
+            it(t(CMD_GROUPS_COLLAPSE_ALL), "", Box::new(CollapseAllGroups)),
+            it(t(CMD_GROUPS_EXPAND_ALL), "", Box::new(ExpandAllGroups)),
+        ]
+    };
     match on {
+        CtxOn::Group | CtxOn::Block => group_items(),
         CtxOn::Edge => vec![
             it(t("Relação: reta/curva"), "", Box::new(ToggleEdgeStraight)),
             it(
@@ -524,6 +560,9 @@ pub(super) fn context_menu_items(on: CtxOn, selected: usize) -> Vec<CtxItem> {
             it("Auto-layout", "Ctrl+L", Box::new(Relayout)),
             it(t("Ajustar à tela"), "", Box::new(FitView)),
             it(t("Alternar editor DBML"), "Ctrl+E", Box::new(ToggleEditor)),
+            CtxItem::Separator,
+            it(t(CMD_GROUPS_COLLAPSE_ALL), "", Box::new(CollapseAllGroups)),
+            it(t(CMD_GROUPS_EXPAND_ALL), "", Box::new(ExpandAllGroups)),
         ],
     }
 }

@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::constants::{SIDECAR_DETAIL, SIDECAR_SHOW_LINEAGE};
+use crate::constants::{
+    SIDECAR_DETAIL, SIDECAR_GROUP_COLLAPSED, SIDECAR_GROUPS, SIDECAR_SHOW_LINEAGE,
+};
 
 /// Atomically writes `content` to `path` via a unique temporary file and rename.
 pub fn atomic_write_sync(path: &Path, content: &str) -> std::io::Result<()> {
@@ -291,6 +293,87 @@ pub fn save_detail(dbml: &Path, detail: &schema::DetailConfig) -> std::io::Resul
             SIDECAR_DETAIL.into(),
             serde_json::to_value(&normalized).map_err(std::io::Error::other)?,
         );
+    }
+    let json = serde_json::to_string_pretty(&v).map_err(std::io::Error::other)?;
+    atomic_write_sync(&p, &json)
+}
+
+/// Grupos recolhidos do sidecar (`groups.<nome>.collapsed == true`). Ausente, ilegível ou
+/// `false` = expandido. Nomes de grupos que não existem no `.dbml` não são filtrados aqui.
+pub fn load_collapsed_groups(dbml: &Path) -> std::collections::BTreeSet<String> {
+    std::fs::read_to_string(sidecar_path(dbml))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| {
+            let groups = v.get(SIDECAR_GROUPS)?.as_object()?;
+            Some(
+                groups
+                    .iter()
+                    .filter(|(_, g)| {
+                        g.get(SIDECAR_GROUP_COLLAPSED)
+                            .and_then(serde_json::Value::as_bool)
+                            == Some(true)
+                    })
+                    .map(|(name, _)| name.clone())
+                    .collect(),
+            )
+        })
+        .unwrap_or_default()
+}
+
+/// Grava `collapsed: true` dos grupos em `collapsed`, preservando `color` e as demais chaves.
+/// `collapsed: false` não é gravado; a entrada que fica sem campos some, e `groups` vazio sai do
+/// arquivo. O `.dbml` nunca é tocado. Sidecar existente que não é um objeto JSON não é
+/// sobrescrito (erro).
+pub fn save_collapsed_groups(
+    dbml: &Path,
+    collapsed: &std::collections::BTreeSet<String>,
+) -> std::io::Result<()> {
+    if load_collapsed_groups(dbml) == *collapsed {
+        return Ok(());
+    }
+    let _guard = SIDECAR_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let p = sidecar_path(dbml);
+    let mut v = match std::fs::read_to_string(&p) {
+        Ok(t) => serde_json::from_str(&t).map_err(std::io::Error::other)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            serde_json::Value::Object(serde_json::Map::new())
+        }
+        Err(e) => return Err(e),
+    };
+    let obj = v.as_object_mut().ok_or_else(|| {
+        std::io::Error::other(crate::i18n::t("sidecar de layout não é um objeto JSON"))
+    })?;
+    let mut groups = match obj.remove(SIDECAR_GROUPS) {
+        Some(serde_json::Value::Object(map)) => map,
+        _ => serde_json::Map::new(),
+    };
+    for name in collapsed {
+        let entry = groups
+            .entry(name.clone())
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+        if !entry.is_object() {
+            *entry = serde_json::Value::Object(serde_json::Map::new());
+        }
+        if let Some(entry) = entry.as_object_mut() {
+            entry.insert(
+                SIDECAR_GROUP_COLLAPSED.into(),
+                serde_json::Value::Bool(true),
+            );
+        }
+    }
+    for (name, entry) in &mut groups {
+        if !collapsed.contains(name)
+            && let Some(entry) = entry.as_object_mut()
+        {
+            entry.remove(SIDECAR_GROUP_COLLAPSED);
+        }
+    }
+    groups.retain(|_, entry| entry.as_object().is_none_or(|e| !e.is_empty()));
+    if !groups.is_empty() {
+        obj.insert(SIDECAR_GROUPS.into(), serde_json::Value::Object(groups));
     }
     let json = serde_json::to_string_pretty(&v).map_err(std::io::Error::other)?;
     atomic_write_sync(&p, &json)

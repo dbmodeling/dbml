@@ -660,11 +660,17 @@ export class CollabClient {
     return true;
   }
 
-  /** Sets `collapsed:<groupKey>` in flat root `Y.Map('layout_groups')`. Devolve `false` se não publicou. */
+  /**
+   * Sets or removes `collapsed:<groupKey>` in flat root `Y.Map('layout_groups')`. Expandido é o padrão:
+   * `collapsed = false` remove a chave (igual a `CollabDoc::set_group_collapsed` do Rust).
+   * Devolve `false` se não publicou.
+   */
   setGroupCollapsed(groupKey: string, collapsed: boolean): boolean {
     if (!this.canWriteLayout()) return false;
+    const key = `${COLLAB_DOC_KEYS.PREFIX_COLLAPSED}${groupKey}`;
     this.doc.transact(() => {
-      this.layoutGroups.set(`${COLLAB_DOC_KEYS.PREFIX_COLLAPSED}${groupKey}`, collapsed);
+      if (collapsed) this.layoutGroups.set(key, true);
+      else this.layoutGroups.delete(key);
     }, COLLAB_ORIGIN.LOCAL);
     return true;
   }
@@ -725,9 +731,10 @@ export class CollabClient {
       if (key.startsWith(COLLAB_DOC_KEYS.PREFIX_COLOR) && typeof value === 'string') {
         const gk = key.slice(COLLAB_DOC_KEYS.PREFIX_COLOR.length);
         groups[gk] = { ...groups[gk], color: value };
-      } else if (key.startsWith(COLLAB_DOC_KEYS.PREFIX_COLLAPSED) && typeof value === 'boolean') {
+      } else if (key.startsWith(COLLAB_DOC_KEYS.PREFIX_COLLAPSED) && value === true) {
+        // `false` (de peer antigo) é o padrão: não entra no layout nem cria entrada de grupo
         const gk = key.slice(COLLAB_DOC_KEYS.PREFIX_COLLAPSED.length);
-        groups[gk] = { ...groups[gk], collapsed: value };
+        groups[gk] = { ...groups[gk], collapsed: true };
       }
     }
 

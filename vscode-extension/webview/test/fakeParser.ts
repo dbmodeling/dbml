@@ -15,6 +15,8 @@ const TABLE_RE = /Table (\w+)/g;
 /** Corpo de uma tabela (`Table a { x int [pk] \n y int }`); sem corpo, a tabela tem só `id int [pk]`. */
 const TABLE_BODY_RE = /Table (\w+) \{([^}]*)\}/g;
 const ENUM_RE = /Enum (\w+)/g;
+/** `TableGroup nome { a b }`: o corpo lista as tabelas separadas por espaço. */
+const GROUP_BODY_RE = /TableGroup (\w+) \{([^}]*)\}/g;
 const REF_RE = /Ref: (\w+)\.(\w+) > (\w+)\.(\w+)/g;
 const HEADER_H = 44;
 const ROW_H = 30;
@@ -295,7 +297,7 @@ export function fakeParser() {
                 name,
                 columns: columnsByTable(source).get(name) ?? [{ name: 'id', ty: 'int', pk: true }],
               })),
-              groups: [],
+              groups: [...source.matchAll(GROUP_BODY_RE)].map((m) => ({ name: m[1], tables: m[2].split(/\s+/).filter(Boolean) })),
               enums: names(ENUM_RE, source).map((name) => ({ name, values: [{ name: 'a' }] })),
               refs: [...source.matchAll(REF_RE)].map((m) => ({
                 from: { table: m[1], column: m[2], columns: [m[2]] },

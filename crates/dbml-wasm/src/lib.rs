@@ -45,8 +45,11 @@ pub use saved::{
     sorted_saved_connections_view_impl, suggest_connection_name_impl,
 };
 pub use scene::{
-    auto_layout_schema, build_rounded_svg_path, compute_scene_internal, group_color,
-    layout_metrics_data, route_edges_for_source, route_edges_internal, table_colors,
+    auto_layout_schema, auto_layout_schema_collapsed, build_rounded_svg_path,
+    compute_scene_collapsed, compute_scene_internal, group_color, layout_metrics_data,
+    route_edges_collapsed, route_edges_for_source, route_edges_internal,
+    route_grouped_links_internal, route_lineage_edges_collapsed, table_colors,
+    translate_group_positions,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -722,3 +725,6 @@ pub fn migrate_legacy_connection(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod collapse_tests;

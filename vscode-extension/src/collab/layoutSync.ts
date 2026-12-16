@@ -73,6 +73,32 @@ function parseSidecarDetail(raw: unknown): CollabDetailConfig | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/** Campos de cada entrada de `groups` no sidecar e na sala. */
+const GROUP_FIELD = {
+  COLOR: 'color',
+  COLLAPSED: 'collapsed',
+} as const;
+
+type GroupLayout = { color?: string; collapsed?: boolean };
+
+/** Entrada de grupo normalizada: `collapsed: false` não é guardado e entrada sem campos fica vazia. */
+function groupLayoutOf(group: Record<string, unknown>): GroupLayout {
+  const entry: GroupLayout = {};
+  if (typeof group[GROUP_FIELD.COLOR] === 'string') entry.color = group[GROUP_FIELD.COLOR] as string;
+  if (group[GROUP_FIELD.COLLAPSED] === true) entry.collapsed = true;
+  return entry;
+}
+
+/** `groups` da sala prontos para o sidecar (sem `collapsed: false` e sem entradas vazias). */
+function groupsForSidecar(groups: CollabLayoutSnapshot['groups']): Record<string, GroupLayout> {
+  const out: Record<string, GroupLayout> = {};
+  for (const [name, group] of Object.entries(groups)) {
+    const entry = groupLayoutOf(group as Record<string, unknown>);
+    if (Object.keys(entry).length > 0) out[name] = entry;
+  }
+  return out;
+}
+
 /** Layout da sala a partir do sidecar (entradas malformadas ou não finitas são descartadas). */
 export function sidecarToSnapshot(layout: unknown): CollabLayoutSnapshot {
   const snap: CollabLayoutSnapshot = { tables: {}, colors: {}, groups: {} };
@@ -92,10 +118,8 @@ export function sidecarToSnapshot(layout: unknown): CollabLayoutSnapshot {
   if (isRecord(groups)) {
     for (const [name, group] of Object.entries(groups)) {
       if (!isRecord(group)) continue;
-      const entry: { color?: string; collapsed?: boolean } = {};
-      if (typeof group.color === 'string') entry.color = group.color;
-      if (typeof group.collapsed === 'boolean') entry.collapsed = group.collapsed;
-      snap.groups[name] = entry;
+      const entry = groupLayoutOf(group);
+      if (Object.keys(entry).length > 0) snap.groups[name] = entry;
     }
   }
   const detail = parseSidecarDetail(layout[SIDECAR_KEY.DETAIL]);
@@ -118,7 +142,8 @@ export function mergeSnapshotIntoSidecar(layout: unknown, snap: CollabLayoutSnap
   base[SIDECAR_KEY.TABLES] = tables;
   if (Object.keys(snap.colors).length > 0) base[SIDECAR_KEY.COLORS] = { ...snap.colors };
   else delete base[SIDECAR_KEY.COLORS];
-  if (Object.keys(snap.groups).length > 0) base[SIDECAR_KEY.GROUPS] = { ...snap.groups };
+  const groups = groupsForSidecar(snap.groups);
+  if (Object.keys(groups).length > 0) base[SIDECAR_KEY.GROUPS] = groups;
   else delete base[SIDECAR_KEY.GROUPS];
   if (snap.detail && (snap.detail.default || (snap.detail.tables && Object.keys(snap.detail.tables).length > 0))) {
     base[SIDECAR_KEY.DETAIL] = structuredClone(snap.detail);

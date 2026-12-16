@@ -9,11 +9,20 @@
 //! Deterministic layered auto-layout (simplified Sugiyama) and orthogonal edge routing.
 
 mod arrange;
+mod collapse;
+mod collapse_layout;
 mod layered;
 mod routing;
 mod snap;
 
 pub use arrange::{Arrange, COPY_OFFSET, DISTRIBUTE_MIN, arrange, copy_offset};
+pub use collapse::{
+    GROUP_BLOCK_H, GROUP_BLOCK_W, LinkKind, NodeId, RefId, VisibleGraph, VisibleLink, VisibleNode,
+    visible_graph,
+};
+pub use collapse_layout::{
+    CollapsedClusters, clustered_collapsed, compute_diagram_positions_collapsed, translate_group,
+};
 pub use layered::{clustered, compute_diagram_positions, layered};
 pub use routing::{
     place_without_overlap, relation_curve, relation_segments, route, route_lineage_edge,

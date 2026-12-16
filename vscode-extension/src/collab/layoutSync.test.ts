@@ -29,6 +29,21 @@ describe('layoutSync (sidecar ↔ layout_tables/layout_groups)', () => {
     });
   });
 
+  it('collapsed false não é gravado e grupo sem cor nem recolhimento some, nos dois sentidos', () => {
+    const snap = sidecarToSnapshot({
+      groups: { core: { collapsed: true }, off: { collapsed: false }, tinto: { color: '#111111', collapsed: false }, vazio: {} },
+    });
+    expect(snap.groups).toEqual({ core: { collapsed: true }, tinto: { color: '#111111' } });
+
+    const merged = mergeSnapshotIntoSidecar(
+      { tables: {} },
+      { tables: {}, colors: {}, groups: { core: { collapsed: true }, off: { collapsed: false }, tinto: { color: '#111111', collapsed: false } } }
+    );
+    expect(merged.groups).toEqual({ core: { collapsed: true }, tinto: { color: '#111111' } });
+    const onlyOff = mergeSnapshotIntoSidecar({ groups: { velho: { collapsed: true } } }, { tables: {}, colors: {}, groups: { off: { collapsed: false } } });
+    expect(onlyOff).not.toHaveProperty('groups');
+  });
+
   it('local → Y.Map: publica só as chaves movidas que têm posição finita', () => {
     const layout = { tables: { users: { x: 1, y: 2 }, posts: { x: 3, y: 4 }, bad: { x: NaN, y: 0 } } };
     expect(movedPositions(layout, ['users', 'bad', 'ghost'])).toEqual({ users: { x: 1, y: 2 } });

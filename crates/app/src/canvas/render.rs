@@ -23,16 +23,27 @@ pub(super) const FOCUS_DIM: f32 = 0.18;
 
 /// Aresta pronta para desenhar (coordenadas locais ao canvas).
 pub(super) struct Edge {
-    a: Point<Pixels>,
-    b: Point<Pixels>,
-    sa: f32,
-    sb: f32,
-    pts: Vec<[Point<Pixels>; 4]>,
-    lit: f32,
-    dim: f32,
-    ends: (&'static str, &'static str),
+    pub(super) a: Point<Pixels>,
+    pub(super) b: Point<Pixels>,
+    pub(super) sa: f32,
+    pub(super) sb: f32,
+    pub(super) pts: Vec<[Point<Pixels>; 4]>,
+    pub(super) lit: f32,
+    pub(super) dim: f32,
+    /// cardinalidade nas pontas; vazia na ligação agrupada de um bloco
+    pub(super) ends: (&'static str, &'static str),
     /// cor do status no modo Comparar (adicionada/modificada)
-    tint: Option<Hsla>,
+    pub(super) tint: Option<Hsla>,
+}
+
+/// Cardinalidade desenhada nas pontas (origem, destino) de uma relação.
+pub(super) const fn ref_ends(kind: schema::RefKind) -> (&'static str, &'static str) {
+    match kind {
+        schema::RefKind::ManyToOne => ("N", "1"),
+        schema::RefKind::OneToMany => ("1", "N"),
+        schema::RefKind::OneToOne => ("1", "1"),
+        schema::RefKind::ManyToMany => ("N", "N"),
+    }
 }
 
 /// Estado do quadro compartilhado entre as partes de [`Diagram::view`].
@@ -59,9 +70,9 @@ impl Frame {
 
 /// Aresta de linhagem (`Dep`) pronta para desenhar (polilinha em coordenadas locais + cor + lado de entrada).
 pub(super) struct LineageEdgeDraw {
-    pts: Vec<Point<Pixels>>,
-    sb: f32,
-    color: Hsla,
+    pub(super) pts: Vec<Point<Pixels>>,
+    pub(super) sb: f32,
+    pub(super) color: Hsla,
 }
 
 /// O que a pintura da camada vetorial consome.
@@ -109,7 +120,20 @@ impl Diagram {
         let in_diff = self.diff.is_some();
         let dv: Option<Rc<DiffView>> = self.diff.as_ref().map(|d| d.view.clone());
         let focus_sub: Option<schema::FocusSubgraph> = if self.focus_mode {
-            let seeds: std::collections::HashSet<String> = self.selection().into_iter().collect();
+            // bloco selecionado semeia com as tabelas que esconde
+            let blocks = self
+                .selected_blocks
+                .iter()
+                .filter_map(|b| schema.groups.iter().find(|g| &g.name == b));
+            let seeds: std::collections::HashSet<String> = self
+                .selection()
+                .into_iter()
+                .chain(blocks.flat_map(|g| {
+                    g.tables
+                        .iter()
+                        .filter_map(|t| schema.table(t).map(schema::Table::qualified_name))
+                }))
+                .collect();
             (!seeds.is_empty()).then(|| schema.neighborhood(&seeds, self.focus_depth))
         } else {
             None
@@ -125,7 +149,10 @@ impl Diagram {
         };
         // arestas coluna→coluna: âncoras locais ao canvas + cardinalidade + destaque
         self.validate_routes();
-        let edges = self.screen_edges(g, &f, window, cx);
+        let mut edges = self.screen_edges(g, &f, window, cx);
+        // ligações dos blocos (grupos recolhidos), com contador nas agrupadas
+        let (block_edges, block_lineage, link_counts) = self.screen_block_links(g, &f, window, cx);
+        edges.extend(block_edges);
         // alça da relação selecionada: ponto da curva em t=0.5
         let handle = self
             .selected_edge()
@@ -134,14 +161,17 @@ impl Diagram {
         let labels: Vec<(Point<Pixels>, &'static str, f32, f32)> = edges
             .iter()
             .flat_map(|e| {
-                [(e.a, e.sa, e.ends.0), (e.b, e.sb, e.ends.1)].map(|(p, side, text)| {
-                    (
-                        point(p.x + px((side * 11. - 6.) * z), p.y - px(17. * z)),
-                        text,
-                        e.lit,
-                        e.dim,
-                    )
-                })
+                [(e.a, e.sa, e.ends.0), (e.b, e.sb, e.ends.1)]
+                    .into_iter()
+                    .filter(|(_, _, text)| !text.is_empty())
+                    .map(|(p, side, text)| {
+                        (
+                            point(p.x + px((side * 11. - 6.) * z), p.y - px(17. * z)),
+                            text,
+                            e.lit,
+                            e.dim,
+                        )
+                    })
             })
             .collect();
         // relação sendo arrastada: linha provisória da coluna de origem até o cursor;
@@ -161,7 +191,8 @@ impl Diagram {
             None
         };
         let removed_edges = self.removed_edges(&f);
-        let lineage_edges = self.screen_lineage_edges(g, &f);
+        let mut lineage_edges = self.screen_lineage_edges(g, &f);
+        lineage_edges.extend(block_lineage);
         let to_local_pt = |x: f32, y: f32| point(px(x * f.z + f.pan_x), px(y * f.z + f.pan_y));
         let snap_guides: Vec<(Point<Pixels>, Point<Pixels>)> = self
             .snap_guides
@@ -212,6 +243,8 @@ impl Diagram {
 
         root = root.children(self.group_frames(g, &f, cx));
         root = root.children(self.table_cards(g, &f, window, cx));
+        root = root.children(self.group_blocks(g, &f, cx));
+        root = root.children(Self::link_count_badges(g, &f, link_counts));
         root = root.children(self.enum_cards(g, &f, window, cx));
         root = root.children(self.ghost_cards(g, &f));
         if let Some(Drag::Marquee { start, now }) = &self.drag {
@@ -285,12 +318,7 @@ impl Diagram {
                     .iter()
                     .map(|c| c.map(|p| point(px(p.x * z + pan_x), px(p.y * z + pan_y))))
                     .collect();
-                let ends = match r.kind {
-                    schema::RefKind::ManyToOne => ("N", "1"),
-                    schema::RefKind::OneToMany => ("1", "N"),
-                    schema::RefKind::OneToOne => ("1", "1"),
-                    schema::RefKind::ManyToMany => ("N", "N"),
-                };
+                let ends = ref_ends(r.kind);
                 let is_sel_ref = self.is_selected_ref(source_key, r, target_key);
                 let lit =
                     is_sel_ref || self.is_selected(source_key) || self.is_selected(target_key);
@@ -329,7 +357,8 @@ impl Diagram {
         let (z, pan_x, pan_y) = (f.z, f.pan_x, f.pan_y);
         let default_color = hex(TABLE_COLORS[1].1).unwrap_or(g.link);
         let schema = self.drawn_schema();
-        let obstacles: Vec<layout::Rect> = self.table_rects().into_iter().map(|(_, r)| r).collect();
+        let obstacles: Vec<layout::Rect> =
+            self.visible_rects().into_iter().map(|(_, r)| r).collect();
         let anchor_y = |t: &schema::Table, y: f32, col: Option<&str>| -> f32 {
             let slot = col.and_then(|c| t.column_slot(c));
             y + slot_offset_y(slot.unwrap_or(schema::ColumnSlot::Hidden))
@@ -348,6 +377,11 @@ impl Diagram {
                 else {
                     continue;
                 };
+                // ponta escondida em um bloco: a aresta entra na ligação agrupada do bloco
+                if self.is_hidden(&up_t.qualified_name()) || self.is_hidden(&dn_t.qualified_name())
+                {
+                    continue;
+                }
                 let (Some(&(ux, uy)), Some(&(dx, dy))) = (
                     self.pos.get(&up_t.qualified_name()),
                     self.pos.get(&dn_t.qualified_name()),

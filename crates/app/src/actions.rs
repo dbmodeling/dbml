@@ -124,6 +124,9 @@ actions!(
         CycleDetail,
         CycleAllDetail,
         ToggleGridSnap,
+        ToggleGroupCollapse,
+        CollapseAllGroups,
+        ExpandAllGroups,
         OpenContextMenu,
         ToggleToolsCollapsed,
         ResetBarsLayout,
@@ -450,6 +453,25 @@ pub fn catalog() -> Vec<Entry> {
             "Alternar detalhe de todas as tabelas",
         ),
         e("", ToggleGridSnap, "Canvas", "Alinhar à grade"),
+        // `Shift+K` (sem Ctrl): `secondary-shift-k` é "Mostrar conexões salvas"
+        canvas(
+            "shift-k",
+            ToggleGroupCollapse,
+            "Canvas",
+            crate::constants::CMD_GROUP_TOGGLE_COLLAPSE,
+        ),
+        canvas(
+            "",
+            CollapseAllGroups,
+            "Canvas",
+            crate::constants::CMD_GROUPS_COLLAPSE_ALL,
+        ),
+        canvas(
+            "",
+            ExpandAllGroups,
+            "Canvas",
+            crate::constants::CMD_GROUPS_EXPAND_ALL,
+        ),
         e(
             "shift-f10",
             OpenContextMenu,
@@ -848,6 +870,38 @@ mod tests {
         assert!(has(&MoveTools(ToolsDock::Bottom)));
         assert!(has(&ToggleRailButton(RailButton::Agent)));
         assert!(!is_bars_action(&CheckForUpdates));
+    }
+
+    /// Grupos recolhidos (#196): três comandos na paleta (categoria Canvas); `Shift+K` só alterna o
+    /// recolhimento, com o canvas focado, sem colidir com `secondary-shift-k` (conexões salvas).
+    #[test]
+    fn group_collapse_commands_are_in_the_palette_and_shift_k_is_free() {
+        use super::{CANVAS, CollapseAllGroups, ExpandAllGroups, ToggleGroupCollapse};
+        let entries = catalog();
+        for action in [
+            &ToggleGroupCollapse as &dyn gpui_kit::Action,
+            &CollapseAllGroups,
+            &ExpandAllGroups,
+        ] {
+            let entry = entries
+                .iter()
+                .find(|e| e.action.partial_eq(action))
+                .expect("comando de grupo no catálogo");
+            assert_eq!(entry.group, "Canvas");
+            assert_eq!(entry.context, CANVAS);
+            assert!(palette_lists(entry, false, NOTHING));
+        }
+        let shift_k = gpui_kit::Keystroke::parse("shift-k").unwrap();
+        let bound: Vec<_> = entries
+            .iter()
+            .filter(|e| {
+                e.binding.as_ref().is_some_and(|b| {
+                    b.match_keystrokes(std::slice::from_ref(&shift_k)) == Some(false)
+                })
+            })
+            .collect();
+        assert_eq!(bound.len(), 1);
+        assert!(bound[0].action.partial_eq(&ToggleGroupCollapse));
     }
 
     #[test]

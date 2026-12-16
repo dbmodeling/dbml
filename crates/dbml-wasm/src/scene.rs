@@ -2,10 +2,13 @@
 
 use crate::constants;
 use crate::types::{
-    EnumVisual, GroupBox, LayoutMetrics, NodeCoordinate, RoutedEdge, RoutedLineageEdge,
-    SceneGeometry, TableVisual,
+    EnumVisual, GroupBlock, GroupBox, GroupedLink, GroupedLinkKind, LayoutMetrics, NodeCoordinate,
+    NodeKind, NodeRef, RoutedEdge, RoutedLineageEdge, SceneGeometry, TableVisual,
 };
-use layout::{CARD_W, GROUP_PAD, HEADER_H, ROW_H, TABLE_COLORS, card_h};
+use layout::{
+    CARD_W, CollapsedClusters, GROUP_PAD, HEADER_H, LinkKind, NodeId, ROW_H, RefId, TABLE_COLORS,
+    VisibleGraph, VisibleNode, card_h,
+};
 use schema::{ColumnSlot, Schema};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -73,6 +76,24 @@ pub fn group_color(schema: &Schema, group: &str) -> String {
 /// Respeita clusters de `TableGroup` via `layout::clustered` ou camadas via `layout::layered`.
 #[must_use]
 pub fn auto_layout_schema(schema: &Schema) -> HashMap<String, NodeCoordinate> {
+    auto_layout_schema_collapsed(schema, &HashSet::new(), None)
+}
+
+/// Auto-layout em que cada grupo de `collapsed` entra como um nó do tamanho do bloco
+/// (`layout::compute_diagram_positions_collapsed`, D7). `current` traz as posições atuais: delas
+/// sai o arranjo interno das tabelas escondidas e a âncora do bloco; tabela sem posição atual
+/// usa o slot do auto-layout expandido. Sem grupos recolhidos o resultado é o de
+/// [`auto_layout_schema`].
+#[must_use]
+#[expect(
+    clippy::implicit_hasher,
+    reason = "Concrete HashMap<String, NodeCoordinate> keeps callers ergonomic without turbofish"
+)]
+pub fn auto_layout_schema_collapsed<S: std::hash::BuildHasher>(
+    schema: &Schema,
+    collapsed: &HashSet<String, S>,
+    current: Option<&HashMap<String, NodeCoordinate>>,
+) -> HashMap<String, NodeCoordinate> {
     let col_counts: Vec<usize> = schema.tables.iter().map(|t| t.columns.len()).collect();
     let idx = |n: &str| {
         schema
@@ -111,13 +132,123 @@ pub fn auto_layout_schema(schema: &Schema) -> HashMap<String, NodeCoordinate> {
         );
         c
     });
-    let pos = layout::compute_diagram_positions(&col_counts, &edges, clusters.as_deref());
+    // o último cluster (tabelas sem grupo) nunca é recolhido
+    let flags: Vec<bool> = schema
+        .groups
+        .iter()
+        .map(|g| collapsed.contains(&g.name))
+        .chain(std::iter::once(false))
+        .collect();
+    let pos = match clusters.as_deref() {
+        Some(clusters) if flags.iter().any(|&f| f) => {
+            let slots = layout::compute_diagram_positions(&col_counts, &edges, Some(clusters));
+            let seed: Vec<layout::Pos> = schema
+                .tables
+                .iter()
+                .zip(&slots)
+                .map(|(t, slot)| {
+                    current
+                        .and_then(|c| c.get(&t.qualified_name()))
+                        .map_or(*slot, |p| layout::Pos { x: p.x, y: p.y })
+                })
+                .collect();
+            layout::compute_diagram_positions_collapsed(
+                &col_counts,
+                &edges,
+                clusters,
+                &CollapsedClusters {
+                    collapsed: &flags,
+                    current: &seed,
+                },
+            )
+        }
+        clusters => layout::compute_diagram_positions(&col_counts, &edges, clusters),
+    };
     schema
         .tables
         .iter()
         .zip(pos)
         .map(|(t, p)| (t.qualified_name(), NodeCoordinate { x: p.x, y: p.y }))
         .collect()
+}
+
+/// Desloca todas as tabelas de `group` por `(dx, dy)` (arrasto do bloco, D4); as demais não se movem.
+#[must_use]
+#[expect(
+    clippy::implicit_hasher,
+    reason = "Concrete HashMap<String, NodeCoordinate> keeps callers ergonomic without turbofish"
+)]
+pub fn translate_group_positions(
+    schema: &Schema,
+    positions: &HashMap<String, NodeCoordinate>,
+    group: &str,
+    dx: f32,
+    dy: f32,
+) -> HashMap<String, NodeCoordinate> {
+    let mut moved: HashMap<String, layout::Pos> = positions
+        .iter()
+        .map(|(k, p)| (k.clone(), layout::Pos { x: p.x, y: p.y }))
+        .collect();
+    layout::translate_group(schema, &mut moved, group, dx, dy);
+    moved
+        .into_iter()
+        .map(|(k, p)| (k, NodeCoordinate { x: p.x, y: p.y }))
+        .collect()
+}
+
+/// Retângulo de cada tabela em `pos` (origem se faltar posição), na ordem de `schema.tables`.
+fn table_rects(
+    schema: &Schema,
+    pos: &HashMap<String, NodeCoordinate>,
+) -> Vec<(String, layout::Rect)> {
+    let origin = NodeCoordinate { x: 0.0, y: 0.0 };
+    schema
+        .tables
+        .iter()
+        .map(|t| {
+            let q = t.qualified_name();
+            let p = pos.get(&q).copied().unwrap_or(origin);
+            let rect = layout::Rect {
+                x: p.x,
+                y: p.y,
+                w: CARD_W,
+                h: card_h(t.columns.len()),
+            };
+            (q, rect)
+        })
+        .collect()
+}
+
+/// Nós e ligações visíveis; `None` sem grupos recolhidos (nada some e nada se agrupa).
+fn visible_of<S: std::hash::BuildHasher>(
+    schema: &Schema,
+    pos: &HashMap<String, NodeCoordinate>,
+    collapsed: &HashSet<String, S>,
+) -> Option<VisibleGraph> {
+    if collapsed.is_empty() {
+        return None;
+    }
+    let rects: HashMap<String, layout::Rect> = table_rects(schema, pos).into_iter().collect();
+    Some(layout::visible_graph(schema, &rects, collapsed))
+}
+
+/// Grupo recolhido cujo bloco esconde a tabela `qualified`, se houver.
+fn hidden_in(graph: Option<&VisibleGraph>, qualified: &str) -> Option<String> {
+    match graph?.node_of_table(qualified) {
+        NodeId::GroupBlock(group) => Some(group),
+        NodeId::Table(_) => None,
+    }
+}
+
+/// Retângulos dos blocos: obstáculos das rotas entre os nós visíveis.
+fn block_rects(graph: Option<&VisibleGraph>) -> Vec<layout::Rect> {
+    graph.map_or_else(Vec::new, |g| {
+        g.nodes
+            .iter()
+            .filter(|n| matches!(n, VisibleNode::GroupBlock { .. }))
+            .map(VisibleNode::rect)
+            .collect()
+    })
 }
 
 /// Garante uma posição para cada tabela do schema (origem se faltar).
@@ -196,23 +327,30 @@ pub fn route_edges_internal(
     schema: &Schema,
     pos: &HashMap<String, NodeCoordinate>,
 ) -> Vec<RoutedEdge> {
+    route_edges_collapsed(schema, pos, &HashSet::new())
+}
+
+/// Como [`route_edges_internal`], com os grupos de `collapsed` recolhidos: só as relações entre
+/// tabelas visíveis são roteadas (as que tocam um bloco saem em [`route_grouped_links_internal`])
+/// e os blocos entram como obstáculos.
+#[must_use]
+#[expect(
+    clippy::implicit_hasher,
+    reason = "Concrete HashMap<String, NodeCoordinate> keeps callers ergonomic without turbofish"
+)]
+pub fn route_edges_collapsed<S: std::hash::BuildHasher>(
+    schema: &Schema,
+    pos: &HashMap<String, NodeCoordinate>,
+    collapsed: &HashSet<String, S>,
+) -> Vec<RoutedEdge> {
     let origin = NodeCoordinate { x: 0.0, y: 0.0 };
+    let graph = visible_of(schema, pos, collapsed);
     // retângulos calculados uma única vez; cada aresta filtra os seus dois extremos
-    let table_rects: Vec<(String, layout::Rect)> = schema
-        .tables
-        .iter()
-        .map(|t| {
-            let q = t.qualified_name();
-            let p = pos.get(&q).copied().unwrap_or(origin);
-            let rect = layout::Rect {
-                x: p.x,
-                y: p.y,
-                w: CARD_W,
-                h: card_h(t.columns.len()),
-            };
-            (q, rect)
-        })
+    let visible_rects: Vec<(String, layout::Rect)> = table_rects(schema, pos)
+        .into_iter()
+        .filter(|(q, _)| hidden_in(graph.as_ref(), q).is_none())
         .collect();
+    let blocks = block_rects(graph.as_ref());
     let mut edges = Vec::new();
     for r in &schema.refs {
         let from_q = r.from.qualified_table();
@@ -225,6 +363,11 @@ pub fn route_edges_internal(
         };
         let source_key = ft.qualified_name();
         let target_key = tt.qualified_name();
+        if hidden_in(graph.as_ref(), &source_key).is_some()
+            || hidden_in(graph.as_ref(), &target_key).is_some()
+        {
+            continue;
+        }
         let p_a = pos.get(&source_key).copied().unwrap_or(origin);
         let p_b = pos.get(&target_key).copied().unwrap_or(origin);
         let (Some(ay), Some(by)) = (
@@ -245,10 +388,11 @@ pub fn route_edges_internal(
         let ax = if sa > 0.0 { p_a.x + CARD_W } else { p_a.x };
         let bx = if sb > 0.0 { p_b.x + CARD_W } else { p_b.x };
 
-        let obstacles: Vec<layout::Rect> = table_rects
+        let obstacles: Vec<layout::Rect> = visible_rects
             .iter()
             .filter(|(q, _)| *q != source_key && *q != target_key)
             .map(|(_, r)| *r)
+            .chain(blocks.iter().copied())
             .collect();
 
         let route_pts = layout::route(
@@ -468,8 +612,12 @@ fn place_enums(
     enums
 }
 
-/// Metadados visuais de cada tabela (posição, cor efetiva, grupo e colunas FK).
-fn table_visuals(schema: &Schema, pos: &HashMap<String, NodeCoordinate>) -> Vec<TableVisual> {
+/// Metadados visuais de cada tabela (posição, cor efetiva, grupo, colunas FK e bloco que a esconde).
+fn table_visuals(
+    schema: &Schema,
+    pos: &HashMap<String, NodeCoordinate>,
+    graph: Option<&VisibleGraph>,
+) -> Vec<TableVisual> {
     // Colunas que são origem de alguma relação (FK)
     let fks: HashSet<(String, &str)> = schema
         .refs
@@ -499,6 +647,7 @@ fn table_visuals(schema: &Schema, pos: &HashMap<String, NodeCoordinate>) -> Vec<
             .map(|c| c.name.clone())
             .collect();
 
+        let collapsed_in = hidden_in(graph, &qname);
         tables.push(TableVisual {
             name: qname,
             schema: t.schema.clone(),
@@ -510,13 +659,19 @@ fn table_visuals(schema: &Schema, pos: &HashMap<String, NodeCoordinate>) -> Vec<
             group,
             fk_columns,
             hidden_columns: t.hidden_columns.iter().map(|c| c.name.clone()).collect(),
+            collapsed_in,
         });
     }
     tables
 }
 
-/// Molduras de grupo (caixas que envolvem as tabelas do grupo).
-fn group_boxes(schema: &Schema, pos: &HashMap<String, NodeCoordinate>) -> Vec<GroupBox> {
+/// Molduras de grupo (caixas que envolvem as tabelas do grupo). O grupo recolhido não tem
+/// moldura (o bloco a substitui) e tabela escondida por um bloco não entra na moldura de outro.
+fn group_boxes(
+    schema: &Schema,
+    pos: &HashMap<String, NodeCoordinate>,
+    graph: Option<&VisibleGraph>,
+) -> Vec<GroupBox> {
     // Molduras de grupo (caixas que envolvem as tabelas do grupo)
     let mut groups = Vec::new();
     for gr in &schema.groups {
@@ -525,7 +680,11 @@ fn group_boxes(schema: &Schema, pos: &HashMap<String, NodeCoordinate>) -> Vec<Gr
             .iter()
             .filter_map(|t| {
                 let tbl = schema.table(t)?;
-                Some((pos.get(&tbl.qualified_name())?, tbl))
+                let qualified = tbl.qualified_name();
+                if hidden_in(graph, &qualified).is_some() {
+                    return None;
+                }
+                Some((pos.get(&qualified)?, tbl))
             })
             .collect();
         if members.is_empty() {
@@ -557,6 +716,40 @@ fn group_boxes(schema: &Schema, pos: &HashMap<String, NodeCoordinate>) -> Vec<Gr
     groups
 }
 
+/// Blocos dos grupos recolhidos (no lugar das tabelas escondidas).
+fn group_blocks(schema: &Schema, graph: Option<&VisibleGraph>) -> Vec<GroupBlock> {
+    let Some(graph) = graph else {
+        return Vec::new();
+    };
+    graph
+        .nodes
+        .iter()
+        .filter_map(|node| match node {
+            VisibleNode::GroupBlock {
+                group,
+                rect,
+                color,
+                table_count,
+            } => Some(GroupBlock {
+                group: group.clone(),
+                x: rect.x,
+                y: rect.y,
+                w: rect.w,
+                h: rect.h,
+                color: color.clone().unwrap_or_else(|| group_color(schema, group)),
+                count: *table_count,
+                tables: schema
+                    .tables
+                    .iter()
+                    .map(schema::Table::qualified_name)
+                    .filter(|q| hidden_in(Some(graph), q).as_deref() == Some(group.as_str()))
+                    .collect(),
+            }),
+            VisibleNode::Table { .. } => None,
+        })
+        .collect()
+}
+
 /// Calcula toda a geometria da cena (posições, grupos, tabelas, arestas ortogonais roteadas).
 #[must_use]
 #[expect(
@@ -567,7 +760,25 @@ pub fn compute_scene_internal(
     schema: &Schema,
     provided_positions: Option<&HashMap<String, NodeCoordinate>>,
 ) -> SceneGeometry {
-    let mut pos = auto_layout_schema(schema);
+    compute_scene_collapsed(schema, provided_positions, &HashSet::new())
+}
+
+/// Como [`compute_scene_internal`], com os grupos de `collapsed` recolhidos (#196): o auto-layout
+/// trata o grupo como um nó, `groups` deixa de trazer a moldura dele, `blocks` traz o bloco,
+/// `edges` e `lineage_edges` só ligam nós visíveis e `grouped_links` traz o resto. As tabelas
+/// escondidas continuam em `positions` e em `tables` (com `collapsed_in`). Nome de grupo
+/// inexistente é ignorado; conjunto vazio devolve a cena de sempre.
+#[must_use]
+#[expect(
+    clippy::implicit_hasher,
+    reason = "Concrete HashMap<String, NodeCoordinate> keeps callers ergonomic without turbofish"
+)]
+pub fn compute_scene_collapsed<S: std::hash::BuildHasher>(
+    schema: &Schema,
+    provided_positions: Option<&HashMap<String, NodeCoordinate>>,
+    collapsed: &HashSet<String, S>,
+) -> SceneGeometry {
+    let mut pos = auto_layout_schema_collapsed(schema, collapsed, provided_positions);
     // Tabelas com posição informada ficam fixas; as demais partem do slot do auto-layout e são
     // afastadas se caírem em cima de um cartão já posicionado (ex.: import em modo append).
     let mut fixed = place_tables(schema, &mut pos, provided_positions);
@@ -576,12 +787,15 @@ pub fn compute_scene_internal(
 
     let enums = place_enums(schema, &mut pos, &mut fixed, provided_positions);
 
-    let tables = table_visuals(schema, &pos);
+    let graph = visible_of(schema, &pos, collapsed);
+    let tables = table_visuals(schema, &pos, graph.as_ref());
 
-    let groups = group_boxes(schema, &pos);
+    let groups = group_boxes(schema, &pos, graph.as_ref());
+    let blocks = group_blocks(schema, graph.as_ref());
 
-    let edges = route_edges_internal(schema, &pos);
-    let lineage_edges = route_lineage_edges_internal(schema, &pos);
+    let edges = route_edges_collapsed(schema, &pos, collapsed);
+    let lineage_edges = route_lineage_edges_collapsed(schema, &pos, collapsed);
+    let grouped_links = route_grouped_links_internal(schema, &pos, collapsed);
 
     SceneGeometry {
         positions: pos,
@@ -590,21 +804,154 @@ pub fn compute_scene_internal(
         groups,
         edges,
         lineage_edges,
+        blocks,
+        grouped_links,
     }
 }
 
-/// Computes orthogonal routed edges for all `Dep` data lineage declarations in `schema` (D10).
+/// Ponto a meia distância do comprimento de uma polilinha (onde fica o contador da ligação).
+fn polyline_midpoint(pts: &[layout::Pos]) -> NodeCoordinate {
+    let length = |a: layout::Pos, b: layout::Pos| (b.x - a.x).hypot(b.y - a.y);
+    let total: f32 = pts.windows(2).map(|w| length(w[0], w[1])).sum();
+    let mut left = total / 2.0;
+    for w in pts.windows(2) {
+        let len = length(w[0], w[1]);
+        if left <= len && len > 0.0 {
+            let k = left / len;
+            return NodeCoordinate {
+                x: w[0].x + (w[1].x - w[0].x) * k,
+                y: w[0].y + (w[1].y - w[0].y) * k,
+            };
+        }
+        left -= len;
+    }
+    pts.first()
+        .map_or(NodeCoordinate { x: 0.0, y: 0.0 }, |p| NodeCoordinate {
+            x: p.x,
+            y: p.y,
+        })
+}
+
+/// Ligações que tocam um bloco: as relações (e a linhagem) para o mesmo par de nós visíveis viram
+/// uma só, com o contador em `count`, roteada entre as bordas dos nós e desviando dos demais.
+/// Sem grupos recolhidos devolve lista vazia. O lado da tabela ancora no cabeçalho; o do bloco, no
+/// meio.
 #[must_use]
-pub fn route_lineage_edges_internal(
+#[expect(
+    clippy::implicit_hasher,
+    reason = "Concrete HashMap<String, NodeCoordinate> keeps callers ergonomic without turbofish"
+)]
+pub fn route_grouped_links_internal<S: std::hash::BuildHasher>(
     schema: &Schema,
     pos: &HashMap<String, NodeCoordinate>,
+    collapsed: &HashSet<String, S>,
+) -> Vec<GroupedLink> {
+    let Some(graph) = visible_of(schema, pos, collapsed) else {
+        return Vec::new();
+    };
+    let rects: HashMap<NodeId, layout::Rect> =
+        graph.nodes.iter().map(|n| (n.id(), n.rect())).collect();
+    let touches_block = |id: &NodeId| matches!(id, NodeId::GroupBlock(_));
+    let node_ref = |id: &NodeId| match id {
+        NodeId::Table(name) => NodeRef {
+            kind: NodeKind::Table,
+            name: name.clone(),
+        },
+        NodeId::GroupBlock(name) => NodeRef {
+            kind: NodeKind::GroupBlock,
+            name: name.clone(),
+        },
+    };
+    let mut out = Vec::new();
+    for link in graph
+        .links
+        .iter()
+        .filter(|l| touches_block(&l.from) || touches_block(&l.to))
+    {
+        let (Some(&from), Some(&to)) = (rects.get(&link.from), rects.get(&link.to)) else {
+            continue;
+        };
+        let anchor_y = |id: &NodeId, rect: layout::Rect| {
+            if touches_block(id) {
+                rect.y + rect.h * 0.5
+            } else {
+                rect.y + HEADER_H * 0.5
+            }
+        };
+        let (ay, by) = (anchor_y(&link.from, from), anchor_y(&link.to, to));
+        let (sa, sb) = if from.x + from.w < to.x {
+            (1.0, -1.0)
+        } else if to.x + to.w < from.x {
+            (-1.0, 1.0)
+        } else {
+            (1.0, 1.0)
+        };
+        let ax = if sa > 0.0 { from.x + from.w } else { from.x };
+        let bx = if sb > 0.0 { to.x + to.w } else { to.x };
+        let obstacles: Vec<layout::Rect> = rects
+            .iter()
+            .filter(|(id, _)| **id != link.from && **id != link.to)
+            .map(|(_, r)| *r)
+            .collect();
+        let pts = layout::route(
+            layout::Pos { x: ax, y: ay },
+            sa,
+            layout::Pos { x: bx, y: by },
+            sb,
+            &obstacles,
+            constants::ROUTE_GAP,
+        );
+        let color = match link.refs.first() {
+            Some(RefId::Lineage { dep, .. }) => schema.deps.get(*dep).and_then(|d| d.color.clone()),
+            _ => None,
+        };
+        out.push(GroupedLink {
+            kind: match link.kind {
+                LinkKind::Relation => GroupedLinkKind::Relation,
+                LinkKind::Lineage => GroupedLinkKind::Lineage,
+            },
+            from: node_ref(&link.from),
+            to: node_ref(&link.to),
+            count: link.count(),
+            ax,
+            ay,
+            bx,
+            by,
+            sa,
+            sb,
+            svg_path: build_rounded_svg_path(&pts),
+            label_pos: polyline_midpoint(&pts),
+            points: pts
+                .iter()
+                .map(|p| NodeCoordinate { x: p.x, y: p.y })
+                .collect(),
+            color,
+        });
+    }
+    out
+}
+
+/// Computes orthogonal routed edges for all `Dep` data lineage declarations in `schema` (D10).
+/// Com os grupos de `collapsed` recolhidos, só a linhagem entre tabelas visíveis é roteada e os
+/// blocos entram como obstáculos.
+#[must_use]
+#[expect(
+    clippy::implicit_hasher,
+    reason = "Concrete HashMap<String, NodeCoordinate> keeps callers ergonomic without turbofish"
+)]
+pub fn route_lineage_edges_collapsed<S: std::hash::BuildHasher>(
+    schema: &Schema,
+    pos: &HashMap<String, NodeCoordinate>,
+    collapsed: &HashSet<String, S>,
 ) -> Vec<RoutedLineageEdge> {
     if schema.deps.is_empty() {
         return Vec::new();
     }
+    let graph = visible_of(schema, pos, collapsed);
     let obstacles: Vec<layout::Rect> = schema
         .tables
         .iter()
+        .filter(|t| hidden_in(graph.as_ref(), &t.qualified_name()).is_none())
         .filter_map(|t| {
             let p = pos.get(&t.qualified_name())?;
             Some(layout::Rect {
@@ -614,6 +961,7 @@ pub fn route_lineage_edges_internal(
                 h: card_h(t.columns.len()),
             })
         })
+        .chain(block_rects(graph.as_ref()))
         .collect();
 
     let anchor_y = |t: &schema::Table, p: NodeCoordinate, col: Option<&str>| -> f32 {
@@ -636,6 +984,11 @@ pub fn route_lineage_edges_internal(
             };
             let up_q = up_tbl.qualified_name();
             let dn_q = dn_tbl.qualified_name();
+            if hidden_in(graph.as_ref(), &up_q).is_some()
+                || hidden_in(graph.as_ref(), &dn_q).is_some()
+            {
+                continue;
+            }
             let (Some(&up_p), Some(&dn_p)) = (pos.get(&up_q), pos.get(&dn_q)) else {
                 continue;
             };

@@ -91,3 +91,158 @@ fn exporta_curva_e_extremidades_da_relacao() {
     let svg = to_svg(&schema, &positions, &bent, &Theme::dark());
     assert!(svg.contains("viewBox=\"-72 -385 1350 579\""), "{svg}");
 }
+
+/// Esquema de três tabelas, um grupo com duas, um enum e duas relações.
+fn amostra() -> (Schema, HashMap<String, (f32, f32)>) {
+    let table = |name: &str, cols: &[&str]| schema::Table {
+        name: name.into(),
+        columns: cols
+            .iter()
+            .map(|c| schema::Column {
+                name: (*c).into(),
+                ty: "int".into(),
+                pk: *c == "id",
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let endpoint = |table: &str, column: &str| schema::Endpoint {
+        schema: None,
+        table: table.into(),
+        column: column.into(),
+        columns: vec![],
+    };
+    let relation = |from: (&str, &str), to: (&str, &str)| schema::Ref {
+        from: endpoint(from.0, from.1),
+        to: endpoint(to.0, to.1),
+        kind: schema::RefKind::ManyToOne,
+        ..Default::default()
+    };
+    let schema = Schema {
+        tables: vec![
+            table("a", &["id", "b_id"]),
+            table("b", &["id"]),
+            table("c", &["id", "a_id", "b_id"]),
+        ],
+        enums: vec![schema::EnumDef {
+            name: "status".into(),
+            values: vec![schema::EnumValue {
+                name: "ativo".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        groups: vec![schema::Group {
+            name: "nucleo".into(),
+            tables: vec!["a".into(), "b".into()],
+            color: Some("#4ab074".into()),
+            ..Default::default()
+        }],
+        refs: vec![
+            relation(("a", "b_id"), ("b", "id")),
+            relation(("c", "a_id"), ("a", "id")),
+            relation(("c", "b_id"), ("b", "id")),
+        ],
+        ..Default::default()
+    };
+    let positions = HashMap::from([
+        ("a".into(), (0.0, 0.0)),
+        ("b".into(), (0.0, 200.0)),
+        ("c".into(), (600.0, 80.0)),
+        ("enum:status".into(), (600.0, 400.0)),
+    ]);
+    (schema, positions)
+}
+
+#[test]
+fn sem_recolhidos_o_svg_e_identico_ao_golden() {
+    let (schema, positions) = amostra();
+    let none = crate::EdgeStyles::new();
+    let svg = to_svg(&schema, &positions, &none, &Theme::dark());
+    assert_eq!(svg, include_str!("testdata/sem_recolhidos.svg"));
+    let vazio = HashSet::new();
+    let svg = to_svg_with_collapsed(
+        &schema,
+        &positions,
+        &none,
+        &Theme::dark(),
+        &Selection::default(),
+        &vazio,
+    );
+    assert_eq!(svg, include_str!("testdata/sem_recolhidos.svg"));
+}
+
+fn recolhido(schema: &Schema, positions: &HashMap<String, (f32, f32)>) -> String {
+    let collapsed = HashSet::from(["nucleo".to_owned()]);
+    to_svg_with_collapsed(
+        schema,
+        positions,
+        &crate::EdgeStyles::new(),
+        &Theme::dark(),
+        &Selection::default(),
+        &collapsed,
+    )
+}
+
+#[test]
+fn grupo_recolhido_vira_bloco_sem_moldura_nem_tabelas() {
+    let (schema, positions) = amostra();
+    let svg = recolhido(&schema, &positions);
+    assert!(svg.contains(">2 tabelas</text>"), "{svg}");
+    assert!(svg.contains(">nucleo</text>"));
+    assert!(svg.contains("fill=\"#4ab074\" fill-opacity=\"0.1\""));
+    // as tabelas do grupo somem; a de fora continua
+    assert!(!svg.contains(">a</text>") && !svg.contains(">b</text>"));
+    assert!(svg.contains(">c</text>"));
+    // a moldura (rx 20) cede lugar ao bloco
+    assert!(!svg.contains("rx=\"20\""));
+    // a relação interna (a -> b) some; as duas de c para o grupo viram uma ligação com contador
+    assert!(!svg.contains(">N</text>") && !svg.contains(">1</text>"));
+    assert!(svg.contains(">2</text>"), "contador da ligação agrupada");
+    assert_eq!(svg.matches("<path d=\"M ").count(), 1);
+}
+
+#[test]
+fn ligacao_agrupada_de_uma_relacao_nao_mostra_contador() {
+    let (mut schema, positions) = amostra();
+    schema.refs.pop();
+    let svg = recolhido(&schema, &positions);
+    assert_eq!(svg.matches("<path d=\"M ").count(), 1);
+    assert!(!svg.contains(">1</text>") && !svg.contains(">2</text>"));
+}
+
+#[test]
+fn singular_e_grupo_inexistente_no_recolhimento() {
+    let (mut schema, positions) = amostra();
+    schema.groups[0].tables = vec!["a".into()];
+    assert!(recolhido(&schema, &positions).contains(">1 tabela</text>"));
+    let desconhecido = HashSet::from(["nao_existe".to_owned()]);
+    let svg = to_svg_with_collapsed(
+        &schema,
+        &positions,
+        &crate::EdgeStyles::new(),
+        &Theme::dark(),
+        &Selection::default(),
+        &desconhecido,
+    );
+    assert_eq!(
+        svg,
+        to_svg(
+            &schema,
+            &positions,
+            &crate::EdgeStyles::new(),
+            &Theme::dark()
+        )
+    );
+}
+
+#[test]
+fn bloco_entra_nos_limites_do_documento() {
+    let (schema, mut positions) = amostra();
+    positions.insert("a".into(), (-900.0, 0.0));
+    positions.insert("b".into(), (-900.0, 200.0));
+    let svg = recolhido(&schema, &positions);
+    // o bloco ocupa o canto superior esquerdo das tabelas escondidas
+    assert!(svg.contains("viewBox=\"-948 "), "{svg}");
+}

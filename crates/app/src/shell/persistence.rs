@@ -370,6 +370,11 @@ impl Shell {
             .as_deref()
             .map(crate::session::load_detail)
             .unwrap_or_default();
+        let collapsed_groups = doc
+            .path
+            .as_deref()
+            .map(crate::session::load_collapsed_groups)
+            .unwrap_or_default();
         let title = doc.title.clone();
         if editor.read(cx).value().as_ref() != text {
             self.suppress_history = true;
@@ -379,6 +384,7 @@ impl Shell {
         let schema = dbml_analysis::analyze(text);
         diagram.update(cx, |d, cx| {
             d.set_detail(detail);
+            d.set_collapsed_groups(collapsed_groups);
             d.set_schema(schema);
             d.set_edges(edges);
             d.seed_positions(saved_positions);
@@ -445,6 +451,7 @@ impl Shell {
                 Self::save_edges(doc, false, cx);
                 Self::save_lineage(doc, false, cx);
                 Self::save_detail(doc, false, cx);
+                Self::save_collapsed_groups(doc, false, cx);
                 doc.layout_saved.clear();
                 self.save_layout(i, cx);
                 if let Some(dir) = self.project.clone() {

@@ -386,12 +386,19 @@ impl CollabDoc {
         encode_txn_update(&txn)
     }
 
-    /// Sets `collapsed:<group_key>` in `Y.Map("layout_groups")`.
+    /// Sets or removes `collapsed:<group_key>` in `Y.Map("layout_groups")`.
+    ///
+    /// Expanded is the default, so `collapsed = false` removes the key instead of storing
+    /// `false` (absent and `false` read the same).
     #[must_use]
     pub fn set_group_collapsed(&self, group_key: &str, collapsed: bool, origin: &str) -> Vec<u8> {
         let key = format!("{KEY_PREFIX_COLLAPSED}{group_key}");
         let mut txn = self.doc.transact_mut_with(origin);
-        self.layout_groups.insert(&mut txn, key, collapsed);
+        if collapsed {
+            self.layout_groups.insert(&mut txn, key, true);
+        } else {
+            self.layout_groups.remove(&mut txn, &key);
+        }
         encode_txn_update(&txn)
     }
 
@@ -525,6 +532,10 @@ fn collect_group_layout(
                 .collapsed = collapsed;
         }
     }
+    // entrada sem cor e sem recolhimento não ocupa o sidecar (`collapsed: false` é o padrão)
+    snapshot
+        .groups
+        .retain(|_, group| *group != GroupLayout::default());
 }
 
 fn extract_pos(value: &yrs::Out) -> Option<TablePos> {

@@ -79,13 +79,17 @@ import { hitNode, InteractionController, type ColumnRef, type NodeMove } from '.
 import { KeyboardController } from './keyboard.js';
 import {
   cycleDetailConfig,
+  readCollapsedGroups,
   readShowLineage,
   readSidecarDetail,
   readSidecarViewport,
   renameDetailKey,
+  renameGroupKey,
   withDetail,
+  withGroupCollapsed,
   withPositions,
   withRawSidecarDetail,
+  withRawSidecarGroups,
   withShowLineage,
   withViewport,
 } from './layout-sidecar.js';
@@ -165,6 +169,8 @@ export class DiagramApp {
   /** Sidecar mais recente (do host, ou com o viewport/posições que gravamos por cima). */
   private layoutData: unknown;
   private pipeline: ScenePipeline | undefined;
+  /** Nomes dos grupos da última análise, para levar o recolhimento quando um grupo é renomeado. */
+  private groupNames: readonly string[] | undefined;
   private view: DiagramView | undefined;
   private selection: SelectionController | undefined;
   private interaction: InteractionController | undefined;
@@ -331,6 +337,9 @@ export class DiagramApp {
         if (message.detail !== undefined) {
           this.layoutData = withRawSidecarDetail(this.layoutData, message.detail);
         }
+        if (message.groups !== undefined) {
+          this.layoutData = withRawSidecarGroups(this.layoutData, message.groups);
+        }
         this.draw();
         break;
     }
@@ -443,6 +452,7 @@ export class DiagramApp {
       if (prevTables && this.carryRenamedDetail(prevTables, model.tables.map((t) => t.id))) {
         model = this.pipeline.compute(source, this.layoutData);
       }
+      this.carryRenamedGroup(this.groupNames, (this.groupNames = this.currentGroupNames()));
       const view = this.ensureView();
       view.setScene(model, readSidecarViewport(this.layoutData));
       if (!this.mounted) {
@@ -1291,6 +1301,46 @@ export class DiagramApp {
     const current = readSidecarDetail(this.layoutData);
     this.layoutData = withDetail(this.layoutData, cycleDetailConfig(current, targets));
     this.draw();
+    this.scheduleLayoutSave();
+  }
+
+  /** Nomes dos grupos que a análise mais recente enxerga. */
+  private currentGroupNames(): string[] {
+    return (this.pipeline?.analysis?.schema.groups ?? []).map((g) => g.name);
+  }
+
+  /**
+   * Grupos recolhidos que valem agora (estado de sessão): só os que o `.dbml` tem e que têm alguma
+   * tabela. Entrada de grupo inexistente no sidecar é ignorada, mas preservada ao salvar.
+   */
+  collapsedGroups(): ReadonlySet<string> {
+    const live = new Set((this.pipeline?.analysis?.schema.groups ?? []).filter((g) => g.tables.length > 0).map((g) => g.name));
+    return new Set([...readCollapsedGroups(this.layoutData)].filter((name) => live.has(name)));
+  }
+
+  /**
+   * Recolhe ou expande um grupo: só o sidecar muda (nunca o `.dbml`). Recolher grupo inexistente ou
+   * vazio é ignorado; Viewer de sala não altera. Devolve `true` se o estado mudou.
+   */
+  setGroupCollapsed(name: string, collapsed: boolean): boolean {
+    if (this.readOnly || readCollapsedGroups(this.layoutData).has(name) === collapsed) return false;
+    if (collapsed && !this.pipeline?.analysis?.schema.groups.some((g) => g.name === name && g.tables.length > 0)) return false;
+    this.layoutData = withGroupCollapsed(this.layoutData, name, collapsed);
+    this.scheduleLayoutSave();
+    return true;
+  }
+
+  /** Se exatamente um grupo trocou de nome (texto ou Properties), leva a entrada de `groups` junto. */
+  private carryRenamedGroup(prev: readonly string[] | undefined, next: readonly string[]): void {
+    if (!prev) return;
+    const nextSet = new Set(next);
+    const prevSet = new Set(prev);
+    const removed = prev.filter((name) => !nextSet.has(name));
+    const added = next.filter((name) => !prevSet.has(name));
+    if (removed.length !== 1 || added.length !== 1) return;
+    const carried = renameGroupKey(this.layoutData, removed[0], added[0]);
+    if (carried === this.layoutData) return;
+    this.layoutData = carried;
     this.scheduleLayoutSave();
   }
 

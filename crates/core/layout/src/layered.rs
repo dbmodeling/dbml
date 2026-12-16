@@ -4,6 +4,33 @@ use std::collections::HashMap;
 
 use crate::{CARD_W, GROUP_PAD, Pos, Size, Spacing, card_h};
 
+/// Espaçamento horizontal entre camadas do layout canônico do diagrama.
+const DIAGRAM_GAP_X: f32 = 104.0;
+/// Espaçamento vertical entre tabelas do layout canônico do diagrama.
+const DIAGRAM_GAP_Y: f32 = 40.0;
+/// Largura de linha por raiz quadrada do número de tabelas, ao quebrar grupos em linhas.
+const DIAGRAM_ROW_PER_SQRT: f32 = 760.0;
+/// Largura mínima de linha ao quebrar grupos em linhas.
+const DIAGRAM_ROW_MIN: f32 = 1650.0;
+
+/// Tamanhos, espaçamento e largura de linha canônicos do auto-layout do diagrama.
+pub(crate) fn diagram_params(table_col_counts: &[usize]) -> (Vec<Size>, Spacing, f32) {
+    let sizes = table_col_counts
+        .iter()
+        .map(|&cols| Size {
+            w: CARD_W,
+            h: card_h(cols),
+        })
+        .collect();
+    let sp = Spacing {
+        gap_x: DIAGRAM_GAP_X,
+        gap_y: DIAGRAM_GAP_Y,
+        margin: 0.0,
+    };
+    let row = ((table_col_counts.len() as f32).sqrt() * DIAGRAM_ROW_PER_SQRT).max(DIAGRAM_ROW_MIN);
+    (sizes, sp, row)
+}
+
 /// Computes diagram positions for `table_col_counts` using canonical card dimensions,
 /// `edges`, and optional `clusters` (`TableGroup` indices + ungrouped tail cluster).
 #[must_use]
@@ -12,20 +39,8 @@ pub fn compute_diagram_positions(
     edges: &[(usize, usize)],
     clusters: Option<&[Vec<usize>]>,
 ) -> Vec<Pos> {
-    let sizes: Vec<_> = table_col_counts
-        .iter()
-        .map(|&cols| Size {
-            w: CARD_W,
-            h: card_h(cols),
-        })
-        .collect();
-    let sp = Spacing {
-        gap_x: 104.0,
-        gap_y: 40.0,
-        margin: 0.0,
-    };
+    let (sizes, sp, row) = diagram_params(table_col_counts);
     if let Some(clusters) = clusters {
-        let row = ((table_col_counts.len() as f32).sqrt() * 760.0).max(1650.0);
         clustered(&sizes, edges, clusters, &sp, GROUP_PAD, row)
     } else {
         layered(&sizes, edges, &sp)

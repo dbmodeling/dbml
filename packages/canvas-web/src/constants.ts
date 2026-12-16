@@ -1047,3 +1047,40 @@ export const CONNECT_DIALOG_SAVED = {
   ROW_NAME_GROUP: 'name-group',
   ROW_SAVE_PW: 'save-pw',
 } as const;
+
+/**
+ * Desenho dos blocos de grupos recolhidos e das ligações agrupadas (#196). Espelha
+ * `crates/diagram-export/src/svg/collapse.rs`, para o SVG sair igual nas três modalidades.
+ */
+export const GROUP_BLOCK_STYLE = {
+  RADIUS: 16,
+  TINT_ALPHA_DARK: 0.1,
+  TINT_ALPHA_LIGHT: 0.08,
+  BORDER_ALPHA: 0.55,
+  ICON_X: 16,
+  ICON_Y: 15,
+  ICON_SIZE: 16,
+  TITLE_X: 40,
+  TITLE_PAD_RIGHT: 16,
+  TITLE_BASELINE: 28,
+  TITLE_FONT_SIZE: 13,
+  TITLE_FONT_WEIGHT: 600,
+  COUNT_X: 16,
+  COUNT_BASELINE_FROM_BOTTOM: 20,
+  COUNT_FONT_SIZE: 11,
+  LINK_STROKE_WIDTH: 1.4,
+  LINK_DOT_RADIUS: 3,
+  /** Menor número de relações agrupadas para a ligação mostrar contador. */
+  COUNTER_MIN: 2,
+  COUNTER_PAD_W: 12,
+  COUNTER_HEIGHT: 16,
+  COUNTER_FONT_SIZE: 10.5,
+  COUNTER_BASELINE: 3.8,
+  COUNTER_STROKE_WIDTH: 1,
+} as const;
+
+/** Rótulo do contador de tabelas do bloco: chaves de tradução (`{}` vira o número). */
+export const GROUP_BLOCK_TABLES_LABEL = {
+  ONE: '{} tabela',
+  MANY: '{} tabelas',
+} as const;

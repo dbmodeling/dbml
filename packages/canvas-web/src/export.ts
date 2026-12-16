@@ -13,6 +13,7 @@ import { iconSvg, IconName } from './icons';
 import { curvedEdge, edgeDrawing } from './edge-path';
 import { FONT_FACE_CSS } from './fonts';
 import { canvasGridStep, canvasGroups } from './scene-style';
+import { GROUP_BLOCK_STYLE as BLOCK, GROUP_BLOCK_TABLES_LABEL } from './constants';
 
 function mermaidCardinality(kind: RefKind): string {
   switch (kind) {
@@ -180,6 +181,23 @@ export function exportToSvg(
       text(curve.x2 + Math.sign(curve.d2) * 11, edge.by - 6, edge.end_label, 'ref-label', label));
   }
 
+  // relações que tocam um bloco: uma ligação por par de nós, com contador (só as de relação)
+  for (const link of scene?.grouped_links ?? []) {
+    if (link.kind !== 'relation') continue;
+    for (const point of link.points) include(point.x, point.y);
+    const stroke = g.relStroke;
+    parts.push(`<path d="${escapeXml(link.svg_path)}" class="ref-edge" stroke="${stroke}" stroke-width="${BLOCK.LINK_STROKE_WIDTH}"/>`,
+      `<circle cx="${link.ax}" cy="${link.ay}" r="${BLOCK.LINK_DOT_RADIUS}" fill="${stroke}"/>`,
+      `<circle cx="${link.bx}" cy="${link.by}" r="${BLOCK.LINK_DOT_RADIUS}" fill="${stroke}"/>`);
+    if (link.count >= BLOCK.COUNTER_MIN) {
+      const label = String(link.count);
+      const counterW = measure(label, BLOCK.COUNTER_FONT_SIZE, M, 500) + BLOCK.COUNTER_PAD_W;
+      const { x: cx, y: cy } = link.label_pos;
+      parts.push(`<rect x="${cx - counterW / 2}" y="${cy - BLOCK.COUNTER_HEIGHT / 2}" width="${counterW}" height="${BLOCK.COUNTER_HEIGHT}" rx="${BLOCK.COUNTER_HEIGHT / 2}" fill="${g.card}" stroke="${stroke}" stroke-width="${BLOCK.COUNTER_STROKE_WIDTH}"/>`,
+        text(cx, cy + BLOCK.COUNTER_BASELINE, label, 'link-counter', `text-anchor="middle" fill="${g.textMuted}"`));
+    }
+  }
+
   for (const group of canvasGroups(scene?.groups ?? [], schema, positions, scene?.tables)) {
     const { x, y, w, h, name, count, color } = group;
     include(x, y, w, h);
@@ -193,7 +211,23 @@ export function exportToSvg(
       text(pillX + pillW / 2, y + 21, count, 'group-count middle', `fill="${fg}" text-anchor="middle"`), '</g>');
   }
 
-  const order = [...(scene?.tables.map(tv => tv.name) ?? tables.keys())]
+  // blocos dos grupos recolhidos, no lugar das tabelas escondidas
+  for (const block of scene?.blocks ?? []) {
+    const { x, y, w, h, group, count } = block;
+    include(x, y, w, h);
+    const fg = escapeXml(block.color);
+    const tint = dark ? BLOCK.TINT_ALPHA_DARK : BLOCK.TINT_ALPHA_LIGHT;
+    const titleX = BLOCK.TITLE_X;
+    const title = fitText(group, w - titleX - BLOCK.TITLE_PAD_RIGHT, BLOCK.TITLE_FONT_SIZE, F, BLOCK.TITLE_FONT_WEIGHT);
+    parts.push(`<g transform="translate(${x} ${y})"><rect width="${w}" height="${h}" rx="${BLOCK.RADIUS}" class="table-box" stroke="${fg}" stroke-opacity="${BLOCK.BORDER_ALPHA}"/>`,
+      `<rect width="${w}" height="${h}" rx="${BLOCK.RADIUS}" fill="${fg}" fill-opacity="${tint}"/>`,
+      svgIcon('Layers', BLOCK.ICON_X, BLOCK.ICON_Y, BLOCK.ICON_SIZE, block.color),
+      `<text x="${titleX}" y="${BLOCK.TITLE_BASELINE}" class="block-title" fill="${fg}">${escapeXml(title)}</text>`,
+      `<text x="${BLOCK.COUNT_X}" y="${h - BLOCK.COUNT_BASELINE_FROM_BOTTOM}" class="block-count" fill="${g.textMuted}">${escapeXml(t(count === 1 ? GROUP_BLOCK_TABLES_LABEL.ONE : GROUP_BLOCK_TABLES_LABEL.MANY, count))}</text>`,
+      '</g>');
+  }
+
+  const order = [...(scene?.tables.filter(tv => !tv.collapsed_in).map(tv => tv.name) ?? tables.keys())]
     .sort((a, b) => Number(a === appearance.top) - Number(b === appearance.top));
   const fkColumns = new Set(routed.map(edge => `${edge.from_table}.${edge.from_col}`));
   for (const key of order) {
@@ -280,6 +314,9 @@ ${FONT_FACE_CSS}
 .ref-edge { fill: none; stroke-linejoin: round; }
 .group-label { font: 600 12px ${F}; }
 .group-count { font-weight: 500; }
+.block-title { font: ${BLOCK.TITLE_FONT_WEIGHT} ${BLOCK.TITLE_FONT_SIZE}px ${F}; }
+.block-count { font: ${BLOCK.COUNT_FONT_SIZE}px ${M}; }
+.link-counter { font: 500 ${BLOCK.COUNTER_FONT_SIZE}px ${M}; }
 </style>
 <pattern id="dot-grid" width="${step}" height="${step}" patternUnits="userSpaceOnUse"><circle cx="${step / 2}" cy="${step / 2}" r="${1 / zoom}" fill="${g.grid}"/></pattern>
 <filter id="card-shadow" x="-25%" y="-40%" width="150%" height="180%"><feDropShadow dx="0" dy="${dark ? 10 : 6}" stdDeviation="${dark ? 15 : 9}" flood-opacity="${dark ? .35 : .05}"/></filter>

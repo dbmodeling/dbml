@@ -13,6 +13,7 @@ import {
   qualifiedTableName,
 } from '../types';
 import { CARD_W } from '../glass';
+import { collapsedGroupNames, renameGroupEntry, withGroupCollapsed, type GroupLayoutMap } from '../group-collapse';
 import { CANVAS_EDIT } from '../constants';
 import { parseDetail, renameDetail, toSidecarDetail, type DetailConfig } from '../card-detail';
 import { ActionId, COLUMN_PRESET_ACTIONS } from '../actions';
@@ -205,6 +206,38 @@ export class DocumentController extends WorkbenchPart {
   /** Configuração de detalhe do documento (aceita formato canônico e legado). */
   detailLevels(): DetailConfig {
     return parseDetail(this.s.extraLayout.detail);
+  }
+
+  /** Grupos recolhidos que valem agora: só os que o esquema tem e que têm alguma tabela. */
+  collapsedGroups(): Set<string> {
+    const stored = collapsedGroupNames(this.s.extraLayout.groups);
+    const live = new Set(this.s.schema.groups.filter((g) => g.tables.length > 0).map((g) => g.name));
+    return new Set([...stored].filter((name) => live.has(name)));
+  }
+
+  /**
+   * Recolhe ou expande um grupo e grava o sidecar (o `.dbml` não muda). Recolher grupo inexistente
+   * ou vazio é ignorado. Devolve `true` se o estado mudou.
+   */
+  setGroupCollapsed(name: string, collapsed: boolean): boolean {
+    const current = collapsedGroupNames(this.s.extraLayout.groups).has(name);
+    if (current === collapsed) return false;
+    if (collapsed && !this.s.schema.groups.some((g) => g.name === name && g.tables.length > 0)) return false;
+    this.applyGroupLayout(withGroupCollapsed(this.s.extraLayout.groups, name, collapsed));
+    return true;
+  }
+
+  /** Leva cor e recolhimento do grupo para o novo nome (mesmo caminho da cor do grupo). */
+  renameGroupLayout(from: string, to: string): void {
+    const groups = this.s.extraLayout.groups;
+    const next = renameGroupEntry(groups, from, to);
+    if (next !== groups) this.applyGroupLayout(next);
+  }
+
+  private applyGroupLayout(groups: GroupLayoutMap | undefined): void {
+    const { groups: _old, ...rest } = this.s.extraLayout;
+    this.s.extraLayout = groups ? { ...rest, groups } : rest;
+    this.queueSaveLayout();
   }
 
   /** Configuração que a sessão desenha: no modo Comparar todas as colunas aparecem. */

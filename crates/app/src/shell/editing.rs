@@ -253,6 +253,7 @@ impl Shell {
         }
         let edges_changed = *diagram.read(cx).edges() != snap.edges;
         let detail_changed = *diagram.read(cx).detail() != snap.detail;
+        let collapsed_changed = *diagram.read(cx).collapsed_group_names() != snap.collapsed;
         let old_pos = diagram.read(cx).positions_snapshot();
         diagram.update(cx, |d, cx| {
             d.apply_snapshot(
@@ -264,6 +265,7 @@ impl Shell {
             );
             d.set_edges(snap.edges);
             d.set_detail(snap.detail);
+            d.set_collapsed_groups(snap.collapsed);
             cx.notify();
         });
         if edges_changed && let Some(doc) = self.docs.get(self.active) {
@@ -276,6 +278,12 @@ impl Shell {
                 let detail = diagram.read(cx).detail().clone();
                 self.publish_collab_detail(doc_id, &detail);
             }
+        }
+        if collapsed_changed && let Some(doc) = self.docs.get(self.active) {
+            let doc_id = doc.id;
+            Self::save_collapsed_groups(doc, self.collab_blocks_disk(doc_id), cx);
+            let collapsed = diagram.read(cx).collapsed_group_names().clone();
+            self.publish_collab_collapsed(doc_id, &collapsed);
         }
         // em sala, posições restauradas pelo undo/redo também vão para os peers
         if let Some(doc) = self.docs.get(self.active)
