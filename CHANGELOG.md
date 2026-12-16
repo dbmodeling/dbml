@@ -11,11 +11,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Canonical `.dbml.layout.json` sidecar specification ([docs/contrato-sidecar-v1.md](docs/contrato-sidecar-v1.md)) with deterministic key sorting, unknown-key preservation, and backwards-compatible legacy `detail` parsing.
   - Canonical `dbml` CLI interface and exit-code specification ([docs/contrato-cli-v1.md](docs/contrato-cli-v1.md)) protected by contract tests.
 - **Canonical card detail levels (`#15`):** diagram-wide default + per-table overrides (`full`, `keys_only`, `collapsed`) with composite PK/unique index and `Ref` endpoint detection, CRDT live-room sync, Viewer read-only enforcement, and direct statusbar/Inspector controls.
+- **Collapsible table groups (`#196`):** collapse a `TableGroup` into a single block (name, color, table count) on Desktop, CLI Web and VS Code; relations leaving the group are merged into one line with a counter, internal ones are hidden, and dragging the block moves the hidden tables together. Palette actions (`Shift+K`, collapse/expand all), context menus, undo, live-room sync, Compare mode always expanded, and PNG/JPEG/SVG export as shown on screen. Stored only in the sidecar (`groups.<name>.collapsed`); DBML is untouched.
 - **Smart alignment guides & optional grid snap (`#16`):** `6px` edge/center alignment snapping with temporary guide lines during active card drags, `Alt` bypass across Desktop, CLI Web, and VS Code, plus optional `16px` grid snap toggle on Desktop and CLI Web.
 
 ### Changed
+- Sidecars that already contain `groups.<name>.collapsed: true` (written by hand or by a live room) now open with that group collapsed; `collapsed: false` is no longer written.
 - Aligned license references across documentation (`docs/riscos.md`, `Cargo.toml`, `README.md`, `LICENSE`) to **Apache-2.0**.
 - Updated `README.md` and `docs/06-roadmap.md` to reflect the current v1.0 readiness state.
+
+### Fixed
+- **Auto-update on Windows:** the downloaded version waiting for the user's click is now kept alive; opening its folder failed with "Access is denied", so the orphan cleanup deleted it after 24 h and the next round downloaded it again.
 
 ## [0.9.0]
 
