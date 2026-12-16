@@ -3,7 +3,7 @@
 
 use super::super::*;
 use super::ConnectWidgets;
-use crate::connect_db::{ConnectModel, Status, introspect_blocking, parse_schemas, test_blocking};
+use crate::connect_db::{ConnectModel, Status, introspect_blocking, test_blocking};
 use crate::constants as k;
 use crate::saved_connections::DocumentOrigin;
 use zeroize::Zeroizing;
@@ -78,7 +78,8 @@ pub(super) fn trigger_connect(
     w.flush_string(window, cx);
     let pw_for_update = w.password_text(cx);
     let params = w.model.read(cx).params(&pw_for_update);
-    let filter = parse_schemas(&w.schemas.read(cx).value());
+    w.commit_schema_text(window, cx);
+    let filter = w.model.read(cx).schemas.clone();
     let editing_info = {
         let m = w.model.read(cx);
         (
@@ -193,6 +194,26 @@ pub(super) fn trigger_connect(
                         if !warnings.is_empty() {
                             window.push_notification(warnings, cx);
                         }
+                    } else if can_apply && !shell_entity.read(cx).has_doc_content(cx) {
+                        // nada a substituir (sem documento ou documento vazio): aplica direto
+                        let current = w.model.read(cx).clone();
+                        shell_entity.update(cx, |s, cx| {
+                            s.ensure_doc_for_import(window, cx);
+                            s.edit_text(true, window, cx, move |existing| {
+                                Some(current.build_merged_source(existing, true))
+                            });
+                            if let Some(doc) = s.doc() {
+                                doc.diagram.update(cx, |d, cx| {
+                                    d.fit();
+                                    cx.notify();
+                                });
+                            }
+                        });
+                        w.model.update(cx, |m, _| m.close());
+                        window.close_dialog(cx);
+                        if !warnings.is_empty() {
+                            window.push_notification(warnings, cx);
+                        }
                     }
                 })
                 .ok();
@@ -287,6 +308,7 @@ impl ApplyButtons<'_> {
             }
             let current = model.read(cx).clone();
             shell_entity.update(cx, |s, cx| {
+                s.ensure_doc_for_import(window, cx);
                 s.edit_text(replace, window, cx, move |existing| {
                     Some(current.build_merged_source(existing, replace))
                 });
@@ -481,14 +503,14 @@ pub(super) fn footer(
     apply: &ApplyButtons<'_>,
     replace_label: String,
 ) -> Div {
-    div()
+    // ações à direita quebram linha quando não cabem (ex.: "Substituir documento?" + Inserir)
+    let actions = div()
         .flex()
+        .flex_1()
+        .flex_wrap()
+        .justify_end()
         .items_center()
         .gap(SP_SM)
-        .px(px(k::DB_FORM_PAD_X_PX))
-        .py(px(k::DB_FOOTER_PAD_Y_PX))
-        .child(test_btn)
-        .child(div().flex_1())
         .child({
             let model = apply.model.clone();
             dialog_btn(
@@ -507,7 +529,8 @@ pub(super) fn footer(
         })
         .child(save_btn)
         .children(save_as_new_btn)
-        .child(connect_btn)
+        // após conectar, Substituir/Inserir assumem o lugar de Conectar (cabem no rodapé)
+        .when(!apply.can_apply, |d| d.child(connect_btn))
         .when(apply.can_apply, |d| {
             d.child(apply.button(k::ID_DB_REPLACE, replace_label, true, false))
                 .child(apply.button(
@@ -516,5 +539,13 @@ pub(super) fn footer(
                     false,
                     true,
                 ))
-        })
+        });
+    div()
+        .flex()
+        .items_start()
+        .gap(SP_SM)
+        .px(px(k::DB_FORM_PAD_X_PX))
+        .py(px(k::DB_FOOTER_PAD_Y_PX))
+        .child(test_btn)
+        .child(actions)
 }

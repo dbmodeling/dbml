@@ -52,6 +52,15 @@ fn ranges_point_at_tokens() {
 }
 
 #[test]
+fn quoted_array_types_are_known_even_with_settings() {
+    let src = "Table c {\n  id int [pk]\n  ids \"text[]\" [not null]\n  vs \"varchar(255)[]\"\n  ns \"int[][]\"\n}\n";
+    let m = msgs(src);
+    assert!(m.is_empty(), "{m:?}");
+    let bad = msgs("Table c {\n  id int [pk]\n  x \"textt[]\"\n}\n");
+    assert!(bad.iter().any(|s| s.contains("Unknown type")), "{bad:?}");
+}
+
+#[test]
 fn detects_unknown_column_types_and_suggests_fix() {
     let src = "Table users {\n  id int [pk]\n  created_at timestam}\n";
     let m = msgs(src);

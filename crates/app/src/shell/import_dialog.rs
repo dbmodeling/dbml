@@ -124,6 +124,7 @@ impl Shell {
                             shell_entity.update(cx, |s, cx| {
                                 // replace refaz o layout; append mantém os cartões existentes
                                 // e o canvas coloca os novos em área livre
+                                s.ensure_doc_for_import(window, cx);
                                 s.edit_text(replace, window, cx, move |existing| {
                                     Some(current.build_merged_source(existing, replace))
                                 });

@@ -224,6 +224,25 @@ impl Shell {
             });
         }
     }
+
+    /// Foco órfão: ao fechar um diálogo, o gpui-component só devolve o foco ao elemento anterior
+    /// se ele ainda existe (um menu `⋯` já fechado não existe). Sem isso o foco fica num handle
+    /// morto e `dispatch_action` cai na raiz da janela, fora do `#shell`: o X e os atalhos
+    /// só chegariam ao shell pelo repasse global adiado.
+    fn reclaim_orphan_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx)
+            || window.has_active_sheet(cx)
+            || self.focus.contains_focused(window, cx)
+        {
+            return;
+        }
+        let focus = self.focus.clone();
+        window.defer(cx, move |window, cx| {
+            if !focus.contains_focused(window, cx) {
+                window.focus(&focus, cx);
+            }
+        });
+    }
 }
 
 impl Render for Shell {
@@ -232,6 +251,7 @@ impl Render for Shell {
         reason = "Declarative GPUI shell builder; splitting obscures root hierarchy."
     )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.reclaim_orphan_focus(window, cx);
         let mut g = Glass::of_scaled(self.mode, self.translucent, self.ui_scale);
         g.editor_open = self.editor_open;
         // responsivo: painéis colapsam apenas em larguras extremamente reduzidas
@@ -600,6 +620,22 @@ impl Render for Shell {
             .on_action(cx.listener(Self::toggle_tools_collapsed))
             .on_action(cx.listener(Self::toggle_rail_button))
             .on_action(cx.listener(Self::reset_bars_layout))
+            // modo Comparar e migração (botões do painel flutuante do canvas)
+            .on_action(cx.listener(Self::compare_database))
+            .on_action(cx.listener(Self::generate_migration))
+            .on_action(cx.listener(Self::copy_migration))
+            .on_action(cx.listener(Self::save_migration))
+            .on_action(cx.listener(Self::bring_diff_change))
+            .on_action(cx.listener(Self::bring_all_diff_changes))
+            .on_action(cx.listener(Self::toggle_lineage))
+            .on_action(cx.listener(Self::toggle_sql_records))
+            .on_action(cx.listener(Self::install_ready_update))
+            .on_action(cx.listener(Self::collab_host_p2p_room))
+            .on_action(cx.listener(Self::collab_invite_direct))
+            .on_action(cx.listener(Self::collab_join_room))
+            .on_action(cx.listener(Self::collab_accept_answer))
+            .on_action(cx.listener(Self::collab_toggle_p2p))
+            .on_action(cx.listener(Self::collab_force_relay))
             .size_full()
             .font_family(FONT)
             .text_color(g.text)
@@ -721,6 +757,32 @@ mod tests {
             Shell::resolve_export_dir(None, None, Some(OsStr::new("C:\\Users\\u"))),
             PathBuf::from("C:\\Users\\u")
         );
+    }
+
+    /// Toda ação do repasse global também precisa de `on_action` no `#shell`: o repasse roda com
+    /// a janela emprestada quando a ação vem de um clique ou tecla e só alcança o shell adiado.
+    #[test]
+    fn every_global_action_is_bound_in_shell_render() {
+        let src = include_str!("mod.rs");
+        let table = include_str!("types.rs")
+            .split("forward_actions!(cx, win, shell;")
+            .nth(1)
+            .and_then(|rest| rest.split(");").next())
+            .expect("tabela de register_global_actions");
+        let handlers: Vec<&str> = table
+            .lines()
+            .filter_map(|line| line.split("=>").nth(1))
+            .map(|h| h.trim().trim_end_matches(','))
+            .collect();
+        assert!(
+            handlers.len() > 100,
+            "tabela lida pela metade: {handlers:?}"
+        );
+        let missing: Vec<&&str> = handlers
+            .iter()
+            .filter(|h| !src.contains(&format!(".on_action(cx.listener(Self::{h}))")))
+            .collect();
+        assert!(missing.is_empty(), "sem on_action no #shell: {missing:?}");
     }
 
     #[test]

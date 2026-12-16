@@ -3,6 +3,7 @@ import {
   EDIT_ORIGIN,
   ENGINE_SCHEME,
   PASSWORD_MASK,
+  SCHEMA_SEPARATOR,
   SQLSERVER_TRUST_QUERY,
   TLS_MODE,
   TLS_QUERY,
@@ -33,15 +34,28 @@ export interface ConnectFields {
   user: string;
   password: string;
   path: string;
-  schemas: string;
+  /** Chips do campo Schemas, na ordem em que foram escolhidos. */
+  schemas: string[];
 }
+
+/** Campos de texto livre (tudo, menos os chips de schemas). */
+export type ConnectTextField = Exclude<keyof ConnectFields, 'schemas'>;
+
+/** Campos que identificam o servidor/banco alvo; mudar qualquer um descarta a lista de schemas carregada. */
+const TARGET_FIELDS: readonly ConnectTextField[] = ['host', 'port', 'database', 'user', 'path'];
 
 /** `"a, b ,,c"` -> `['a', 'b', 'c']`. */
 export function parseSchemas(input: string): string[] {
   return input
-    .split(',')
+    .split(SCHEMA_SEPARATOR)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
+}
+
+/** Schemas cujo nome contém `query` (sem diferenciar maiúsculas); consulta vazia devolve todos. */
+export function filterSchemas(available: readonly string[], query: string): string[] {
+  const needle = query.trim().toLowerCase();
+  return needle === '' ? [...available] : available.filter((s) => s.toLowerCase().includes(needle));
 }
 
 export function buildRequest(
@@ -61,7 +75,7 @@ export function buildRequest(
     path: fields.path.trim(),
     trust_server_certificate: engine === 'sqlserver' && trustCert,
     tls: engine === 'sqlite' ? TLS_MODE.AUTO : tls,
-    schemas: engine === 'sqlite' ? [] : parseSchemas(fields.schemas),
+    schemas: engine === 'sqlite' ? [] : [...fields.schemas],
   };
 }
 
@@ -111,15 +125,10 @@ export class IntrospectGuard {
 
 export type ConnectStatus = 'idle' | 'connecting' | 'tested' | 'failed' | 'ready';
 
-/** `Conectado a X. Schemas: a, b (+3 a mais).` */
-export function summarizeTest(server: string, schemas: string[]): string {
-  const SHOWN = 8;
+/** `Conectado a X · 12 schemas` (sem nomes: a lista completa fica no campo Schemas). */
+export function summarizeTest(server: string, schemas: readonly string[]): string {
   if (schemas.length === 0) return t('Conectado a {}.', server);
-  const shown = schemas.slice(0, SHOWN).join(', ');
-  const more = schemas.length - SHOWN;
-  return more > 0
-    ? t('Conectado a {}. Schemas: {} (+{} a mais).', server, shown, more)
-    : t('Conectado a {}. Schemas: {}.', server, shown);
+  return t('Conectado a {} · {} schemas', server, schemas.length);
 }
 
 export type EditOrigin = (typeof EDIT_ORIGIN)[keyof typeof EDIT_ORIGIN];
@@ -208,7 +217,7 @@ export function nextEnabledOption(
 }
 
 const emptyFields = (): ConnectFields => ({
-  host: '', port: '', database: '', user: '', password: '', path: '', schemas: '',
+  host: '', port: '', database: '', user: '', password: '', path: '', schemas: [],
 });
 
 /**
@@ -218,6 +227,12 @@ const emptyFields = (): ConnectFields => ({
 export class ConnectDbModel {
   engine: DbEngine;
   fields: ConnectFields = emptyFields();
+  /** Schemas do servidor, lidos no último Testar/Conectar; vazio até então (ou após mudar o alvo). */
+  availableSchemas: string[] = [];
+  /** Alvo a que `availableSchemas` pertence. */
+  private availableFor = '';
+  /** Alvo no início da chamada em curso: a resposta só vale para ele. */
+  private requestTarget: string | null = null;
   trustCert = false;
   tls: TlsMode = TLS_MODE.AUTO;
   /** Texto do campo Connection string (mascarado, salvo com a senha revelada). */
@@ -252,15 +267,54 @@ export class ConnectDbModel {
 
   /** Troca o banco no dropdown: mantém os dados digitados e volta a senha a oculto. */
   setEngine(engine: DbEngine): void {
+    const before = this.targetKey();
     this.engine = engine;
     this.reset();
     this.passwordRevealed = false;
     this.rewriteUrl();
+    this.afterTargetEdit(before);
   }
 
-  setField(name: keyof ConnectFields, value: string): void {
+  setField(name: ConnectTextField, value: string): void {
+    const before = this.targetKey();
     this.fields[name] = value;
     this.rewriteUrl();
+    this.afterTargetEdit(before);
+  }
+
+  /** Troca todos os chips (carregar conexão salva / string de conexão). */
+  setSchemas(names: readonly string[]): void {
+    this.setSchemasQuietly(names);
+    this.afterSchemasEdit();
+  }
+
+  /** Texto livre vira chips: separa por vírgula, apara, ignora vazios e repetidos. Devolve se algo entrou. */
+  addSchemas(text: string): boolean {
+    const added = parseSchemas(text).filter((name, i, all) => all.indexOf(name) === i && !this.fields.schemas.includes(name));
+    if (added.length === 0) return false;
+    this.fields.schemas.push(...added);
+    this.afterSchemasEdit();
+    return true;
+  }
+
+  /** Marca ou desmarca `name` (clique no dropdown). */
+  toggleSchema(name: string): void {
+    if (this.fields.schemas.includes(name)) this.removeSchema(name);
+    else this.addSchemas(name);
+  }
+
+  removeSchema(name: string): void {
+    const index = this.fields.schemas.indexOf(name);
+    if (index < 0) return;
+    this.fields.schemas.splice(index, 1);
+    this.afterSchemasEdit();
+  }
+
+  /** Backspace com o input vazio. */
+  removeLastSchema(): void {
+    if (this.fields.schemas.length === 0) return;
+    this.fields.schemas.pop();
+    this.afterSchemasEdit();
   }
 
   setTls(tls: TlsMode): void {
@@ -347,12 +401,14 @@ export class ConnectDbModel {
 
   start(): void {
     this.reset();
+    this.requestTarget = this.targetKey();
     this.status = 'connecting';
   }
 
   finish(result: IntrospectResult): void {
     this.confirmReplace = false;
     this.hidePassword();
+    this.loadAvailableSchemas(result.availableSchemas ?? [], true);
     if (result.tables === 0 || !result.dbml.trim()) {
       this.fail(t('Conectado, mas nenhuma tabela foi encontrada. Verifique o banco e o schema.'));
       return;
@@ -367,6 +423,7 @@ export class ConnectDbModel {
   /** Resultado de "Testar conexão": não gera DBML, então nada pode ser aplicado. */
   finishTest(server: string, schemas: string[]): void {
     this.reset();
+    this.loadAvailableSchemas(schemas, false);
     this.error = summarizeTest(server, schemas);
     this.status = 'tested';
   }
@@ -396,6 +453,37 @@ export class ConnectDbModel {
     return `${existing.replace(/\s+$/, '')}\n\n${this.dbml}`;
   }
 
+  /** Chave do alvo (dialeto + servidor + banco + usuário/arquivo): a lista de schemas só vale para ela. */
+  private targetKey(): string {
+    return JSON.stringify([this.engine, ...TARGET_FIELDS.map((name) => this.fields[name].trim())]);
+  }
+
+  /** Guarda a lista lida do servidor; `keepIfEmpty` preserva a anterior quando a resposta não a traz. */
+  private loadAvailableSchemas(list: readonly string[], keepIfEmpty: boolean): void {
+    const target = this.requestTarget ?? this.targetKey();
+    this.requestTarget = null;
+    if (keepIfEmpty && list.length === 0 && this.availableFor === target) return;
+    this.availableSchemas = [...list];
+    this.availableFor = target;
+    // o alvo pode ter mudado durante a chamada
+    this.afterTargetEdit(target);
+  }
+
+  /** Alvo mudou: descarta a lista (os chips ficam) e invalida um resultado já pronto para aplicar. */
+  private afterTargetEdit(before: string): void {
+    const now = this.targetKey();
+    if (this.availableFor !== now) this.availableSchemas = [];
+    if (before !== now && this.status === 'ready') this.reset();
+  }
+
+  private setSchemasQuietly(names: readonly string[]): void {
+    this.fields.schemas = parseSchemas(names.join(SCHEMA_SEPARATOR)).filter((n, i, all) => all.indexOf(n) === i);
+  }
+
+  private afterSchemasEdit(): void {
+    if (this.status === 'ready') this.reset();
+  }
+
   private assembled(mask: boolean): string {
     return buildDisplayUrl(this.engine, this.fields, this.tls, this.trustCert, mask);
   }
@@ -413,6 +501,12 @@ export class ConnectDbModel {
   }
 
   private applyParsed(parsed: ParsedConnectionUrl): void {
+    const before = this.targetKey();
+    this.assignParsed(parsed);
+    this.afterTargetEdit(before);
+  }
+
+  private assignParsed(parsed: ParsedConnectionUrl): void {
     if (parsed.dialect !== this.engine) {
       this.engine = parsed.dialect;
       this.reset();
@@ -427,7 +521,7 @@ export class ConnectDbModel {
     f.database = parsed.database;
     f.user = parsed.user;
     if (!parsed.password_masked) f.password = parsed.password;
-    if (parsed.schemas.length > 0) f.schemas = parsed.schemas.join(', ');
+    if (parsed.schemas.length > 0) this.setSchemasQuietly(parsed.schemas);
     this.trustCert = parsed.trust_server_certificate;
     this.tls = parsed.tls;
   }

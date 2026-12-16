@@ -30,7 +30,9 @@ async fn connect(target: &str, options: &Options) -> Result<PgConnection, Error>
 
 pub(crate) async fn read(target: &str, options: &Options) -> Result<Introspected, Error> {
     let mut conn = connect(target, options).await?;
-    read_conn(&mut conn, target, options).await
+    let mut db = read_conn(&mut conn, target, options).await?;
+    db.available_schemas = list_schemas(&mut conn, target).await?;
+    Ok(db)
 }
 
 pub(crate) async fn ping(target: &str, options: &Options) -> Result<crate::TestOutcome, Error> {
@@ -42,20 +44,27 @@ pub(crate) async fn ping(target: &str, options: &Options) -> Result<crate::TestO
         .map_err(e)?
         .try_get("v")
         .map_err(e)?;
+    let schemas = list_schemas(&mut conn, target).await?;
+    Ok(crate::TestOutcome {
+        server: version.split(" on ").next().unwrap_or(&version).to_owned(),
+        schemas,
+    })
+}
+
+/// User schemas of the server (system schemas filtered out), sorted by name.
+async fn list_schemas(conn: &mut PgConnection, target: &str) -> Result<Vec<String>, Error> {
+    let e = |x: sqlx::Error| qerr(target, &x);
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT n.nspname FROM pg_namespace n WHERE {SYSTEM_SCHEMAS} ORDER BY 1"
     )))
-    .fetch_all(&mut conn)
+    .fetch_all(&mut *conn)
     .await
     .map_err(e)?;
     let mut schemas = Vec::new();
     for r in &rows {
         schemas.push(r.try_get::<String, _>("nspname").map_err(e)?);
     }
-    Ok(crate::TestOutcome {
-        server: version.split(" on ").next().unwrap_or(&version).to_owned(),
-        schemas,
-    })
+    Ok(schemas)
 }
 
 /// `format_type` output to the DBML spelling.

@@ -211,3 +211,18 @@ async fn test_connection_with_bad_password_fails_without_leaking_it() {
         .unwrap_err();
     assert!(!err.to_string().contains("wrong-pass-123"), "{err}");
 }
+
+#[tokio::test]
+#[ignore = "needs a server (DBI_MSSQL_URL)"]
+async fn introspect_lists_every_user_schema_even_when_filtered() {
+    setup().await;
+    let opts = Options {
+        schemas: vec!["sales".into()],
+        ..Options::default()
+    };
+    let out = introspect_with(&url(), &opts).await.unwrap();
+    let s = &out.available_schemas;
+    assert!(s.iter().any(|x| x == "sales"), "{s:?}");
+    assert!(s.iter().any(|x| x == "dbo"), "{s:?}");
+    assert!(!s.iter().any(|x| x == "sys"), "{s:?}");
+}

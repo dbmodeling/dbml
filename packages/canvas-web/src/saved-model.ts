@@ -553,7 +553,7 @@ export function buildMaskedConnectionString(conn: SavedConnection): string {
       user: conn.user,
       password: conn.password_saved ? PASSWORD_MASK : '',
       path: conn.path,
-      schemas: conn.schemas.join(', '),
+      schemas: [...conn.schemas],
     },
     conn.tls,
     conn.trust_server_certificate,

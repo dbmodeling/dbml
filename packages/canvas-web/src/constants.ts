@@ -103,7 +103,25 @@ export const CONNECT_DIALOG = {
   USE_TLS_REQUIRE_ID: 'db-use-tls-require',
   ROW_URL: 'url',
   ROW_ENGINE: 'engine',
+  ROW_SCHEMAS: 'schemas',
+  /** Campo Schemas: chips + input com dropdown inline. */
+  SCHEMAS_ID: 'db-schemas',
+  SCHEMAS_LABEL_ID: 'db-schemas-label',
+  SCHEMAS_BOX_ID: 'db-schemas-box',
+  SCHEMAS_CHIPS_ID: 'db-schemas-chips',
+  SCHEMAS_LIST_ID: 'db-schemas-list',
+  SCHEMAS_OPTION_ID_PREFIX: 'db-schemas-opt-',
+  /** Atributos de dados dos chips e botões `×`. */
+  SCHEMA_CHIP_ATTR: 'data-schema-chip',
+  SCHEMA_REMOVE_ATTR: 'data-schema-remove',
+  SCHEMA_OPTION_ATTR: 'data-schema-opt',
+  SCHEMA_CHIP_MISSING_CLASS: 'missing',
+  /** Ações do rodapé: agrupadas à direita e com quebra de linha quando não cabem. */
+  FOOTER_ACTIONS_ID: 'db-footer-actions',
 } as const;
+
+/** Separa os nomes de schema digitados/colados (`public, sales`). */
+export const SCHEMA_SEPARATOR = ',';
 
 export const TRANSPORT_EVENT = {
   INIT: 'init',

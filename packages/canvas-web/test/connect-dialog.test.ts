@@ -13,6 +13,7 @@ import {
   URL_PASTE_SETTLE_MS,
 } from '../src/constants';
 import { setLanguage } from '../src/i18n';
+import { WORKBENCH_CSS } from '../src/workbench-css';
 import type { IntrospectResult, WasmApi } from '../src/types';
 import { fakeTransport, frame, installDomStubs, mount, fakeWasm } from './helpers/harness';
 import { fakeParser } from './helpers/url-parser';
@@ -29,20 +30,35 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-async function opened(parser = true) {
-  const introspect = vi.fn(async (): Promise<IntrospectResult> => ({ dbml: 'Table a {\n  id int\n}\n', warnings: [], tables: 1 }));
-  const transport = { ...fakeTransport(), introspect };
+interface OpenedOptions {
+  /** Texto do documento aberto (padrão: não vazio). */
+  source?: string;
+  availableSchemas?: string[];
+  testSchemas?: string[];
+}
+
+async function opened(parser = true, options: OpenedOptions = {}) {
+  const introspect = vi.fn(
+    async (): Promise<IntrospectResult> => ({
+      dbml: 'Table a {\n  id int\n}\n',
+      warnings: [],
+      tables: 1,
+      ...(options.availableSchemas ? { availableSchemas: options.availableSchemas } : {}),
+    })
+  );
+  const testConnection = vi.fn(async () => ({ server: 'PostgreSQL 16', schemas: options.testSchemas ?? [] }));
+  const transport = { ...fakeTransport(), introspect, testConnection };
   const wasm = { ...fakeWasm(), ...(parser ? { parse_connection_url: fakeParser } : {}) } as unknown as WasmApi;
   const { root, workbench } = mount(transport, wasm);
   const wb = workbench as unknown as {
     runAction(id: string): void;
     paletteItems(): Array<{ id: string; label: string }>;
   };
-  transport.update('Table users { id int }', undefined, { saved: true });
+  transport.update(options.source ?? 'Table users { id int }', undefined, { saved: true });
   await frame();
   wb.runAction('ConnectDatabase');
   const $ = <T extends HTMLElement>(sel: string) => root.querySelector(sel) as T;
-  return { root, wb, introspect, $ };
+  return { root, wb, introspect, testConnection, transport, $ };
 }
 
 const type = (el: HTMLInputElement, value: string) => {
@@ -360,5 +376,221 @@ describe('acessibilidade do diálogo', () => {
         || (el.id && dialog.querySelector(`label[for="${el.id}"]`)?.textContent) || el.closest('label')?.textContent || el.title;
       expect(name, el.id || el.outerHTML.slice(0, 60)).toBeTruthy();
     }
+  });
+});
+
+describe('campo Schemas (chips)', () => {
+  const SERVER_SCHEMAS = ['public', 'sales', 'audit'];
+  const chipNames = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLElement>(`[${ids.SCHEMA_CHIP_ATTR}]`)].map((n) => n.getAttribute(ids.SCHEMA_CHIP_ATTR));
+  const optionNames = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLElement>(`#${ids.SCHEMAS_LIST_ID} [role="option"]`)].map((n) => n.textContent?.replace('✓', '').trim());
+
+  /** Abre o diálogo, preenche host e roda "Testar conexão" com a lista do servidor. */
+  async function tested() {
+    const ctx = await opened(true, { testSchemas: SERVER_SCHEMAS });
+    type(ctx.$('#db-host'), 'db');
+    ctx.$<HTMLButtonElement>('#db-test').click();
+    await frame();
+    const input = ctx.$<HTMLInputElement>(`#${ids.SCHEMAS_ID}`);
+    const list = ctx.$(`#${ids.SCHEMAS_LIST_ID}`);
+    return { ...ctx, input, list };
+  }
+
+  it('depois do teste mostra "Conectado a <servidor> · N schemas", sem nomes', async () => {
+    const { $ } = await tested();
+    expect($('#db-status').textContent).toBe('Conectado a PostgreSQL 16 · 3 schemas');
+  });
+
+  it('sem lista carregada o foco não abre dropdown e o texto livre vira chip com Enter e vírgula', async () => {
+    const { root, $ } = await opened();
+    const input = $<HTMLInputElement>(`#${ids.SCHEMAS_ID}`);
+    input.focus();
+    expect($(`#${ids.SCHEMAS_LIST_ID}`).hidden).toBe(true);
+    type(input, 'public');
+    key(input, 'Enter');
+    expect(chipNames(root)).toEqual(['public']);
+    expect(input.value).toBe('');
+    type(input, 'sales');
+    key(input, ',');
+    expect(chipNames(root)).toEqual(['public', 'sales']);
+    type(input, 'audit, public, ');
+    expect(chipNames(root)).toEqual(['public', 'sales', 'audit']);
+  });
+
+  it('focar com a lista carregada abre o dropdown inline com todos os schemas e marca os selecionados', async () => {
+    const { root, input, list, $ } = await tested();
+    input.focus();
+    expect(list.hidden).toBe(false);
+    expect(list.getAttribute('role')).toBe('listbox');
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    expect(optionNames(root)).toEqual(SERVER_SCHEMAS);
+    expect(document.querySelectorAll('[data-modal]')).toHaveLength(1);
+    const options = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
+    options[1].click();
+    expect(chipNames(root)).toEqual(['sales']);
+    expect([...list.querySelectorAll('[role="option"]')].map((o) => o.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
+    expect($('#db-schemas-list [aria-selected="true"]').textContent).toContain('✓');
+    ([...list.querySelectorAll('[role="option"]')][1] as HTMLElement).click();
+    expect(chipNames(root)).toEqual([]);
+  });
+
+  it('digitar filtra o dropdown', async () => {
+    const { root, input } = await tested();
+    input.focus();
+    type(input, 'AU');
+    expect(optionNames(root)).toEqual(['audit']);
+  });
+
+  it('setas destacam (aria-activedescendant) e Enter alterna o item destacado', async () => {
+    const { root, input, list } = await tested();
+    input.focus();
+    key(input, 'ArrowDown');
+    expect(input.getAttribute('aria-activedescendant')).toBe(`${ids.SCHEMAS_OPTION_ID_PREFIX}0`);
+    key(input, 'ArrowDown');
+    key(input, 'ArrowDown');
+    key(input, 'ArrowDown');
+    expect(input.getAttribute('aria-activedescendant')).toBe(`${ids.SCHEMAS_OPTION_ID_PREFIX}2`);
+    key(input, 'ArrowUp');
+    key(input, 'Enter');
+    expect(chipNames(root)).toEqual(['sales']);
+    expect(list.hidden).toBe(false);
+  });
+
+  it('Enter com texto digitado e nada destacado cria chip, mesmo fora da lista (chip discreto)', async () => {
+    const { root, input } = await tested();
+    input.focus();
+    type(input, 'legado');
+    key(input, 'Enter');
+    expect(chipNames(root)).toEqual(['legado']);
+    const chip = root.querySelector(`[${ids.SCHEMA_CHIP_ATTR}="legado"]`)!;
+    expect(chip.classList.contains(ids.SCHEMA_CHIP_MISSING_CLASS)).toBe(true);
+    input.focus();
+    key(input, 'ArrowDown');
+    key(input, 'Enter');
+    expect(root.querySelector(`[${ids.SCHEMA_CHIP_ATTR}="public"]`)!.classList.contains(ids.SCHEMA_CHIP_MISSING_CLASS)).toBe(false);
+  });
+
+  it('Esc fecha só o dropdown; o segundo Esc fecha o diálogo', async () => {
+    const { input, list } = await tested();
+    input.focus();
+    expect(list.hidden).toBe(false);
+    key(input, 'Escape');
+    expect(list.hidden).toBe(true);
+    expect(document.querySelectorAll('[data-modal]')).toHaveLength(1);
+    expect(document.body.querySelector('#db-title')).not.toBeNull();
+    key(input, 'Escape');
+    await wait(250);
+    expect(document.querySelectorAll('[data-modal]')).toHaveLength(0);
+  });
+
+  it('Backspace com o input vazio remove o último chip; com texto, não', async () => {
+    const { root, input } = await tested();
+    input.focus();
+    type(input, 'a, b, ');
+    expect(chipNames(root)).toEqual(['a', 'b']);
+    key(input, 'Backspace');
+    expect(chipNames(root)).toEqual(['a']);
+    type(input, 'x');
+    key(input, 'Backspace');
+    expect(chipNames(root)).toEqual(['a']);
+  });
+
+  it('o × remove o chip e tem aria-label', async () => {
+    const { root, input } = await tested();
+    type(input, 'a, b, ');
+    const x = root.querySelector<HTMLButtonElement>(`[${ids.SCHEMA_REMOVE_ATTR}="a"]`)!;
+    expect(x.getAttribute('aria-label')).toBe('Remover schema a');
+    x.click();
+    expect(chipNames(root)).toEqual(['b']);
+  });
+
+  it('mudar o alvo descarta a lista mas mantém os chips', async () => {
+    const { root, input, list, $ } = await tested();
+    input.focus();
+    key(input, 'ArrowDown');
+    key(input, 'Enter');
+    expect(chipNames(root)).toEqual(['public']);
+    type($('#db-host'), 'outro');
+    input.focus();
+    expect(list.hidden).toBe(true);
+    expect(chipNames(root)).toEqual(['public']);
+    expect(root.querySelector(`[${ids.SCHEMA_CHIP_ATTR}]`)!.classList.contains(ids.SCHEMA_CHIP_MISSING_CLASS)).toBe(false);
+  });
+
+  it('o pedido leva os chips na ordem e o texto ainda no input', async () => {
+    const { input, introspect, $ } = await tested();
+    input.focus();
+    key(input, 'ArrowDown');
+    key(input, 'ArrowDown');
+    key(input, 'Enter');
+    type(input, 'pendente');
+    $<HTMLButtonElement>('#db-connect').click();
+    await frame();
+    expect(introspect).toHaveBeenCalledTimes(1);
+    expect((introspect.mock.calls[0] as unknown as [{ schemas: string[] }])[0].schemas).toEqual(['sales', 'pendente']);
+  });
+
+  it('a lista devolvida pelo Conectar alimenta o dropdown', async () => {
+    const { root, $ } = await opened(true, { availableSchemas: ['x', 'y'] });
+    const input = $<HTMLInputElement>(`#${ids.SCHEMAS_ID}`);
+    type($('#db-host'), 'db');
+    $<HTMLButtonElement>('#db-connect').click();
+    await frame();
+    input.focus();
+    expect(optionNames(root)).toEqual(['x', 'y']);
+  });
+
+  it('SQLite esconde o campo', async () => {
+    const { $ } = await opened();
+    $<HTMLButtonElement>(`#${ids.ENGINE_TRIGGER_ID}`).click();
+    $(`#${ids.ENGINE_OPTION_ID_PREFIX}sqlite`).click();
+    expect(document.querySelectorAll<HTMLElement>(`[data-row="${ids.ROW_SCHEMAS}"]`)[0].style.display).toBe('none');
+  });
+});
+
+describe('rodapé após conectar', () => {
+  const visible = (el: HTMLElement) => el.style.display !== 'none';
+
+  it('com o resultado pronto, Substituir/Inserir aparecem e Conectar some; mudar o alvo traz o Conectar de volta', async () => {
+    const { $ } = await opened();
+    type($('#db-host'), 'db');
+    expect(visible($('#db-connect'))).toBe(true);
+    expect(visible($('#db-replace'))).toBe(false);
+    $<HTMLButtonElement>('#db-connect').click();
+    await frame();
+    expect(visible($('#db-connect'))).toBe(false);
+    expect(visible($('#db-replace'))).toBe(true);
+    expect(visible($('#db-insert'))).toBe(true);
+    // todos dentro do grupo de ações que quebra linha
+    const actions = $(`#${ids.FOOTER_ACTIONS_ID}`);
+    for (const id of ['#db-replace', '#db-insert', '#db-connect', '#db-cancel']) expect(actions.contains($(id))).toBe(true);
+    type($('#db-host'), 'outro');
+    expect(visible($('#db-connect'))).toBe(true);
+    expect(visible($('#db-replace'))).toBe(false);
+  });
+
+  it('o grupo de ações do rodapé quebra linha e fica à direita (CSS)', async () => {
+    expect(WORKBENCH_CSS).toMatch(/\.mfooter \.mfooter-actions \{[^}]*flex-wrap: wrap[^}]*justify-content: flex-end/);
+  });
+
+  it('documento vazio: aplica direto (substitui) e fecha, sem Substituir/Inserir', async () => {
+    const { $, transport } = await opened(true, { source: '' });
+    type($('#db-host'), 'db');
+    $<HTMLButtonElement>('#db-connect').click();
+    await frame();
+    await wait(250);
+    expect(document.querySelectorAll('[data-modal]')).toHaveLength(0);
+    expect(transport.patches.length).toBeGreaterThan(0);
+    expect(transport.patches.at(-1)!.new_text).toContain('Table a');
+  });
+
+  it('documento com texto: pede Substituir/Inserir em vez de aplicar sozinho', async () => {
+    const { $, transport } = await opened();
+    type($('#db-host'), 'db');
+    $<HTMLButtonElement>('#db-connect').click();
+    await frame();
+    expect(document.querySelectorAll('[data-modal]')).toHaveLength(1);
+    expect(transport.patches).toHaveLength(0);
   });
 });

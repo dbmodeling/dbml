@@ -43,6 +43,11 @@ async fn generates_dbml_with_columns_refs_and_indexes() {
     let out = introspect(path.to_str().unwrap()).await.unwrap();
     let _ = std::fs::remove_file(&path);
     assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(
+        out.available_schemas.is_empty(),
+        "{:?}",
+        out.available_schemas
+    );
     let dbml = &out.dbml;
     assert!(dbml.contains("Table users {"), "{dbml}");
     assert!(dbml.contains("id integer [pk, increment]"), "{dbml}");

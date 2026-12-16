@@ -75,6 +75,13 @@ pub struct EngineItem {
     pub checked: bool,
 }
 
+/// One entry of the Schemas dropdown (filtered by the typed text).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SchemaOption {
+    pub name: String,
+    pub selected: bool,
+}
+
 /// Engines of the dropdown, in order; Oracle is listed but has no introspector yet.
 const ENGINES: [(Dialect, &str, bool); 5] = [
     (Dialect::Postgres, "PostgreSQL", true),
@@ -201,6 +208,14 @@ pub struct ConnectModel {
     pub password_rejected: bool,
     /// Checkbox "Atualizar senha salva" checked (only writes to vault after connect succeeds).
     pub update_saved_password: bool,
+    /// Selected schemas (chips), in the order the user picked them; empty = every schema.
+    pub schemas: Vec<String>,
+    /// Schemas returned by the last successful Test/Connect; discarded when the target changes.
+    pub available_schemas: Vec<String>,
+    /// Schemas dropdown open (only with a loaded list).
+    pub schema_menu_open: bool,
+    /// Highlighted option of the Schemas dropdown, as an index into [`Self::schema_options`].
+    pub schema_highlight: Option<usize>,
 }
 
 impl ConnectModel {
@@ -244,6 +259,10 @@ impl ConnectModel {
             target_changed_notice: false,
             password_rejected: false,
             update_saved_password: false,
+            schemas: Vec::new(),
+            available_schemas: Vec::new(),
+            schema_menu_open: false,
+            schema_highlight: None,
         }
     }
 
@@ -267,6 +286,7 @@ impl ConnectModel {
             user: conn.user.clone(),
             path: conn.path.clone(),
         };
+        m.schemas.clone_from(&conn.schemas);
         let _ = m.refresh_url("");
         m
     }
@@ -415,6 +435,123 @@ impl ConnectModel {
         self.engine_menu_open = false;
         self.origin = EditOrigin::Fields;
         self.reset_result();
+        self.discard_schema_list();
+    }
+
+    /// The loaded schema list no longer describes the target: drop it (the chips stay).
+    pub fn discard_schema_list(&mut self) {
+        self.available_schemas.clear();
+        self.close_schema_menu();
+    }
+
+    /// Whether Test/Connect already returned the server's schemas.
+    #[must_use]
+    pub fn has_schema_list(&self) -> bool {
+        !self.available_schemas.is_empty()
+    }
+
+    /// Selects `name` if it is not a chip yet, otherwise removes it.
+    pub fn toggle_schema(&mut self, name: &str) {
+        if self.schemas.iter().any(|s| s == name) {
+            self.remove_schema(name);
+        } else {
+            self.schemas.push(name.to_owned());
+        }
+    }
+
+    pub fn remove_schema(&mut self, name: &str) {
+        self.schemas.retain(|s| s != name);
+    }
+
+    /// Backspace on the empty input: removes (and returns) the last chip.
+    pub fn remove_last_schema(&mut self) -> Option<String> {
+        self.schemas.pop()
+    }
+
+    /// Typed or pasted text becomes chips (split on commas, trimmed, without repeats).
+    /// Returns whether the text had any name, so the caller knows to clear the input.
+    pub fn add_schema_text(&mut self, text: &str) -> bool {
+        let parsed = parse_schemas(text);
+        let any = !parsed.is_empty();
+        for name in parsed {
+            if !self.schemas.contains(&name) {
+                self.schemas.push(name);
+            }
+        }
+        any
+    }
+
+    /// Loaded schemas containing `query` (case-insensitive), with their selection state.
+    #[must_use]
+    pub fn schema_options(&self, query: &str) -> Vec<SchemaOption> {
+        let needle = query.trim().to_lowercase();
+        self.available_schemas
+            .iter()
+            .filter(|s| needle.is_empty() || s.to_lowercase().contains(&needle))
+            .map(|s| SchemaOption {
+                name: s.clone(),
+                selected: self.schemas.contains(s),
+            })
+            .collect()
+    }
+
+    /// A chip the loaded list does not have (shown muted); never flagged without a list.
+    #[must_use]
+    pub fn schema_not_found(&self, name: &str) -> bool {
+        self.has_schema_list() && !self.available_schemas.iter().any(|s| s == name)
+    }
+
+    /// Focus/click on the field: opens the dropdown when there is a list to show.
+    pub fn open_schema_menu(&mut self) {
+        if self.has_schema_list() && !self.schema_menu_open {
+            self.schema_menu_open = true;
+            self.schema_highlight = None;
+        }
+    }
+
+    pub fn close_schema_menu(&mut self) {
+        self.schema_menu_open = false;
+        self.schema_highlight = None;
+    }
+
+    /// The typed text changed: the highlight no longer points at the same option.
+    pub fn schema_query_changed(&mut self) {
+        self.schema_highlight = None;
+        self.open_schema_menu();
+    }
+
+    /// `↑`/`↓` in the field: moves the highlight through the filtered options, wrapping around.
+    pub fn move_schema_highlight(&mut self, delta: isize, query: &str) {
+        self.open_schema_menu();
+        let n = self.schema_options(query).len();
+        if n == 0 {
+            self.schema_highlight = None;
+            return;
+        }
+        let next = match self.schema_highlight {
+            None if delta < 0 => n - 1,
+            None => 0,
+            Some(i) => {
+                let n = n.cast_signed();
+                (i.cast_signed() + delta).rem_euclid(n).cast_unsigned()
+            }
+        };
+        self.schema_highlight = Some(next);
+    }
+
+    /// `Enter` in the field: toggles the highlighted option, or turns the typed text into chips.
+    /// Returns whether the input should be cleared.
+    pub fn commit_schema_input(&mut self, query: &str) -> bool {
+        let highlighted = self
+            .schema_menu_open
+            .then_some(self.schema_highlight)
+            .flatten()
+            .and_then(|i| self.schema_options(query).into_iter().nth(i));
+        if let Some(option) = highlighted {
+            self.toggle_schema(&option.name);
+            return true;
+        }
+        self.add_schema_text(query)
     }
 
     /// Dialog closed: nothing of the reveal state survives.
@@ -473,6 +610,15 @@ impl ConnectModel {
 
     /// A field changed: keep its values and return the string to show.
     pub fn edit_fields(&mut self, fields: FormFields, password: &str) -> String {
+        // alvo mudou depois de conectar: o DBML lido não vale mais (volta o botão Conectar)
+        if fields != self.fields {
+            if self.status == Status::Ready {
+                self.reset_result();
+            }
+            if targets_differ(&fields, &self.fields) {
+                self.discard_schema_list();
+            }
+        }
         self.fields = fields;
         self.refresh_url(password)
     }
@@ -517,9 +663,11 @@ impl ConnectModel {
         };
         self.url_error = None;
         let p = parsed.params;
+        let before = self.fields.clone();
         if p.dialect != self.dialect {
             self.dialect = p.dialect;
             self.reset_result();
+            self.discard_schema_list();
         }
         let password = if p.dialect == Dialect::Sqlite {
             // only the file comes from a path: the network fields stay for a later switch back
@@ -539,6 +687,9 @@ impl ConnectModel {
                 Some(p.password)
             }
         };
+        if targets_differ(&before, &self.fields) {
+            self.discard_schema_list();
+        }
         self.url = self.masked_url();
         Ok(StringApplied { password })
     }
@@ -552,15 +703,20 @@ impl ConnectModel {
         self.show_error_details = false;
     }
 
-    /// Result of "Testar conexão": no DBML is produced, so nothing can be applied.
-    pub fn finish_test(&mut self, result: Result<String, String>) {
+    /// Result of "Testar conexão": no DBML is produced, so nothing can be applied; the schemas
+    /// returned feed the Schemas dropdown.
+    pub fn finish_test(&mut self, result: Result<db_introspect::TestOutcome, String>) {
         self.dbml.clear();
         self.warnings.clear();
         self.tables = 0;
         self.confirm_replace = false;
         self.show_error_details = false;
         self.status = match result {
-            Ok(msg) => Status::Tested(msg),
+            Ok(out) => {
+                let msg = summarize_test(&out.server, &out.schemas);
+                self.available_schemas = out.schemas;
+                Status::Tested(msg)
+            }
             Err(msg) => Status::Failed(msg),
         };
     }
@@ -574,6 +730,7 @@ impl ConnectModel {
                 self.dbml = g.dbml;
                 self.warnings = g.warnings;
                 self.tables = g.tables;
+                self.available_schemas = g.available_schemas;
                 self.status = Status::Ready;
             }
             Err(msg) => {
@@ -606,12 +763,19 @@ impl ConnectModel {
     }
 }
 
+/// Whether two field sets point at different servers/databases (the schema list depends on it).
+fn targets_differ(a: &FormFields, b: &FormFields) -> bool {
+    a.host != b.host || a.port != b.port || a.database != b.database || a.user != b.user
+}
+
 /// Successful introspection.
 #[derive(Debug, Clone)]
 pub struct Generated {
     pub dbml: String,
     pub warnings: Vec<String>,
     pub tables: usize,
+    /// Every user schema of the server (feeds the Schemas dropdown).
+    pub available_schemas: Vec<String>,
 }
 
 /// Builds the URL, reads the catalog on a private tokio runtime (sqlx needs one; GPUI's executor
@@ -642,48 +806,35 @@ pub fn introspect_blocking(
         dbml: outcome.dbml,
         warnings: outcome.warnings,
         tables,
+        available_schemas: outcome.available_schemas,
     })
 }
 
-/// Connects and runs a trivial query (no catalog read); returns a one-line summary.
+/// Connects and runs a trivial query (no catalog read); returns the server and its schemas.
 /// Blocking: call from a background thread.
-pub fn test_blocking(params: &ConnectionParams, schemas: Vec<String>) -> Result<String, String> {
+pub fn test_blocking(
+    params: &ConnectionParams,
+    schemas: Vec<String>,
+) -> Result<db_introspect::TestOutcome, String> {
     let url = params.to_url().map_err(|e| e.to_string())?;
     let rt = introspect_runtime()?;
     let options = Options {
         schemas,
         ..Options::default()
     };
-    let out = rt
-        .block_on(Box::pin(db_introspect::test_connection(&url, &options)))
-        .map_err(|e| e.to_string())?;
-    Ok(summarize_test(&out.server, &out.schemas))
+    rt.block_on(Box::pin(db_introspect::test_connection(&url, &options)))
+        .map_err(|e| e.to_string())
 }
 
-/// `Conectado a X. Schemas: a, b (+3 a mais).`
+/// `Conectado a X · 3 schemas` (names go to the Schemas dropdown); `Conectado a X.` without any.
 #[must_use]
 pub fn summarize_test(server: &str, schemas: &[String]) -> String {
-    const SHOWN: usize = 8;
     if schemas.is_empty() {
         return crate::i18n::t("Conectado a {}.").replace("{}", server);
     }
-    let shown = schemas
-        .iter()
-        .take(SHOWN)
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(", ");
-    let more = schemas.len().saturating_sub(SHOWN);
-    if more > 0 {
-        crate::i18n::t("Conectado a {}. Schemas: {} (+{} a mais).")
-            .replacen("{}", server, 1)
-            .replacen("{}", &shown, 1)
-            .replacen("{}", &more.to_string(), 1)
-    } else {
-        crate::i18n::t("Conectado a {}. Schemas: {}.")
-            .replacen("{}", server, 1)
-            .replacen("{}", &shown, 1)
-    }
+    crate::i18n::t("Conectado a {} · {} schemas")
+        .replacen("{}", server, 1)
+        .replacen("{}", &schemas.len().to_string(), 1)
 }
 
 /// `"a, b ,,c"` -> `["a", "b", "c"]`.

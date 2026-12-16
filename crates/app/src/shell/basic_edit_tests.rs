@@ -141,6 +141,7 @@ fn canvas_basic_editing() {
         keyboard_menu(f, cx);
         viewer_is_read_only(f, cx);
         configurable_bars(f, cx);
+        diff_panel_actions(f, cx);
     });
 }
 
@@ -392,4 +393,60 @@ fn viewer_is_read_only(f: &Fixture, cx: &mut App) {
         });
     });
     assert_eq!(f.pos(cx, "a"), before);
+}
+
+/// Ações do painel Comparar: o clique do botão vira `window.dispatch_action`, que roda dentro
+/// da própria janela. O repasse global (`register_global_actions`) não alcança o shell ali
+/// (`win.update` aninhado falha calado), então toda ação precisa de `on_action` no `#shell`.
+fn diff_panel_actions(f: &Fixture, cx: &mut App) {
+    let dispatch = |cx: &mut App, action: Box<dyn Action>| {
+        f.update(cx, |_, window, cx| window.dispatch_action(action, cx));
+        f.draw(cx);
+    };
+    let diagram = |cx: &App| f.shell.read(cx).doc().unwrap().diagram.clone();
+    f.focus_canvas(cx);
+    // o banco tem a tabela `d`, que o modelo ainda não tem
+    let db = format!("{SRC}\nTable d {{\n  id int [pk]\n}}\n");
+    f.update(cx, |shell, _, cx| {
+        let database = crate::canvas::DatabaseSource {
+            label: "banco.sqlite".into(),
+            dialect: dbml_analysis::SqlDialect::Sqlite,
+            schemas: Vec::new(),
+        };
+        shell.start_database_diff(&db, database, cx);
+    });
+    f.draw(cx);
+    assert!(diagram(cx).read(cx).diff_database().is_some());
+
+    dispatch(cx, Box::new(GenerateMigration));
+    assert!(diagram(cx).read(cx).migration_script().is_some());
+    f.update(cx, |shell, _, cx| {
+        shell.with_diagram(cx, |d| {
+            d.close_migration();
+        });
+    });
+
+    dispatch(cx, Box::new(BringAllDiffChanges));
+    assert!(f.text(cx).contains("Table d"), "{}", f.text(cx));
+    f.keys(cx, "ctrl-z");
+    assert_eq!(f.text(cx), SRC);
+
+    // um item só: o cursor da lista escolhe o que vem
+    f.update(cx, |shell, _, cx| {
+        shell.with_diagram(cx, |d| d.step_diff(true));
+    });
+    dispatch(cx, Box::new(BringDiffChange));
+    assert!(f.text(cx).contains("Table d"), "{}", f.text(cx));
+    f.keys(cx, "ctrl-z");
+    assert_eq!(f.text(cx), SRC);
+
+    let lineage = diagram(cx).read(cx).show_lineage;
+    dispatch(cx, Box::new(ToggleLineage));
+    assert_eq!(diagram(cx).read(cx).show_lineage, !lineage);
+    dispatch(cx, Box::new(ToggleLineage));
+
+    f.update(cx, |shell, _, cx| {
+        shell.with_diagram(cx, Diagram::exit_diff);
+    });
+    f.draw(cx);
 }

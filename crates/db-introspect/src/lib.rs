@@ -113,6 +113,8 @@ pub struct Outcome {
     pub dbml: String,
     /// Non-fatal problems found while reading the catalog.
     pub warnings: Vec<String>,
+    /// User schemas available on the server, ignoring [`Options::schemas`] (empty for SQLite).
+    pub available_schemas: Vec<String>,
 }
 
 /// Connects to `target` (URL or SQLite file path), reads the catalog and renders DBML.
@@ -145,6 +147,7 @@ pub async fn introspect_with(target: &str, options: &Options) -> Result<Outcome,
             to_dbml(&db)
         },
         warnings: db.warnings.clone(),
+        available_schemas: db.available_schemas.clone(),
     })
 }
 

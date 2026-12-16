@@ -11,6 +11,9 @@ pub struct Introspected {
     pub enums: Vec<EnumType>,
     /// Non-fatal problems (unsupported objects, unknown types).
     pub warnings: Vec<String>,
+    /// Every user schema of the server (same list as the connection test), regardless of the
+    /// schema filter; empty for SQLite.
+    pub available_schemas: Vec<String>,
 }
 
 /// A table.

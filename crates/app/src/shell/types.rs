@@ -205,8 +205,19 @@ macro_rules! forward_actions {
         $({
             let shell = $shell.clone();
             $cx.on_action(move |a: &$a, cx| {
-                let shell = shell.clone();
-                $win.update(cx, |_, window, cx| shell.update(cx, |s, cx| s.$m(a, window, cx))).ok();
+                let run = {
+                    let (shell, a) = (shell.clone(), a.clone());
+                    move |cx: &mut App| {
+                        $win.update(cx, |_, window, cx| shell.update(cx, |s, cx| s.$m(&a, window, cx)))
+                    }
+                };
+                // Despachada de dentro da janela (clique, tecla com o foco fora do `#shell`), ela
+                // está emprestada e `update` falha sem rodar nada: repete quando o despacho acabar.
+                if run(cx).is_err() {
+                    cx.defer(move |cx| {
+                        run(cx).ok();
+                    });
+                }
             });
         })*
     };
