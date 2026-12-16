@@ -163,7 +163,7 @@ impl Diagram {
             .collect()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub fn selected_blocks(&self) -> &[String] {
         &self.selected_blocks
     }
