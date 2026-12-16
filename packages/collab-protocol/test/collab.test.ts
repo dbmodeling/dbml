@@ -201,10 +201,13 @@ describe('CollabClient CRDT convergence & Viewer lock', () => {
     clientA.setTablePos('users', 200.5, 120.25);
 
     // B só hidrata depois do SyncStep2 de A; antes disso a escrita de layout seria descartada.
-    await new Promise((r) => setTimeout(r, 30));
-    expect(clientB.isHydrated()).toBe(true);
+    await vi.waitFor(() => {
+      expect(clientB.isHydrated()).toBe(true);
+    });
     clientB.setTableColor('users', '#589aed');
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.waitFor(() => {
+      expect(clientA.exportLayout().colors.users).toBe('#589aed');
+    });
 
     expect(clientB.dbmlText.toString()).toBe(clientA.dbmlText.toString());
     expect(clientA.exportLayout()).toEqual(clientB.exportLayout());
