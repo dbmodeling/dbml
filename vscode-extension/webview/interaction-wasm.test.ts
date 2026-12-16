@@ -7,7 +7,7 @@ import { DiagramApp } from './main.js';
 import { buildOutline } from './outline.js';
 import { ScenePipeline } from './scene-pipeline.js';
 import { fakeRoot } from './test/fakeDom.js';
-import { loadRealParser, SAMPLE_DBML_PATH } from './test/loadParser.js';
+import { loadRealParser, SAMPLE_DBML_PATH, SAMPLE_GROUPS, SAMPLE_TABLES } from './test/loadParser.js';
 
 const parser = loadRealParser();
 
@@ -96,8 +96,8 @@ describe.skipIf(!parser)('núcleo Wasm real: cada ação vira patch textual mín
     const p = pipeline();
     p.compute(fs.readFileSync(SAMPLE_DBML_PATH, 'utf8'), null);
     const outline = buildOutline(p.analysis!);
-    expect(outline.tables.map((t) => t.name).sort()).toEqual(['order_items', 'orders', 'products', 'reviews', 'users']);
-    expect(outline.groups.map((g) => g.name).sort()).toEqual(['catalog', 'sales']);
+    expect(outline.tables.map((t) => t.name).sort()).toEqual([...SAMPLE_TABLES]);
+    expect(outline.groups.map((g) => g.name).sort()).toEqual([...SAMPLE_GROUPS]);
     expect(outline.refs.length).toBeGreaterThan(0);
     expect(outline.refs.every((r) => ['>', '<', '-', '<>'].includes(r.relation))).toBe(true);
     expect(outline.tables.find((t) => t.name === 'orders')?.group).toBe('sales');

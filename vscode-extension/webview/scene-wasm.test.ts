@@ -4,7 +4,7 @@ import { CLS, DATA, NODE_KIND } from './constants.js';
 import { DiagramView } from './diagram-view.js';
 import { ScenePipeline } from './scene-pipeline.js';
 import { FakeDocument, type FakeElement } from './test/fakeDom.js';
-import { loadRealParser, SAMPLE_DBML_PATH } from './test/loadParser.js';
+import { loadRealParser, SAMPLE_DBML_PATH, SAMPLE_GROUPS, SAMPLE_TABLES } from './test/loadParser.js';
 import { Viewport } from './viewport.js';
 
 const parser = loadRealParser();
@@ -23,12 +23,12 @@ describe.skipIf(!parser)('núcleo Wasm real: sample.dbml (estrutura da tela 1 do
   const source = fs.readFileSync(SAMPLE_DBML_PATH, 'utf8');
   const layout = JSON.parse(fs.readFileSync(`${SAMPLE_DBML_PATH}.layout.json`, 'utf8'));
 
-  it('desenha 5 tabelas, 2 grupos e as relações, cada cartão com rótulo acessível', () => {
+  it('desenha todas as tabelas e grupos do exemplo e as relações, cada cartão com rótulo acessível', () => {
     const { svg } = draw(source, layout);
     const tables = svg.byClass(CLS.CARD).filter((c) => c.attrs[DATA.KIND] === NODE_KIND.TABLE);
-    expect(tables.map((t) => t.attrs[DATA.NAME]).sort()).toEqual(['order_items', 'orders', 'products', 'reviews', 'users']);
-    expect(tables.find((t) => t.attrs[DATA.NAME] === 'users')!.attrs['aria-label']).toBe('Tabela users, 4 colunas');
-    expect(svg.byClass(CLS.GROUP).map((g) => g.attrs[DATA.NAME]).sort()).toEqual(['catalog', 'sales']);
+    expect(tables.map((t) => t.attrs[DATA.NAME]).sort()).toEqual([...SAMPLE_TABLES]);
+    expect(tables.find((t) => t.attrs[DATA.NAME] === 'users')!.attrs['aria-label']).toBe('Tabela users, 5 colunas');
+    expect(svg.byClass(CLS.GROUP).map((g) => g.attrs[DATA.NAME]).sort()).toEqual([...SAMPLE_GROUPS]);
     expect(svg.byClass(CLS.EDGE).length).toBeGreaterThan(0);
     for (const edge of svg.byClass(CLS.EDGE)) expect(edge.findAll((e) => e.tag === 'path')[0].attrs.d).toMatch(/^M /);
   });
@@ -61,7 +61,7 @@ describe.skipIf(!parser)('núcleo Wasm real: sample.dbml (estrutura da tela 1 do
     expect(saved.attrs.transform).toBe(`translate(${layout.tables.users.x}, ${layout.tables.users.y})`);
     const auto = draw(source, null).svg.byClass(CLS.CARD);
     const spots = new Set(auto.filter((c) => c.attrs[DATA.KIND] === NODE_KIND.TABLE).map((c) => c.attrs.transform));
-    expect(spots.size).toBe(5);
+    expect(spots.size).toBe(SAMPLE_TABLES.length);
   });
 
   it('abrir sem viewport salvo enquadra o diagrama na janela', () => {

@@ -7,7 +7,7 @@ import { DiagramApp } from './main.js';
 import { ScenePipeline } from './scene-pipeline.js';
 import { FakeDocument, fakeRoot } from './test/fakeDom.js';
 import { fakeParser } from './test/fakeParser.js';
-import { loadRealParser, SAMPLE_DBML_PATH } from './test/loadParser.js';
+import { loadRealParser, SAMPLE_DBML_PATH, SAMPLE_GROUPS, SAMPLE_TABLES } from './test/loadParser.js';
 import { THEME_VAR } from './styles.js';
 
 const THEME: Record<string, string> = {
@@ -208,9 +208,9 @@ describe.skipIf(!realParser)('núcleo Wasm real: SVG exportado de sample.dbml', 
     const model = new ScenePipeline(realParser!).compute(source, layout);
     const { svg } = buildExportSvg(model, env());
 
-    expect(count(svg, `class="${CLS.CARD}"`)).toBe(5);
-    for (const name of ['users', 'orders', 'order_items', 'products', 'reviews']) expect(svg).toContain(`data-name="${name}"`);
-    expect(count(svg, `class="${CLS.GROUP}"`)).toBe(2);
+    expect(count(svg, `class="${CLS.CARD}"`)).toBe(SAMPLE_TABLES.length);
+    for (const name of SAMPLE_TABLES) expect(svg).toContain(`data-name="${name}"`);
+    expect(count(svg, `class="${CLS.GROUP}"`)).toBe(SAMPLE_GROUPS.length);
     expect(count(svg, `class="${CLS.EDGE}"`)).toBeGreaterThan(0);
     expect(svg).not.toContain('var(');
     assertBalanced(svg);
