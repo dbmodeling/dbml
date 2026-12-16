@@ -3,6 +3,7 @@
 
 use std::io;
 use std::path::Path;
+use std::time::SystemTime;
 
 /// Cria `dir` (o pai precisa existir) privado ao usuário atual e o força privado se já existia.
 ///
@@ -13,6 +14,26 @@ use std::path::Path;
 /// Erro de E/S ao criar o diretório ou ao aplicar a permissão.
 pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     updater::lock::ensure_private_unix_dir(dir)
+}
+
+/// Troca o mtime de uma **pasta**. No Windows, `File::open` numa pasta falha com "Access is
+/// denied": o handle exige `FILE_FLAG_BACKUP_SEMANTICS`, e `FILE_WRITE_ATTRIBUTES` basta para a data.
+///
+/// # Errors
+/// Erro de E/S ao abrir a pasta ou ao gravar a data.
+pub fn set_dir_modified(dir: &Path, when: SystemTime) -> io::Result<()> {
+    #[cfg(windows)]
+    let handle = {
+        use crate::constants::{WIN_FILE_FLAG_BACKUP_SEMANTICS, WIN_FILE_WRITE_ATTRIBUTES};
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .access_mode(WIN_FILE_WRITE_ATTRIBUTES)
+            .custom_flags(WIN_FILE_FLAG_BACKUP_SEMANTICS)
+            .open(dir)?
+    };
+    #[cfg(not(windows))]
+    let handle = std::fs::File::open(dir)?;
+    handle.set_modified(when)
 }
 
 #[cfg(test)]
@@ -26,6 +47,18 @@ mod tests {
         ensure_private_dir(&dir).expect("criar");
         ensure_private_dir(&dir).expect("idempotente");
         assert!(dir.is_dir());
+    }
+
+    #[test]
+    fn troca_o_mtime_de_uma_pasta_em_todas_as_plataformas() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let old = SystemTime::now() - std::time::Duration::from_hours(48);
+        set_dir_modified(root.path(), old).expect("envelhecer");
+        let got = std::fs::metadata(root.path())
+            .expect("meta")
+            .modified()
+            .expect("mtime");
+        assert_eq!(got, old);
     }
 
     #[cfg(unix)]
