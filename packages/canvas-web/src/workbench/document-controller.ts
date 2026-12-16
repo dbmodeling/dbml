@@ -12,7 +12,7 @@ import {
   TextPatch,
   qualifiedTableName,
 } from '../types';
-import { CARD_W } from '../glass';
+import { CARD_W, cardH } from '../glass';
 import { collapsedGroupNames, grownCollapsedGroups, renamedGroupPair, renameGroupEntry, withGroupCollapsed, type GroupLayoutMap } from '../group-collapse';
 import { CANVAS_EDIT } from '../constants';
 import { parseDetail, renameDetail, toSidecarDetail, type DetailConfig } from '../card-detail';
@@ -355,8 +355,10 @@ export class DocumentController extends WorkbenchPart {
     }
     if (this.s.pendingNew && !known[this.s.pendingNew]) {
       const c = this.ctx.canvas.viewCenter();
-      known[this.s.pendingNew] = this.s.pendingPos ?? { x: Math.round(c.x - CARD_W / 2), y: Math.round(c.y - 60) };
-      this.s.positions[this.s.pendingNew] = known[this.s.pendingNew];
+      const desired = this.s.pendingPos ?? { x: Math.round(c.x - CARD_W / 2), y: Math.round(c.y - 60) };
+      const placed = this.s.pendingPos ? desired : this.findFreeTableSpot(desired, known);
+      known[this.s.pendingNew] = placed;
+      this.s.positions[this.s.pendingNew] = placed;
     }
     this.syncCollapsed();
     try {
@@ -371,6 +373,49 @@ export class DocumentController extends WorkbenchPart {
     this.s.pendingNew = null;
     this.s.pendingPos = null;
     this.ctx.groups.syncSelection();
+  }
+
+  /**
+   * Encontra um espaço livre próximo a `desired` para uma tabela nova sem sobrepor cartões ou
+   * blocos já posicionados (#230).
+   */
+  private findFreeTableSpot(desired: Pt, known: Record<string, Pt>): Pt {
+    const GAP = 32;
+    const MAX_RING = 12;
+    const newTbl = this.s.schema.tables.find((t) => qualifiedTableName(t) === this.s.pendingNew);
+    const newH = cardH(Math.max(1, newTbl?.columns.length ?? 2));
+    const rects: Array<{ x: number; y: number; w: number; h: number }> = [];
+    for (const t of this.s.schema.tables) {
+      const q = qualifiedTableName(t);
+      const p = known[q];
+      if (!p) continue;
+      rects.push({ x: p.x, y: p.y, w: CARD_W, h: cardH(t.columns.length) });
+    }
+    for (const b of this.s.scene?.blocks ?? []) {
+      rects.push({ x: b.x, y: b.y, w: b.w, h: b.h });
+    }
+    const overlaps = (x: number, y: number): boolean =>
+      rects.some(
+        (r) =>
+          x < r.x + r.w + GAP &&
+          x + CARD_W + GAP > r.x &&
+          y < r.y + r.h + GAP &&
+          y + newH + GAP > r.y,
+      );
+    if (!overlaps(desired.x, desired.y)) return desired;
+    const stepX = CARD_W + GAP;
+    const stepY = newH + GAP;
+    for (let ring = 1; ring <= MAX_RING; ring++) {
+      for (let dy = -ring; dy <= ring; dy++) {
+        for (let dx = -ring; dx <= ring; dx++) {
+          if (Math.abs(dx) !== ring && Math.abs(dy) !== ring) continue;
+          const x = Math.round(desired.x + dx * stepX);
+          const y = Math.round(desired.y + dy * stepY);
+          if (!overlaps(x, y)) return { x, y };
+        }
+      }
+    }
+    return desired;
   }
 
   // ───────────────────────── comandos / patches ─────────────────────────

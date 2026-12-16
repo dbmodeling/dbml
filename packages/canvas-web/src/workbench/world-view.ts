@@ -328,7 +328,7 @@ export class WorldView extends WorkbenchPart {
       : '';
     const recBadge =
       (t.record_count ?? 0) > 0
-        ? `<span class="badge idx" title="${translate('Registros (Records)')}">${t.record_count} rows</span>`
+        ? `<span class="badge idx" title="${translate('Registros (Records)')}">${t.record_count === 1 ? translate('{} registro', 1) : translate('{} registros', t.record_count ?? 0)}</span>`
         : '';
     const hiddenNote = hiddenCount ? ` (${hiddenCount === 1 ? translate('+1 escondida') : translate('+{} escondidas', hiddenCount)})` : '';
     const hiddenTitle = hiddenCount ? (hiddenCount === 1 ? translate('+1 coluna') : translate('+{} colunas', hiddenCount)) : '';

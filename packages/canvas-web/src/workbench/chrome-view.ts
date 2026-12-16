@@ -230,7 +230,8 @@ export class ChromeView extends WorkbenchPart {
     if (d?.kind === 'link') return translate('Relação de {}.{}: solte na tabela de destino', d.table, d.col);
     if (d?.kind === 'marquee') return translate("Selecionando: solte para selecionar as tabelas tocadas");
     if (this.s.diff.status === 'ready' && this.s.diff.database) return translate('Comparando com {}', this.s.diff.database.label);
-    if (this.s.diff.status !== 'off') return translate('Comparando com o git HEAD · somente leitura');
+    if (this.s.diff.status === 'ready') return translate('Comparando com o git HEAD · somente leitura');
+    if (this.s.diff.status === 'loading') return translate('Carregando comparação…');
     if (this.s.selectedEnum) return translate("Enum selecionado · edite os valores no inspetor · Delete exclui o enum · Esc limpa a seleção");
     if (this.s.selectedRef) return translate("Relação selecionada · Delete remove a linha e a coluna FK · Esc limpa a seleção");
     if (this.s.selection.length > 1) return translate('{} tabelas selecionadas · Ctrl+G agrupa', this.s.selection.length);
@@ -260,7 +261,7 @@ export class ChromeView extends WorkbenchPart {
   }
 
   private detailStatusHtml(): string {
-    if (this.s.diff.status !== 'off') return '';
+    if (this.s.diff.status === 'ready') return '';
     const current = this.ctx.doc.detailLevels().default;
     const opts: ReadonlyArray<[string, string]> = [
       [DETAIL_LEVEL.FULL, 'Todas'],
@@ -279,9 +280,12 @@ export class ChromeView extends WorkbenchPart {
     const dark = this.s.prefs.mode === 'dark';
     const problems = this.s.diags.filter((d) => d.severity === 'error' || d.severity === 'warning').length;
     const probTxt = diagnosticLabels(this.s.diags).status;
+    const nt = this.s.schema.tables.length;
+    const nr = this.s.schema.refs.length;
+    const countsText = `${nt === 1 ? t('{} tabela', nt) : t('{} tabelas', nt)} · ${nr === 1 ? t('{} relação', nr) : t('{} relações', nr)}`;
     this.s.els['status'].innerHTML = `
       <span class="stat" data-act="ShowProblems" title="${t("Problemas")}" style="color:${errs ? 'var(--danger)' : problems ? 'var(--warning)' : 'var(--ok)'}">${ICON(problems ? 'CircleX' : 'CircleCheck', 12)}${probTxt}</span>
-      <span class="cnts">${ICON('Table2', 12)}${t('{} tabelas · {} relações', this.s.schema.tables.length, this.s.schema.refs.length)}</span>
+      <span class="cnts">${ICON('Table2', 12)}${countsText}</span>
       ${this.connectionHtml()}${this.transportHtml()}${this.engineHtml()}
       <span class="hint">${esc(this.hint())}</span>
       ${this.detailStatusHtml()}
