@@ -106,7 +106,7 @@ expect_err "Mac Intel (hw.optional.arm64=0) aborta"       install_macos
 [ -s "$MAC_CALLS" ] && fail "Mac Intel não chama curl (nem a API)" || ok "Mac Intel não chama curl (nem a API)"
 [ -s "$MAC_SUDO" ] && fail "Mac Intel não chama sudo/installer" || ok "Mac Intel não chama sudo/installer"
 MSG="$(install_macos 2>&1 >/dev/null)"
-case "$MSG" in *"Mac Intel ainda não tem build do"*"releases"*) ok "mensagem cita Mac Intel e a página de releases" ;; *) fail "mensagem cita Mac Intel e a página de releases" ;; esac
+case "$MSG" in *"Mac Intel não tem build do"*"releases"*) ok "mensagem cita Mac Intel e a página de releases" ;; *) fail "mensagem cita Mac Intel e a página de releases" ;; esac
 
 sysctl() { return 1; } # chave inexistente (Intel antigo): sysctl sai != 0
 reset_mac

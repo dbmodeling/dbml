@@ -331,7 +331,7 @@ is_apple_silicon() {
 # Aborta (!= 0) ANTES de qualquer download se o Mac não for Apple Silicon.
 require_apple_silicon() {
     if ! is_apple_silicon; then
-        echo -e "${RED}Mac Intel ainda não tem build do ${DISPLAY_NAME}; veja https://github.com/${REPO}/releases${RESET}" >&2
+        echo -e "${RED}Mac Intel não tem build do ${DISPLAY_NAME}; veja https://github.com/${REPO}/releases${RESET}" >&2
         return 1
     fi
 }
