@@ -471,8 +471,8 @@ pub enum Commands {
         #[arg(long, default_value_t = crate::constants::DEFAULT_RELAY_MAX_ROOMS)]
         max_rooms: usize,
 
-        /// Confia no último IP de `X-Forwarded-For` (o acrescentado pelo proxy imediato) como IP do
-        /// cliente (limites por IP). Ative só atrás de um proxy reverso que acrescente esse cabeçalho.
+        /// Trust the last IP in `X-Forwarded-For` (the one appended by the immediate proxy) as the
+        /// client IP (per-IP limits). Enable only behind a reverse proxy that appends this header.
         #[arg(long, env = crate::constants::ENV_RELAY_TRUST_PROXY)]
         trust_proxy: bool,
     },

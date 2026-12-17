@@ -337,7 +337,7 @@ impl Shell {
                                 div()
                                     .text_size(px(30.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("dbmodeling"),
+                                    .child("DB Modeling"),
                             )
                             .child(
                                 div().text_size(px(14.)).text_color(g.text_muted).child(
