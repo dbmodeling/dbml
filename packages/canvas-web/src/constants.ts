@@ -1209,4 +1209,6 @@ export const DRAFT = {
   ACT_ATTR: 'data-draft',
   ACT_RESTORE: 'restore',
   ACT_DISCARD: 'discard',
+  /** Evento da janela que dispara a gravação imediata do rascunho (fechar ou recarregar a aba). */
+  EVENT_PAGE_HIDE: 'pagehide',
 } as const;

@@ -6,7 +6,7 @@ import { isPublicDemo } from '../src/demo-mode';
 import { setLanguage, t } from '../src/i18n';
 import { resolveWsUrl } from '../src/transport';
 import type { TextPatch } from '../src/types';
-import { fakeTransport, frame, installDomStubs, mount, partsOf } from './helpers/harness';
+import { fakeTransport, fakeWasm, frame, installDomStubs, mount, partsOf } from './helpers/harness';
 
 const DEMO_NOTICE = 'Demo: o que você fizer fica só neste navegador. Use Exportar DBML para guardar.';
 const SAVE_AGAIN = 'Suas alterações continuam abertas. Tente salvar novamente ou exporte uma cópia em DBML.';
@@ -192,6 +192,41 @@ describe('rascunho local na demo', () => {
     const { root } = mount(transport);
     transport.update(SOURCE, undefined, { saved: true, documentId: 'doc-1' });
     expect(root.querySelector(`#${DRAFT.BANNER_ID}`)).toBeNull();
+  });
+
+  it('gravação pendente do documento carregado não sobrescreve o rascunho oferecido', async () => {
+    markDemo();
+    storeDraft();
+    vi.useFakeTimers();
+    const wasm = fakeWasm();
+    const analyze = wasm.parse_and_analyze.bind(wasm);
+    let drafts: ReturnType<typeof partsOf>['drafts'] | null = null;
+    wasm.parse_and_analyze = (source: string) => {
+      // a análise do documento recém-aberto pode agendar gravação (ex.: layout) antes do aviso aparecer
+      drafts?.schedule({ layoutOnly: true });
+      return analyze(source);
+    };
+    const transport = fakeTransport();
+    const { root, workbench } = mount(transport, wasm);
+    drafts = partsOf(workbench).drafts;
+    transport.update(SOURCE, undefined, { saved: true, documentId: 'doc-1' });
+    expect(root.querySelector(`#${DRAFT.BANNER_ID}`)).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(DRAFT.DEBOUNCE_MS + 1);
+    vi.useRealTimers();
+    expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null').source).toBe(EDITED);
+  });
+
+  it('fechar ou recarregar a página antes do debounce grava o rascunho na hora', async () => {
+    markDemo();
+    vi.useFakeTimers();
+    const transport = fakeTransport();
+    const { workbench } = mount(transport);
+    transport.update(SOURCE, undefined, { saved: true, documentId: 'doc-1' });
+    partsOf(workbench).doc.applyPatch(replaceAll(SOURCE, EDITED));
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+    window.dispatchEvent(new Event(DRAFT.EVENT_PAGE_HIDE));
+    vi.useRealTimers();
+    expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null').source).toBe(EDITED);
   });
 
   it('ignora rascunho corrompido', async () => {
