@@ -8,6 +8,8 @@
 
 [Download](https://github.com/dbmodeling/dbml/releases) · [Highlights](#highlights) · [Installation](#installation--usage) · [Running & Building](#running--building) · [Contributing](#contributing)
 
+**[Try the public demo](https://dbml-sandbox.onrender.com/)** — the demo is public, and nothing you write in it is saved on the server, so export your DBML to keep it.
+
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/Built%20with-Rust-orange.svg)](https://www.rust-lang.org/)
 
@@ -61,10 +63,11 @@ Most visual database modeling tools either lock your schemas inside a cloud web 
   ```bash
   curl -fsSL https://github.com/dbmodeling/dbml/releases/latest/download/db-modeling-install.sh | bash
   ```
-- **VS Code extension (VS Code 1.106+):** Until it is published on the Marketplace, download `dbmodeling-vscode-<version>.vsix` from [GitHub Releases](https://github.com/dbmodeling/dbml/releases) and install it with **Extensions → … → Install from VSIX…**, or:
+- **VS Code extension (VS Code 1.106+):** Install **DB Modeling** (`dbmodeling.dbmodeling-vscode`) from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=dbmodeling.dbmodeling-vscode), or:
   ```bash
-  code --install-extension dbmodeling-vscode-<version>.vsix
+  code --install-extension dbmodeling.dbmodeling-vscode
   ```
+  Cursor, Windsurf and VSCodium use Open VSX, where the extension is not published yet: download `dbmodeling-vscode-<version>.vsix` from [GitHub Releases](https://github.com/dbmodeling/dbml/releases) and install it with **Extensions → … → Install from VSIX…**.
 - **Interactive Web CLI (`dbml`):** Bundled with the Desktop installers (and updated with them). Start a local HTTP + WebSocket server with live reload and two-way persistence:
   ```bash
   dbml run path/to/schema.dbml     # or `dbml run` to open the current folder
@@ -117,7 +120,7 @@ cargo run -p app --release -- path/to/schema.dbml
 cargo run -p dbml-cli -- path/to/schema.dbml
 # Options: --port 3000 --no-open --no-watch
 
-# Import SQL DDL (postgres, mysql, sqlite) into DBML:
+# Import SQL DDL (postgres, mysql, sqlite, sqlserver, oracle) into DBML:
 cargo run -p dbml-cli -- import schema.sql --dialect postgres -o schema.dbml
 
 # Export DBML to SQL DDL (postgres, mysql, sqlite, sqlserver, oracle):
