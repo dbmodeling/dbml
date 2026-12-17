@@ -1,0 +1,50 @@
+---
+source: crates/core/dbml-edit/src/format/tests.rs
+expression: fmt(src)
+---
+// Official DBML 2025-2026 corpus: Data Lineage (Dep)
+
+Table raw_orders {
+  id     int     [pk]
+  amount decimal
+}
+
+Table raw_payments {
+  id       int [pk]
+  order_id int
+}
+
+Table stg_orders {
+  id      int     [pk]
+  revenue decimal
+}
+
+Table fct_orders [dep: <- stg_orders] {
+  id      int     [pk]
+  revenue decimal [dep: -> report_revenue.total]
+}
+
+Table report_revenue {
+  total decimal
+}
+
+/* Short form */
+Dep: raw_orders -> stg_orders [note: 'Daily load of raw orders']
+Dep: stg_orders <- raw_payments
+Dep: raw_orders.amount -> stg_orders.revenue
+Dep: stg_orders -> fct_orders.revenue
+
+/* Block form */
+Dep order_staging [color: #79AD51] {
+  raw_orders -> stg_orders
+  raw_payments -> stg_orders
+  raw_orders.amount -> stg_orders.revenue
+  note: 'Join orders with payments, compute revenue'
+  materialized: 'table'
+  owner: 'data-team'
+}
+
+Metadata Dep order_staging {
+  owner: 'analytics'
+  priority: 1
+}

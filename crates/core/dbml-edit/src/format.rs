@@ -1,60 +1,193 @@
-//! Formatador DBML conservador: só mexe em espaço em branco (indentação, espaços
-//! no fim da linha, linhas em branco repetidas). Conteúdo e comentários ficam intactos.
+//! Formatador DBML sobre a CST do `dbml-syntax`.
+//!
+//! Estilo único: um espaço entre palavras, `, ` e `: ` nos settings, espaços em volta
+//! dos operadores de `Ref`, colunas alinhadas dentro da tabela e uma linha em branco
+//! entre blocos de topo. Só o espaço em branco entre os tokens muda: comentários,
+//! strings e expressões entre crases saem como entraram. Texto com erro de sintaxe
+//! volta sem mudança.
 
-/// Conta `{` e `}` fora de strings e comentários de linha.
-fn braces(line: &str) -> (i32, i32) {
-    let (mut open, mut close) = (0, 0);
-    let mut quote: Option<char> = None;
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        match quote {
-            Some(q) if c == q => quote = None,
-            Some(_) => {}
-            None => match c {
-                '"' | '\'' | '`' => quote = Some(c),
-                '/' if chars.peek() == Some(&'/') => break,
-                '{' => open += 1,
-                '}' => close += 1,
-                _ => {}
-            },
-        }
-    }
-    (open, close)
+mod check;
+mod line;
+#[cfg(test)]
+mod tests;
+
+use dbml_syntax::{SyntaxKind, SyntaxNode, parse};
+use line::{Cells, Line};
+use rowan::NodeOrToken;
+
+/// Indentação de um nível de bloco.
+const INDENT: &str = "  ";
+/// Marca de ordem de bytes que o arquivo pode trazer no início.
+const BOM: char = '\u{feff}';
+
+/// O que veio antes no topo do documento, para decidir as linhas em branco.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Top {
+    Start,
+    Comment,
+    Single,
+    Block,
 }
 
-/// Formats a DBML document with consistent indentation while preserving comments.
+/// Formats a DBML document into the canonical style while preserving comments.
 #[must_use]
 pub(crate) fn format(text: &str) -> String {
+    let root = parse(text).syntax();
+    if check::has_syntax_error(&root) {
+        return text.to_string();
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut newlines = 0usize;
+    let mut prev = Top::Start;
+    for el in root.children_with_tokens() {
+        match el {
+            NodeOrToken::Token(t) => match t.kind() {
+                SyntaxKind::Newline => newlines += 1,
+                SyntaxKind::Comment => {
+                    if newlines == 0
+                        && prev != Top::Start
+                        && let Some(last) = lines.last_mut()
+                    {
+                        // comentário no fim da linha do `}` anterior
+                        last.push(' ');
+                        last.push_str(t.text());
+                    } else {
+                        separate(&mut lines, prev, Top::Comment, newlines);
+                        lines.push(t.text().to_string());
+                        prev = Top::Comment;
+                    }
+                    newlines = 0;
+                }
+                _ => {}
+            },
+            NodeOrToken::Node(n) => {
+                let kind = if n
+                    .descendants_with_tokens()
+                    .any(|e| e.kind() == SyntaxKind::LBrace)
+                {
+                    Top::Block
+                } else {
+                    Top::Single
+                };
+                separate(&mut lines, prev, kind, newlines);
+                lines.extend(node_lines(&n));
+                prev = kind;
+                newlines = 0;
+            }
+        }
+    }
     let mut out = String::with_capacity(text.len());
-    let mut depth: i32 = 0;
-    let mut blank_run = 0;
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() {
-            blank_run += 1;
-            // no máximo uma linha em branco seguida, e nenhuma logo após `{`
-            if blank_run == 1 && !out.is_empty() && !out.trim_end().ends_with('{') {
-                out.push('\n');
+    if text.starts_with(BOM) {
+        out.push(BOM);
+    }
+    for l in &lines {
+        out.push_str(l);
+        out.push('\n');
+    }
+    out
+}
+
+/// Põe no máximo uma linha em branco entre dois itens de topo; sempre uma em volta de blocos.
+fn separate(lines: &mut Vec<String>, prev: Top, cur: Top, newlines: usize) {
+    let blank = match prev {
+        Top::Start => false,
+        Top::Block => true,
+        Top::Single => cur == Top::Block || newlines > 1,
+        Top::Comment => newlines > 1,
+    };
+    if blank {
+        lines.push(String::new());
+    }
+}
+
+/// Uma linha já pronta para alinhar: texto livre ou colunas da tabela.
+enum Out {
+    Blank,
+    Text { text: String, comment_only: bool },
+    Column { indent: usize, cells: Cells },
+}
+
+/// Formata um nó de topo (e o que estiver aninhado nele) em linhas indentadas.
+fn node_lines(node: &SyntaxNode) -> Vec<String> {
+    let raw = Line::split(node);
+    let mut outs: Vec<Out> = Vec::with_capacity(raw.len());
+    let mut depth = 0usize;
+    for (i, l) in raw.iter().enumerate() {
+        if l.is_empty() {
+            let after_open = raw[..i]
+                .iter()
+                .rev()
+                .find(|n| !n.is_empty())
+                .is_none_or(Line::ends_with_open);
+            let before_close = raw[i + 1..]
+                .iter()
+                .find(|n| !n.is_empty())
+                .is_none_or(Line::starts_with_close);
+            if !after_open && !before_close && !matches!(outs.last(), Some(Out::Blank)) {
+                outs.push(Out::Blank);
             }
             continue;
         }
-        blank_run = 0;
-        let (open, close) = braces(line);
-        let leading_close = i32::from(line.starts_with('}'));
-        let indent = usize::try_from((depth - leading_close).max(0)).unwrap_or(0);
-        // remove linha em branco antes de `}`
-        if leading_close == 1 && out.ends_with("\n\n") {
-            out.pop();
+        let indent = depth.saturating_sub(usize::from(l.starts_with_close()));
+        depth = depth.saturating_add(l.opens()).saturating_sub(l.closes());
+        outs.push(match l.cells() {
+            Some(cells) => Out::Column { indent, cells },
+            None => Out::Text {
+                text: format!("{}{}", INDENT.repeat(indent), l.render()),
+                comment_only: l.is_comment_only(),
+            },
+        });
+    }
+    align(&outs)
+}
+
+/// Alinha nome, tipo e settings das colunas seguidas (comentários de linha inteira não cortam).
+fn align(outs: &[Out]) -> Vec<String> {
+    let mut lines = Vec::with_capacity(outs.len());
+    let mut i = 0;
+    while i < outs.len() {
+        let Out::Column { indent, .. } = &outs[i] else {
+            lines.push(match &outs[i] {
+                Out::Text { text, .. } => text.clone(),
+                _ => String::new(),
+            });
+            i += 1;
+            continue;
+        };
+        let end = outs[i..]
+            .iter()
+            .position(|o| match o {
+                Out::Column { indent: d, .. } => d != indent,
+                Out::Text { comment_only, .. } => !comment_only,
+                Out::Blank => true,
+            })
+            .map_or(outs.len(), |p| i + p);
+        let run: Vec<&Cells> = outs[i..end]
+            .iter()
+            .filter_map(|o| match o {
+                Out::Column { cells, .. } => Some(cells),
+                _ => None,
+            })
+            .collect();
+        let name_w = run.iter().map(|c| width(&c.name)).max().unwrap_or(0);
+        let ty_w = run.iter().map(|c| width(&c.ty)).max().unwrap_or(0);
+        for o in &outs[i..end] {
+            lines.push(match o {
+                Out::Column { indent, cells } => {
+                    format!("{}{}", INDENT.repeat(*indent), cells.render(name_w, ty_w))
+                }
+                Out::Text { text, .. } => text.clone(),
+                Out::Blank => String::new(),
+            });
         }
-        out.push_str(&"  ".repeat(indent));
-        out.push_str(line);
-        out.push('\n');
-        depth = (depth + open - close).max(0);
+        i = end;
     }
-    while out.ends_with("\n\n") {
-        out.pop();
-    }
-    out
+    lines
+}
+
+/// Largura visível (em caracteres) de uma célula.
+fn width(s: &str) -> usize {
+    s.chars().count()
 }
 
 /// Troca a linha `line` (0-based) com a de cima (`up`) ou a de baixo. Retorna o
@@ -81,42 +214,4 @@ pub fn swap_lines(text: &str, line: usize, up: bool) -> Option<(std::ops::Range<
         &text[starts[first + 1]..end_of(first + 1)],
     );
     Some((starts[first]..end_of(first + 1), format!("{b}\n{a}")))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reindents_and_keeps_comments() {
-        let src = "// topo\nTable users {\nid int [pk]   \n      // comentário\n  note text [note: '{ não conta }']\n\n\n}\n\n\n\nRef: a.b > c.d\n";
-        insta::assert_snapshot!(format(src), @r"
-        // topo
-        Table users {
-          id int [pk]
-          // comentário
-          note text [note: '{ não conta }']
-        }
-
-        Ref: a.b > c.d
-        ");
-    }
-
-    #[test]
-    fn swap_lines_up_and_down() {
-        let t = "a\nb\nc";
-        let (r, s) = swap_lines(t, 1, true).unwrap();
-        assert_eq!(format!("{}{}{}", &t[..r.start], s, &t[r.end..]), "b\na\nc");
-        let (r, s) = swap_lines(t, 1, false).unwrap();
-        assert_eq!(format!("{}{}{}", &t[..r.start], s, &t[r.end..]), "a\nc\nb");
-        assert!(swap_lines(t, 0, true).is_none());
-        assert!(swap_lines(t, 2, false).is_none());
-    }
-
-    #[test]
-    fn idempotent_on_sample() {
-        let once = format("Table t {\n    indexes {\n  id\n }\n}\n");
-        assert_eq!(format(&once), once);
-        assert_eq!(once, "Table t {\n  indexes {\n    id\n  }\n}\n");
-    }
 }
