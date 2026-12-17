@@ -25,6 +25,11 @@ env:
   VSCE_VERSION: "4.1.1"
   # Versão exata do Microsoft Store Developer CLI (msstore) que publica o MSIX (job `publish-msstore`).
   MSSTORE_CLI_VERSION: "v0.4.5"
+  # Aliases mantidos SÓ para não quebrar links antigos (install.sh da v0.9.1 baixa o .pkg pelo nome
+  # antigo; o site linka o .exe). Repetem o conteúdo de db-modeling-macos-arm64.pkg e
+  # db-modeling-windows-setup.exe, então o `publish` os aceita como duplicata (scripts/check-release-duplicates.sh),
+  # mas não aparecem na tabela das notas. Qualquer outra duplicata derruba o release.
+  LEGACY_ALIAS_ASSETS: "db-modeling-macos-setup.pkg db-modeling-windows-x86_64.exe"
 
 # Assinatura (veja SECURITY.md):
 #   Repository variable  SIGNING_REQUIRED=true  => o build FALHA se os segredos de assinatura
@@ -389,13 +394,16 @@ jobs:
           wait-for-completion: true
           output-artifact-directory: signed
 
-      # Um nome só (db-modeling-windows-setup.exe, o do manifesto de auto-update); sem cópias (#249).
-      - name: Substituir pelo instalador assinado
-        if: env.SIGN_WINDOWS == 'true'
+      # O nome oficial é db-modeling-windows-setup.exe (manifesto de auto-update). O
+      # db-modeling-windows-x86_64.exe é alias legado, só para links antigos (LEGACY_ALIAS_ASSETS).
+      - name: Substituir pelo instalador assinado e criar o alias legado
         shell: bash
         run: |
-          test -f signed/db-modeling-windows-setup.exe
-          cp -f signed/db-modeling-windows-setup.exe dist/db-modeling-windows-setup.exe
+          if [ "${SIGN_WINDOWS:-}" = "true" ]; then
+            test -f signed/db-modeling-windows-setup.exe
+            cp -f signed/db-modeling-windows-setup.exe dist/db-modeling-windows-setup.exe
+          fi
+          cp dist/db-modeling-windows-setup.exe dist/db-modeling-windows-x86_64.exe
 
       - name: Empacotar MSIX para Microsoft Store
         shell: pwsh
@@ -512,6 +520,8 @@ jobs:
           }
           canonicalize 'db-modeling-v*-arm64.dmg' db-modeling-macos-arm64.dmg
           canonicalize 'db-modeling-v*-arm64.pkg' db-modeling-macos-arm64.pkg
+          # Alias legado, só para links antigos (install.sh da v0.9.1); ver LEGACY_ALIAS_ASSETS.
+          cp db-modeling-macos-arm64.pkg db-modeling-macos-setup.pkg
           ls -l
 
       # Reconferência independente do pacote publicado (e dos testes das funções), no runner real.
@@ -579,13 +589,9 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           echo "=== Checksums gerados ==="
           cat SHA256SUMS.txt
-          # Um nome por arquivo (#249): dois ativos com o mesmo SHA-256 são uma cópia com outro nome.
-          duplicated="$(grep -v ' SHA256SUMS.txt$' SHA256SUMS.txt | awk '{print $1}' | sort | uniq -d)"
-          if [ -n "${duplicated}" ]; then
-            echo "::error::Ativos repetidos com nomes diferentes (mesmo SHA-256):"
-            grep -F "${duplicated}" SHA256SUMS.txt
-            exit 1
-          fi
+          # Um nome por arquivo (#249): dois ativos com o mesmo SHA-256 são uma cópia com outro nome,
+          # salvo os aliases de LEGACY_ALIAS_ASSETS.
+          ../scripts/check-release-duplicates.sh SHA256SUMS.txt
 
       # Valores externos entram por `env:` (nunca interpolados no script) e a tag é validada.
       - name: Determinar Tag
