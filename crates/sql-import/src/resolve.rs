@@ -246,20 +246,54 @@ fn fold_key<'a>(
     }
 }
 
+/// Prefix of the `CHECK` constraint name the exporter gives to enum checks. Keep in sync with
+/// `schema::naming::enum_check_name`.
+const ENUM_CHECK_PREFIX: &str = "enum_";
+/// Separates the enum name from the `<table>_<column>` tail in that name.
+const ENUM_CHECK_SEPARATOR: &str = "__";
+
+/// Enum name carried by the check constraint `constraint` of `table.column`, when it has one
+/// (`enum_<enum>__<table>_<column>`).
+fn enum_name_from_constraint(constraint: &str, table: &str, column: &str) -> Option<String> {
+    let rest = constraint.strip_prefix(ENUM_CHECK_PREFIX)?;
+    let tail = format!("{ENUM_CHECK_SEPARATOR}{table}_{column}");
+    let name = rest
+        .strip_suffix(&tail)
+        // The tail may differ from the raw names (the exporter replaces symbols with `_`).
+        .or_else(|| rest.split_once(ENUM_CHECK_SEPARATOR).map(|(name, _)| name))?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 /// Turns inline enums (MySQL `ENUM(..)`, SQLite `CHECK (.. IN ..)`) into named enums.
+///
+/// The name comes from the constraint the exporter wrote when there is one (columns that share an
+/// enum then share the type), otherwise it is `<table>_<column>`.
 fn synthesize_enums<'a>(tables: &mut [RTable<'a>], enums: &mut Vec<EnumType<'a>>) {
     for table in tables {
         for col in &mut table.columns {
             let Some(values) = col.enum_values.take() else {
                 continue;
             };
-            let base = format!("{}_{}", table.name.name, col.name);
+            let carried = col.enum_constraint.take().and_then(|constraint| {
+                enum_name_from_constraint(&constraint, &table.name.name, &col.name)
+            });
+            let base = carried
+                .clone()
+                .unwrap_or_else(|| format!("{}_{}", table.name.name, col.name));
+            let same_enum = |e: &EnumType<'_>, name: &str| {
+                e.name.schema == table.name.schema && e.name.name == name
+            };
+            if carried.is_some()
+                && let Some(shared) = enums
+                    .iter()
+                    .find(|e| same_enum(e, &base) && e.values == values)
+            {
+                col.ty = qualified(&shared.name);
+                continue;
+            }
             let mut name = base.clone();
             let mut n = 2;
-            while enums
-                .iter()
-                .any(|e| e.name.schema == table.name.schema && e.name.name == name)
-            {
+            while enums.iter().any(|e| same_enum(e, &name)) {
                 name = format!("{base}_{n}");
                 n += 1;
             }
@@ -275,6 +309,14 @@ fn synthesize_enums<'a>(tables: &mut [RTable<'a>], enums: &mut Vec<EnumType<'a>>
                 values,
             });
         }
+    }
+}
+
+/// `schema.name`, or `name` when unqualified.
+fn qualified(name: &Name<'_>) -> String {
+    match &name.schema {
+        Some(s) => format!("{s}.{}", name.name),
+        None => name.name.to_string(),
     }
 }
 

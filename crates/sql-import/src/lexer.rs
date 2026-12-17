@@ -18,8 +18,39 @@ pub(crate) enum TokenKind<'a> {
     Number(&'a str),
     /// Single punctuation character: `( ) , ; . = * + - < > / ] [ :`.
     Punct(char),
+    /// Note written by the DB Modeling SQLite exporter as a `-- table: ...` / `-- column: ...`
+    /// comment inside a parenthesised list; only SQLite scripts produce it.
+    Note(NoteScope, &'a str),
     /// Anything the lexer does not understand.
     Unknown(char),
+}
+
+/// What a [`TokenKind::Note`] describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoteScope {
+    /// The note of the whole table.
+    Table,
+    /// The note of the column defined right after the comment.
+    Column,
+}
+
+/// Marker of table notes in SQLite comments. Keep in sync with the exporter
+/// (`dbml-analysis`, `export_sql/comments.rs`).
+const TABLE_NOTE_MARKER: &str = "table:";
+/// Marker of column notes in SQLite comments, see [`TABLE_NOTE_MARKER`].
+const COLUMN_NOTE_MARKER: &str = "column:";
+
+/// Reads a `--` comment (leading dashes included) as a note, when it carries a note marker.
+fn note_of(comment: &str) -> Option<(NoteScope, &str)> {
+    let text = comment.strip_prefix("--")?;
+    let text = text.strip_prefix(' ').unwrap_or(text);
+    let (scope, rest) = if let Some(rest) = text.strip_prefix(TABLE_NOTE_MARKER) {
+        (NoteScope::Table, rest)
+    } else {
+        (NoteScope::Column, text.strip_prefix(COLUMN_NOTE_MARKER)?)
+    };
+    let rest = rest.strip_prefix(' ').unwrap_or(rest);
+    Some((scope, rest.trim_end_matches('\r')))
 }
 
 /// Token with the 1-based position of its first character.
@@ -46,6 +77,7 @@ pub(crate) fn lex(src: &str, dialect: SqlDialect) -> Vec<Token<'_>> {
         line: 1,
         col: 1,
         in_mysql_conditional: false,
+        paren_depth: 0,
     }
     .run()
 }
@@ -57,6 +89,8 @@ struct Lexer<'a> {
     line: u32,
     col: u32,
     in_mysql_conditional: bool,
+    /// Open parentheses: SQLite notes only count inside a `CREATE TABLE` body.
+    paren_depth: usize,
 }
 
 impl<'a> Lexer<'a> {
@@ -119,7 +153,12 @@ impl<'a> Lexer<'a> {
                 None
             }
             '-' if self.peek2() == Some('-') => {
+                let start = self.pos;
                 self.bump_while(|c| c != '\n');
+                if self.dialect == SqlDialect::Sqlite && self.paren_depth > 0 {
+                    return note_of(self.slice_from(start))
+                        .map(|(scope, text)| TokenKind::Note(scope, text));
+                }
                 None
             }
             '#' if mysql => {
@@ -160,6 +199,11 @@ impl<'a> Lexer<'a> {
             }
             '(' | ')' | ',' | ';' | '.' | '=' | '*' | '+' | '-' | '<' | '>' | '/' | '[' | ']'
             | ':' => {
+                match c {
+                    '(' => self.paren_depth += 1,
+                    ')' => self.paren_depth = self.paren_depth.saturating_sub(1),
+                    _ => {}
+                }
                 self.bump();
                 Some(TokenKind::Punct(c))
             }

@@ -24,6 +24,20 @@ const WARN_PARTIAL_INDEX: &str =
 const WARN_INDEX_WITH: &str = "WITH options cannot be represented in DBML and were skipped";
 const WARN_INDEX_INCLUDE: &str = "cannot be represented in DBML and were skipped";
 
+/// T-SQL procedure that attaches a description to a table or column.
+const MSSQL_ADD_PROPERTY_PROC: &str = "sp_addextendedproperty";
+/// Extended property that holds a description (the exporter writes it, see `export_sql/comments.rs`).
+const MSSQL_DESCRIPTION_PROPERTY: &str = "MS_Description";
+const MSSQL_LEVEL_TABLE: &str = "TABLE";
+const MSSQL_LEVEL_COLUMN: &str = "COLUMN";
+const MSSQL_PARAM_NAME: &str = "name";
+const MSSQL_PARAM_VALUE: &str = "value";
+const MSSQL_PARAM_LEVEL0_NAME: &str = "level0name";
+const MSSQL_PARAM_LEVEL1_TYPE: &str = "level1type";
+const MSSQL_PARAM_LEVEL1_NAME: &str = "level1name";
+const MSSQL_PARAM_LEVEL2_TYPE: &str = "level2type";
+const MSSQL_PARAM_LEVEL2_NAME: &str = "level2name";
+
 const KW_SEQUENCE: &str = "sequence";
 const KW_OWNED: &str = "owned";
 const KW_NEXTVAL: &str = "nextval";
@@ -51,6 +65,11 @@ pub(super) fn statement<'a>(
     } else if first.is_kw("insert") {
         cur.i += 1;
         insert_into(ir, cur)
+    } else if first.is_kw("exec") || first.is_kw("execute") {
+        if !exec_description(ir, cur) {
+            unsupported(ir, cur, 0);
+        }
+        Ok(())
     } else if SILENT_STATEMENTS.iter().any(|k| first.is_kw(k)) {
         Ok(())
     } else {
@@ -342,6 +361,77 @@ pub(super) fn index_cols<'a>(inner: &[Token<'a>]) -> Vec<IndexCol<'a>> {
             }
         })
         .collect()
+}
+
+/// Reads `EXEC sp_addextendedproperty @name = N'MS_Description', @value = N'...', @level0type =
+/// N'SCHEMA', @level0name = N'dbo', @level1type = N'TABLE', @level1name = N't'[, @level2type =
+/// N'COLUMN', @level2name = N'c']` (T-SQL) as a table or column comment. Returns `false`, leaving
+/// the cursor where it was, for any other `EXEC`.
+fn exec_description<'a>(ir: &mut Ir<'a>, cur: &mut Cursor<'_, 'a>) -> bool {
+    let start = cur.i;
+    cur.i += 1;
+    if let Some(comment) = description_property(cur) {
+        ir.comments.push(comment);
+        true
+    } else {
+        cur.i = start;
+        false
+    }
+}
+
+fn description_property<'a>(cur: &mut Cursor<'_, 'a>) -> Option<Comment<'a>> {
+    let procedure = cur.path().ok()?;
+    if !procedure
+        .last()?
+        .eq_ignore_ascii_case(MSSQL_ADD_PROPERTY_PROC)
+    {
+        return None;
+    }
+    let mut params: Vec<(String, String)> = Vec::new();
+    while cur.peek().is_some() {
+        if !matches!(cur.peek()?.kind, TokenKind::Unknown('@')) {
+            return None;
+        }
+        cur.i += 1;
+        let key = cur.ident().ok()?.to_ascii_lowercase();
+        cur.eat_punct('=');
+        // `N'text'`: the lexer reads the `N` as an identifier right before the literal.
+        if cur.at_kw("n") && matches!(cur.peek_at(1)?.kind, TokenKind::Str(_)) {
+            cur.i += 1;
+        }
+        let value = cur.string().unwrap_or_default();
+        if !cur.at_punct(',') && cur.peek().is_some() {
+            return None;
+        }
+        cur.eat_punct(',');
+        params.push((key, value));
+    }
+    let param = |key: &str| {
+        params
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    };
+    if !param(MSSQL_PARAM_NAME)?.eq_ignore_ascii_case(MSSQL_DESCRIPTION_PROPERTY)
+        || !param(MSSQL_PARAM_LEVEL1_TYPE)?.eq_ignore_ascii_case(MSSQL_LEVEL_TABLE)
+    {
+        return None;
+    }
+    let column = match param(MSSQL_PARAM_LEVEL2_TYPE) {
+        None => None,
+        Some(kind) if kind.eq_ignore_ascii_case(MSSQL_LEVEL_COLUMN) => {
+            Some(Cow::Owned(param(MSSQL_PARAM_LEVEL2_NAME)?.to_owned()))
+        }
+        Some(_) => return None,
+    };
+    Some(Comment {
+        table: Name {
+            schema: param(MSSQL_PARAM_LEVEL0_NAME).map(|s| Cow::Owned(s.to_owned())),
+            name: Cow::Owned(param(MSSQL_PARAM_LEVEL1_NAME)?.to_owned()),
+        },
+        column,
+        text: param(MSSQL_PARAM_VALUE)?.to_owned(),
+    })
 }
 
 pub(super) fn comment_on<'a>(ir: &mut Ir<'a>, cur: &mut Cursor<'_, 'a>) -> PResult<()> {

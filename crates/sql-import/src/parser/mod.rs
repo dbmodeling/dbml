@@ -14,6 +14,7 @@ use crate::SqlDialect;
 use crate::lexer::{Token, TokenKind};
 use crate::model::Ir;
 use cursor::Cursor;
+use std::borrow::Cow;
 use stmt::statement;
 
 /// Statements that are routine in dumps and carry no schema: skipped without a warning.
@@ -54,12 +55,29 @@ type PResult<T> = Result<T, ParseError>;
 pub(crate) fn parse<'a>(tokens: &[Token<'a>], dialect: SqlDialect) -> Ir<'a> {
     let mut ir = Ir::default();
     for stmt in statements(tokens, dialect) {
-        let mut cur = Cursor::new(stmt);
+        let plain = without_stray_notes(stmt);
+        let mut cur = Cursor::new(&plain);
         if let Err(e) = statement(&mut ir, &mut cur, dialect) {
             ir.warn(e.line, e.col, e.message);
         }
     }
     ir
+}
+
+/// Notes only mean something inside a `CREATE TABLE` body; elsewhere they are plain comments and
+/// must not reach the statement parsers.
+fn without_stray_notes<'t, 'a>(stmt: &'t [Token<'a>]) -> Cow<'t, [Token<'a>]> {
+    let is_note = |t: &Token<'_>| matches!(t.kind, TokenKind::Note(..));
+    let creates_table = stmt.first().is_some_and(|t| t.is_kw("create"))
+        && stmt
+            .iter()
+            .take_while(|t| !matches!(t.kind, TokenKind::Punct('(')))
+            .any(|t| t.is_kw("table"));
+    if creates_table || !stmt.iter().any(is_note) {
+        Cow::Borrowed(stmt)
+    } else {
+        Cow::Owned(stmt.iter().filter(|t| !is_note(t)).cloned().collect())
+    }
 }
 
 /// `GO` (T-SQL) and `/` (Oracle SQL*Plus) end a batch only when they sit alone on their line.

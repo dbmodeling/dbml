@@ -76,6 +76,8 @@ pub(crate) struct Column<'a> {
     pub(crate) enum_values: Option<Vec<String>>,
     pub(crate) comment: Option<String>,
     pub(crate) check: Option<String>,
+    /// Name of the `CHECK` constraint that turned into `enum_values` (it may carry the enum name).
+    pub(crate) enum_constraint: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

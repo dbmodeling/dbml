@@ -6,6 +6,7 @@ use super::stmt::eat_if_not_exists;
 use super::stmt::index_cols;
 use super::{Cursor, PResult};
 use crate::SqlDialect;
+use crate::lexer::{NoteScope, Token, TokenKind};
 use crate::model::{
     Column, Fk, FkAction, ImportWarning, Index, Ir, Name, Table, TableConstraint, Text,
 };
@@ -57,15 +58,29 @@ pub(super) fn create_table<'a>(
         line,
         col,
     };
+    let mut table_note: Vec<&str> = Vec::new();
     for item in split_commas(inner) {
-        let mut c = Cursor::new(item);
+        let (notes, item) = split_notes(item);
+        table_note.extend(notes.table.iter().copied());
+        if item.is_empty() && !notes.is_empty() {
+            continue;
+        }
+        let mut c = Cursor::new(&item);
         match table_item(&mut c, dialect, &name, &mut ir.warnings) {
-            Ok(Item::Column(col)) => table.columns.push(col),
+            Ok(Item::Column(mut col)) => {
+                if let Some(note) = notes.column_note() {
+                    col.comment = Some(note);
+                }
+                table.columns.push(col);
+            }
             Ok(Item::Constraint(k)) => table.constraints.push(k),
             Ok(Item::Index(i)) => ir.indexes.push(i),
             Ok(Item::Ignored) => {}
             Err(e) => ir.warn(e.line, e.col, e.message),
         }
+    }
+    if !table_note.is_empty() {
+        table.comment = Some(table_note.join("\n"));
     }
     // MySQL table options: `... ) ENGINE=InnoDB COMMENT='text'`.
     while cur.peek().is_some() {
@@ -78,6 +93,38 @@ pub(super) fn create_table<'a>(
     }
     ir.tables.push(table);
     Ok(())
+}
+
+/// Notes the SQLite exporter wrote as comments around one item of a `CREATE TABLE` body.
+#[derive(Default)]
+struct ItemNotes<'a> {
+    table: Vec<&'a str>,
+    column: Vec<&'a str>,
+}
+
+impl ItemNotes<'_> {
+    fn is_empty(&self) -> bool {
+        self.table.is_empty() && self.column.is_empty()
+    }
+
+    /// The note of the column the item defines: one line per comment.
+    fn column_note(&self) -> Option<String> {
+        (!self.column.is_empty()).then(|| self.column.join("\n"))
+    }
+}
+
+/// Separates the [`TokenKind::Note`] tokens of `item` from the tokens that define the item.
+fn split_notes<'a>(item: &[Token<'a>]) -> (ItemNotes<'a>, Vec<Token<'a>>) {
+    let mut notes = ItemNotes::default();
+    let mut rest = Vec::with_capacity(item.len());
+    for t in item {
+        match t.kind {
+            TokenKind::Note(NoteScope::Table, text) => notes.table.push(text),
+            TokenKind::Note(NoteScope::Column, text) => notes.column.push(text),
+            _ => rest.push(t.clone()),
+        }
+    }
+    (notes, rest)
 }
 
 pub(super) fn table_item<'a>(

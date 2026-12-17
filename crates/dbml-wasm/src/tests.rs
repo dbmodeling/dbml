@@ -404,11 +404,8 @@ fn sql_round_trip_preserves_schema_for_every_export_dialect() {
             .iter()
             .find(|c| c.name == "st")
             .unwrap();
-        // só o Postgres tem tipo enum nomeado; nos outros o SQL guarda apenas os valores
-        // (ENUM inline / CHECK IN), então o nome volta derivado (`tabela_coluna`)
-        if dialect == "postgres" {
-            assert_eq!(st.ty, "status", "{ctx}");
-        }
+        // fora do Postgres o nome do enum vai no nome do CHECK e volta na importação (#244)
+        assert_eq!(st.ty, "status", "{ctx}");
     }
 }
 

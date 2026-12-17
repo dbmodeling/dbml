@@ -62,9 +62,11 @@ pub(super) fn column<'a>(
         enum_values,
         comment: None,
         check: None,
+        enum_constraint: None,
     };
+    let mut pending_name = None;
     while c.peek().is_some() {
-        column_constraint(c, &mut col, dialect, warns)?;
+        column_constraint(c, &mut col, &mut pending_name, dialect, warns)?;
     }
     if dialect == SqlDialect::Postgres {
         let (base, serial) = match col.ty.to_ascii_lowercase().as_str() {
@@ -149,12 +151,15 @@ pub(super) fn column_type(c: &mut Cursor<'_, '_>) -> (String, Option<Vec<String>
 pub(super) fn column_constraint<'a>(
     c: &mut Cursor<'_, 'a>,
     col: &mut Column<'a>,
+    pending_name: &mut Option<String>,
     dialect: SqlDialect,
     warns: &mut Vec<ImportWarning>,
 ) -> PResult<()> {
     let (line, pos_col) = c.pos();
+    // `CONSTRAINT name` names only the constraint right after it.
+    let named = pending_name.take();
     if c.eat_kw("constraint") {
-        let _ = c.ident();
+        *pending_name = c.ident().ok().map(std::borrow::Cow::into_owned);
     } else if c.eat_kw("not") {
         if c.eat_kw("null") {
             col.not_null = true;
@@ -178,57 +183,7 @@ pub(super) fn column_constraint<'a>(
         col.references = Some(references(c, vec![col.name.clone()])?);
     } else if c.eat_kw("check") {
         let (inner, _) = c.balanced();
-        if matches!(
-            dialect,
-            SqlDialect::Sqlite | SqlDialect::SqlServer | SqlDialect::Oracle
-        ) && let Some(values) = in_list_check(inner, &col.name)
-        {
-            col.enum_values = Some(values);
-            let check = render(inner);
-            if !check.contains('`')
-                && !check.contains("--")
-                && !check.contains("/*")
-                && col.check.is_none()
-            {
-                col.check = Some(check);
-            } else {
-                warns.push(ImportWarning {
-                    line,
-                    column: pos_col,
-                    message: format!(
-                        "CHECK on column `{}` cannot be represented in DBML and was skipped",
-                        col.name
-                    ),
-                });
-            }
-            warns.push(ImportWarning {
-                line,
-                column: pos_col,
-                message: format!(
-                    "enum values of column `{}` were inferred from its CHECK constraint",
-                    col.name
-                ),
-            });
-        } else {
-            let check = render(inner);
-            if check.is_empty()
-                || check.contains('`')
-                || check.contains("--")
-                || check.contains("/*")
-                || col.check.is_some()
-            {
-                warns.push(ImportWarning {
-                    line,
-                    column: pos_col,
-                    message: format!(
-                        "CHECK on column `{}` cannot be represented in DBML and was skipped",
-                        col.name
-                    ),
-                });
-            } else {
-                col.check = Some(check);
-            }
-        }
+        check_constraint(col, inner, named, dialect, (line, pos_col), warns);
     } else if c.eat_kw("identity") {
         // T-SQL `IDENTITY(1,1)`
         col.auto_increment = true;
@@ -316,6 +271,92 @@ pub(super) fn generated_as(c: &mut Cursor<'_, '_>, col: &mut Column<'_>) {
             c.eat_kw("virtual");
         }
     }
+}
+
+/// Handles `CHECK (inner)`: a check the exporter wrote for an enum becomes the column's enum
+/// (named after its constraint), any other becomes the `check:` setting.
+fn check_constraint(
+    col: &mut Column<'_>,
+    inner: &[Token<'_>],
+    named: Option<String>,
+    dialect: SqlDialect,
+    (line, pos_col): (u32, u32),
+    warns: &mut Vec<ImportWarning>,
+) {
+    let enum_check = enum_check(inner, &col.name).filter(|(values, _)| {
+        match (&col.enum_values, dialect) {
+            // MySQL keeps the values in the `ENUM(..)` type; the check only has to agree.
+            (Some(known), SqlDialect::Mysql) => known == values,
+            (None, SqlDialect::Sqlite | SqlDialect::SqlServer | SqlDialect::Oracle) => true,
+            _ => false,
+        }
+    });
+    let Some((values, declared)) = enum_check else {
+        keep_check(col, render(inner), line, pos_col, warns);
+        return;
+    };
+    if col.enum_values.is_none() {
+        warns.push(ImportWarning {
+            line,
+            column: pos_col,
+            message: format!(
+                "enum values of column `{}` were inferred from its CHECK constraint",
+                col.name
+            ),
+        });
+    }
+    col.enum_values = Some(values);
+    col.enum_constraint = named;
+    if let Some(declared) = declared {
+        keep_check(col, render(declared), line, pos_col, warns);
+    }
+}
+
+/// Stores `check` as the column's `check:` unless DBML cannot hold it (then it only warns).
+fn keep_check(
+    col: &mut Column<'_>,
+    check: String,
+    line: u32,
+    pos_col: u32,
+    warns: &mut Vec<ImportWarning>,
+) {
+    if check.is_empty()
+        || check.contains('`')
+        || check.contains("--")
+        || check.contains("/*")
+        || col.check.is_some()
+    {
+        warns.push(ImportWarning {
+            line,
+            column: pos_col,
+            message: format!(
+                "CHECK on column `{}` cannot be represented in DBML and was skipped",
+                col.name
+            ),
+        });
+    } else {
+        col.check = Some(check);
+    }
+}
+
+/// Recognises the check the exporter writes for an enum column: `col IN ('a', 'b')`, optionally
+/// followed by the column's own check as `(col IN (...)) AND (other)`. Returns the values and the
+/// tokens of the other check.
+fn enum_check<'t, 'a>(
+    inner: &'t [Token<'a>],
+    column: &str,
+) -> Option<(Vec<String>, Option<&'t [Token<'a>]>)> {
+    if let Some(values) = in_list_check(inner, column) {
+        return Some((values, None));
+    }
+    let mut c = Cursor::new(inner);
+    let (first, _) = c.balanced();
+    if !c.eat_kw("and") {
+        return None;
+    }
+    let (second, closed) = c.balanced();
+    (closed && c.peek().is_none()).then_some(())?;
+    in_list_check(first, column).map(|values| (values, Some(second)))
 }
 
 /// Recognises `col IN ('a', 'b', ...)` and returns the literal list.

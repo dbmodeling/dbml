@@ -1,7 +1,7 @@
 //! Instruções de migração para os dialetos com `ALTER TABLE` completo: Postgres, MySQL,
 //! SQL Server e Oracle. O SQLite fica em `sqlite`.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 
 use schema::{
     Change, Column, EnumChange, EnumDef, EnumModified, IndexDef, Ref, Schema, SchemaDiff, Table,
@@ -15,7 +15,7 @@ use super::super::emit::{
 };
 use super::super::graph::topological_order;
 use super::super::types::{
-    EnumLookup, write_column_type, write_default_literal, write_qualified_ident,
+    EnumLookup, column_check_name, write_column_type, write_default_literal, write_qualified_ident,
     write_single_ident, write_sql_string,
 };
 use super::prepare::index_columns;
@@ -25,9 +25,7 @@ use super::{Stmt, Warning, WarningCode};
 /// Sufixo do enum antigo enquanto as colunas passam para o novo.
 const OLD_ENUM_SUFFIX: &str = "__old";
 
-pub(super) type TableKey = (Option<String>, String);
-/// Nome do check de cada `(tabela, coluna)` como está no banco.
-pub(super) type CheckNames = HashMap<(TableKey, String), String>;
+pub(super) use super::super::types::{CheckNames, TableKey};
 
 /// Tudo que um plano precisa saber de uma direção da migração.
 pub(super) struct Input<'a> {
@@ -45,7 +43,10 @@ pub(super) struct Input<'a> {
     pub renames: &'a [Rename],
     /// Avisos pelo objeto alterado.
     pub destructive: Vec<(String, Warning)>,
+    /// Nome do check de cada `(tabela, coluna)` de `base`, como está no banco.
     pub old_checks: &'a CheckNames,
+    /// Nomes dos checks de enum de `head`: os que não seguem `naming::check_name`.
+    pub head_checks: &'a CheckNames,
 }
 
 impl Input<'_> {
@@ -62,14 +63,15 @@ pub(super) fn key(t: &Table) -> TableKey {
     (t.schema.clone(), t.name.clone())
 }
 
-pub(super) fn check_names(s: &Schema) -> CheckNames {
+/// Nome de cada check de `s`: o de enum em `enum_checks` ou o padrão.
+pub(super) fn check_names(s: &Schema, enum_checks: &CheckNames) -> CheckNames {
     s.tables
         .iter()
         .flat_map(|t| {
             t.columns.iter().filter(|c| c.check.is_some()).map(|c| {
                 (
                     (key(t), c.name.clone()),
-                    naming::check_name(&t.name, &c.name),
+                    column_check_name(enum_checks, t, &c.name),
                 )
             })
         })
@@ -388,7 +390,14 @@ impl<'a> Planner<'a> {
 
     fn create_table(&mut self, t: &Table) {
         let mut sql = String::new();
-        write_create_table(&mut sql, t, &self.head_enums, &[], self.d);
+        write_create_table(
+            &mut sql,
+            t,
+            &self.head_enums,
+            self.input.head_checks,
+            &[],
+            self.d,
+        );
         self.push(Phase::CreateTables, sql);
         for ix in t.indexes.iter().filter(|ix| !ix.pk) {
             self.create_index(t, ix);
@@ -996,7 +1005,7 @@ impl<'a> Planner<'a> {
                     .iter()
                     .find(|h| h.name == c.name)
                     .and_then(|h| h.check.as_deref());
-                let new_name = naming::check_name(&head.name, &c.name);
+                let new_name = column_check_name(input.head_checks, head, &c.name);
                 let old_name = input
                     .old_checks
                     .get(&(key(base), c.name.clone()))

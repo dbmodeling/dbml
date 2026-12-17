@@ -22,6 +22,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "email",
@@ -37,6 +38,7 @@ Ir {
                         "Login e-mail",
                     ),
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "role",
@@ -59,6 +61,7 @@ Ir {
                     ),
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "active",
@@ -76,6 +79,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "updated_at",
@@ -93,6 +97,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
             ],
             constraints: [
@@ -134,6 +139,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "user_id",
@@ -147,6 +153,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
             ],
             constraints: [

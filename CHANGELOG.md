@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Microsoft Store:** each stable release tag now submits the Windows MSIX to Partner Center (`publish-msstore` job). The `.exe` installer stays available.
 - **Desktop (Windows):** the Store copy (MSIX package identity) turns off the built-in updater and says updates arrive through the Store; `.exe` installs keep updating themselves.
 
+### Fixed
+- **SQL export and import (#244):** a DBML exported to SQL and imported back keeps the enum name outside Postgres (the `CHECK` constraint is now named `enum_<enum>__<table>_<column>`, and MySQL also gets that named check next to its `ENUM(...)`), no longer repeats the enum values as a `check:`, and keeps table and column notes on SQL Server (`sp_addextendedproperty`) and SQLite (`--` comments inside `CREATE TABLE`). Notes on enum values have no SQL equivalent: the export now says so in a `-- Warning` comment. Databases created by an earlier version carry the old `chk_<table>_<column>` name, so a migration that drops an enum check by its new name needs that constraint renamed first.
+
 ## [0.9.1] — 2026-12-16
 
 ### Added
