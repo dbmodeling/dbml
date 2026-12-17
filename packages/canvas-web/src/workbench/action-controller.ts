@@ -206,7 +206,7 @@ export class ActionController extends WorkbenchPart {
       case 'CollabAcceptDirectAnswer': this.ctx.collab.openAcceptAnswer(); return 'done';
       case 'CollabJoinRoom': this.ctx.collab.openJoinRoom(); return 'done';
       case 'ToggleLegend': this.s.prefs.legend = !this.s.prefs.legend; return 'persist';
-      case 'ToggleMinimap': this.s.prefs.minimap = !this.s.prefs.minimap; return 'persist';
+      case 'ToggleMinimap': this.s.prefs.minimapOpen = !this.ctx.world.minimapShown(); return 'persist';
       case 'ToggleLineage': {
         const { show_lineage: visible = true, ...layout } = this.s.extraLayout;
         this.s.extraLayout = visible ? { ...layout, show_lineage: false } : layout;
@@ -258,8 +258,10 @@ export class ActionController extends WorkbenchPart {
   }
 
   private openSample(): void {
-    this.s.title = SAMPLE_DOC_NAME;
-    this.ctx.doc.setDocument(SAMPLE_DBML, { tables: {} }, { saved: true });
+    this.ctx.doc.setDocument(SAMPLE_DBML, { tables: {} }, { saved: true, title: SAMPLE_DOC_NAME });
+    // o exemplo sempre abre inteiro na tela, mesmo com a câmera de uma visita anterior (#251)
+    this.s.needsFit = true;
+    this.ctx.render.scheduleRender();
   }
 
   private toggleSchemaFilter(): void {

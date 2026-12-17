@@ -205,6 +205,8 @@ describe('modo Comparar no workbench', () => {
   });
 
   it('minimapa desenha o cartão fantasma só enquanto o modo está ativo', async () => {
+    // diagrama pequeno abre sem minimapa (#251): abre à mão
+    localStorage.setItem('dbmodeling.prefs', JSON.stringify({ lang: 'pt-BR', minimapOpen: true }));
     const { root } = setup();
     await frame();
     expect(root.querySelectorAll('#minimap .minimap-ghost')).toHaveLength(0);

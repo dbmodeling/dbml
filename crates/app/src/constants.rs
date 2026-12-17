@@ -125,6 +125,9 @@ pub const SETTING_LAST_SEEN_VERSION: &str = "last_seen_version";
 pub const MAX_VERSION_LEN: usize = 32;
 /// Nome da aba virtual usada ao abrir o esquema de exemplo (`sample.dbml`, #227).
 pub const SAMPLE_DOC_NAME: &str = "example.dbml";
+/// A partir de quantas tabelas o minimapa abre sozinho enquanto o usuário não escolheu (#251;
+/// espelha `VIEW_DEFAULTS.MINIMAP_AUTO_MIN_TABLES` do canvas-web).
+pub const MINIMAP_AUTO_MIN_TABLES: usize = 12;
 
 /// Variáveis de harness que suprimem o disparo automático do tour/novidades.
 pub const ENV_NO_GUIDE: &str = "DBM_NO_GUIDE";

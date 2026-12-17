@@ -521,7 +521,7 @@ impl Shell {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.with_diagram(cx, |d| d.minimap_open = !d.minimap_open);
+        self.with_diagram(cx, crate::canvas::Diagram::toggle_minimap);
     }
 
     pub(super) fn toggle_lineage(

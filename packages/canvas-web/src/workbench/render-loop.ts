@@ -249,8 +249,9 @@ export class RenderLoop extends WorkbenchPart {
       this.setShown(this.s.els['sidebar'], !!left && left !== 'dbml', 'flex', 'Left');
       const leftResize = this.s.wb.querySelector<HTMLButtonElement>('[data-resize=left]')!;
       const rightResize = this.s.wb.querySelector<HTMLButtonElement>('[data-resize=right]')!;
-      leftResize.hidden = !left;
-      rightResize.hidden = !this.inspectorVisible();
+      // modo estreito: os painéis ficam por cima do diagrama, sem alça de redimensionar (#252)
+      leftResize.hidden = !left || this.s.narrow;
+      rightResize.hidden = !this.inspectorVisible() || this.s.narrow;
       leftResize.setAttribute('aria-label', t('Redimensionar painel esquerdo'));
       rightResize.setAttribute('aria-label', t('Redimensionar inspetor'));
       this.s.els['empty'].style.display = this.s.schema.tables.length === 0 && this.s.enums.length === 0 ? 'flex' : 'none';

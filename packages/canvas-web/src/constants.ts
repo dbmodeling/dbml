@@ -779,6 +779,46 @@ export const CANVAS_EDIT = {
   MENU_KEY_OFFSET: 12,
 } as const;
 
+/** Padrões de abertura do diagrama (#251/#252). */
+export const VIEW_DEFAULTS = {
+  /**
+   * A partir de quantas tabelas o minimapa abre sozinho, enquanto o usuário não escolheu
+   * (espelha `crates/app/src/constants.rs::MINIMAP_AUTO_MIN_TABLES`).
+   */
+  MINIMAP_AUTO_MIN_TABLES: 12,
+  /** Abaixo desta largura (px) o workbench entra no modo estreito (celular, janela estreita). */
+  NARROW_MAX_WIDTH_PX: 768,
+  /** Classe do `.wb` no modo estreito: painéis por cima do diagrama e rodapé enxuto. */
+  NARROW_CLASS: 'narrow',
+  /** Largura do rail (px) ao lado do qual o painel por cima do diagrama encosta. */
+  NARROW_RAIL_W_PX: 48,
+  /** Largura máxima (vw) do painel lateral/inspetor por cima do diagrama. */
+  NARROW_PANEL_MAX_VW: 86,
+  /** Camada dos painéis por cima do diagrama (acima das ilhas, abaixo de menus e diálogos). */
+  NARROW_PANEL_Z: 40,
+} as const;
+
+/**
+ * Busca de área livre para a tabela nova (#230/#251); espelha `layout::FREE_SPOT_GAP` e
+ * `layout::FREE_SPOT_MAX_RING`.
+ */
+export const FREE_SPOT = {
+  /** Folga (unidades do mundo) entre a tabela nova e os obstáculos. */
+  GAP: 32,
+  /** Anéis de candidatos testados em volta do ponto desejado. */
+  MAX_RING: 12,
+  /** Painéis flutuantes sobre o canvas que a tabela nova não pode ficar embaixo. */
+  OVERLAY_IDS: ['legend', 'minimap'] as const,
+} as const;
+
+/** Gestos de toque no canvas (#252): um dedo move, pinça dá zoom. */
+export const TOUCH_GESTURE = {
+  /** `PointerEvent.pointerType` dos dedos. */
+  POINTER_TYPE: 'touch',
+  /** Partes do canvas que tratam o toque sozinhas (botões, painéis flutuantes). */
+  IGNORE_SELECTOR: '.island, .legend, .minimap, .empty, button, input, textarea, select',
+} as const;
+
 /** `data-act` do inspector para mover coluna. */
 export const COLUMN_MOVE_ACT = 'col-move';
 

@@ -56,8 +56,8 @@ export class GuideController extends WorkbenchPart {
       }
       this.s.prefs.inspector = true;
       this.ctx.render.renderChrome();
-    } else if (target === 'minimap' && !this.s.prefs.minimap) {
-      this.s.prefs.minimap = true;
+    } else if (target === 'minimap' && !this.ctx.world.minimapShown()) {
+      this.s.prefs.minimapOpen = true;
       this.ctx.chrome.renderIslands();
     }
   }

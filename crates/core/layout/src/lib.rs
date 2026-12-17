@@ -11,6 +11,7 @@
 mod arrange;
 mod collapse;
 mod collapse_layout;
+mod free_spot;
 mod layered;
 mod routing;
 mod snap;
@@ -24,6 +25,7 @@ pub use collapse_layout::{
     CollapsedClusters, clustered_collapsed, compute_diagram_positions_collapsed,
     translate_collapsed_group, translate_group,
 };
+pub use free_spot::{FREE_SPOT_GAP, FREE_SPOT_MAX_RING, find_free_spot};
 pub use layered::{clustered, compute_diagram_positions, layered};
 pub use routing::{
     place_without_overlap, relation_curve, relation_segments, route, route_lineage_edge,

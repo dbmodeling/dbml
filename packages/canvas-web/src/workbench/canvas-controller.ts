@@ -4,7 +4,9 @@
 
 import { edgeKey, qualifiedEndpointTable, qualifiedTableName } from '../types';
 import { CARD_W, MIN_ZOOM, MAX_ZOOM } from '../glass';
-import { CANVAS_EDIT, COLLAB_UI, GROUP_COLLAPSE_UI, TOOLS_DOCK, TOOLS_ISLAND } from '../constants';
+import { CANVAS_EDIT, COLLAB_UI, FREE_SPOT, GROUP_COLLAPSE_UI, TOOLS_DOCK, TOOLS_ISLAND } from '../constants';
+import { screenBoxToWorld, type Box } from '../view-defaults';
+import { panCamera, pinchCamera } from '../touch-gesture';
 import { cardHeightOf } from '../card-detail';
 import { MINIMAP_H, MINIMAP_W, panForMapPoint } from '../minimap';
 import { t as translate } from '../i18n';
@@ -25,6 +27,27 @@ export class CanvasController extends WorkbenchPart {
   viewCenter(): Pt {
     const r = this.s.els['surface'].getBoundingClientRect();
     return { x: (r.width / 2 - this.s.pan.x) / this.s.zoom, y: (r.height / 2 - this.s.pan.y) / this.s.zoom };
+  }
+
+  /** Parte visível do canvas em unidades do mundo; `null` sem layout. */
+  visibleWorldRect(): Box | null {
+    const r = this.s.els['surface'].getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return screenBoxToWorld({ x: 0, y: 0, w: r.width, h: r.height }, this.s.pan, this.s.zoom);
+  }
+
+  /** Legenda e Minimapa abertos, em unidades do mundo (a tabela nova não nasce embaixo deles). */
+  overlayWorldRects(): Box[] {
+    const sr = this.s.els['surface'].getBoundingClientRect();
+    const out: Box[] = [];
+    for (const id of FREE_SPOT.OVERLAY_IDS) {
+      const el = this.s.els[id];
+      if (!el || el.style.display === 'none') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      out.push(screenBoxToWorld({ x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height }, this.s.pan, this.s.zoom));
+    }
+    return out;
   }
 
   // ───────────────────────── câmera ─────────────────────────
@@ -69,6 +92,25 @@ export class CanvasController extends WorkbenchPart {
     this.s.pan = { x: left + (avail - w * z) / 2 - x0 * z, y: top + (r.height - top - bottom - h * z) / 2 - y0 * z + 14 };
     this.s.needsFit = false;
     this.ctx.sessions.scheduleSessionSave();
+  }
+
+  /** Pan (um dedo) ou pinça (dois) entre duas leituras dos toques, em px da janela (#252). */
+  touchCamera(before: Pt[], after: Pt[]): void {
+    if (before.length === 0 || before.length !== after.length) return;
+    this.ctx.collab.stopFollowing();
+    // a pinça gira em torno do meio dos dedos, em px relativos à superfície (como o pan)
+    const r = this.s.els['surface'].getBoundingClientRect();
+    const local = (p: Pt): Pt => ({ x: p.x - r.left, y: p.y - r.top });
+    const cam = { zoom: this.s.zoom, pan: this.s.pan };
+    const next = before.length === 1
+      ? panCamera(cam, before[0], after[0])
+      : pinchCamera(cam, [local(before[0]), local(before[1])], [local(after[0]), local(after[1])], { min: MIN_ZOOM, max: MAX_ZOOM });
+    const zoomed = next.zoom !== this.s.zoom;
+    this.s.zoom = next.zoom;
+    this.s.pan = next.pan;
+    this.ctx.sessions.scheduleSessionSave();
+    if (zoomed) this.ctx.render.scheduleRender();
+    else this.ctx.render.scheduleCamera();
   }
 
   zoomAt(cx: number, cy: number, factor: number): void {

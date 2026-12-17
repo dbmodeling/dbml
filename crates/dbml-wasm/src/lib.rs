@@ -342,6 +342,48 @@ pub fn copy_offset(sources_js: JsValue, taken_js: JsValue) -> Result<f32, JsValu
     ))
 }
 
+/// Lugar livre para um cartão novo (#230/#251): `card` (`{x, y, w, h}`) traz o ponto desejado e o
+/// tamanho; o resultado (`{x, y}`) não encosta em nenhum de `obstacles` (`{x, y, w, h}[]`) e fica,
+/// se der, inteiro dentro de `visible` (`{x, y, w, h}` ou `null`). Ver [`layout::find_free_spot`].
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if any argument fails deserialization.
+#[wasm_bindgen]
+pub fn find_free_spot(
+    card_js: JsValue,
+    obstacles_js: JsValue,
+    visible_js: JsValue,
+) -> Result<JsValue, JsValue> {
+    let card: types::CardRect = serde_wasm_bindgen::from_value(card_js)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?;
+    let obstacles: Vec<types::CardRect> = serde_wasm_bindgen::from_value(obstacles_js)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?;
+    let visible: Option<types::CardRect> = if visible_js.is_null() || visible_js.is_undefined() {
+        None
+    } else {
+        Some(
+            serde_wasm_bindgen::from_value(visible_js)
+                .map_err(|e| WasmError::Deserialize(e.to_string()))?,
+        )
+    };
+    let obstacles: Vec<layout::Rect> = obstacles.into_iter().map(Into::into).collect();
+    let card: layout::Rect = card.into();
+    let p = layout::find_free_spot(
+        layout::Pos {
+            x: card.x,
+            y: card.y,
+        },
+        layout::Size {
+            w: card.w,
+            h: card.h,
+        },
+        &obstacles,
+        visible.map(Into::into),
+    );
+    to_js_json(&NodeCoordinate { x: p.x, y: p.y })
+}
+
 /// Move uma linha para cima ou para baixo (`Alt+Up` / `Alt+Down`) preservando terminadores CRLF/LF.
 ///
 /// # Errors

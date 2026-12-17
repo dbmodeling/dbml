@@ -10,6 +10,9 @@ use super::diff_mode::DiffSession;
 use super::layout_routing::{ENUM_W, enum_h, enum_key};
 use super::{Diagram, Drag, MAX_ZOOM, MIN_ZOOM, Tool};
 
+/// Distância (mundo) acima do centro da vista em que a tabela nova é ancorada.
+const NEW_CARD_ANCHOR_Y: f32 = 60.;
+
 impl Diagram {
     pub fn zoom_by(&mut self, factor: f32) {
         let (zoom, pan_x, pan_y) = self.viewport();
@@ -117,14 +120,38 @@ impl Diagram {
         ((lx - self.pan.0) / self.zoom, (ly - self.pan.1) / self.zoom)
     }
 
-    /// Posiciona uma tabela recém-criada no centro da vista e a seleciona.
+    /// Posiciona uma tabela recém-criada perto do centro da vista, numa área livre fora dos outros
+    /// cartões e da Legenda e do Minimapa (#230/#251), e a seleciona.
     pub fn place_new(&mut self, name: &str) {
         let (w, h) = (f32::from(self.size.width), f32::from(self.size.height));
-        let at = (
-            (w / 2. - self.pan.0) / self.zoom - CARD_W / 2.,
-            (h / 2. - self.pan.1) / self.zoom - 60.,
+        let desired = layout::Pos {
+            x: (w / 2. - self.pan.0) / self.zoom - CARD_W / 2.,
+            y: (h / 2. - self.pan.1) / self.zoom - NEW_CARD_ANCHOR_Y,
+        };
+        let rows = self.schema.table(name).map_or(0, |t| t.columns.len());
+        let size = layout::Size {
+            w: CARD_W,
+            h: card_h(rows.max(1)),
+        };
+        // a própria tabela (já posicionada pelo `set_schema`) não é obstáculo
+        let mut others = self.positions().clone();
+        others.remove(name);
+        let obstacles = self.content_rects(&others);
+        let overlays = crate::canvas_geom::overlay_screen_rects(
+            (w, h),
+            self.legend_open,
+            self.minimap_visible(),
         );
-        self.place_new_at(name, at);
+        let at = crate::canvas_geom::new_card_spot(
+            (w, h),
+            self.pan,
+            self.zoom,
+            desired,
+            size,
+            &obstacles,
+            &overlays,
+        );
+        self.place_new_at(name, (at.x, at.y));
     }
 
     /// Posiciona uma tabela recém-criada em uma coordenada explícita de mundo e a seleciona.

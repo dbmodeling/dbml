@@ -2,7 +2,8 @@
  * Documento DBML: análise/cena via Wasm, patches textuais, autosave e layout (`DocumentController`) e histórico de desfazer/refazer (`HistoryStack`).
  */
 
-import { CONNECTIONS_PANE_ID, MAX_WASM_RECOVERY_ATTEMPTS } from '../constants';
+import { CONNECTIONS_PANE_ID, FREE_SPOT, MAX_WASM_RECOVERY_ATTEMPTS } from '../constants';
+import { findFreeSpot, type Box } from '../view-defaults';
 import {
   Command,
   Diagnostic,
@@ -117,6 +118,8 @@ export class DocumentController extends WorkbenchPart {
           this.s.selectedEnum = session.selectedEnum;
         }
       }
+      // tela estreita: a câmera salva é de outra largura, abre ajustado à tela (#252)
+      if (this.s.narrow) this.s.needsFit = true;
     }
     this.s.hostSource = source;
     if (source === this.s.source && !first) {
@@ -376,46 +379,24 @@ export class DocumentController extends WorkbenchPart {
   }
 
   /**
-   * Encontra um espaço livre próximo a `desired` para uma tabela nova sem sobrepor cartões ou
-   * blocos já posicionados (#230).
+   * Espaço livre perto de `desired` para a tabela nova: sem sobrepor cartões ou blocos (#230) nem
+   * ficar embaixo da Legenda ou do Minimapa, de preferência dentro da parte visível (#251).
    */
   private findFreeTableSpot(desired: Pt, known: Record<string, Pt>): Pt {
-    const GAP = 32;
-    const MAX_RING = 12;
     const newTbl = this.s.schema.tables.find((t) => qualifiedTableName(t) === this.s.pendingNew);
     const newH = cardH(Math.max(1, newTbl?.columns.length ?? 2));
-    const rects: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const rects: Box[] = [];
     for (const t of this.s.schema.tables) {
-      const q = qualifiedTableName(t);
-      const p = known[q];
-      if (!p) continue;
-      rects.push({ x: p.x, y: p.y, w: CARD_W, h: cardH(t.columns.length) });
+      const p = known[qualifiedTableName(t)];
+      if (p) rects.push({ x: p.x, y: p.y, w: CARD_W, h: cardH(t.columns.length) });
     }
-    for (const b of this.s.scene?.blocks ?? []) {
-      rects.push({ x: b.x, y: b.y, w: b.w, h: b.h });
-    }
-    const overlaps = (x: number, y: number): boolean =>
-      rects.some(
-        (r) =>
-          x < r.x + r.w + GAP &&
-          x + CARD_W + GAP > r.x &&
-          y < r.y + r.h + GAP &&
-          y + newH + GAP > r.y,
-      );
-    if (!overlaps(desired.x, desired.y)) return desired;
-    const stepX = CARD_W + GAP;
-    const stepY = newH + GAP;
-    for (let ring = 1; ring <= MAX_RING; ring++) {
-      for (let dy = -ring; dy <= ring; dy++) {
-        for (let dx = -ring; dx <= ring; dx++) {
-          if (Math.abs(dx) !== ring && Math.abs(dy) !== ring) continue;
-          const x = Math.round(desired.x + dx * stepX);
-          const y = Math.round(desired.y + dy * stepY);
-          if (!overlaps(x, y)) return { x, y };
-        }
-      }
-    }
-    return desired;
+    for (const b of this.s.scene?.blocks ?? []) rects.push({ x: b.x, y: b.y, w: b.w, h: b.h });
+    rects.push(...this.ctx.canvas.overlayWorldRects());
+    return findFreeSpot(desired, { w: CARD_W, h: newH }, rects, {
+      gap: FREE_SPOT.GAP,
+      maxRing: FREE_SPOT.MAX_RING,
+      visible: this.ctx.canvas.visibleWorldRect() ?? undefined,
+    });
   }
 
   // ───────────────────────── comandos / patches ─────────────────────────

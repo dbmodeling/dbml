@@ -331,5 +331,7 @@ export interface DbmParser {
   snap_drag_rect?(moving: Rect, others: Rect[], options?: SnapOptions): SnapResult;
   /** Deslocamento (x e y) das cópias dos cartões `sources` que não cai sobre nenhum cartão de `taken`. */
   copy_offset(sources: WorldPoint[], taken: WorldPoint[]): number;
+  /** Área livre para um cartão novo (issue 251): `card` traz o ponto desejado e o tamanho; prefere `visible`. */
+  find_free_spot?(card: Rect, obstacles: Rect[], visible: Rect | null): WorldPoint;
   Session: new () => SceneSession;
 }

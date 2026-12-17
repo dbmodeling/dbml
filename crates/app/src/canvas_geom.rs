@@ -58,6 +58,92 @@ pub const MINIMAP_H: f32 = 136.0;
 pub const MINIMAP_PAD: f32 = 10.0;
 /// Distância do minimapa até a base do canvas (acima da ilha de zoom).
 pub const MINIMAP_BOTTOM_PX: f32 = 56.0;
+/// Distância (px) da Legenda e do Minimapa até a borda direita do canvas.
+pub const OVERLAY_RIGHT_PX: f32 = 12.0;
+/// Largura da Legenda (px).
+pub const LEGEND_W_PX: f32 = 256.0;
+/// Altura da Legenda aberta (px): cabeçalho de 30, seis linhas de 28 e 6 de respiro em cima e embaixo.
+pub const LEGEND_H_PX: f32 = 210.0;
+/// Base da Legenda (px) com o minimapa visível: fica logo acima dele.
+pub const LEGEND_BOTTOM_ABOVE_MINIMAP_PX: f32 = 202.0;
+
+/// Base da Legenda (px): acima do minimapa quando ele está visível, senão acima da ilha de zoom.
+#[must_use]
+pub fn legend_bottom_px(minimap_visible: bool) -> f32 {
+    if minimap_visible {
+        LEGEND_BOTTOM_ABOVE_MINIMAP_PX
+    } else {
+        MINIMAP_BOTTOM_PX
+    }
+}
+
+/// Sem escolha do usuário, o minimapa só abre em diagramas grandes (#251).
+#[must_use]
+pub fn minimap_open_by_default(table_count: usize) -> bool {
+    table_count >= crate::constants::MINIMAP_AUTO_MIN_TABLES
+}
+
+/// Retângulos (px do canvas) da Legenda e do Minimapa abertos, no canto inferior direito.
+#[must_use]
+pub fn overlay_screen_rects(
+    canvas: (f32, f32),
+    legend_open: bool,
+    minimap_visible: bool,
+) -> Vec<layout::Rect> {
+    let (w, h) = canvas;
+    let mut out = Vec::new();
+    if minimap_visible {
+        out.push(layout::Rect {
+            x: w - OVERLAY_RIGHT_PX - MINIMAP_W,
+            y: h - MINIMAP_BOTTOM_PX - MINIMAP_H,
+            w: MINIMAP_W,
+            h: MINIMAP_H,
+        });
+    }
+    if legend_open {
+        out.push(layout::Rect {
+            x: w - OVERLAY_RIGHT_PX - LEGEND_W_PX,
+            y: h - legend_bottom_px(minimap_visible) - LEGEND_H_PX,
+            w: LEGEND_W_PX,
+            h: LEGEND_H_PX,
+        });
+    }
+    out
+}
+
+/// Lugar da tabela nova (#230/#251): perto de `desired`, fora dos cartões (`obstacles`, mundo) e dos
+/// painéis flutuantes (`overlays`, px do canvas), de preferência dentro da parte visível.
+#[must_use]
+pub fn new_card_spot(
+    canvas: (f32, f32),
+    pan: (f32, f32),
+    zoom: f32,
+    desired: layout::Pos,
+    size: layout::Size,
+    obstacles: &[layout::Rect],
+    overlays: &[layout::Rect],
+) -> layout::Pos {
+    let to_world = |r: &layout::Rect| layout::Rect {
+        x: (r.x - pan.0) / zoom,
+        y: (r.y - pan.1) / zoom,
+        w: r.w / zoom,
+        h: r.h / zoom,
+    };
+    let all: Vec<layout::Rect> = obstacles
+        .iter()
+        .copied()
+        .chain(overlays.iter().map(to_world))
+        .collect();
+    let visible = (canvas.0 > 0. && canvas.1 > 0.).then(|| {
+        to_world(&layout::Rect {
+            x: 0.,
+            y: 0.,
+            w: canvas.0,
+            h: canvas.1,
+        })
+    });
+    layout::find_free_spot(desired, size, &all, visible)
+}
 
 /// Affine transform mapping diagram world coordinates to minimap-local pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -133,8 +219,96 @@ impl MinimapTransform {
 
 #[cfg(test)]
 mod tests {
-    use super::{MinimapTransform, point_hits_curve, point_hits_polyline, world_bounds};
+    use super::{
+        MinimapTransform, minimap_open_by_default, new_card_spot, overlay_screen_rects,
+        point_hits_curve, point_hits_polyline, world_bounds,
+    };
     use layout::Pos;
+
+    #[test]
+    fn minimapa_fecha_em_diagrama_pequeno_e_abre_em_grande() {
+        // o exemplo tem 8 tabelas
+        assert!(!minimap_open_by_default(8));
+        assert!(!minimap_open_by_default(
+            crate::constants::MINIMAP_AUTO_MIN_TABLES - 1
+        ));
+        assert!(minimap_open_by_default(
+            crate::constants::MINIMAP_AUTO_MIN_TABLES
+        ));
+    }
+
+    #[test]
+    fn paineis_fechados_nao_cobrem_nada_e_abertos_ficam_no_canto() {
+        assert_eq!(overlay_screen_rects((1200., 700.), false, false), vec![]);
+        let rects = overlay_screen_rects((1200., 700.), true, true);
+        assert_eq!(rects.len(), 2);
+        for r in &rects {
+            assert!(r.x >= 0. && r.y >= 0. && r.x + r.w <= 1200. && r.y + r.h <= 700.);
+        }
+        // a Legenda fica acima do minimapa
+        assert!(rects[1].y + rects[1].h <= rects[0].y);
+    }
+
+    #[test]
+    fn tabela_nova_nao_nasce_embaixo_da_legenda() {
+        let canvas = (1200., 700.);
+        let size = layout::Size {
+            w: layout::CARD_W,
+            h: layout::card_h(2),
+        };
+        // a Legenda (cortada por um canvas baixo) cobre o ponto desejado
+        let legend = layout::Rect {
+            x: 400.,
+            y: 200.,
+            w: 500.,
+            h: 400.,
+        };
+        let desired = Pos { x: 470., y: 290. };
+        let p = new_card_spot(canvas, (0., 0.), 1., desired, size, &[], &[legend]);
+        let card = layout::Rect {
+            x: p.x,
+            y: p.y,
+            w: size.w,
+            h: size.h,
+        };
+        assert!(!card.intersects(&legend), "{p:?}");
+        assert!(p.x >= 0. && p.y >= 0. && p.x + size.w <= 1200. && p.y + size.h <= 700.);
+    }
+
+    #[test]
+    fn tabela_nova_respeita_zoom_e_pan_ao_converter_os_paineis() {
+        let size = layout::Size { w: 260., h: 100. };
+        // vista em zoom 2 com pan: o painel cobre o ponto desejado no mundo
+        let panel = layout::Rect {
+            x: 200.,
+            y: 200.,
+            w: 400.,
+            h: 400.,
+        };
+        let desired = Pos { x: 0., y: 0. };
+        let p = new_card_spot(
+            (1000., 1000.),
+            (200., 200.),
+            2.,
+            desired,
+            size,
+            &[],
+            &[panel],
+        );
+        let world_panel = layout::Rect {
+            x: 0.,
+            y: 0.,
+            w: 200.,
+            h: 200.,
+        };
+        let card = layout::Rect {
+            x: p.x,
+            y: p.y,
+            w: size.w,
+            h: size.h,
+        };
+        assert!(!card.intersects(&world_panel), "{p:?}");
+    }
 
     #[test]
     fn world_bounds_covers_every_rect_and_is_none_when_empty() {

@@ -29,7 +29,8 @@ export interface Prefs {
   inspector: boolean;
   sidebar: boolean;
   legend: boolean;
-  minimap: boolean;
+  /** Minimapa escolhido pelo usuário; `null` = nunca escolheu (abre só em diagramas grandes, #251). */
+  minimapOpen: boolean | null;
   /** Export SQL inclui `INSERT` dos `Records`. */
   sqlRecords: boolean;
   /** `collab.p2p.allowAsGuest`: o convidado pode tentar a conexão direta (padrão `true`). */
@@ -56,7 +57,7 @@ export function loadPrefs(): Prefs {
     inspector: true,
     sidebar: true,
     legend: false,
-    minimap: true,
+    minimapOpen: null,
     sqlRecords: false,
     collabP2pAllowAsGuest: COLLAB_P2P_SETTINGS.ALLOW_AS_GUEST_DEFAULT,
     collabStunServers: [...COLLAB_P2P_SETTINGS.STUN_SERVERS_DEFAULT],
@@ -66,7 +67,13 @@ export function loadPrefs(): Prefs {
     railHidden: [],
   };
   try {
-    const { glass: _legacyGlass, glassLevel: _legacyLevel, translucent_cards: _legacyCards, ...saved } = JSON.parse(localStorage.getItem('dbmodeling.prefs') || '{}');
+    const {
+      glass: _legacyGlass,
+      glassLevel: _legacyLevel,
+      translucent_cards: _legacyCards,
+      minimap: legacyMinimap,
+      ...saved
+    } = JSON.parse(localStorage.getItem('dbmodeling.prefs') || '{}');
     // transparência desativada (decisão de produto, 2026-11-16): ignora preferência antiga
     return {
       ...d,
@@ -80,6 +87,9 @@ export function loadPrefs(): Prefs {
       toolsDock: parseToolsDock(saved.toolsDock),
       toolsCollapsed: saved.toolsCollapsed === true,
       railHidden: parseRailHidden(saved.railHidden),
+      // `minimap: true` antigo era o padrão (não dá para saber se foi escolha): volta ao automático
+      minimapOpen:
+        typeof saved.minimapOpen === 'boolean' ? saved.minimapOpen : legacyMinimap === false ? false : null,
     };
   } catch {
     return d;
@@ -89,7 +99,9 @@ export function loadPrefs(): Prefs {
 export class PrefsStore extends WorkbenchPart {
   savePrefs(): void {
     try {
-      localStorage.setItem('dbmodeling.prefs', JSON.stringify(this.s.prefs));
+      // modo estreito: os painéis fechados à força não viram preferência (#252)
+      const prefs = this.s.narrowSaved ? { ...this.s.prefs, ...this.s.narrowSaved } : this.s.prefs;
+      localStorage.setItem('dbmodeling.prefs', JSON.stringify(prefs));
     } catch {
       /* ignorado */
     }

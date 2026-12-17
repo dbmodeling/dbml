@@ -37,6 +37,9 @@ import type { MigrationState } from '../diff/migration';
 import { DIFF_OFF, type DiffState } from '../diff/state';
 import { loadPrefs, type Prefs } from './prefs-store';
 
+/** Preferências que o modo estreito fecha à força (#252). */
+export type NarrowPref = 'sidebar' | 'inspector' | 'legend' | 'minimapOpen';
+
 export type Pt = { x: number; y: number };
 export type Pane = 'files' | 'schema' | typeof CONNECTIONS_PANE_ID | 'problems' | typeof DIFF_PANE_ID;
 
@@ -139,6 +142,10 @@ export class WorkbenchState {
   viewport: Pt | null = null;
 
   prefs: Prefs = loadPrefs();
+  /** Modo estreito (#252): painéis por cima do diagrama, Legenda e Minimapa fechados. */
+  narrow = false;
+  /** Valores de antes do modo estreito: voltam ao sair dele e são os que `savePrefs` grava. */
+  narrowSaved: Pick<Prefs, NarrowPref> | null = null;
   pane: Pane = 'schema';
   editorOpen = false;
   paletteOpen = false;

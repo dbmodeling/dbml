@@ -298,6 +298,9 @@ export const GRID_PATTERN_REF = `url(#${GRID_PATTERN_ID})`;
 
 // --- Viewport / navegação ---------------------------------------------------------------------
 
+/** Colunas da tabela criada por "Nova tabela" (`id int [pk]`), para medir o cartão antes da cena. */
+export const NEW_TABLE_ROWS = 1;
+
 export const VIEW = {
   ZOOM_MIN: 0.15,
   ZOOM_MAX: 3,

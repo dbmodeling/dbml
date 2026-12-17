@@ -30,6 +30,7 @@ import { blockInFocus, hiddenGroupOf } from '../group-collapse';
 import { CARD_W, HEADER_H, ROW_H, getGlass, hexWithAlpha } from '../glass';
 import { cardHeightOf, hiddenColumns, visibleColumns } from '../card-detail';
 import { MINIMAP_H, MINIMAP_PAD, MINIMAP_W, computeMinimapTransform, worldToMap } from '../minimap';
+import { effectiveMinimap } from '../view-defaults';
 import { t, t as translate } from '../i18n';
 import { curvedEdge, edgeDrawing } from '../edge-path';
 import { MOTION, cssQ } from '../motion';
@@ -440,10 +441,16 @@ export class WorldView extends WorkbenchPart {
     }
   }
 
+  /** Minimapa visível: escolha do usuário ou, sem ela, só em diagramas grandes (#251). */
+  minimapShown(): boolean {
+    const tables = this.s.schema.tables.length;
+    return tables > 0 && effectiveMinimap(this.s.prefs.minimapOpen, tables);
+  }
+
   renderMinimap(): void {
     const el = this.s.els['minimap'];
     if (!el) return;
-    const visible = this.s.prefs.minimap && this.s.schema.tables.length > 0 && !!this.s.scene;
+    const visible = this.minimapShown() && !!this.s.scene;
     el.style.display = visible ? 'block' : 'none';
     const leg = this.s.els['legend'];
     if (leg) leg.style.bottom = visible ? '202px' : '56px';

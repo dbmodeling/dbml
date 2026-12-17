@@ -71,7 +71,7 @@ impl Diagram {
 
     pub(super) fn tools_view(&self) -> ToolsView {
         let (dock, pref_collapsed) = self.tools_layout;
-        let minimap_visible = self.minimap_open && self.minimap_has_cards();
+        let minimap_visible = self.minimap_visible();
         let diff_w = self.diff_panel_width();
         let insets = tools_insets(dock, minimap_visible, diff_w);
         ToolsView {
@@ -101,7 +101,7 @@ impl Diagram {
     /// A ilha expandida não cabe na borda atual (recolhimento automático).
     fn tools_no_room(&self) -> bool {
         let dock = self.tools_layout.0;
-        let minimap_visible = self.minimap_open && self.minimap_has_cards();
+        let minimap_visible = self.minimap_visible();
         let insets = tools_insets(dock, minimap_visible, self.diff_panel_width());
         let size = (f32::from(self.size.width), f32::from(self.size.height));
         // tamanho ainda desconhecido (primeiro quadro): não recolhe por engano

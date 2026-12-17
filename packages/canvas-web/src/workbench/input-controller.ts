@@ -2,7 +2,7 @@
  * Ligação de eventos DOM, delegação de `data-act` e atalhos de teclado.
  */
 
-import { CANVAS_EDIT, CONNECTIONS_PANE_ID, CONNECTIONS_UI, FK_PICK, GROUP_COLLAPSE_UI, JUNCTION_INPUT_ID, RAIL_SIDE } from '../constants';
+import { CANVAS_EDIT, CONNECTIONS_PANE_ID, CONNECTIONS_UI, FK_PICK, GROUP_COLLAPSE_UI, JUNCTION_INPUT_ID, RAIL_SIDE, TOUCH_GESTURE } from '../constants';
 import { CLIPBOARD_ACTIONS, TEXT_FIELD_YIELD_ACTIONS, catalog } from '../actions';
 import { MINIMAP_H, MINIMAP_W } from '../minimap';
 import { WorkbenchPart } from './part';
@@ -27,6 +27,7 @@ export class InputController extends WorkbenchPart {
     this.ctx.bars.bind();
     this.bindMinimap();
     this.bindSurface();
+    this.bindTouch();
     this.bindPanelResize();
     this.bindWindowKeys();
     this.bindEditor();
@@ -102,6 +103,30 @@ export class InputController extends WorkbenchPart {
     surf.addEventListener('wheel', (e) => this.ctx.canvas.onWheel(e), { passive: false });
     this.s.resizeObserver = new ResizeObserver(() => this.ctx.render.scheduleRender());
     this.s.resizeObserver.observe(surf);
+  }
+
+  /**
+   * Toque no canvas (#252): um dedo move, pinça dá zoom. Sem `preventDefault`: o toque rápido
+   * continua virando clique (seleciona o cartão); o arrasto não gera eventos de mouse.
+   */
+  private bindTouch(): void {
+    const surf = this.s.els['surface'];
+    const touches = new Map<number, { x: number; y: number }>();
+    const isTouch = (e: PointerEvent) => e.pointerType === TOUCH_GESTURE.POINTER_TYPE;
+    surf.addEventListener('pointerdown', (e) => {
+      if (!isTouch(e) || (e.target as Element).closest?.(TOUCH_GESTURE.IGNORE_SELECTOR)) return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { surf.setPointerCapture(e.pointerId); } catch { /* ponteiro já solto */ }
+    });
+    surf.addEventListener('pointermove', (e) => {
+      if (!isTouch(e) || !touches.has(e.pointerId)) return;
+      const before = [...touches.values()];
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.ctx.canvas.touchCamera(before, [...touches.values()]);
+    });
+    const end = (e: PointerEvent) => { touches.delete(e.pointerId); };
+    surf.addEventListener('pointerup', end);
+    surf.addEventListener('pointercancel', end);
   }
 
   /** Alças de redimensionar painéis (ponteiro e setas). */

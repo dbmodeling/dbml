@@ -31,6 +31,7 @@ import { GuideController } from './guide-controller';
 import { ImportSqlDialog } from './import-dialog';
 import { InputController } from './input-controller';
 import { InspectorView } from './inspector-view';
+import { NarrowMode } from './narrow-mode';
 import { OverlayController } from './overlay-controller';
 import { PrefsStore, SessionStore } from './prefs-store';
 import { RenderLoop } from './render-loop';
@@ -67,6 +68,7 @@ export class WorkbenchParts implements WorkbenchContext {
   readonly input: InputController = new InputController(this);
   readonly edit: TableEditController = new TableEditController(this);
   readonly contextMenu: ContextMenuController = new ContextMenuController(this);
+  readonly narrow: NarrowMode = new NarrowMode(this);
 
   constructor(readonly state: WorkbenchState) {}
 }
@@ -94,6 +96,7 @@ export class Workbench {
       onClose: () => this.ctx.chrome.renderRails(),
     });
     this.build();
+    this.ctx.narrow.bind();
     this.ctx.input.bind();
     if (this.s.els[ACP_PANEL_ID]) {
       this.s.acpPanel.mount(this.s.els[ACP_PANEL_ID]);
