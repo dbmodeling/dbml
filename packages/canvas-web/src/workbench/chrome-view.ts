@@ -21,6 +21,7 @@ import {
   type ToolsDock,
 } from '../constants';
 import { IconName } from '../icons';
+import { isPublicDemo } from '../demo-mode';
 import { t, t as translate } from '../i18n';
 import { MOTION, noMotion } from '../motion';
 import { formatShortcutLabel } from '../platform';
@@ -247,6 +248,9 @@ export class ChromeView extends WorkbenchPart {
   /** Só aparece fora do estado `online`: edições feitas sem canal com o servidor não são gravadas. */
   private connectionHtml(): string {
     if (this.s.connection === 'online') return '';
+    if (isPublicDemo()) {
+      return `<span class="stat conn" role="status" data-conn="demo">${ICON('Info', 12)}${esc(t('Demo: o que você fizer fica só neste navegador. Use Export DBML para guardar.'))}</span>`;
+    }
     const offline = this.s.connection === 'offline';
     const label = offline ? t('Sem conexão com o servidor. Edições não serão salvas.') : t('Reconectando ao servidor…');
     return `<span class="stat conn" role="status" data-conn="${this.s.connection}" style="color:var(--${offline ? 'danger' : 'warning'})">${ICON(offline ? 'CircleX' : 'TriangleAlert', 12)}${esc(label)}</span>`;

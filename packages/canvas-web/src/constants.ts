@@ -183,6 +183,9 @@ export const TRANSPORT_COMMAND = {
 /** Endpoints HTTP e caminho do WebSocket do servidor local (`dbml run`). */
 export const TRANSPORT_HTTP = {
   WS_SCHEME: 'ws://',
+  /** Página servida por HTTPS (proxy TLS): o navegador bloqueia `ws://` como conteúdo misto. */
+  WS_SCHEME_SECURE: 'wss://',
+  PAGE_PROTOCOL_SECURE: 'https:',
   WS_PATH: '/ws',
   /** Falhas seguidas antes da primeira conexão que fazem o cliente desistir do `/ws` (sem erro visível). */
   MAX_INITIAL_CONNECT_FAILURES: 3,
@@ -724,6 +727,8 @@ export const COLLAB_HTTP = {
 export const COLLAB_SHELL_MODE = {
   META_NAME: 'dbml-mode',
   META_RELAY: 'relay',
+  /** O servidor foi iniciado com `--public-demo`: edições são descartáveis e o rascunho fica no navegador. */
+  META_DEMO: 'demo',
   /** Trecho do hash que identifica um link de convite. */
   ROOM_HASH_MARKER: 'room=',
 } as const;
@@ -1136,4 +1141,19 @@ export const GROUP_COLLAPSE_UI = {
   /** Opacidade do preenchimento do bloco no minimapa. */
   MINIMAP_FILL_ALPHA_DARK: 0.4,
   MINIMAP_FILL_ALPHA_LIGHT: 0.45,
+} as const;
+
+/** Rascunho local (`localStorage`) do documento: demo pública e edições feitas sem conexão com o servidor. */
+export const DRAFT = {
+  KEY_PREFIX: 'dbml-draft:',
+  /** Nome usado na chave quando o host não informa `documentId` nem título. */
+  DEFAULT_DOC: 'default',
+  VERSION: 1,
+  DEBOUNCE_MS: 800,
+  /** Teto de caracteres do DBML guardado (o `localStorage` tem cota de ~5 MB por origem). */
+  MAX_CHARS: 1_000_000,
+  BANNER_ID: 'draft-banner',
+  ACT_ATTR: 'data-draft',
+  ACT_RESTORE: 'restore',
+  ACT_DISCARD: 'discard',
 } as const;

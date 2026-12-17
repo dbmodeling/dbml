@@ -10,5 +10,6 @@ export {
   WebSocketTransport,
   reconnectDelay,
   resolveSessionToken,
+  resolveWsUrl,
 } from './websocket-transport';
 export { RoomOnlyTransport, createShellTransport, isRoomOnlyShell } from './room-only-transport';
