@@ -23,7 +23,8 @@ use crate::constants::{
     ROUTE_API_RELAY_ROOM, ROUTE_API_RELAY_ROOMS, ROUTE_WS_CLASSIC, ROUTE_WS_ROOM,
 };
 use crate::room::{
-    HostRoomInfo, HostRoomOptions, RoomCommand, RoomHub, RoomTokenHashes, relay_client, ws,
+    HostRoomInfo, HostRoomOptions, RoomCommand, RoomHub, RoomOrigin, RoomTokenHashes, relay_client,
+    ws,
 };
 use crate::state::AppState;
 
@@ -164,6 +165,7 @@ pub async fn start_room_handler(
         p2p: req.p2p,
         stun_servers,
         host_display_name: req.host_display_name,
+        origin: RoomOrigin::Ui,
     };
 
     match state.rooms.start_host_room_with_options(

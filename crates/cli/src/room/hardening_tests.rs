@@ -587,6 +587,7 @@ async fn watcher_retries_room_delivery_after_mailbox_stays_full() {
         relay: None,
         p2p: false,
         host_key: None,
+        origin: crate::room::RoomOrigin::default(),
     });
     let (reply, _reply_rx) = tokio::sync::oneshot::channel();
     tx.try_send(RoomCommand::Snapshot { reply }).expect("fill");

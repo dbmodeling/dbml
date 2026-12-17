@@ -10,6 +10,7 @@ import {
   COLLAB_ROUTES,
   COLLAB_UI,
   ID_COLLAB_POPOVER,
+  ID_COLLAB_RELAY_SECRET_INPUT,
 } from '../src/constants';
 import { loadPrefs } from '../src/workbench/prefs-store';
 import { CollabController } from '../src/workbench/collab-controller';
@@ -338,5 +339,73 @@ describe('relay externo que recusa o registro da sala (#259)', () => {
     const mode = surface.querySelector<HTMLElement>(`[data-collab-mode="${COLLAB_HOST_MODE.LOCAL}"]`);
     mode?.click();
     expect(surface.querySelector(`#${ID_COLLAB_POPOVER}`)?.textContent ?? '').not.toContain(RELAY_ERROR);
+  });
+});
+
+describe('segredo do relay no painel do anfitrião (#259)', () => {
+  const RELAY = 'wss://relay.exemplo.com';
+  const SECRET = 's3gredo-do-relay';
+
+  beforeEach(() => {
+    FakeSocket.instances = [];
+    vi.stubGlobal('WebSocket', FakeSocket);
+    localStorage.clear();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  function captureStartBody() {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url === COLLAB_ROUTES.API_ROOM_START) bodies.push(JSON.parse(String(init?.body)));
+      return new Response(
+        JSON.stringify({ room_id: 'room1', editor_url: '', viewer_url: '', host_token: HOST_TOKEN, key: ROOM_KEY }),
+        { status: 200 },
+      );
+    });
+    return bodies;
+  }
+
+  function openPopover(controller: CollabController, mode: string) {
+    const internals = controller as unknown as { hostMode: string; relayUrl: string; popoverOpen: boolean; renderPopover(): void };
+    internals.hostMode = mode;
+    internals.relayUrl = RELAY;
+    internals.popoverOpen = true;
+    internals.renderPopover();
+  }
+
+  it('modo relay: campo opcional de segredo vai como relay_secret e nunca para o localStorage', async () => {
+    const bodies = captureStartBody();
+    const { controller, surface } = setup();
+    openPopover(controller, COLLAB_HOST_MODE.RELAY);
+    const input = surface.querySelector<HTMLInputElement>(`#${ID_COLLAB_RELAY_SECRET_INPUT}`)!;
+    expect(input).not.toBeNull();
+    expect(input.type).toBe('password');
+    input.value = ` ${SECRET} `;
+    input.dispatchEvent(new Event('input'));
+    await controller.startRoom();
+    expect(bodies[0]?.['relay']).toBe(RELAY);
+    expect(bodies[0]?.['relay_secret']).toBe(SECRET);
+    const guardado = JSON.stringify(Object.entries(localStorage));
+    expect(guardado).not.toContain(SECRET);
+    controller.leaveRoom();
+  });
+
+  it('sem segredo digitado o corpo não leva relay_secret', async () => {
+    const bodies = captureStartBody();
+    const { controller, surface } = setup();
+    openPopover(controller, COLLAB_HOST_MODE.RELAY);
+    await controller.startRoom();
+    expect(bodies[0]).not.toHaveProperty('relay_secret');
+    controller.leaveRoom();
+  });
+
+  it('modo rede local não mostra o campo nem envia segredo', async () => {
+    const bodies = captureStartBody();
+    const { controller, surface } = setup();
+    openPopover(controller, COLLAB_HOST_MODE.LOCAL);
+    expect(surface.querySelector(`#${ID_COLLAB_RELAY_SECRET_INPUT}`)).toBeNull();
+    await controller.startRoom();
+    expect(bodies[0]).not.toHaveProperty('relay_secret');
+    controller.leaveRoom();
   });
 });

@@ -309,6 +309,7 @@ async fn setup_p2p_host_room(initial: &str) -> P2pTestFixture {
                 p2p: true,
                 stun_servers: Vec::new(),
                 host_display_name: Some("CLI Host".to_string()),
+                ..HostRoomOptions::default()
             },
         )
         .expect("start p2p host room");

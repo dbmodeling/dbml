@@ -14,6 +14,7 @@ import {
   COLLAB_MSG,
   COLLAB_P2P_SETTINGS,
   COLLAB_ROLE,
+  COLLAB_ROOM_ORIGIN,
   COLLAB_ROUTES,
   COLLAB_SHELL_MODE,
   COLLAB_STORAGE_KEY,
@@ -26,6 +27,7 @@ import {
   ID_COLLAB_P2P_NOTICE,
   ID_COLLAB_POPOVER,
   ID_COLLAB_RELAY_INPUT,
+  ID_COLLAB_RELAY_SECRET_INPUT,
   ID_COLLAB_STUN_INPUT,
   type CollabHostMode,
 } from '../constants';
@@ -86,7 +88,7 @@ interface HostRoomResponse {
 /** Resposta de `GET /api/room/status` (só o que a aba do dono usa). */
 interface HostRoomStatusResponse {
   active: boolean;
-  room?: HostRoomResponse & { p2p?: boolean };
+  room?: HostRoomResponse & { p2p?: boolean; origin?: string };
 }
 
 /** Tipo de sala ativa: só `p2p` e `direct` mostram aviso/estado de transporte (D15). */
@@ -124,6 +126,8 @@ export class CollabController extends WorkbenchPart {
   private followingPeerId: string | null = null;
   private displayName: string = loadStorage(COLLAB_STORAGE_KEY.DISPLAY_NAME) || COLLAB_DEFAULT_DISPLAY_NAME;
   private relayUrl: string = loadStorage(COLLAB_STORAGE_KEY.RELAY_URL) || '';
+  /** Segredo do relay: só em memória (nunca vai para o localStorage). */
+  private relaySecret = '';
   private overlayEl: HTMLElement | null = null;
   private applyingRemote = false;
   /** Último estilo (cores/grupos) local visto: base para detectar o que o usuário mudou. */
@@ -191,6 +195,8 @@ export class CollabController extends WorkbenchPart {
       if (!res.ok) return false;
       const status = (await res.json()) as HostRoomStatusResponse;
       const info = status.active ? status.room : undefined;
+      // Só a sala aberta pelo terminal é adotada: a aberta pela paleta de outra aba tem o seu Host.
+      if (info?.origin !== COLLAB_ROOM_ORIGIN.SHARE) return false;
       // A sala pode ter sido aberta pela paleta (ou por link de convite) enquanto a consulta ia.
       if (!info || this.client) return false;
       this.hostInfo = info;
@@ -217,9 +223,12 @@ export class CollabController extends WorkbenchPart {
       const p2p = this.hostMode === COLLAB_HOST_MODE.P2P_RELAY;
       const usesRelay = this.hostMode === COLLAB_HOST_MODE.RELAY || p2p;
       // D15: os modos LAN/relay mantêm o corpo da v0.6 (sem `p2p`); só a Sala P2P anuncia `p2p-v1`.
+      const relayUrl = usesRelay ? this.relayUrl.trim() : '';
+      const relaySecret = relayUrl ? this.relaySecret.trim() : '';
       const body = {
         base_url: window.location.origin,
-        relay: usesRelay && this.relayUrl.trim() ? this.relayUrl.trim() : null,
+        relay: relayUrl || null,
+        ...(relaySecret ? { relay_secret: relaySecret } : {}),
         ...(p2p ? { p2p: true, stun_servers: this.stunServers() } : {}),
       };
       const res = await fetch(COLLAB_ROUTES.API_ROOM_START, {
@@ -1123,7 +1132,8 @@ export class CollabController extends WorkbenchPart {
            ${P2P_HOST_MODES.includes(this.hostMode) ? this.p2pNoticeHtml() : ''}
            ${
              this.hostMode === COLLAB_HOST_MODE.RELAY || this.hostMode === COLLAB_HOST_MODE.P2P_RELAY
-               ? `<input id="${ID_COLLAB_RELAY_INPUT}" class="collab-input" placeholder="wss://relay.example.com" value="${esc(this.relayUrl)}" aria-label="Relay" />`
+               ? `<input id="${ID_COLLAB_RELAY_INPUT}" class="collab-input" placeholder="wss://relay.example.com" value="${esc(this.relayUrl)}" aria-label="Relay" />
+                  <input id="${ID_COLLAB_RELAY_SECRET_INPUT}" class="collab-input" type="password" autocomplete="off" placeholder="${esc(t(COLLAB_LABEL.RELAY_SECRET))}" value="${esc(this.relaySecret)}" aria-label="${esc(t(COLLAB_LABEL.RELAY_SECRET))}" />`
                : ''
            }
            <button class="collab-btn primary" data-collab-act="${COLLAB_ACT.START}">${esc(t('Iniciar sala'))}</button>
@@ -1155,6 +1165,8 @@ export class CollabController extends WorkbenchPart {
         saveStorage(COLLAB_STORAGE_KEY.RELAY_URL, this.relayUrl);
       };
     }
+    const secretInput = pop.querySelector<HTMLInputElement>(`#${ID_COLLAB_RELAY_SECRET_INPUT}`);
+    if (secretInput) secretInput.oninput = () => (this.relaySecret = secretInput.value);
     const stunInput = pop.querySelector<HTMLTextAreaElement>(`#${ID_COLLAB_STUN_INPUT}`);
     if (stunInput) stunInput.onchange = () => this.setStunServers(parseStunList(stunInput.value));
     pop.querySelectorAll<HTMLElement>('[data-collab-mode]').forEach((btn) => {

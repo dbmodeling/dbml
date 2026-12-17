@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeControlFrame } from '../../collab-protocol/src/index';
-import { COLLAB_LABEL, COLLAB_ROUTES } from '../src/constants';
+import { COLLAB_LABEL, COLLAB_ROOM_ORIGIN, COLLAB_ROUTES } from '../src/constants';
 import { loadPrefs } from '../src/workbench/prefs-store';
 import { CollabController } from '../src/workbench/collab-controller';
 
@@ -68,8 +68,12 @@ const ACTIVE_STATUS = {
     host_token: HOST_TOKEN,
     key: ROOM_KEY,
     p2p: false,
+    origin: COLLAB_ROOM_ORIGIN.SHARE,
   },
 };
+
+/** Sala aberta pela paleta de outra aba (`POST /api/room/start`). */
+const UI_STATUS = { ...ACTIVE_STATUS, room: { ...ACTIVE_STATUS.room, origin: COLLAB_ROOM_ORIGIN.UI } };
 
 function welcomeFrame(): Uint8Array {
   return encodeControlFrame({
@@ -134,5 +138,21 @@ describe('aba do dono com --share (#261)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(FakeSocket.instances).toHaveLength(1);
     controller.leaveRoom();
+  });
+
+  it('sala aberta por outra aba (origem ui): a aba nova não vira segundo Host', async () => {
+    stubStatus(UI_STATUS);
+    const { controller } = setup();
+    expect(await controller.adoptSharedRoom()).toBe(false);
+    expect(controller.isActive()).toBe(false);
+    expect(FakeSocket.instances).toHaveLength(0);
+  });
+
+  it('servidor antigo sem o campo origin: não adota (só o --share declarado é adotado)', async () => {
+    const { origin: _origin, ...semOrigem } = ACTIVE_STATUS.room;
+    stubStatus({ ...ACTIVE_STATUS, room: semOrigem });
+    const { controller } = setup();
+    expect(await controller.adoptSharedRoom()).toBe(false);
+    expect(FakeSocket.instances).toHaveLength(0);
   });
 });

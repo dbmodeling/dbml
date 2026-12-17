@@ -733,6 +733,7 @@ export const translations: ReadonlyArray<readonly [string, string]> = [
   ["Modo Ao Vivo (E2EE)", "Live Mode (E2EE)"],
   ["Seu nome", "Your name"],
   ["Relay E2EE", "E2EE Relay"],
+  ["Segredo do relay (opcional)", "Relay secret (optional)"],
   ["Iniciar sala", "Start room"],
   ["Entrar com link", "Join with link"],
   ["Entrar", "Join"],
