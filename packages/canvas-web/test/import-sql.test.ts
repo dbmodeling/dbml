@@ -107,4 +107,19 @@ describe('ImportSqlModel com tabelas do documento (#263)', () => {
     });
     expect(calls).toEqual([undefined]);
   });
+
+  it('em Replace o preview mostra os avisos e o DBML da rodada sem o documento', () => {
+    const model = new ImportSqlModel('postgres', EXISTING);
+    model.setSql('CREATE TABLE pagamentos (order_id int);', runInto);
+    expect(model.previewWarnings()).toEqual([]);
+    expect(model.previewDbml()).toContain('ref: > orders.id');
+
+    model.confirmReplace = true;
+    expect(model.previewWarnings()).toEqual([
+      { line: 1, column: 1, message: 'unknown table `orders`; dropped' },
+    ]);
+    expect(model.previewDbml()).not.toContain('ref:');
+    // o Insert segue intacto
+    expect(model.warnings).toEqual([]);
+  });
 });

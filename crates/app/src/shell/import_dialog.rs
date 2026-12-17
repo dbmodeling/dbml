@@ -64,11 +64,17 @@ impl Shell {
                     let st = model.read(cx).clone();
                     let can_apply = st.can_apply();
                     let conflicts = shell_entity.read(cx).import_conflicts(&st.dbml, cx);
+                    // conflitos de nome só importam ao inserir; Replace descarta o documento
+                    let shown_conflicts = if st.confirm_replace {
+                        String::new()
+                    } else {
+                        conflicts.clone()
+                    };
                     let (n_tables, n_refs) = st.counts();
-                    let preview_text = if st.dbml.is_empty() {
+                    let preview_text = if st.preview_dbml().is_empty() {
                         crate::i18n::t("// A prévia em DBML aparece aqui…").to_string()
                     } else {
-                        st.dbml.clone()
+                        st.preview_dbml().to_string()
                     };
 
                     let pick_btn = {
@@ -249,7 +255,7 @@ impl Shell {
                                         .overflow_y_scroll()
                                         .font_family(crate::glass::FONT_MONO)
                                         .text_size(TEXT_XS)
-                                        .text_color(if st.dbml.is_empty() { g.text_faint } else { g.text })
+                                        .text_color(if st.preview_dbml().is_empty() { g.text_faint } else { g.text })
                                         .child(preview_text)
                                         .into_any_element(),
                                 )),
@@ -264,12 +270,12 @@ impl Shell {
                                     .child(crate::i18n::t("A entrada excede o limite de 5 MB; divida o dump em arquivos menores.")),
                             )
                         })
-                        .when(!conflicts.is_empty(), |d| {
+                        .when(!shown_conflicts.is_empty(), |d| {
                             d.child(div().px(px(18.)).text_size(TEXT_XS)
                                 .text_color(rgb(crate::glass::DIAG_WARNING))
-                                .child(conflicts.clone()))
+                                .child(shown_conflicts.clone()))
                         })
-                        .when(!st.too_large && !st.warnings.is_empty(), |d| {
+                        .when(!st.too_large && !st.preview_warnings().is_empty(), |d| {
                             let mut list = div()
                                 .id("imp-warn-scroll")
                                 .flex()
@@ -281,7 +287,7 @@ impl Shell {
                                 .pt(px(10.))
                                 .text_size(TEXT_XS)
                                 .text_color(rgb(crate::glass::DIAG_WARNING));
-                            for w in &st.warnings {
+                            for w in st.preview_warnings() {
                                 list = list.child(format!("{}:{}: {}", w.line, w.column, w.message));
                             }
                             d.child(list)

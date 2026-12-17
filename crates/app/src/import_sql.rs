@@ -14,6 +14,8 @@ pub struct ImportSqlModel {
     /// DBML do Replace: o documento é descartado, então não há tabelas conhecidas.
     pub replace_dbml: String,
     pub warnings: Vec<ImportWarning>,
+    /// Avisos da rodada do Replace (sem as tabelas do documento).
+    pub replace_warnings: Vec<ImportWarning>,
     pub too_large: bool,
     pub confirm_replace: bool,
     known: Vec<KnownTable>,
@@ -28,6 +30,7 @@ impl ImportSqlModel {
             dbml: String::new(),
             replace_dbml: String::new(),
             warnings: Vec::new(),
+            replace_warnings: Vec::new(),
             too_large: false,
             confirm_replace: false,
             known: Vec::new(),
@@ -64,6 +67,7 @@ impl ImportSqlModel {
             self.dbml.clear();
             self.replace_dbml.clear();
             self.warnings.clear();
+            self.replace_warnings.clear();
             return;
         }
         self.too_large = false;
@@ -71,22 +75,50 @@ impl ImportSqlModel {
             self.dbml.clear();
             self.replace_dbml.clear();
             self.warnings.clear();
+            self.replace_warnings.clear();
             return;
         }
         let outcome = import_sql_ddl_with_known_tables(&self.sql, self.dialect, &self.known);
-        self.replace_dbml = if self.known.is_empty() {
-            outcome.dbml.clone()
+        let replace = if self.known.is_empty() {
+            outcome.clone()
         } else {
-            import_sql_ddl_with_known_tables(&self.sql, self.dialect, &[]).dbml
+            import_sql_ddl_with_known_tables(&self.sql, self.dialect, &[])
         };
+        self.replace_dbml = replace.dbml;
+        self.replace_warnings = replace.warnings;
         self.dbml = outcome.dbml;
         self.warnings = outcome.warnings;
+    }
+
+    /// DBML da prévia: com o Replace pendente, o da rodada sem o documento.
+    #[must_use]
+    pub fn preview_dbml(&self) -> &str {
+        if self.confirm_replace {
+            &self.replace_dbml
+        } else {
+            &self.dbml
+        }
+    }
+
+    /// Avisos da prévia: com o Replace pendente, os da rodada sem o documento.
+    #[must_use]
+    pub fn preview_warnings(&self) -> &[ImportWarning] {
+        if self.confirm_replace {
+            &self.replace_warnings
+        } else {
+            &self.warnings
+        }
     }
 
     /// (tabelas, relações) da prévia, para o resumo do rodapé.
     #[must_use]
     pub fn counts(&self) -> (usize, usize) {
-        let n = |prefix: &str| self.dbml.lines().filter(|l| l.starts_with(prefix)).count();
+        let n = |prefix: &str| {
+            self.preview_dbml()
+                .lines()
+                .filter(|l| l.starts_with(prefix))
+                .count()
+        };
         (n("Table "), n("Ref"))
     }
 
@@ -185,6 +217,25 @@ mod tests {
         model.set_sql(PAGAMENTOS_SQL);
         let replaced = model.build_merged_source(EXISTING_ORDERS, true);
         assert!(!replaced.contains("orders"), "{replaced}");
+    }
+
+    #[test]
+    fn import_model_replace_preview_shows_warnings_and_counts_without_document() {
+        let mut model = ImportSqlModel::with_existing(SqlDialect::Postgres, EXISTING_ORDERS);
+        model.set_sql(PAGAMENTOS_SQL);
+        assert!(
+            model.preview_warnings().is_empty(),
+            "{:?}",
+            model.preview_warnings()
+        );
+        assert_eq!(model.counts(), (1, 1));
+
+        model.confirm_replace = true;
+        assert_eq!(model.preview_warnings().len(), 1);
+        assert_eq!(model.counts(), (1, 0));
+        assert!(!model.preview_dbml().contains("orders"));
+        // o Insert segue intacto
+        assert!(model.warnings.is_empty(), "{:?}", model.warnings);
     }
 
     #[test]

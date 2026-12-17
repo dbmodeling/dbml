@@ -28,6 +28,18 @@ describe.skipIf(!existsSync(WASM_PATH))('núcleo Wasm real no host', () => {
     }
   });
 
+  it('Insert: FK para tabela do documento ativo vira Ref, sem aviso; sem documento avisa (#263)', () => {
+    const sql = 'CREATE TABLE pagamentos (id SERIAL PRIMARY KEY, order_id INT NOT NULL REFERENCES orders(id));';
+    const existing = 'Table orders {\n  id int [pk]\n}\n';
+    const into = core().importSql(sql, SQL_DIALECT.POSTGRES, existing);
+    expect(into.warnings).toEqual([]);
+    expect(into.dbml).toContain('orders.id');
+    expect(into.dbml).not.toContain('Table orders');
+
+    const alone = core().importSql(sql, SQL_DIALECT.POSTGRES);
+    expect(alone.warnings).toHaveLength(1);
+  });
+
   it('exporta DDL e Mermaid de um esquema com relação', () => {
     const source = 'Table a {\n  id int [pk]\n}\nTable b {\n  id int [pk]\n  a_id int\n}\nRef: b.a_id > a.id\n';
     expect(core().exportSql(source, SQL_DIALECT.MYSQL, false)).toContain('CREATE TABLE');

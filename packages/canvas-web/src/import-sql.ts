@@ -36,6 +36,8 @@ export class ImportSqlModel {
   /** DBML do Replace: o documento é descartado, então não há tabelas conhecidas. */
   replaceDbml = '';
   warnings: ImportWarning[] = [];
+  /** Avisos da rodada do Replace (sem as tabelas do documento). */
+  replaceWarnings: ImportWarning[] = [];
   tooLarge = false;
   confirmReplace = false;
 
@@ -60,6 +62,7 @@ export class ImportSqlModel {
       this.dbml = '';
       this.replaceDbml = '';
       this.warnings = [];
+      this.replaceWarnings = [];
       return;
     }
     this.tooLarge = false;
@@ -67,13 +70,26 @@ export class ImportSqlModel {
       this.dbml = '';
       this.replaceDbml = '';
       this.warnings = [];
+      this.replaceWarnings = [];
       return;
     }
     const base = this.existing.trim() ? this.existing : undefined;
     const res = runImport(this.sql, this.dialect, base);
+    const replaceRes = base ? runImport(this.sql, this.dialect) : res;
     this.dbml = res.dbml ?? '';
-    this.replaceDbml = base ? (runImport(this.sql, this.dialect).dbml ?? '') : this.dbml;
+    this.replaceDbml = replaceRes.dbml ?? '';
     this.warnings = Array.isArray(res.warnings) ? res.warnings : [];
+    this.replaceWarnings = Array.isArray(replaceRes.warnings) ? replaceRes.warnings : [];
+  }
+
+  /** DBML exibido no preview: em Replace pendente, o da rodada sem o documento. */
+  previewDbml(): string {
+    return this.confirmReplace ? this.replaceDbml : this.dbml;
+  }
+
+  /** Avisos exibidos no preview: em Replace pendente, os da rodada sem o documento. */
+  previewWarnings(): ImportWarning[] {
+    return this.confirmReplace ? this.replaceWarnings : this.warnings;
   }
 
   canApply(): boolean {
