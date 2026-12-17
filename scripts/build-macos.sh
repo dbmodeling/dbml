@@ -334,7 +334,6 @@ PREINSTALL
              "$PKG_OUT"
     macos_pkg_assert_not_relocatable "$PKG_OUT"
     notarize_and_staple "$PKG_OUT"
-    cp -f "$PKG_OUT" "$DISTDIR/${NAME}-macos-setup.pkg"
     echo " Assistente PKG gerado: $PKG_OUT"
 fi
 
@@ -367,11 +366,6 @@ if [ -f "$DMG_OUT" ]; then
     notarize_and_staple "$DMG_OUT"
 fi
 
-# Se for arm64, cria também link/alias com aarch64 para máxima conveniência de download
-if [ "$ARCH_NAME" = "arm64" ] && [ -f "$DMG_OUT" ]; then
-    cp -f "$DMG_OUT" "$DISTDIR/${NAME}-v${VERSION}-aarch64.dmg"
-fi
-
 echo ""
 echo "=========================================================="
 echo " Pacote macOS para chips ARM (Apple Silicon) gerado com sucesso!"
@@ -379,9 +373,6 @@ echo " Localização do Bundle: $APP_DIR"
 if [ -f "$DMG_OUT" ]; then
     echo " Imagem de disco DMG:   $DMG_OUT"
     ls -lh "$DMG_OUT"
-    if [ -f "$DISTDIR/${NAME}-v${VERSION}-aarch64.dmg" ]; then
-        echo " Alias para download:   $DISTDIR/${NAME}-v${VERSION}-aarch64.dmg"
-    fi
 fi
 echo ""
 echo " Para testar ou instalar no macOS com Apple Silicon (M1/M2/M3/M4):"
