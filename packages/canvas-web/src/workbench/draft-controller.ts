@@ -77,6 +77,13 @@ export class DraftController extends WorkbenchPart {
     this.timer = window.setTimeout(() => this.write(), DRAFT.DEBOUNCE_MS);
   }
 
+  /** Grava já a edição ainda dentro do debounce (a aba está fechando ou recarregando e o timer não chegaria a disparar). */
+  flush(): void {
+    if (this.timer === null) return;
+    this.cancelTimer();
+    this.write();
+  }
+
   private write(): void {
     this.timer = null;
     if (this.s.destroyed || !this.enabled()) return;
@@ -110,6 +117,8 @@ export class DraftController extends WorkbenchPart {
     const draft = this.load();
     if (!draft || draft.source === this.s.source) return;
     this.offered = draft;
+    // o rascunho oferecido ainda não foi decidido: gravação agendada pelo documento recém-aberto não o sobrescreve
+    this.cancelTimer();
     const banner = document.createElement('div');
     banner.id = DRAFT.BANNER_ID;
     banner.className = 'draft-banner ui';

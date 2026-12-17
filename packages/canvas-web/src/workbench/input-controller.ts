@@ -2,7 +2,7 @@
  * Ligação de eventos DOM, delegação de `data-act` e atalhos de teclado.
  */
 
-import { CANVAS_EDIT, CONNECTIONS_PANE_ID, CONNECTIONS_UI, FK_PICK, GROUP_COLLAPSE_UI, JUNCTION_INPUT_ID, RAIL_SIDE, TOUCH_GESTURE } from '../constants';
+import { CANVAS_EDIT, CONNECTIONS_PANE_ID, CONNECTIONS_UI, DRAFT, FK_PICK, GROUP_COLLAPSE_UI, JUNCTION_INPUT_ID, RAIL_SIDE, TOUCH_GESTURE } from '../constants';
 import { CLIPBOARD_ACTIONS, TEXT_FIELD_YIELD_ACTIONS, catalog } from '../actions';
 import { MINIMAP_H, MINIMAP_W } from '../minimap';
 import { WorkbenchPart } from './part';
@@ -201,6 +201,7 @@ export class InputController extends WorkbenchPart {
         e.returnValue = '';
       }
     }, { signal });
+    window.addEventListener(DRAFT.EVENT_PAGE_HIDE, () => this.ctx.drafts.flush(), { signal });
     window.addEventListener('keyup', (e) => {
       if (e.code === 'Space') { this.s.space = false; this.ctx.render.scheduleRender(); }
     }, { signal });
