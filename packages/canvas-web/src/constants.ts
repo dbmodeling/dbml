@@ -629,6 +629,8 @@ export const COLLAB_MSG = {
   ROOM_UNAUTHORIZED: 'Acesso negado à sala ao vivo (link inválido ou expirado)',
   CONNECTION_LOST: 'Conexão com a sala ao vivo perdida',
   CONNECT_TIMEOUT: 'Não foi possível conectar à sala ao vivo. Voltando ao modo local.',
+  /** `{}` = relay e motivo devolvidos pelo servidor local (#259). */
+  RELAY_REGISTER_FAILED: 'Não foi possível registrar a sala no relay: {}',
   /** Sala direta (spec `collab-p2p`, "Sala direta sem servidor"). */
   DIRECT_INVITE_USED: 'Convite já usado',
   DIRECT_INVITE_EXPIRED: 'Convite expirado — gere um novo',
@@ -719,6 +721,8 @@ export const COLLAB_HTTP = {
   CONTENT_TYPE: 'Content-Type',
   JSON: 'application/json',
   METHOD_POST: 'POST',
+  /** O servidor local não conseguiu registrar a sala no relay externo (#259). */
+  STATUS_BAD_GATEWAY: 502,
   /** Global injetada pelo servidor com o token de sessão do documento. */
   TOKEN_GLOBAL: SESSION_TOKEN.GLOBAL_NAME,
 } as const;

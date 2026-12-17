@@ -3,6 +3,7 @@
 pub mod actor;
 pub mod direct;
 pub mod http;
+pub mod relay_client;
 pub mod ws;
 
 #[cfg(test)]
@@ -11,6 +12,8 @@ mod conformance_tests;
 mod hardening_tests;
 #[cfg(test)]
 mod p2p_tests;
+#[cfg(test)]
+mod relay_host_tests;
 #[cfg(test)]
 mod routing_tests;
 #[cfg(test)]
