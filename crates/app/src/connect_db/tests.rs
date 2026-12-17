@@ -76,6 +76,10 @@ fn summary_counts_schemas_without_listing_names() {
         "Conectado a SQLite 3.45."
     );
     assert_eq!(
+        summarize_test("PG 16", &["public".into()]),
+        "Conectado a PG 16 · 1 schema"
+    );
+    assert_eq!(
         summarize_test("PG 16", &["a".into(), "b".into()]),
         "Conectado a PG 16 · 2 schemas"
     );

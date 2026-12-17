@@ -865,6 +865,7 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "Connected, but no tables were found. Check the database and schema.",
     ),
     ("Conectado a {}.", "Connected to {}."),
+    ("Conectado a {} · 1 schema", "Connected to {} · 1 schema"),
     (
         "Conectado a {} · {} schemas",
         "Connected to {} · {} schemas",
