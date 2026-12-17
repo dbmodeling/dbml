@@ -81,6 +81,45 @@
   ],
   "releases": [
     {
+      "version": "0.9.2",
+      "date": "2026-12-17",
+      "highlights": [
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Formatador CST de DBML e seletor de destino de FK",
+            "en": "CST DBML formatter and FK target picker"
+          },
+          "detail": {
+            "pt": "Formate arquivos DBML preservando comentários, literais e quebras de linha originais, e marque colunas como FK inferindo a tabela de destino ou escolhendo no seletor.",
+            "en": "Format DBML files preserving comments, literals and original line endings, and toggle FK on columns with automatic target inference or a target picker."
+          }
+        },
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Rascunho local, telas estreitas e posicionamento livre",
+            "en": "Local draft recovery, narrow screens and free-spot placement"
+          },
+          "detail": {
+            "pt": "Recuperação de rascunho no navegador (banner e paleta de comandos), modo estreito e gestos de toque na Web, minimapa automático a partir de 12 tabelas e novas tabelas posicionadas em áreas livres.",
+            "en": "Browser draft recovery (banner and command palette), narrow-screen and touch UX on Web, automatic minimap from 12 tables and new tables placed in free visible spots."
+          }
+        },
+        {
+          "kind": "fixed",
+          "title": {
+            "pt": "Ida e volta SQL, salas ao vivo, i18n em inglês e compatibilidade Linux",
+            "en": "SQL round-trip, live rooms, English i18n and Linux compatibility"
+          },
+          "detail": {
+            "pt": "Enums e notas preservados na ida e volta SQL, lint mais preciso por família de tipos, correções em salas ao vivo e WebSocket via WSS, cobertura completa de inglês e binários Linux compatíveis com glibc 2.35.",
+            "en": "Enums and notes preserved across SQL round-trips, family-based type lint, live-room and WSS fixes, complete English i18n coverage and Linux binaries compatible with glibc 2.35."
+          }
+        }
+      ]
+    },
+    {
       "version": "0.9.1",
       "date": "2026-12-16",
       "highlights": [

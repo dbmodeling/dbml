@@ -4,13 +4,24 @@ All notable changes to **DB Modeling** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.9.2] — 2026-12-17
 
 ### Added
 - **Microsoft Store:** each stable release tag now submits the Windows MSIX to Partner Center (`publish-msstore` job). The `.exe` installer stays available.
 - **Desktop (Windows):** the Store copy (MSIX package identity) turns off the built-in updater and says updates arrive through the Store; `.exe` installs keep updating themselves.
+- **CST DBML formatter (#246):** `format_source` now walks the lossless syntax tree directly, preserving comments, string literals, optional `Ref` operators, blank lines and CRLF/LF line endings without re-emitting from the AST.
+- **FK target picker (#239):** marking a column as `FK` in the Inspector now infers the target table when unambiguous or opens a target picker when multiple tables match, across Desktop, CLI Web and VS Code.
+- **Local draft recovery on Web (#250):** edits made offline or in the public demo are buffered in `localStorage` (`dbml-draft:<documentId>`) with Restore/Discard actions in both the banner and the Command Palette.
+
+### Changed
+- **Documentation & copy (#248, #253):** updated `README.md` and UI copy to reflect current installation options, release downloads and workflows.
+- **Canvas defaults & narrow/touch layout (#251, #252):** the Minimap opens automatically starting at 12 tables, the Legend starts closed, "Open sample" fits to screen, new tables are placed in a free visible spot without overlapping overlays, and narrow/mobile web viewports adapt panels, tour and touch gestures.
 
 ### Fixed
+- **English i18n coverage (#238):** completed missing English translations across Desktop, CLI Web, diagnostics and VS Code.
+- **Live rooms (#240, #241):** fixed Host role/edit reconciliation before initial `welcome`/`SyncStep2`, connection timeout handling and room lifecycle stability.
+- **SQL import & lint (#242, #243, #245):** fixed SQL import edge cases, added `varbinary(max)` and `uniqueidentifier` support, and relaxed relation type mismatch warnings to compare type families (`int` vs `bigint` no longer warns).
+- **WebSocket over HTTPS (#250):** switched fixed `ws://` URLs to `wss://` when served behind HTTPS.
 - **Linux app opens on Ubuntu 22.04/24.04 and Debian 12 again (#247):** the release build now runs on `ubuntu-22.04` (glibc 2.35) instead of `ubuntu-latest`, so the binary no longer asks for `GLIBC_2.43`. The `.deb` declares `libc6 (>= 2.35)` and the `.rpm` `glibc >= 2.35`, `install.sh` stops before downloading when the machine's glibc is older, and the release workflow opens the binaries in Ubuntu 22.04, Ubuntu 24.04 and Debian 12 containers and fails on `version GLIBC_... not found`.
 - **Release page (#249):** the copies with the version in the name were removed, so each download has one name; the release workflow fails if two assets share a SHA-256, except the two legacy aliases kept for old links (`db-modeling-macos-setup.pkg` and `db-modeling-windows-x86_64.exe`). The notes now start with a "which file to download" table and the changelog of the version, before the generated PR list. macOS is Apple Silicon only, with no Intel build. `install.sh` on macOS now downloads `db-modeling-macos-arm64.pkg`.
 - **SQL export and import (#244):** a DBML exported to SQL and imported back keeps the enum name outside Postgres (the `CHECK` constraint is now named `enum_<enum>__<table>_<column>`, and MySQL also gets that named check next to its `ENUM(...)`), no longer repeats the enum values as a `check:`, and keeps table and column notes on SQL Server (`sp_addextendedproperty`) and SQLite (`--` comments inside `CREATE TABLE`). Notes on enum values have no SQL equivalent: the export now says so in a `-- Warning` comment. Databases created by an earlier version carry the old `chk_<table>_<column>` name, so a migration that drops an enum check by its new name needs that constraint renamed first.
