@@ -438,7 +438,9 @@ impl Render for Shell {
                     .into_any_element(),
             });
         }
-        if inspector_progress > 0. {
+        // #264: montado já no quadro em que passa a aparecer (progresso ainda 0), para que o
+        // campo focado por `start_edit` exista na árvore e o foco não fique órfão
+        if inspector_progress > 0. || show_inspector {
             panes.push(
                 div()
                     .relative()
@@ -515,6 +517,7 @@ impl Render for Shell {
             .id("shell")
             .key_context(actions::CTX)
             .track_focus(&self.focus)
+            .on_action(cx.listener(Self::cancel_edit))
             .on_action(cx.listener(Self::new_file))
             .on_action(cx.listener(Self::open_file))
             .on_action(cx.listener(Self::open_folder))
