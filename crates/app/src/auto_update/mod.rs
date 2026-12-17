@@ -125,12 +125,21 @@ impl Shared {
     }
 
     fn view(&self) -> UpdateView {
-        let notice = lock(&self.inner).notice.clone();
-        view_of_install(
-            lock(&self.state).status(),
-            notice.as_ref(),
-            self.password_install,
-        )
+        let (notice, stored) = {
+            let inner = lock(&self.inner);
+            let stored = inner.ready.as_ref().map(|cached| cached.version().clone());
+            (inner.notice.clone(), stored)
+        };
+        let state = lock(&self.state);
+        let status = state.status();
+        // A rodada marca `ReadyToInstall` antes de o worker guardar o artefato: até lá o clique
+        // em "instalar" seria ignorado por `request_install`, então a visão segue em "Baixando".
+        if let updater::state::UpdateStatus::ReadyToInstall(version) = status
+            && stored.as_ref() != Some(version)
+        {
+            return UpdateView::Downloading;
+        }
+        view_of_install(status, notice.as_ref(), self.password_install)
     }
 
     /// Pedido de instalar a versão pronta: só vale se há uma em `ReadyToInstall` e o artefato
