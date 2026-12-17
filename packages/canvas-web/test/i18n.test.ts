@@ -22,7 +22,8 @@ describe('i18n', () => {
 
   it('translates interpolated connection summaries', () => {
     setLanguage('en');
-    expect(summarizeTest('db', ['public'])).toBe('Connected to db · 1 schemas');
+    expect(summarizeTest('db', ['public'])).toBe('Connected to db · 1 schema');
+    expect(summarizeTest('db', ['public', 'sales'])).toBe('Connected to db · 2 schemas');
     expect(summarizeTest('db', [])).toBe('Connected to db.');
   });
 
