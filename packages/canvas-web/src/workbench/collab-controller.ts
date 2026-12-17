@@ -127,6 +127,10 @@ export class CollabController extends WorkbenchPart {
   /** Host em sala LAN/relay aguarda o primeiro `SyncStep2` do servidor para reconciliar edições feitas antes (#240). */
   private awaitingInitialSync = false;
   private pendingHostSource: string | null = null;
+  /** Gravação pendente do `.dbml` na Sala direta (o documento vive neste navegador; debounce). */
+  private roomSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Última gravação disparada ao desconectar; `stopRoom` a aguarda para a base de conflito ficar em dia. */
+  private roomSaveFlush: Promise<unknown> = Promise.resolve();
   private readonly pendingHostPositions = new Map<string, { x: number; y: number }>();
 
   isActive(): boolean {
@@ -284,6 +288,8 @@ export class CollabController extends WorkbenchPart {
         // erro de rede ao encerrar: a desconexão local já foi feita
       }
     }
+    // Sala direta: o que ainda não foi ao disco é gravado agora, e o Salvar seguinte parte do conteúdo gravado.
+    await this.roomSaveFlush;
   }
 
   /** Lê um link de convite (`#room=...&t=...&k=...`) e entra na sala. */
@@ -448,6 +454,31 @@ export class CollabController extends WorkbenchPart {
       return;
     }
     this.client.applyLocalDbmlText(source);
+  }
+
+  /**
+   * `true` quando este navegador hospeda a Sala direta: o hub do servidor só repassa quadros cifrados, então o
+   * documento vive aqui e a gravação do `.dbml` é daqui (na sala com servidor, o ator da sala grava).
+   */
+  persistsRoomOnClient(): boolean {
+    return this.client !== null && this.roomKind === ROOM_KIND.DIRECT && this.directHostInfo !== null;
+  }
+
+  /** Agenda a gravação (debounce) do documento da Sala direta pelo caminho normal de salvar. */
+  scheduleRoomSave(): void {
+    if (this.roomSaveTimer !== null) clearTimeout(this.roomSaveTimer);
+    this.roomSaveTimer = setTimeout(() => {
+      this.roomSaveTimer = null;
+      void this.ctx.doc.saveDocument();
+    }, COLLAB_UI.DIRECT_SAVE_DEBOUNCE_MS);
+  }
+
+  /** Grava já a edição pendente da Sala direta (ao desconectar), sem esperar o debounce. */
+  private flushRoomSave(): void {
+    if (this.roomSaveTimer === null) return;
+    clearTimeout(this.roomSaveTimer);
+    this.roomSaveTimer = null;
+    this.roomSaveFlush = this.ctx.doc.saveDocument();
   }
 
   /** `true` (com aviso) quando o Viewer tenta editar: nada deve mudar localmente. */
@@ -762,6 +793,7 @@ export class CollabController extends WorkbenchPart {
 
   private disconnectClient(): void {
     this.clearConnectTimeout();
+    this.flushRoomSave();
     this.awaitingInitialSync = false;
     this.pendingHostSource = null;
     this.pendingHostPositions.clear();
@@ -865,7 +897,8 @@ export class CollabController extends WorkbenchPart {
     this.applyingRemote = true;
     try {
       this.s.source = text;
-      this.s.hostSource = text;
+      if (this.persistsRoomOnClient()) this.scheduleRoomSave();
+      else this.s.hostSource = text;
       this.ctx.editor.syncEditorValue();
       this.ctx.doc.reanalyze();
       this.ctx.render.renderAll();

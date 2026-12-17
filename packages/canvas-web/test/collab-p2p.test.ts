@@ -9,6 +9,7 @@ import {
   CollabCipher,
   HybridCollabTransport,
   buildInviteLink,
+  encodeControlFrame,
   openDirectAnswerCode,
   utf8Decode,
   type RtcDataChannelLike,
@@ -780,6 +781,24 @@ describe('Sala direta no controlador', () => {
     pc.iceConnectionState = 'failed';
     pc.oniceconnectionstatechange?.({});
     expect(toasts.at(-1)).toBe('Conexão perdida — peça um novo convite');
+    expect(controller.isActive()).toBe(false);
+  });
+
+  it('Convidado: o Host encerra a sala pelo canal P2P e o aviso é "encerrada pelo Host", não "Conexão perdida" (#260)', async () => {
+    const pc = new FakePc();
+    vi.stubGlobal('RTCPeerConnection', function () {
+      return pc;
+    });
+    const { controller, toasts } = controllerSetup();
+    await controller.joinFromLink(directLink);
+    const { sync } = pc.openChannels();
+    // o Host manda RoomClosed e só depois derruba o link
+    const closed = encodeControlFrame({ type: 'room_closed', reason: 'Host stopped the room' });
+    sync.onmessage?.({ data: closed.buffer.slice(closed.byteOffset, closed.byteOffset + closed.byteLength) });
+    pc.iceConnectionState = 'failed';
+    pc.oniceconnectionstatechange?.({});
+    expect(toasts).toContain(COLLAB_MSG.ROOM_CLOSED);
+    expect(toasts).not.toContain(COLLAB_MSG.DIRECT_CONNECTION_LOST);
     expect(controller.isActive()).toBe(false);
   });
 
