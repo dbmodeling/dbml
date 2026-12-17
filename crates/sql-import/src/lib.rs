@@ -22,7 +22,7 @@ mod parser;
 mod resolve;
 
 pub use dialect::{SqlDialect, UnknownDialect};
-pub use model::ImportWarning;
+pub use model::{ImportWarning, KnownTable};
 
 /// Result of [`import_sql_ddl`]: the generated DBML plus everything that could not be imported.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,9 +54,40 @@ pub struct ImportOutcome {
 /// ```
 #[must_use]
 pub fn import_sql_ddl(sql: &str, dialect: SqlDialect) -> ImportOutcome {
+    import_sql_ddl_with_known_tables(sql, dialect, &[])
+}
+
+/// Like [`import_sql_ddl`], but foreign keys may also point at `known` tables (those of the
+/// document the result will be inserted into). Known tables are never emitted: they only let a
+/// reference resolve instead of being dropped as pointing at an unknown table. A table defined
+/// in `sql` wins over a known one with the same name.
+///
+/// ```
+/// use sql_import::{KnownTable, SqlDialect, import_sql_ddl_with_known_tables};
+///
+/// let orders = KnownTable {
+///     schema: None,
+///     name: "orders".into(),
+///     columns: vec!["id".into()],
+///     primary_key: vec!["id".into()],
+/// };
+/// let out = import_sql_ddl_with_known_tables(
+///     "CREATE TABLE pay (id int PRIMARY KEY, order_id int REFERENCES orders(id));",
+///     SqlDialect::Postgres,
+///     &[orders],
+/// );
+/// assert!(out.warnings.is_empty());
+/// assert!(out.dbml.contains("orders.id"));
+/// ```
+#[must_use]
+pub fn import_sql_ddl_with_known_tables(
+    sql: &str,
+    dialect: SqlDialect,
+    known: &[KnownTable],
+) -> ImportOutcome {
     let tokens = lexer::lex(sql, dialect);
     let ir = parser::parse(&tokens, dialect);
-    let resolved = resolve::resolve(ir, dialect);
+    let resolved = resolve::resolve(ir, dialect, known);
     let dbml = emit::emit(&resolved, dialect);
     let mut warnings = resolved.warnings;
     warnings.sort_by_key(|w| (w.line, w.column));

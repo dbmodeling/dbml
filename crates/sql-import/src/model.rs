@@ -17,6 +17,37 @@ pub struct ImportWarning {
     pub message: String,
 }
 
+/// Table that already exists in the document the import is inserted into. Foreign keys may
+/// point at it; it is never emitted.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct KnownTable {
+    /// Schema of the table (`None` for the default schema).
+    pub schema: Option<String>,
+    /// Table name.
+    pub name: String,
+    /// Column names, in declaration order.
+    pub columns: Vec<String>,
+    /// Primary-key column names, used when a foreign key omits its target columns.
+    pub primary_key: Vec<String>,
+}
+
+impl From<&schema::Table> for KnownTable {
+    /// Maps a table of an analyzed document; `[pk]` columns become the primary key.
+    fn from(table: &schema::Table) -> Self {
+        Self {
+            schema: table.schema.clone(),
+            name: table.name.clone(),
+            columns: table.columns.iter().map(|c| c.name.clone()).collect(),
+            primary_key: table
+                .columns
+                .iter()
+                .filter(|c| c.pk)
+                .map(|c| c.name.clone())
+                .collect(),
+        }
+    }
+}
+
 /// Optionally schema-qualified object name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Name<'a> {

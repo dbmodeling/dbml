@@ -38,6 +38,7 @@ pub use interop::{
 };
 pub(crate) use interop::{
     convert_diagnostic, enum_names, export_sql_ddl_str, import_sql_ddl_inner,
+    import_sql_ddl_into_inner,
 };
 pub use saved::{
     apply_saved_op_impl, find_duplicate_connection_impl, has_connection_name_clash_impl,
@@ -657,6 +658,19 @@ pub fn import_conflicts(existing: &str, incoming: &str) -> Vec<String> {
 pub fn import_sql_ddl(sql: &str, dialect: &str) -> Result<JsValue, JsValue> {
     let result =
         import_sql_ddl_inner(sql, dialect).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    to_js_json(&result)
+}
+
+/// Like [`import_sql_ddl`], for the Insert mode: foreign keys may also reference the tables of
+/// `existing` (the DBML of the open document), which are never emitted.
+///
+/// # Errors
+///
+/// Returns an error if `dialect` is not recognized or serialization fails.
+#[wasm_bindgen]
+pub fn import_sql_ddl_into(sql: &str, dialect: &str, existing: &str) -> Result<JsValue, JsValue> {
+    let result = import_sql_ddl_into_inner(sql, dialect, existing)
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
     to_js_json(&result)
 }
 

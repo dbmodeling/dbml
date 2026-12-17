@@ -20,19 +20,26 @@ export interface ImportSqlResult {
   warnings: ImportWarning[];
 }
 
-export type RunSqlImport = (sql: string, dialect: ImportDialect) => ImportSqlResult;
+/**
+ * `existing` é o DBML do documento aberto: com ele, FKs para tabelas já existentes viram `Ref`
+ * (modo Insert). Sem ele, só o próprio SQL conta como destino (modo Replace).
+ */
+export type RunSqlImport = (sql: string, dialect: ImportDialect, existing?: string) => ImportSqlResult;
 
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
 export class ImportSqlModel {
   dialect: ImportDialect;
   sql = '';
+  /** Prévia do Insert: enxerga as tabelas do documento. */
   dbml = '';
+  /** DBML do Replace: o documento é descartado, então não há tabelas conhecidas. */
+  replaceDbml = '';
   warnings: ImportWarning[] = [];
   tooLarge = false;
   confirmReplace = false;
 
-  constructor(initialDialect: ImportDialect = 'postgres') {
+  constructor(initialDialect: ImportDialect = 'postgres', private readonly existing = '') {
     this.dialect = initialDialect;
   }
 
@@ -51,17 +58,21 @@ export class ImportSqlModel {
     if (this.sql.length > MAX_IMPORT_BYTES) {
       this.tooLarge = true;
       this.dbml = '';
+      this.replaceDbml = '';
       this.warnings = [];
       return;
     }
     this.tooLarge = false;
     if (!this.sql.trim()) {
       this.dbml = '';
+      this.replaceDbml = '';
       this.warnings = [];
       return;
     }
-    const res = runImport(this.sql, this.dialect);
+    const base = this.existing.trim() ? this.existing : undefined;
+    const res = runImport(this.sql, this.dialect, base);
     this.dbml = res.dbml ?? '';
+    this.replaceDbml = base ? (runImport(this.sql, this.dialect).dbml ?? '') : this.dbml;
     this.warnings = Array.isArray(res.warnings) ? res.warnings : [];
   }
 
@@ -70,9 +81,8 @@ export class ImportSqlModel {
   }
 
   buildMergedSource(existing: string, mode: 'insert' | 'replace'): string {
-    if (mode === 'replace' || existing.trim().length === 0) {
-      return this.dbml;
-    }
+    if (mode === 'replace') return this.replaceDbml;
+    if (existing.trim().length === 0) return this.dbml;
     const trimmed = existing.replace(/\s+$/, '');
     return `${trimmed}\n\n${this.dbml}`;
   }

@@ -1,6 +1,6 @@
 //! View-model state for the "Import SQL DDL…" modal (1:1 parity with `import-sql.ts`).
 
-use sql_import::{ImportWarning, SqlDialect, import_sql_ddl};
+use sql_import::{ImportWarning, KnownTable, SqlDialect, import_sql_ddl_with_known_tables};
 
 /// Guard limit matching the web modal (5 MB).
 pub const MAX_IMPORT_BYTES: usize = 5 * 1024 * 1024;
@@ -9,10 +9,14 @@ pub const MAX_IMPORT_BYTES: usize = 5 * 1024 * 1024;
 pub struct ImportSqlModel {
     pub dialect: SqlDialect,
     pub sql: String,
+    /// Prévia do Insert: enxerga as tabelas do documento.
     pub dbml: String,
+    /// DBML do Replace: o documento é descartado, então não há tabelas conhecidas.
+    pub replace_dbml: String,
     pub warnings: Vec<ImportWarning>,
     pub too_large: bool,
     pub confirm_replace: bool,
+    known: Vec<KnownTable>,
 }
 
 impl ImportSqlModel {
@@ -22,10 +26,25 @@ impl ImportSqlModel {
             dialect,
             sql: String::new(),
             dbml: String::new(),
+            replace_dbml: String::new(),
             warnings: Vec::new(),
             too_large: false,
             confirm_replace: false,
+            known: Vec::new(),
         }
+    }
+
+    /// Modelo para o modo Insert: as tabelas de `existing` (DBML do documento aberto) são alvos
+    /// válidos de FK.
+    #[must_use]
+    pub fn with_existing(dialect: SqlDialect, existing: &str) -> Self {
+        let mut model = Self::new(dialect);
+        model.known = dbml_analysis::analyze(existing)
+            .tables
+            .iter()
+            .map(KnownTable::from)
+            .collect();
+        model
     }
 
     pub fn set_dialect(&mut self, dialect: SqlDialect) {
@@ -43,16 +62,23 @@ impl ImportSqlModel {
         if self.sql.len() > MAX_IMPORT_BYTES {
             self.too_large = true;
             self.dbml.clear();
+            self.replace_dbml.clear();
             self.warnings.clear();
             return;
         }
         self.too_large = false;
         if self.sql.trim().is_empty() {
             self.dbml.clear();
+            self.replace_dbml.clear();
             self.warnings.clear();
             return;
         }
-        let outcome = import_sql_ddl(&self.sql, self.dialect);
+        let outcome = import_sql_ddl_with_known_tables(&self.sql, self.dialect, &self.known);
+        self.replace_dbml = if self.known.is_empty() {
+            outcome.dbml.clone()
+        } else {
+            import_sql_ddl_with_known_tables(&self.sql, self.dialect, &[]).dbml
+        };
         self.dbml = outcome.dbml;
         self.warnings = outcome.warnings;
     }
@@ -71,7 +97,10 @@ impl ImportSqlModel {
 
     #[must_use]
     pub fn build_merged_source(&self, existing: &str, replace: bool) -> String {
-        if replace || existing.trim().is_empty() {
+        if replace {
+            return self.replace_dbml.clone();
+        }
+        if existing.trim().is_empty() {
             return self.dbml.clone();
         }
         let trimmed = existing.trim_end();
@@ -130,5 +159,38 @@ mod tests {
             model.build_merged_source(existing, true),
             "Table b {\n  id int\n}\n"
         );
+    }
+
+    const EXISTING_ORDERS: &str = "Table orders {\n  id int [pk]\n}\n";
+    const PAGAMENTOS_SQL: &str =
+        "CREATE TABLE pagamentos (id SERIAL PRIMARY KEY, order_id INT REFERENCES orders(id));";
+
+    #[test]
+    fn import_model_keeps_fk_to_table_of_the_document_on_insert() {
+        let mut model = ImportSqlModel::with_existing(SqlDialect::Postgres, EXISTING_ORDERS);
+        model.set_sql(PAGAMENTOS_SQL);
+        assert!(model.warnings.is_empty(), "{:?}", model.warnings);
+        assert_eq!(model.counts(), (1, 1));
+        assert!(model.dbml.contains("orders.id"), "{}", model.dbml);
+        assert!(
+            model
+                .build_merged_source(EXISTING_ORDERS, false)
+                .contains("orders.id")
+        );
+    }
+
+    #[test]
+    fn import_model_replace_ignores_tables_of_the_document() {
+        let mut model = ImportSqlModel::with_existing(SqlDialect::Postgres, EXISTING_ORDERS);
+        model.set_sql(PAGAMENTOS_SQL);
+        let replaced = model.build_merged_source(EXISTING_ORDERS, true);
+        assert!(!replaced.contains("orders"), "{replaced}");
+    }
+
+    #[test]
+    fn import_model_without_document_warns_about_unknown_table() {
+        let mut model = ImportSqlModel::new(SqlDialect::Postgres);
+        model.set_sql(PAGAMENTOS_SQL);
+        assert_eq!(model.warnings.len(), 1);
     }
 }

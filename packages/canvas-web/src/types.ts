@@ -840,6 +840,8 @@ export interface WasmApi extends Partial<SavedConnectionsWasmApi> {
   export_docs_html?(source: string, title: string, svg: string): string;
   search_schema?(source: string, query: string): unknown;
   import_sql_ddl?(sql: string, dialect: string): unknown;
+  /** Modo Insert: FKs podem apontar para tabelas de `existing` (o DBML do documento). */
+  import_sql_ddl_into?(sql: string, dialect: string, existing: string): unknown;
   import_conflicts?(source: string, dbml: string): string[];
   /** Lê uma connection string; lança `ConnectionUrlError`. Ausente em bundles antigos. */
   parse_connection_url?(url: string): ParsedConnectionUrl;
