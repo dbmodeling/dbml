@@ -5,7 +5,31 @@ use super::table::{Item, create_table, table_item};
 use super::{Cursor, PResult, SILENT_CREATE, SILENT_STATEMENTS};
 use crate::SqlDialect;
 use crate::lexer::{Token, TokenKind};
-use crate::model::{AlterConstraint, Comment, EnumType, Index, IndexCol, InsertStmt, Ir};
+use crate::model::{
+    AlterConstraint, Comment, EnumType, Index, IndexCol, InsertStmt, Ir, Name, Sequence,
+    SequenceDefault, Text,
+};
+use std::borrow::Cow;
+
+/// Index clauses after the column list that DBML cannot express.
+const KW_WHERE: &str = "where";
+const KW_INCLUDE: &str = "include";
+const KW_WITH: &str = "with";
+const KW_TABLESPACE: &str = "tablespace";
+/// Keywords that end the predicate of a partial index.
+const WHERE_TERMINATORS: &[&str] = &[KW_WITH, KW_TABLESPACE, KW_INCLUDE];
+
+const WARN_PARTIAL_INDEX: &str =
+    "WHERE clause cannot be represented in DBML and was skipped (kept in the index note)";
+const WARN_INDEX_WITH: &str = "WITH options cannot be represented in DBML and were skipped";
+const WARN_INDEX_INCLUDE: &str = "cannot be represented in DBML and were skipped";
+
+const KW_SEQUENCE: &str = "sequence";
+const KW_OWNED: &str = "owned";
+const KW_NEXTVAL: &str = "nextval";
+const KW_NONE: &str = "none";
+const SCHEMA_SEPARATOR: char = '.';
+const QUOTE_CHARS: &[char] = &['"', '`', '[', ']'];
 
 pub(super) fn statement<'a>(
     ir: &mut Ir<'a>,
@@ -92,6 +116,8 @@ pub(super) fn create<'a>(
         create_type(ir, cur)
     } else if cur.eat_kw("index") {
         create_index(ir, cur, unique)
+    } else if cur.eat_kw(KW_SEQUENCE) {
+        create_sequence(ir, cur)
     } else {
         if !SILENT_CREATE.iter().any(|k| cur.at_kw(k)) {
             unsupported(ir, cur, 0);
@@ -155,15 +181,132 @@ pub(super) fn create_index<'a>(
         return cur.fail("expected `(` before the index column list");
     }
     let (inner, _) = cur.balanced();
+    let label = name
+        .as_deref()
+        .map_or_else(|| format!("on {}", table.name), str::to_owned);
+    let note = index_options(ir, cur, &label, (line, col));
     ir.indexes.push(Index {
         name,
         table,
         cols: index_cols(inner),
         unique,
+        note,
         line,
         col,
     });
     Ok(())
+}
+
+/// Reads what follows the key list of `CREATE INDEX` (`INCLUDE`, `WHERE`, `WITH`), warning about
+/// each clause DBML cannot represent. Returns the partial-index predicate to keep as a note.
+fn index_options(
+    ir: &mut Ir<'_>,
+    cur: &mut Cursor<'_, '_>,
+    label: &str,
+    (line, col): (u32, u32),
+) -> Option<String> {
+    let mut note = None;
+    while cur.peek().is_some() {
+        if cur.eat_kw(KW_INCLUDE) {
+            let (inner, _) = cur.balanced();
+            ir.warn(
+                line,
+                col,
+                format!(
+                    "index `{label}`: INCLUDE columns ({}) {WARN_INDEX_INCLUDE}",
+                    render(inner)
+                ),
+            );
+        } else if cur.eat_kw(KW_WHERE) {
+            let start = cur.i;
+            let mut depth = 0usize;
+            while let Some(t) = cur.peek() {
+                match t.kind {
+                    TokenKind::Punct('(') => depth += 1,
+                    TokenKind::Punct(')') => depth = depth.saturating_sub(1),
+                    _ if depth == 0 && WHERE_TERMINATORS.iter().any(|k| t.is_kw(k)) => break,
+                    _ => {}
+                }
+                cur.i += 1;
+            }
+            let predicate = render(cur.toks.get(start..cur.i).unwrap_or(&[]));
+            ir.warn(
+                line,
+                col,
+                format!("partial index `{label}`: {WARN_PARTIAL_INDEX}"),
+            );
+            note = Some(format!("WHERE {predicate}"));
+        } else if cur.eat_kw(KW_WITH) {
+            cur.skip_balanced();
+            ir.warn(line, col, format!("index `{label}`: {WARN_INDEX_WITH}"));
+        } else {
+            cur.i += 1;
+        }
+    }
+    note
+}
+
+/// `CREATE SEQUENCE [IF NOT EXISTS] name ...`: remembers the name and its `OWNED BY` column.
+fn create_sequence<'a>(ir: &mut Ir<'a>, cur: &mut Cursor<'_, 'a>) -> PResult<()> {
+    eat_if_not_exists(cur);
+    let name = cur.name()?;
+    let owned_by = owned_by(cur);
+    ir.sequences.push(Sequence { name, owned_by });
+    Ok(())
+}
+
+/// Finds `OWNED BY table.column` anywhere in the rest of the statement (`OWNED BY NONE` is no owner).
+fn owned_by<'a>(cur: &mut Cursor<'_, 'a>) -> Option<(Name<'a>, Text<'a>)> {
+    while cur.peek().is_some() {
+        if cur.eat_kw(KW_OWNED) && cur.eat_kw("by") {
+            if cur.at_kw(KW_NONE) {
+                return None;
+            }
+            let mut path = cur.path().ok()?;
+            let column = path.pop()?;
+            return Some((name_from(path), column));
+        }
+        cur.i += 1;
+    }
+    None
+}
+
+/// `ALTER SEQUENCE name OWNED BY table.column` (the `pg_dump` form of `serial` ownership).
+fn alter_sequence<'a>(ir: &mut Ir<'a>, cur: &mut Cursor<'_, 'a>) -> PResult<()> {
+    if cur.at_kw("if") && cur.at_kw_n(1, "exists") {
+        cur.i += 2;
+    }
+    let name = cur.name()?;
+    if let Some(owner) = owned_by(cur) {
+        ir.sequences.push(Sequence {
+            name,
+            owned_by: Some(owner),
+        });
+    }
+    Ok(())
+}
+
+/// Splits a `nextval` argument such as `public.users_id_seq` into schema and name.
+fn sequence_name(text: &str) -> Name<'static> {
+    let parts = text
+        .split(SCHEMA_SEPARATOR)
+        .map(|p| Cow::Owned(p.trim_matches(QUOTE_CHARS).to_owned()))
+        .collect();
+    name_from(parts)
+}
+
+/// `ALTER COLUMN c SET DEFAULT nextval('seq'[::regclass])`: returns the column and sequence text.
+fn sequence_default<'a>(c: &mut Cursor<'_, 'a>) -> Option<(Text<'a>, String)> {
+    c.eat_kw("column");
+    let column = c.ident().ok()?;
+    if !(c.eat_kw("set") && c.eat_kw("default") && c.eat_kw(KW_NEXTVAL)) {
+        return None;
+    }
+    let (inner, _) = c.balanced();
+    match inner.first().map(|t| &t.kind) {
+        Some(TokenKind::Str(s)) => Some((column, s.to_string())),
+        _ => None,
+    }
 }
 
 pub(super) fn index_cols<'a>(inner: &[Token<'a>]) -> Vec<IndexCol<'a>> {
@@ -231,6 +374,9 @@ pub(super) fn alter<'a>(
     cur: &mut Cursor<'_, 'a>,
     dialect: SqlDialect,
 ) -> PResult<()> {
+    if cur.eat_kw(KW_SEQUENCE) {
+        return alter_sequence(ir, cur);
+    }
     if !cur.eat_kw("table") {
         return Ok(());
     }
@@ -245,8 +391,22 @@ pub(super) fn alter<'a>(
     let rest = cur.toks.get(cur.i..).unwrap_or(&[]);
     for action in split_commas(rest) {
         let mut c = Cursor::new(action);
+        let (line, col) = c.pos();
+        if c.eat_kw("alter") {
+            if let Some((column, sequence_text)) = sequence_default(&mut c) {
+                ir.sequence_defaults.push(SequenceDefault {
+                    table: table.clone(),
+                    column,
+                    sequence: sequence_name(&sequence_text),
+                    sequence_text,
+                    line,
+                    col,
+                });
+            }
+            continue;
+        }
         if !c.eat_kw("add") {
-            continue; // OWNER TO, ALTER COLUMN, ENABLE ROW LEVEL SECURITY, ...
+            continue; // OWNER TO, ENABLE ROW LEVEL SECURITY, ...
         }
         let (line, col) = c.pos();
         if c.at_kw("column") {

@@ -40,7 +40,7 @@ const SILENT_STATEMENTS: &[&str] = &[
 ];
 
 /// `CREATE <kind>` objects that carry no table structure: skipped without a warning.
-const SILENT_CREATE: &[&str] = &["schema", "extension", "sequence", "database", "collation"];
+const SILENT_CREATE: &[&str] = &["schema", "extension", "database", "collation"];
 
 struct ParseError {
     line: u32,

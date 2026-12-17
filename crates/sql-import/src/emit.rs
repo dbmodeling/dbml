@@ -329,6 +329,9 @@ fn index(i: &RIndex<'_>) -> String {
     if let Some(n) = &i.name {
         settings.push(format!("name: {}", literal(n)));
     }
+    if let Some(n) = &i.note {
+        settings.push(format!("note: {}", literal(n)));
+    }
     if !settings.is_empty() {
         let _ = write!(out, " [{}]", settings.join(", "));
     }

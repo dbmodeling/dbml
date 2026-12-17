@@ -1,6 +1,5 @@
 ---
 source: crates/sql-import/src/parser/tests.rs
-assertion_line: 35
 expression: "ir(MYSQL, SqlDialect::Mysql)"
 ---
 Ir {
@@ -206,10 +205,13 @@ Ir {
                 ),
             ],
             unique: false,
+            note: None,
             line: 11,
             col: 3,
         },
     ],
+    sequences: [],
+    sequence_defaults: [],
     alter_constraints: [],
     comments: [],
     inserts: [],

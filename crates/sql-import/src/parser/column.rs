@@ -7,6 +7,9 @@ use crate::SqlDialect;
 use crate::lexer::{Token, TokenKind};
 use crate::model::{Column, DefaultExpr, ImportWarning};
 
+/// T-SQL column options with no DBML equivalent: they end the type and are reported.
+const UNREPRESENTABLE_OPTIONS: &[&str] = &["rowguidcol", "sparse", "filestream", "persisted"];
+
 /// Keywords that end the type of a column and start its constraints.
 pub(super) fn ends_type(c: &Cursor<'_, '_>) -> bool {
     const STOP: &[&str] = &[
@@ -34,7 +37,10 @@ pub(super) fn ends_type(c: &Cursor<'_, '_>) -> bool {
         "deferrable",
         "initially",
     ];
-    STOP.iter().any(|k| c.at_kw(k)) || (c.at_kw("character") && c.at_kw_n(1, "set"))
+    STOP.iter()
+        .chain(UNREPRESENTABLE_OPTIONS)
+        .any(|k| c.at_kw(k))
+        || (c.at_kw("character") && c.at_kw_n(1, "set"))
 }
 
 pub(super) fn column<'a>(
@@ -277,6 +283,16 @@ pub(super) fn column_constraint<'a>(
                 ),
             });
         }
+    } else if let Some(option) = UNREPRESENTABLE_OPTIONS.iter().find(|k| c.eat_kw(k)) {
+        warns.push(ImportWarning {
+            line,
+            column: pos_col,
+            message: format!(
+                "{} option on column `{}` cannot be represented in DBML and was skipped",
+                option.to_ascii_uppercase(),
+                col.name
+            ),
+        });
     } else if c.eat_kw("initially") {
         c.bump();
     } else {

@@ -3,8 +3,8 @@
 
 use crate::SqlDialect;
 use crate::model::{
-    Column, Comment, EnumType, Fk, FkAction, ImportWarning, Index, IndexCol, Ir, Name,
-    TableConstraint, Text,
+    Column, Comment, DefaultExpr, EnumType, Fk, FkAction, ImportWarning, Index, IndexCol, Ir, Name,
+    Sequence, SequenceDefault, TableConstraint, Text,
 };
 use std::borrow::Cow;
 
@@ -20,6 +20,7 @@ pub(crate) struct RIndex<'a> {
     pub(crate) name: Option<Text<'a>>,
     pub(crate) cols: Vec<IndexCol<'a>>,
     pub(crate) kind: IndexKind,
+    pub(crate) note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +61,9 @@ pub(crate) struct Resolved<'a> {
 }
 
 type Pos = (u32, u32);
+
+/// Postgres function that draws the next value of a sequence.
+const NEXTVAL_FN: &str = "nextval";
 
 fn warn(warnings: &mut Vec<ImportWarning>, (line, column): Pos, message: String) {
     warnings.push(ImportWarning {
@@ -141,6 +145,16 @@ fn strip_public_schema(ir: &mut Ir<'_>, default_schema: &str) {
     ir.comments
         .iter_mut()
         .for_each(|c| strip_public(&mut c.table, default_schema));
+    for s in &mut ir.sequences {
+        strip_public(&mut s.name, default_schema);
+        if let Some((table, _)) = &mut s.owned_by {
+            strip_public(table, default_schema);
+        }
+    }
+    for d in &mut ir.sequence_defaults {
+        strip_public(&mut d.table, default_schema);
+        strip_public(&mut d.sequence, default_schema);
+    }
     for a in &mut ir.alter_constraints {
         strip_public(&mut a.table, default_schema);
         constraint(&mut a.constraint, default_schema);
@@ -227,6 +241,7 @@ fn fold_key<'a>(
             name,
             cols: cols.into_iter().map(IndexCol::Column).collect(),
             kind,
+            note: None,
         });
     }
 }
@@ -415,7 +430,63 @@ fn bind_indexes<'a>(
                 } else {
                     IndexKind::Plain
                 },
+                note: ix.note,
             });
+        }
+    }
+}
+
+/// Same sequence: names match, and schemas too when both are written.
+fn same_sequence(a: &Name<'_>, b: &Name<'_>) -> bool {
+    a.name.eq_ignore_ascii_case(&b.name)
+        && match (&a.schema, &b.schema) {
+            (Some(x), Some(y)) => x.eq_ignore_ascii_case(y),
+            _ => true,
+        }
+}
+
+/// Applies `ALTER COLUMN ... SET DEFAULT nextval('seq')`: a sequence owned by the column (or used
+/// by that column alone) is an auto-increment; any other sequence stays a default expression.
+fn bind_sequence_defaults<'a>(
+    out: &mut [RTable<'a>],
+    sequences: &[Sequence<'a>],
+    defaults: &[SequenceDefault<'a>],
+) {
+    for d in defaults {
+        let Some(table) = find_table(out, &d.table).and_then(|i| out.get_mut(i)) else {
+            continue;
+        };
+        let Some(column) = table
+            .columns
+            .iter_mut()
+            .find(|c| c.name.eq_ignore_ascii_case(&d.column))
+        else {
+            continue;
+        };
+        let owner = sequences
+            .iter()
+            .filter(|s| same_sequence(&s.name, &d.sequence))
+            .find_map(|s| s.owned_by.as_ref());
+        let increment = match owner {
+            Some((owner_table, owner_col)) => {
+                owner_table.name.eq_ignore_ascii_case(&table.name.name)
+                    && owner_col.eq_ignore_ascii_case(&d.column)
+            }
+            None => {
+                defaults
+                    .iter()
+                    .filter(|o| same_sequence(&o.sequence, &d.sequence))
+                    .count()
+                    == 1
+            }
+        };
+        if increment {
+            column.auto_increment = true;
+        } else {
+            column.default = Some(DefaultExpr::Raw(format!(
+                "{NEXTVAL_FN}('{}')",
+                d.sequence_text
+            )));
         }
     }
 }
@@ -452,6 +523,8 @@ pub(crate) fn resolve<'a>(mut ir: Ir<'a>, dialect: SqlDialect) -> Resolved<'a> {
         tables,
         mut enums,
         indexes,
+        sequences,
+        sequence_defaults,
         alter_constraints,
         comments,
         inserts,
@@ -515,6 +588,7 @@ pub(crate) fn resolve<'a>(mut ir: Ir<'a>, dialect: SqlDialect) -> Resolved<'a> {
 
     bind_indexes(&mut out, indexes, &mut warnings);
     bind_comments(&mut out, comments);
+    bind_sequence_defaults(&mut out, &sequences, &sequence_defaults);
 
     synthesize_enums(&mut out, &mut enums);
 

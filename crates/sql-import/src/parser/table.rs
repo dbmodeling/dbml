@@ -179,6 +179,7 @@ pub(super) fn table_item<'a>(
                 table: table.clone(),
                 cols: index_cols(inner),
                 unique: false,
+                note: None,
                 line,
                 col,
             }));
