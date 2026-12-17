@@ -11,6 +11,31 @@ pub(super) struct ColumnFlags {
     pub(super) has_default: bool,
 }
 
+/// Valores declarados do enum que tipa uma coluna, para validar o `default:` dela.
+#[derive(Clone, Copy)]
+pub(super) struct EnumContext<'a> {
+    /// Nome do enum como escrito na coluna.
+    pub(super) name: &'a str,
+    pub(super) values: &'a [String],
+}
+
+/// Se o literal de string `text` ficou sem a aspa de fechamento (a aspa de abertura é o 1º char).
+fn is_unclosed_string(text: &str) -> bool {
+    let Some(quote) = text
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '\'' | '"' | '`'))
+    else {
+        return false;
+    };
+    let rest = &text[quote.len_utf8()..];
+    let Some(body) = rest.strip_suffix(quote) else {
+        return true;
+    };
+    let escapes = body.chars().rev().take_while(|&c| c == '\\').count();
+    escapes % 2 == 1
+}
+
 /// Whether a raw SQL expression has a `;` outside single-quoted string literals.
 fn has_statement_terminator(expr: &str) -> bool {
     let mut in_string = false;
@@ -28,9 +53,23 @@ pub(super) fn check_column_settings(
     cname: &str,
     ct: &[SyntaxToken],
     open_idx: usize,
+    enum_ctx: Option<EnumContext<'_>>,
     out: &mut Vec<Diagnostic>,
 ) -> ColumnFlags {
     let mut flags = ColumnFlags::default();
+    // A string aberta engole o resto da linha (inclusive o `]`): o erro real é a aspa.
+    if let Some(open_quote) = ct[open_idx..]
+        .iter()
+        .find(|k| k.kind() == SyntaxKind::Str && is_unclosed_string(k.text()))
+    {
+        let start = range(open_quote).start;
+        out.push(diag(
+            start..start + 1,
+            Severity::Error,
+            "Unclosed string starting here",
+        ));
+        return flags;
+    }
     let Some(close_rel) = ct[open_idx..]
         .iter()
         .position(|k| k.kind() == SyntaxKind::RBracket)
@@ -68,7 +107,7 @@ pub(super) fn check_column_settings(
         if part.is_empty() {
             continue;
         }
-        check_setting_part(cname, part, &mut flags, &mut seen, out);
+        check_setting_part(cname, part, enum_ctx, &mut flags, &mut seen, out);
     }
 
     if seen.null && (seen.not_null || seen.pk) {
@@ -94,6 +133,7 @@ struct SeenConstraints {
 fn check_setting_part(
     cname: &str,
     part: &[SyntaxToken],
+    enum_ctx: Option<EnumContext<'_>>,
     flags: &mut ColumnFlags,
     seen: &mut SeenConstraints,
     out: &mut Vec<Diagnostic>,
@@ -172,7 +212,7 @@ fn check_setting_part(
             if kw == "default" {
                 flags.has_default = true;
             }
-            check_valued_setting(cname, &kw, part, out);
+            check_valued_setting(cname, &kw, part, enum_ctx, out);
         }
         _ => {
             if part.get(1).is_some_and(|k| k.kind() == SyntaxKind::Colon) {
@@ -211,7 +251,13 @@ fn check_setting_part(
 }
 
 /// Valida settings com valor (`default:`, `note:`, `check:`, `ref:`, `delete:`, `update:`).
-fn check_valued_setting(cname: &str, kw: &str, part: &[SyntaxToken], out: &mut Vec<Diagnostic>) {
+fn check_valued_setting(
+    cname: &str,
+    kw: &str,
+    part: &[SyntaxToken],
+    enum_ctx: Option<EnumContext<'_>>,
+    out: &mut Vec<Diagnostic>,
+) {
     let first = &part[0];
     let has_colon = part.get(1).is_some_and(|k| k.kind() == SyntaxKind::Colon);
     let has_val = part.len() >= 3;
@@ -237,6 +283,11 @@ fn check_valued_setting(cname: &str, kw: &str, part: &[SyntaxToken], out: &mut V
                         ));
         }
     } else if matches!(kw, "default" | "check") {
+        if kw == "default"
+            && let Some(ctx) = enum_ctx
+        {
+            check_enum_default(&part[2..], ctx, out);
+        }
         for tok in &part[2..] {
             let raw = tok.text();
             let expr = raw
@@ -253,6 +304,26 @@ fn check_valued_setting(cname: &str, kw: &str, part: &[SyntaxToken], out: &mut V
                             ));
             }
         }
+    }
+}
+
+/// `default: 'valor'` numa coluna de enum precisa ser um dos valores declarados.
+fn check_enum_default(value: &[SyntaxToken], ctx: EnumContext<'_>, out: &mut Vec<Diagnostic>) {
+    let [tok] = value else { return };
+    if tok.kind() != SyntaxKind::Str || tok.text().starts_with('`') {
+        return;
+    }
+    let literal = unquote(tok.text());
+    if !ctx.values.iter().any(|v| v == literal) {
+        out.push(diag(
+            range(tok),
+            Severity::Error,
+            format!(
+                "Default `{literal}` is not a value of enum `{}` (expected: {})",
+                ctx.name,
+                ctx.values.join(", ")
+            ),
+        ));
     }
 }
 

@@ -58,7 +58,8 @@ fn errors(dbml: &str) -> Vec<String> {
 fn syntax_errors(dbml: &str) -> Vec<String> {
     errors(dbml)
         .into_iter()
-        .filter(|m| !m.starts_with("Unknown type"))
+        // Semânticos, não de sintaxe: o SQL truncado deixa enum e default incoerentes.
+        .filter(|m| !m.starts_with("Unknown type") && !m.contains("is not a value of enum"))
         .collect()
 }
 

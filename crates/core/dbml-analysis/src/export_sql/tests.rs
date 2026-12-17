@@ -418,3 +418,11 @@ fn export_should_not_warn_when_no_enum_value_has_a_note() {
     let sql = export_sql_ddl(SAMPLE, SqlDialect::Postgres);
     assert!(!sql.contains("Warning"), "{sql}");
 }
+
+#[test]
+fn sql_server_keeps_max_size_on_varbinary_and_varchar() {
+    let src = "Table t {\n  id int [pk]\n  blob_col varbinary(max)\n  txt varchar(max)\n}\n";
+    let tsql = export_sql_ddl(src, SqlDialect::SqlServer);
+    assert!(tsql.contains("[blob_col] VARBINARY(max)"), "{tsql}");
+    assert!(tsql.contains("[txt] NVARCHAR(max)"), "{tsql}");
+}
