@@ -4,10 +4,12 @@ import { encodeControlFrame } from '../../collab-protocol/src/index';
 import {
   COLLAB_DIRECT_ROUTES,
   COLLAB_HOST_MODE,
+  COLLAB_HTTP,
   COLLAB_LABEL,
   COLLAB_MSG,
   COLLAB_ROUTES,
   COLLAB_UI,
+  ID_COLLAB_POPOVER,
 } from '../src/constants';
 import { loadPrefs } from '../src/workbench/prefs-store';
 import { CollabController } from '../src/workbench/collab-controller';
@@ -299,5 +301,42 @@ describe('sala P2P direta não apaga o diagrama do anfitrião (#241)', () => {
     (internals as unknown as { client: unknown }).client = empty;
     (controller as unknown as { handleHydrated(): void }).handleHydrated();
     expect(state.source).toBe('');
+  });
+});
+
+describe('relay externo que recusa o registro da sala (#259)', () => {
+  const RELAY_ERROR = '127.0.0.1:3400: connection refused';
+
+  beforeEach(() => {
+    FakeSocket.instances = [];
+    vi.stubGlobal('WebSocket', FakeSocket);
+    localStorage.clear();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubRelayFailure() {
+    vi.stubGlobal('fetch', async () => new Response(RELAY_ERROR, { status: COLLAB_HTTP.STATUS_BAD_GATEWAY }));
+  }
+
+  it('mostra o erro do relay no painel e não abre a sala', async () => {
+    stubRelayFailure();
+    const { controller, internals, surface } = setup();
+    internals.hostMode = COLLAB_HOST_MODE.RELAY;
+    await controller.startRoom();
+    const panel = surface.querySelector(`#${ID_COLLAB_POPOVER}`)?.textContent ?? '';
+    expect(panel).toContain(RELAY_ERROR);
+    expect(panel).not.toContain('Aguardando participantes');
+    expect(controller.isActive()).toBe(false);
+    expect(FakeSocket.instances).toHaveLength(0);
+  });
+
+  it('trocar o modo limpa a mensagem de erro', async () => {
+    stubRelayFailure();
+    const { controller, internals, surface } = setup();
+    internals.hostMode = COLLAB_HOST_MODE.RELAY;
+    await controller.startRoom();
+    const mode = surface.querySelector<HTMLElement>(`[data-collab-mode="${COLLAB_HOST_MODE.LOCAL}"]`);
+    mode?.click();
+    expect(surface.querySelector(`#${ID_COLLAB_POPOVER}`)?.textContent ?? '').not.toContain(RELAY_ERROR);
   });
 });

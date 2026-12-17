@@ -112,6 +112,8 @@ export class CollabController extends WorkbenchPart {
   private directAnswerCode: string | null = null;
   /** Mensagem inline (sem modal) da Sala direta; chave i18n. */
   private directMessage: string | null = null;
+  /** Erro (já traduzido) de `POST /api/room/start`, exibido no painel do anfitrião (#259). */
+  private hostStartError: string | null = null;
   private readonly directApi = new DirectHostApi(() => sessionAuthHeaders());
   private followingPeerId: string | null = null;
   private displayName: string = loadStorage(COLLAB_STORAGE_KEY.DISPLAY_NAME) || COLLAB_DEFAULT_DISPLAY_NAME;
@@ -169,6 +171,7 @@ export class CollabController extends WorkbenchPart {
       await this.startDirectRoom();
       return;
     }
+    this.hostStartError = null;
     try {
       const headers: Record<string, string> = { [COLLAB_HTTP.CONTENT_TYPE]: COLLAB_HTTP.JSON, ...sessionAuthHeaders() };
 
@@ -186,6 +189,11 @@ export class CollabController extends WorkbenchPart {
         body: JSON.stringify(body),
       });
       if (!res.ok) {
+        if (res.status === COLLAB_HTTP.STATUS_BAD_GATEWAY) {
+          this.hostStartError = t(COLLAB_MSG.RELAY_REGISTER_FAILED, (await res.text()).trim());
+          this.popoverOpen = true;
+          this.renderPopover();
+        }
         this.ctx.chrome.toast(t('Não foi possível iniciar a sala ao vivo'));
         return;
       }
@@ -958,7 +966,8 @@ export class CollabController extends WorkbenchPart {
   }
 
   private directMessageHtml(): string {
-    return this.directMessage ? `<div class="collab-error" role="alert">${esc(t(this.directMessage))}</div>` : '';
+    const message = this.hostStartError ?? (this.directMessage ? t(this.directMessage) : null);
+    return message ? `<div class="collab-error" role="alert">${esc(message)}</div>` : '';
   }
 
   /** Host da Sala direta: convite de uso único (texto + QR) e campo para colar o código de resposta. */
@@ -1085,6 +1094,7 @@ export class CollabController extends WorkbenchPart {
         const mode = btn.dataset['collabMode'] ?? '';
         this.setHostMode(HOST_MODES.includes(mode) ? (mode as CollabHostMode) : COLLAB_HOST_MODE.LOCAL);
         this.directMessage = null;
+        this.hostStartError = null;
         this.renderPopover();
       };
     });

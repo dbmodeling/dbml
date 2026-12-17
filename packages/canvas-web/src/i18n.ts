@@ -758,6 +758,7 @@ export const translations: ReadonlyArray<readonly [string, string]> = [
   ["Sala ao vivo iniciada", "Live room started"],
   ["Não foi possível iniciar a sala ao vivo", "Could not start the live room"],
   ["Erro ao iniciar sala ao vivo", "Error starting the live room"],
+  ["Não foi possível registrar a sala no relay: {}", "Could not register the room on the relay: {}"],
   ["Host offline", "Host offline"],
   ["Host desconectado — gravação em disco pausada", "Host disconnected — disk writing paused"],
   ["Clique para seguir", "Click to follow"],

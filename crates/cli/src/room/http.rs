@@ -22,7 +22,9 @@ use crate::constants::{
     RELAY_ROOM_CREATE_RATE_LIMITED_MSG, RELAY_ROOM_CREATE_WINDOW_SECS, RELAY_ROOM_NOT_FOUND_MSG,
     ROUTE_API_RELAY_ROOM, ROUTE_API_RELAY_ROOMS, ROUTE_WS_CLASSIC, ROUTE_WS_ROOM,
 };
-use crate::room::{HostRoomInfo, HostRoomOptions, RoomCommand, RoomHub, RoomTokenHashes, ws};
+use crate::room::{
+    HostRoomInfo, HostRoomOptions, RoomCommand, RoomHub, RoomTokenHashes, relay_client, ws,
+};
 use crate::state::AppState;
 
 const MAX_RELAY_REGISTER_BODY: usize = 8 * 1024;
@@ -98,6 +100,9 @@ pub struct StartRoomRequest {
     /// Optional Host display name.
     #[serde(default)]
     pub host_display_name: Option<String>,
+    /// Segredo (`Bearer`) do relay externo, quando ele roda com `--secret`.
+    #[serde(default)]
+    pub relay_secret: Option<String>,
 }
 
 /// Response payload for `GET /api/room/status`.
@@ -153,8 +158,9 @@ pub async fn start_room_handler(
             .map(|s| (*s).to_string())
             .collect()
     });
+    let relay_secret = req.relay_secret;
     let options = HostRoomOptions {
-        relay: req.relay,
+        relay: req.relay.filter(|r| !r.trim().is_empty()),
         p2p: req.p2p,
         stun_servers,
         host_display_name: req.host_display_name,
@@ -168,7 +174,13 @@ pub async fn start_room_handler(
         layout_path,
         options,
     ) {
-        Ok(info) => (StatusCode::OK, Json(info)).into_response(),
+        Ok(info) => {
+            // #259: com relay externo a sala só existe para o convidado se o relay a registrar.
+            match relay_client::register_host_room(&state.rooms, &info, relay_secret).await {
+                Ok(()) => (StatusCode::OK, Json(info)).into_response(),
+                Err(detail) => (StatusCode::BAD_GATEWAY, detail).into_response(),
+            }
+        }
         Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
     }
 }
@@ -176,6 +188,7 @@ pub async fn start_room_handler(
 /// Host-only `POST /api/room/stop`: stops the active live room and notifies connected peers.
 pub async fn stop_room_handler(State(state): State<AppState>) -> Response {
     if let Some(info) = state.rooms.active_host_info() {
+        relay_client::close_host_room(&info).await;
         state
             .rooms
             .stop_room(&info.room_id, "Host stopped the room");

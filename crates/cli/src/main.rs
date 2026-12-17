@@ -83,19 +83,30 @@ async fn run_server(config: RunConfig) -> anyhow::Result<()> {
             layout_path,
             room_options,
         ) {
-            println!("  {} {}", "Live Room:".bold(), room_info.room_id.cyan());
-            println!("  {} {}", "Editor:   ".bold(), room_info.editor_url.green());
-            println!(
-                "  {} {}",
-                "Viewer:   ".bold(),
-                room_info.viewer_url.yellow()
-            );
-            if room_info.p2p {
+            // #259: com `--relay`, o convidado só entra se o relay registrar a sala.
+            if let Err(detail) =
+                dbml_cli::room::relay_client::register_host_room(&state.rooms, &room_info, None)
+                    .await
+            {
+                eprintln!(
+                    "  {} {detail}",
+                    dbml_cli::constants::SHARE_RELAY_REGISTER_FAILED.red()
+                );
+            } else {
+                println!("  {} {}", "Live Room:".bold(), room_info.room_id.cyan());
+                println!("  {} {}", "Editor:   ".bold(), room_info.editor_url.green());
                 println!(
                     "  {} {}",
-                    "P2P:      ".bold(),
-                    dbml_cli::constants::P2P_IP_EXPOSURE_NOTICE.yellow()
+                    "Viewer:   ".bold(),
+                    room_info.viewer_url.yellow()
                 );
+                if room_info.p2p {
+                    println!(
+                        "  {} {}",
+                        "P2P:      ".bold(),
+                        dbml_cli::constants::P2P_IP_EXPOSURE_NOTICE.yellow()
+                    );
+                }
             }
         }
     }

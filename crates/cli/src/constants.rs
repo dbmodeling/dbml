@@ -129,6 +129,25 @@ pub const RELAY_ROOM_CREATE_RATE_LIMITED_MSG: &str = "Too many room registration
 pub const SLOW_CONSUMER_CLOSE_TIMEOUT_MS: u64 = 5_000;
 /// Rota para encerrar uma sala hospedada no relay (`DELETE`, `Authorization: Bearer <host_token>`).
 pub const ROUTE_API_RELAY_ROOM: &str = "/api/relay/rooms/{room_id}";
+/// Tempo máximo, em ms, das chamadas HTTP do Host ao relay externo (registro e encerramento).
+pub const RELAY_HTTP_TIMEOUT_MS: u64 = 10_000;
+/// Status HTTP com que o relay confirma o registro da sala.
+pub const HTTP_STATUS_CREATED: u16 = 201;
+/// Cabeçalho `Content-Type` das chamadas ao relay.
+pub const HEADER_CONTENT_TYPE: &str = "Content-Type";
+/// Cabeçalho `Authorization` das chamadas ao relay.
+pub const HEADER_AUTHORIZATION: &str = "Authorization";
+/// Esquemas de URL de relay (`ws`/`wss` viram `http`/`https` nas chamadas REST).
+pub const SCHEME_WS: &str = "ws://";
+pub const SCHEME_WSS: &str = "wss://";
+pub const SCHEME_HTTP: &str = "http://";
+pub const SCHEME_HTTPS: &str = "https://";
+/// Sufixo do WebSocket da sala numa URL de relay colada pelo usuário.
+pub const RELAY_WS_ROOM_SUFFIX: &str = "/ws/room";
+/// Motivo da sala local desfeita quando o relay externo recusa o registro.
+pub const RELAY_REGISTER_FAILED_REASON: &str = "Relay registration failed";
+/// Prefixo do aviso do `--share` quando a sala não pôde ser registrada no relay.
+pub const SHARE_RELAY_REGISTER_FAILED: &str = "Live room not started, relay registration failed:";
 /// Rota do WebSocket clássico do documento (`dbml run`); o relay não a serve.
 pub const ROUTE_WS_CLASSIC: &str = "/ws";
 /// Prefixo do esquema `Bearer` no cabeçalho `Authorization`.
