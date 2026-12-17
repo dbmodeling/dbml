@@ -4,6 +4,21 @@ All notable changes to **DB Modeling** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.3] — 2026-12-17
+
+### Added
+- **`dbml run --relay-secret` (#259):** the Host passes the relay secret (also read from `DBML_RELAY_SECRET`) when registering a room; the web room panel has an optional relay secret field, kept in memory only.
+- **`dbml import --into <base.dbml>` (#263):** resolves foreign keys against the tables of an existing document.
+
+### Fixed
+- **Live room with an external relay on Web (#259):** the CLI server now registers the room on the relay (`POST /api/relay/rooms`) before showing the invite, so guests can join; if registration fails, the Host panel shows the error instead of "Waiting for participants…".
+- **Direct P2P room on Web (#260):** edits made during the room are written to the `.dbml` file, Save works after ending the room without a false "changed outside this editor" conflict, and guests see "The live room was closed by the Host".
+- **`dbml run --share` (#261):** edits made in the owner's tab reach guests, and the owner's tab shows the Live indicator and the room panel. Only the room opened from the terminal is adopted automatically.
+- **SQL import in Insert mode (#263):** foreign keys pointing to tables that already exist in the document are kept as `Ref`s on Desktop, Web and VS Code; Replace previews its own warnings and counts.
+- **Desktop: naming a new table right after `T` (#264):** the name field gets keyboard focus, so typing renames the table without a click; Esc cancels the inline edit and returns focus to the canvas.
+- **Leftovers from #249, #250 and #253 (#262):** the public demo keeps the local draft on reload and offers to restore it; "DB Modeling" in the Desktop window title, start screen and `install.sh`; "add note…" on Desktop; `--trust-proxy` help in English; release notes explain the two legacy download aliases.
+- **CI:** release containers install `libdbus-1-3` before running `dbml --version`.
+
 ## [0.9.2] — 2026-12-17
 
 ### Added
