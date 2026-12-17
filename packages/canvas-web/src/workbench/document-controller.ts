@@ -438,7 +438,9 @@ export class DocumentController extends WorkbenchPart {
     const documentId = this.s.documentId;
     if (this.ctx.collab.isActive()) {
       this.ctx.collab.notifyLocalSourceChange(updated);
-      this.s.hostSource = updated;
+      // Sala direta: o documento vive neste navegador; `hostSource` segue o que o servidor local tem em disco.
+      if (this.ctx.collab.persistsRoomOnClient()) this.ctx.collab.scheduleRoomSave();
+      else this.s.hostSource = updated;
       return;
     }
     this.s.patchQueue = this.s.patchQueue.then(async () => {

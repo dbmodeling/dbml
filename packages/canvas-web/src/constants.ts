@@ -710,6 +710,11 @@ export const COLLAB_UI = {
   READ_ONLY_TOAST_INTERVAL_MS: 3000,
   /** Prazo (ms) para o `welcome` da sala chegar; passado isso o Host volta ao modo local. */
   CONNECT_TIMEOUT_MS: 15000,
+  /**
+   * Debounce (ms) da gravação do `.dbml` na Sala direta, onde o documento vive no navegador do Host
+   * (igual ao `HOST_FLUSH_DEBOUNCE_MS` do ator da sala com servidor).
+   */
+  DIRECT_SAVE_DEBOUNCE_MS: 400,
 } as const;
 
 /** Cabeçalhos/valores HTTP usados pela API de sala do servidor local. */
