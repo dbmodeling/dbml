@@ -235,46 +235,91 @@ pub(crate) fn set_column_type(text: &str, table: &str, col: &str, ty: &str) -> O
     Some(apply(text, vec![edit]))
 }
 
-/// Infere `(tabela_destino, coluna_pk)` para transformar `table.col` em uma `Ref:` real (#218).
-///
-/// Prioriza correspondência pelo nome da coluna (`user_id` / `id_user` -> `users`/`user`,
-/// `category_id` -> `categories`), senão usa a primeira outra tabela do documento.
-fn infer_fk_target(root: &SyntaxNode, table: &str, col: &str) -> Option<(String, String)> {
-    let candidates: Vec<String> = tables(root)
+/// Destino de uma FK ligada pelo botão do inspetor (#239).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FkTarget {
+    /// O nome da coluna indica a tabela (`user_id` -> `users`): `Ref:` para `table.column`.
+    Inferred {
+        /// Tabela de destino (qualificada).
+        table: String,
+        /// Coluna PK de destino.
+        column: String,
+    },
+    /// O nome não indica o destino: o usuário escolhe uma destas tabelas (ordem do documento).
+    Ambiguous(Vec<String>),
+    /// Não há o que oferecer (coluna é a própria PK ou não existe outra tabela): dica de arrastar.
+    Unavailable,
+}
+
+fn fk_candidates(root: &SyntaxNode, table: &str) -> Vec<String> {
+    tables(root)
         .filter_map(|t| table_qualified_name(&t))
         .filter(|q| q != table)
-        .collect();
-    if candidates.is_empty() {
-        return None;
+        .collect()
+}
+
+fn pk_column_of(root: &SyntaxNode, table: &str) -> String {
+    primary_key_of(root, table).map_or_else(|| "id".to_string(), |(c, _)| c)
+}
+
+/// Decide o destino de `table.col` como FK, sem nunca chutar a primeira tabela (#239).
+///
+/// Só infere por nome (`user_id` / `id_user` -> `users`/`user`, `category_id` -> `categories`);
+/// fora isso devolve [`FkTarget::Ambiguous`] com as tabelas candidatas.
+#[must_use]
+pub fn fk_target(text: &str, table: &str, col: &str) -> FkTarget {
+    let root = parse(text).syntax();
+    let candidates = fk_candidates(&root, table);
+    let own_pk = primary_key_of(&root, table).is_some_and(|(c, _)| c == col);
+    if candidates.is_empty() || own_pk {
+        return FkTarget::Unavailable;
     }
     let lower = col.to_ascii_lowercase();
     let stem = lower
         .strip_suffix("_id")
         .or_else(|| lower.strip_prefix("id_"))
         .unwrap_or("");
-    let matched = if stem.is_empty() {
-        None
-    } else {
-        candidates.iter().find(|q| {
-            let bare = bare_table_name(q).to_ascii_lowercase();
-            bare == stem
-                || bare == format!("{stem}s")
-                || bare == format!("{stem}es")
-                || stem
-                    .strip_suffix('y')
-                    .is_some_and(|prefix| bare == format!("{prefix}ies"))
+    let matched = (!stem.is_empty())
+        .then(|| {
+            candidates.iter().find(|q| {
+                let bare = bare_table_name(q).to_ascii_lowercase();
+                bare == stem
+                    || bare == format!("{stem}s")
+                    || bare == format!("{stem}es")
+                    || stem
+                        .strip_suffix('y')
+                        .is_some_and(|prefix| bare == format!("{prefix}ies"))
+            })
         })
-    };
-    let target_table = matched.unwrap_or(&candidates[0]).clone();
-    let (target_col, _) = primary_key_of(root, &target_table)
-        .unwrap_or_else(|| ("id".to_string(), "int".to_string()));
-    Some((target_table, target_col))
+        .flatten();
+    match matched {
+        Some(t) => FkTarget::Inferred {
+            table: t.clone(),
+            column: pk_column_of(&root, t),
+        },
+        None => FkTarget::Ambiguous(candidates),
+    }
+}
+
+/// Cria `Ref: table.col > to_table.<pk>` com o destino escolhido pelo usuário (#239).
+/// `None` se a coluna ou a tabela de destino não existe, ou se o destino é a própria tabela.
+#[must_use]
+pub(crate) fn add_fk_ref(text: &str, table: &str, col: &str, to_table: &str) -> Option<String> {
+    let root = parse(text).syntax();
+    let t_node = find_table(&root, table)?;
+    find_effective_column(&root, &t_node, col)?;
+    if !fk_candidates(&root, table).iter().any(|q| q == to_table) {
+        return None;
+    }
+    let to_col = pk_column_of(&root, to_table);
+    Some(add_ref(text, (table, col), (to_table, &to_col)))
 }
 
 /// Liga/desliga `pk`, `not null` ou `unique` nas opções `[...]` da coluna (própria ou herdada).
 ///
 /// Para `fk` com `on == true`, nunca grava `[fk]` (não existe no DBML oficial, #218): cria uma
-/// relação `Ref: table.col > destino.pk` inferida a partir do schema.
+/// relação `Ref: table.col > destino.pk` quando o nome da coluna indica o destino; senão `None`
+/// (a UI pergunta o destino via [`fk_target`] + [`add_fk_ref`]).
 #[must_use]
 pub(crate) fn set_column_flag(
     text: &str,
@@ -287,7 +332,13 @@ pub(crate) fn set_column_flag(
     let t_node = find_table(&root, table)?;
     let (c, _) = find_effective_column(&root, &t_node, col)?;
     if flag.eq_ignore_ascii_case("fk") && on {
-        let (to_table, to_col) = infer_fk_target(&root, table, col)?;
+        let FkTarget::Inferred {
+            table: to_table,
+            column: to_col,
+        } = fk_target(text, table, col)
+        else {
+            return None;
+        };
         return Some(add_ref(text, (table, col), (&to_table, &to_col)));
     }
     let toks = sig(&c);

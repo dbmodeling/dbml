@@ -284,6 +284,47 @@ fn turning_fk_flag_on_creates_real_ref_instead_of_invalid_fk_setting() {
     assert!(!cleaned.contains("[fk]"), "{cleaned}");
 }
 
+const SHOP: &str = "Table products {\n  id integer [pk]\n}\n\nTable users {\n  id integer [pk]\n}\n\nTable orders {\n  id integer [pk]\n  buyer_id integer\n  user_id integer\n}\n";
+
+#[test]
+fn fk_flag_never_guesses_first_table_when_name_has_no_target() {
+    // #239: `buyer_id` não indica destino; não pode cair em `products` (a primeira tabela).
+    assert!(set_column_flag(SHOP, "orders", "buyer_id", "fk", true).is_none());
+    assert_eq!(
+        fk_target(SHOP, "orders", "buyer_id"),
+        FkTarget::Ambiguous(vec!["products".to_string(), "users".to_string()])
+    );
+}
+
+#[test]
+fn fk_flag_still_infers_target_from_column_name() {
+    let next = set_column_flag(SHOP, "orders", "user_id", "fk", true).expect("Ref");
+    assert!(next.contains("Ref: orders.user_id > users.id"), "{next}");
+    assert_eq!(
+        fk_target(SHOP, "orders", "user_id"),
+        FkTarget::Inferred {
+            table: "users".to_string(),
+            column: "id".to_string()
+        }
+    );
+}
+
+#[test]
+fn fk_target_is_unavailable_for_own_pk_or_lonely_table() {
+    assert_eq!(fk_target(SHOP, "orders", "id"), FkTarget::Unavailable);
+    let solo = "Table orders {\n  id integer [pk]\n  buyer_id integer\n}\n";
+    assert_eq!(fk_target(solo, "orders", "buyer_id"), FkTarget::Unavailable);
+}
+
+#[test]
+fn explicit_fk_target_creates_ref_to_chosen_table_pk() {
+    let next = add_fk_ref(SHOP, "orders", "buyer_id", "users").expect("Ref");
+    assert!(next.contains("Ref: orders.buyer_id > users.id"), "{next}");
+    assert!(!next.contains("products.id"), "{next}");
+    assert!(add_fk_ref(SHOP, "orders", "buyer_id", "missing").is_none());
+    assert!(add_fk_ref(SHOP, "orders", "buyer_id", "orders").is_none());
+}
+
 #[test]
 fn update_and_delete_ref_support_optional_question_mark_operators() {
     let src = "Table users { id int [pk] }\nTable orders {\n  id int [pk]\n  user_id int [ref: >? users.id]\n  coupon_id int\n}\nTable coupons { id int [pk] }\nRef: orders.coupon_id ?> coupons.id\n";

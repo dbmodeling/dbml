@@ -7,6 +7,7 @@ import {
   addColumnPreset,
   addEnumValue,
   addIndex,
+  addFkRef,
   addRef,
   createJunctionTable,
   deleteColumn,
@@ -45,6 +46,8 @@ import {
   COLUMN_FLAGS,
   COLUMN_MOVE,
   COLUMN_PRESETS,
+  FK_PICK,
+  FK_TARGET_KIND,
   GROUP_NEW_VALUE,
   INDEX_TYPES,
   INPUT_TYPE,
@@ -69,6 +72,7 @@ import { INSPECTOR_STYLESHEET } from './inspector-styles.js';
 import { isValidIdentifier, usedColumnTypes } from './inspector-types.js';
 import type {
   CustomProperty,
+  FkTargetResult,
   RecordsPage,
   SceneAnalysis,
   SchemaColumn,
@@ -98,7 +102,11 @@ export interface InspectorInput {
   palette: readonly string[];
   /** Página de `Records` da tabela; `null` = tabela sem dados de exemplo. */
   queryRecords?(table: string): RecordsPage | null;
+  /** Destino da FK de `table.column` (issue 239); ausente = Wasm antigo, delega a `set_column_flag`. */
+  fkTarget?(table: string, column: string): FkTargetResult;
 }
+
+export type { FkTargetResult };
 
 const qualified = (item: { name: string; schema?: string | null }): string =>
   item.schema ? `${item.schema}.${item.name}` : item.name;
@@ -158,6 +166,10 @@ export class InspectorView {
   private pendingMovedColumn: { table: string; column: string; up: boolean } | undefined;
   /** Relação N:N cujo nome da tabela associativa está sendo digitado (formulário inline, sem modal). */
   private junctionDraftKey: string | undefined;
+  /** Seletor de destino da FK aberto (issue 239): coluna e tabelas candidatas. */
+  private fkPick: { table: string; column: string; candidates: string[] } | undefined;
+  /** Coluna sem destino possível para a FK: mostra a dica de arrastar. */
+  private fkDragHintKey: string | undefined;
 
   constructor(
     private readonly doc: Document,
@@ -184,6 +196,8 @@ export class InspectorView {
     this.schema = schema;
     if (key !== this.lastDraftSelection) {
       this.junctionDraftKey = undefined;
+      this.fkPick = undefined;
+      this.fkDragHintKey = undefined;
       this.lastDraftSelection = key;
     }
     if (!schema || !selection) {
@@ -520,6 +534,10 @@ export class InspectorView {
           this.callbacks.onCommand(deleteRef(this.refEnds(fkRefs[0])));
           return;
         }
+        if (flag.id === COLUMN_FLAG.FK && input.checked) {
+          this.startFkLink(tableName, col.name);
+          return;
+        }
         this.callbacks.onCommand(setColumnFlag(tableName, col.name, flag.id, input.checked));
       });
       label.append(input, createEl(this.doc, TAG.SPAN, undefined, flag.label));
@@ -527,6 +545,11 @@ export class InspectorView {
     }
     flagsField.append(flagsRow);
     if (fkRefs.length > 0) flagsField.append(createEl(this.doc, TAG.SPAN, C.HINT, this.t.COLUMN_FK_HINT));
+    const pick = this.fkPick;
+    if (pick && pick.table === tableName && pick.column === col.name) flagsField.append(this.fkPickBlock(pick));
+    else if (this.fkDragHintKey === `${tableName}:${col.name}`) {
+      flagsField.append(createEl(this.doc, TAG.SPAN, C.HINT, this.t.FK_PICK_DRAG_HINT));
+    }
     form.append(flagsField);
 
     if (fkRefs.length > 0) {
@@ -1179,6 +1202,97 @@ export class InspectorView {
       })
     );
     block.append(label, input, row);
+    return block;
+  }
+
+  /**
+   * Ligar FK (issue 239): o nome indica o destino → `set_column_flag`; senão abre o seletor de tabelas
+   * (sem modal); sem candidatas (ou na PK da própria tabela) só mostra a dica de arrastar.
+   */
+  private startFkLink(table: string, column: string): void {
+    const target = this.lastInput?.fkTarget?.(table, column);
+    this.fkPick = undefined;
+    this.fkDragHintKey = undefined;
+    if (!target || target.kind === FK_TARGET_KIND.INFERRED) {
+      this.callbacks.onCommand(setColumnFlag(table, column, COLUMN_FLAG.FK, true));
+      return;
+    }
+    if (target.kind === FK_TARGET_KIND.AMBIGUOUS && target.candidates.length > 0) {
+      this.fkPick = { table, column, candidates: target.candidates };
+    } else {
+      this.fkDragHintKey = `${table}:${column}`;
+    }
+    if (this.lastInput) this.render(this.lastInput);
+    if (this.fkPick) {
+      this.element
+        .querySelector?.<HTMLInputElement>(`[${A.DATA_FIELD}="${FK_PICK.FIELD}"]`)
+        ?.focus();
+    }
+  }
+
+  /** Filtro + uma tabela por botão + Cancelar; Enter escolhe a primeira visível, Esc cancela. */
+  private fkPickBlock(pick: { table: string; column: string; candidates: string[] }): HTMLElement {
+    const block = createEl(this.doc, TAG.DIV, C.FIELD);
+    const redraw = (): void => {
+      if (this.lastInput) this.render(this.lastInput);
+    };
+    const choose = (to: string): void => {
+      this.fkPick = undefined;
+      this.callbacks.onCommand(addFkRef(pick.table, pick.column, to));
+      redraw();
+    };
+    const cancel = (): void => {
+      this.fkPick = undefined;
+      redraw();
+    };
+    const id = this.nextId(FK_PICK.FIELD);
+    const label = createEl(this.doc, TAG.LABEL, C.DESC, this.t.FK_PICK_LABEL);
+    label.setAttribute(A.FOR, id);
+    const input = createEl(this.doc, TAG.INPUT, C.INPUT);
+    input.setAttribute(A.ID, id);
+    input.setAttribute(A.TYPE, INPUT_TYPE.TEXT);
+    input.setAttribute(A.DATA_FIELD, FK_PICK.FIELD);
+    input.setAttribute(A.PLACEHOLDER, this.t.FK_PICK_PLACEHOLDER);
+    input.value = '';
+    const options = pick.candidates.map((to) => {
+      const b = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, to);
+      b.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
+      b.setAttribute(A.DATA_ACTION, FK_PICK.ACT_CHOOSE);
+      b.setAttribute(A.DATA_VALUE, to);
+      b.addEventListener(E.CLICK, () => choose(to));
+      b.addEventListener(E.KEY_DOWN, (ev: KeyboardEvent) => {
+        if (ev.key === K.ESCAPE) {
+          ev.preventDefault();
+          cancel();
+        }
+      });
+      return { to, b };
+    });
+    const list = createEl(this.doc, TAG.DIV, C.INLINE_ROW);
+    const visible = () => {
+      const q = input.value.trim().toLowerCase();
+      return options.filter((o) => !q || o.to.toLowerCase().includes(q));
+    };
+    list.append(...options.map((o) => o.b));
+    input.addEventListener(E.INPUT, () => list.replaceChildren(...visible().map((o) => o.b)));
+    input.addEventListener(E.KEY_DOWN, (ev: KeyboardEvent) => {
+      if (ev.key === K.ENTER) {
+        ev.preventDefault();
+        const first = visible()[0];
+        if (first) choose(first.to);
+      } else if (ev.key === K.ARROW_DOWN) {
+        ev.preventDefault();
+        visible()[0]?.b.focus();
+      } else if (ev.key === K.ESCAPE) {
+        ev.preventDefault();
+        cancel();
+      }
+    });
+    const cancelBtn = createEl(this.doc, TAG.BUTTON, C.BUTTON_SECONDARY, this.t.FK_PICK_CANCEL);
+    cancelBtn.setAttribute(A.TYPE, INPUT_TYPE.BUTTON);
+    cancelBtn.setAttribute(A.DATA_ACTION, FK_PICK.ACT_CANCEL);
+    cancelBtn.addEventListener(E.CLICK, cancel);
+    block.append(label, input, list, cancelBtn);
     return block;
   }
 

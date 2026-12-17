@@ -212,6 +212,22 @@ pub fn suggest_junction_name(source: &str, left_table: &str, right_table: &str) 
     dbml_edit::suggest_junction_name(source, left_table, right_table)
 }
 
+/// Destino da FK de `table.column` sem chutar a primeira tabela (#239).
+#[must_use]
+pub fn fk_target_dto(source: &str, table: &str, column: &str) -> types::FkTargetDto {
+    dbml_edit::fk_target(source, table, column).into()
+}
+
+/// Destino da FK de `table.column`: `{ kind: 'inferred' | 'ambiguous' | 'unavailable', ... }`.
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if serialization fails.
+#[wasm_bindgen]
+pub fn fk_target(source: &str, table: &str, column: &str) -> Result<JsValue, JsValue> {
+    to_js_json(&fk_target_dto(source, table, column))
+}
+
 /// Aplica um comando semântico e gera o patch textual mínimo com metadados de UI.
 ///
 /// # Errors

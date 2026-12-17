@@ -1149,3 +1149,57 @@ fn migrate_legacy_connection_impl_separates_password_and_never_leaks_secrets() {
     assert_eq!(empty_id_err.code, constants::SAVED_ERR_INVALID_ID);
     assert!(!empty_id_err.to_string().contains(leak_secret));
 }
+
+const FK_SHOP: &str = "Table products {\n  id int [pk]\n}\n\nTable users {\n  id int [pk]\n}\n\nTable orders {\n  id int [pk]\n  buyer_id int\n  user_id int\n}\n";
+
+#[test]
+fn fk_target_dto_reports_inferred_ambiguous_and_unavailable() {
+    use crate::types::FkTargetDto;
+    assert_eq!(
+        fk_target_dto(FK_SHOP, "orders", "user_id"),
+        FkTargetDto::Inferred {
+            table: "users".into(),
+            column: "id".into()
+        }
+    );
+    assert_eq!(
+        fk_target_dto(FK_SHOP, "orders", "buyer_id"),
+        FkTargetDto::Ambiguous {
+            candidates: vec!["products".into(), "users".into()]
+        }
+    );
+    assert_eq!(
+        fk_target_dto(FK_SHOP, "orders", "id"),
+        FkTargetDto::Unavailable
+    );
+    let json = serde_json::to_string(&fk_target_dto(FK_SHOP, "orders", "buyer_id")).unwrap();
+    assert!(json.contains("\"kind\":\"ambiguous\""), "{json}");
+}
+
+#[test]
+fn add_fk_ref_command_links_column_to_chosen_table() {
+    let patch = apply_command_internal(
+        FK_SHOP,
+        Command::AddFkRef {
+            table: "orders".into(),
+            column: "buyer_id".into(),
+            to_table: "users".into(),
+        },
+    )
+    .unwrap();
+    let out = patch.updated_source.unwrap();
+    assert!(out.contains("Ref: orders.buyer_id > users.id"), "{out}");
+    let ambiguous = apply_command_internal(
+        FK_SHOP,
+        Command::SetColumnFlag {
+            table: "orders".into(),
+            column: "buyer_id".into(),
+            flag: "fk".into(),
+            value: true,
+        },
+    );
+    assert!(
+        ambiguous.is_err(),
+        "não pode chutar products: {ambiguous:?}"
+    );
+}

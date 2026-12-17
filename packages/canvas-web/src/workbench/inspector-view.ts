@@ -3,7 +3,7 @@
  */
 
 import { detailOf, hasDetailOverride } from '../card-detail';
-import { COLUMN_MOVE_ACT, DBML_2026_UI, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
+import { COLUMN_MOVE_ACT, DBML_2026_UI, FK_PICK, JUNCTION_ACTION, JUNCTION_INPUT_ID } from '../constants';
 import { qualifiedEndpointTable, qualifiedTableName, type PropertyOwner, type Table } from '../types';
 import { STANDARD_TYPES, getGlass } from '../glass';
 import { t as translate } from '../i18n';
@@ -13,6 +13,7 @@ import {
   columnCardHtml,
   emptyHtml,
   enumHtml,
+  fkPickHtml,
   groupButtonHtml,
   indexCardHtml,
   multiSelectHtml,
@@ -47,6 +48,66 @@ export class InspectorView extends WorkbenchPart {
     }
     const cls = primary ? 'btn primary' : 'btn';
     return `<button class="${cls}" style="height:30px;font-size:12px;justify-content:center;gap:6px;width:100%" data-act="${JUNCTION_ACTION.START}" data-left="${esc(left)}" data-right="${esc(right)}">${ICON('Link', 13)}${translate('Criar tabela associativa')}</button>`;
+  }
+
+  /** Abre o seletor de destino da FK de `table.col` e põe o foco no filtro (#239). */
+  openFkPick(table: string, col: string, candidates: string[]): void {
+    this.s.fkPick = { table, col, candidates };
+    this.renderInspector();
+    this.ctx.chrome.toast(translate('Escolha a tabela de destino da FK · Esc cancela'));
+    (this.s.els['inspector'].querySelector(`#${FK_PICK.INPUT_ID}`) as HTMLInputElement | null)?.focus();
+  }
+
+  /** Cria a FK para a tabela escolhida; o seletor fecha. */
+  chooseFkTarget(to: string): void {
+    const pick = this.s.fkPick;
+    if (!pick) return;
+    this.closeFkPick();
+    this.ctx.doc.dispatch({ action: 'add_fk_ref', payload: { table: pick.table, column: pick.col, to_table: to } });
+  }
+
+  /** Fecha o seletor sem criar nada. */
+  cancelFkPick(): void {
+    if (this.s.fkPick) this.closeFkPick();
+  }
+
+  /** Fecha o seletor (o filtro focado bloquearia o re-render) e devolve o foco ao botão FK. */
+  private closeFkPick(): void {
+    const pick = this.s.fkPick;
+    const el = this.s.els['inspector'];
+    const ae = document.activeElement as HTMLElement | null;
+    if (ae && el.contains(ae)) ae.blur();
+    this.s.fkPick = null;
+    this.renderInspector();
+    if (!pick) return;
+    Array.from(el.querySelectorAll<HTMLElement>('[data-act="toggle-flag"][data-flag="fk"]'))
+      .find((b) => b.dataset.table === pick.table && b.dataset.col === pick.col)
+      ?.focus();
+  }
+
+  private fkPickOptions(): HTMLButtonElement[] {
+    return Array.from(this.s.els['inspector'].querySelectorAll<HTMLButtonElement>(`[data-act="${FK_PICK.ACT_CHOOSE}"]`));
+  }
+
+  /** Esconde as tabelas que não contêm o texto do filtro (sem re-render, o foco fica no campo). */
+  filterFkPick(input: HTMLInputElement): void {
+    const q = input.value.trim().toLowerCase();
+    for (const b of this.fkPickOptions()) b.hidden = !!q && !(b.dataset.to || '').toLowerCase().includes(q);
+  }
+
+  /** Teclado do filtro: Enter escolhe a primeira visível, ↓ desce para a lista, Esc cancela. */
+  fkPickKey(e: KeyboardEvent): void {
+    const first = this.fkPickOptions().find((b) => !b.hidden);
+    if (e.key === 'Enter') {
+      e.preventDefault(); e.stopPropagation();
+      if (first) this.chooseFkTarget(first.dataset.to!);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault(); e.stopPropagation();
+      first?.focus();
+    } else if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation();
+      this.cancelFkPick();
+    }
   }
 
   confirmJunction(): void {
@@ -177,7 +238,9 @@ export class InspectorView extends WorkbenchPart {
         .map((c, i) => {
           const canUp = !c.origin && i > 0 && !t.columns[i - 1].origin;
           const canDown = !c.origin && i + 1 < t.columns.length && !t.columns[i + 1].origin;
-          return columnCardHtml(tq, c, !!c.fk || fkSet.has(c.name), this.s.openCol === c.name, canUp, canDown);
+          const pick = this.s.fkPick;
+          const fkPick = pick && pick.table === tq && pick.col === c.name ? fkPickHtml(pick.candidates) : '';
+          return columnCardHtml(tq, c, !!c.fk || fkSet.has(c.name), this.s.openCol === c.name, canUp, canDown, fkPick);
         })
         .join(''),
       indexes: (t.indexes || []).map((ix, idx) => indexCardHtml(tq, t.columns, ix, idx)).join(''),

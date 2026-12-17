@@ -589,6 +589,11 @@ impl Shell {
     }
 
     pub(super) fn deselect(&mut self, _: &Deselect, _: &mut Window, cx: &mut Context<Self>) {
+        // Esc com o seletor de destino da FK aberto só o fecha (nada é criado)
+        if self.fk_pick.take().is_some() {
+            cx.notify();
+            return;
+        }
         // Esc no modo Comparar fecha o preview da migração ou sai do modo (restaura vista e seleção)
         if self.diff_active(cx) {
             self.with_diagram(cx, |d| {

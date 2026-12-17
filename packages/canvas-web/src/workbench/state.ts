@@ -184,6 +184,8 @@ export class WorkbenchState {
   pendingNew: string | null = null;
   pendingPos: Pt | null = null;
   junctionDraft: { left: string; right: string; name: string } | null = null;
+  /** Seletor de destino da FK aberto no inspetor (#239). */
+  fkPick: { table: string; col: string; candidates: string[] } | null = null;
   sessionTimer: number | null = null;
   collapsed = new Set<string>();
   /** Efeitos em curso sobre elementos que o render recria: reaplicados com atraso negativo (retomam do ponto). */

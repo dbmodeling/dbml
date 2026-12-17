@@ -10,7 +10,7 @@ pub use analysis::{
     DiffResult, ImportResult, ImportWarningDto, MigrationRequest, MigrationResult,
     MigrationWarningDto, ParsedConnectionUrl, WasmDiagnostic,
 };
-pub use command::{Command, TextPatch};
+pub use command::{Command, FkTargetDto, TextPatch};
 pub use saved::{
     ApplySavedOpResult, ConnectionCandidate, LegacyMigrationResult, SavedWasmError, SortedGroupDto,
     SortedViewDto,

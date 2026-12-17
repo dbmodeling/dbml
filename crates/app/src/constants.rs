@@ -1080,3 +1080,7 @@ pub const ID_DB_MISSING_PW_NOTICE: &str = "db-conn-missing-pw";
 
 /// Prefixo de ação na área de transferência / contexto de teclado do painel Conexões.
 pub const CTX_CONNECTIONS_PANEL: &str = "ConnectionsPanel";
+
+/// Seletor de destino da FK no inspetor (#239): prefixos de ID dos botões e do cancelar.
+pub const ID_FK_PICK_OPT_PREFIX: &str = "fk-pick-opt-";
+pub const ID_FK_PICK_CANCEL_PREFIX: &str = "fk-pick-cancel-";
