@@ -342,6 +342,9 @@ export const COLLAB_URL_SCHEME = {
 /** Nome usado quando o participante não informou um. */
 export const COLLAB_DEFAULT_DISPLAY_NAME = 'Anonymous';
 
+/** Papel assumido antes do `Welcome` quando o chamador não informa `initialRole`. */
+export const COLLAB_DEFAULT_ROLE = 'viewer';
+
 /** Cor local antes do `Welcome` (primeira da paleta). */
 export const COLLAB_DEFAULT_PEER_COLOR = '#589aed';
 

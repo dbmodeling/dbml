@@ -433,7 +433,10 @@ interface Sent {
   target?: string;
 }
 
-function manualClient(callbacks: ConstructorParameters<typeof CollabClient>[0]['callbacks'] = {}) {
+function manualClient(
+  callbacks: ConstructorParameters<typeof CollabClient>[0]['callbacks'] = {},
+  initialRole?: ConstructorParameters<typeof CollabClient>[0]['initialRole'],
+) {
   const sent: Sent[] = [];
   let deliver: ((frame: Uint8Array, from?: string) => void) | null = null;
   const transport: CollabTransport = {
@@ -447,7 +450,7 @@ function manualClient(callbacks: ConstructorParameters<typeof CollabClient>[0]['
     onStateChange: () => () => {},
     close: () => {},
   };
-  const client = new CollabClient({ roomId: GOLDEN_ROOM_ID, transport, callbacks });
+  const client = new CollabClient({ roomId: GOLDEN_ROOM_ID, transport, callbacks, initialRole });
   const push = (frame: Uint8Array, from?: string) => deliver?.(frame, from);
   return { client, sent, push };
 }
@@ -611,6 +614,48 @@ describe('hidratação e reconexão (C5)', () => {
     client.seedInitial('Table t { id int }');
     expect(client.isHydrated()).toBe(true);
     expect(hydrated).toHaveBeenCalledTimes(1);
+    client.destroy();
+  });
+
+  it('seedInitial insere texto e layout antes de disparar onHydrated (#241)', () => {
+    const seen: Array<{ text: string; layout: unknown }> = [];
+    let clientRef: CollabClient | null = null;
+    const { client } = manualClient({
+      onHydrated: () => {
+        seen.push({ text: clientRef!.dbmlText.toString(), layout: clientRef!.exportLayout().tables });
+      },
+    });
+    clientRef = client;
+    client.seedInitial('Table a { id int }', { tables: { a: { x: 10, y: 20 } } });
+    expect(seen).toEqual([{ text: 'Table a { id int }', layout: { a: { x: 10, y: 20 } } }]);
+    client.destroy();
+  });
+
+  it('initialRole host: edita desde o início, antes do Welcome (#240)', () => {
+    const { client } = manualClient({}, 'host');
+    expect(client.role).toBe('host');
+    expect(client.canEdit()).toBe(true);
+    expect(client.hasWelcome()).toBe(false);
+    client.destroy();
+  });
+
+  it('sem initialRole o cliente segue como viewer até o Welcome', async () => {
+    const { client, push } = manualClient();
+    expect(client.canEdit()).toBe(false);
+    expect(client.hasWelcome()).toBe(false);
+    push(welcome('peer-e', 'editor'));
+    await tick();
+    expect(client.canEdit()).toBe(true);
+    expect(client.hasWelcome()).toBe(true);
+    client.destroy();
+  });
+
+  it('Welcome com outro papel sobrescreve o initialRole', async () => {
+    const { client, push } = manualClient({}, 'host');
+    push(welcome('peer-v', 'viewer'));
+    await tick();
+    expect(client.role).toBe('viewer');
+    expect(client.canEdit()).toBe(false);
     client.destroy();
   });
 
