@@ -46,7 +46,7 @@ export class ImportSqlDialog extends WorkbenchPart {
   }
 
   openImportSqlModal(): void {
-    new ImportSqlSession(this.ctx, new ImportSqlModel(this.s.importDialect)).open();
+    new ImportSqlSession(this.ctx, new ImportSqlModel(this.s.importDialect, this.s.source)).open();
   }
 }
 
@@ -85,9 +85,13 @@ class ImportSqlSession extends WorkbenchPart {
   }
 
   /** Converte pelo Wasm; sem o importador carregado, devolve um aviso. */
-  private readonly runImport = (sql: string, dialect: ImportDialect): ImportSqlResult => {
+  private readonly runImport = (sql: string, dialect: ImportDialect, existing?: string): ImportSqlResult => {
     if (!this.s.wasm?.import_sql_ddl) {
       return { dbml: '', warnings: [{ line: 1, column: 1, message: translate("O importador SQL (Wasm) ainda não foi carregado.") }] };
+    }
+    // Bundle antigo sem `import_sql_ddl_into`: cai no import sem as tabelas do documento.
+    if (existing !== undefined && this.s.wasm.import_sql_ddl_into) {
+      return this.s.wasm.import_sql_ddl_into(sql, dialect, existing) as ImportSqlResult;
     }
     return this.s.wasm.import_sql_ddl(sql, dialect) as ImportSqlResult;
   };

@@ -98,6 +98,7 @@ pub(crate) async fn run(command: Commands) -> anyhow::Result<()> {
             tls,
             constraint_names,
             test,
+            into,
             output,
             force,
         } => {
@@ -116,7 +117,7 @@ pub(crate) async fn run(command: Commands) -> anyhow::Result<()> {
             let (Some(file), Some(dialect)) = (file, dialect) else {
                 anyhow::bail!("`dbml import` needs FILE and --dialect, or --url");
             };
-            run_import(&file, dialect, output.as_deref(), force)
+            run_import(&file, dialect, into.as_deref(), output.as_deref(), force)
         }
     }
 }
@@ -262,12 +263,27 @@ fn write_output(content: &str, output: Option<&Path>, force: bool) -> anyhow::Re
 fn run_import(
     file: &Path,
     dialect: ImportDialect,
+    into: Option<&Path>,
     output: Option<&Path>,
     force: bool,
 ) -> anyhow::Result<()> {
     let src = std::fs::read_to_string(file)
         .with_context(|| format!("failed to read SQL file `{}`", file.display()))?;
-    let outcome = sql_import::import_sql_ddl(&src, dialect.to_sql_dialect());
+    let known = match into {
+        Some(base) => {
+            let dbml = std::fs::read_to_string(base)
+                .with_context(|| format!("failed to read base DBML file `{}`", base.display()))?;
+            let schema = dbml_analysis::analyze(&dbml);
+            schema
+                .tables
+                .iter()
+                .map(sql_import::KnownTable::from)
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    let outcome =
+        sql_import::import_sql_ddl_with_known_tables(&src, dialect.to_sql_dialect(), &known);
     for w in &outcome.warnings {
         eprintln!(
             "{}:{}:{}: warning: {}",
@@ -512,15 +528,35 @@ mod tests {
         let out_path = dir.join("schema.dbml");
         std::fs::write(&sql_path, "CREATE TABLE users (id serial PRIMARY KEY);").unwrap();
 
-        run_import(&sql_path, ImportDialect::Postgres, Some(&out_path), false).unwrap();
+        run_import(
+            &sql_path,
+            ImportDialect::Postgres,
+            None,
+            Some(&out_path),
+            false,
+        )
+        .unwrap();
         let dbml = std::fs::read_to_string(&out_path).unwrap();
         assert!(dbml.contains("Table users {"));
 
-        let err =
-            run_import(&sql_path, ImportDialect::Postgres, Some(&out_path), false).unwrap_err();
+        let err = run_import(
+            &sql_path,
+            ImportDialect::Postgres,
+            None,
+            Some(&out_path),
+            false,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("--force"));
 
-        run_import(&sql_path, ImportDialect::Postgres, Some(&out_path), true).unwrap();
+        run_import(
+            &sql_path,
+            ImportDialect::Postgres,
+            None,
+            Some(&out_path),
+            true,
+        )
+        .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

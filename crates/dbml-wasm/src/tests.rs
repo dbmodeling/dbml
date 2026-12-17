@@ -329,6 +329,35 @@ fn import_sql_ddl_inner_should_return_dbml_for_each_dialect() {
 }
 
 #[test]
+fn import_sql_ddl_into_inner_should_keep_fk_to_table_of_the_document() {
+    let existing = "Table orders {\n  id int [pk]\n}\n";
+    let sql =
+        "CREATE TABLE pagamentos (id SERIAL PRIMARY KEY, order_id INT REFERENCES orders(id));";
+    let out = import_sql_ddl_into_inner(sql, "postgres", existing).unwrap();
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(out.dbml.contains("orders.id"), "{}", out.dbml);
+    assert!(!out.dbml.contains("Table orders"), "{}", out.dbml);
+}
+
+#[test]
+fn import_sql_ddl_into_inner_should_warn_for_table_missing_from_the_document() {
+    let sql = "CREATE TABLE pagamentos (id INT PRIMARY KEY, c INT REFERENCES clientes(id));";
+    let out =
+        import_sql_ddl_into_inner(sql, "postgres", "Table orders {\n  id int [pk]\n}\n").unwrap();
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    assert!(out.warnings[0].message.contains("unknown table `clientes`"));
+}
+
+#[test]
+fn import_sql_ddl_into_inner_with_empty_document_should_match_plain_import() {
+    let sql = "CREATE TABLE pagamentos (id INT PRIMARY KEY, o INT REFERENCES orders(id));";
+    let plain = import_sql_ddl_inner(sql, "postgres").unwrap();
+    let into = import_sql_ddl_into_inner(sql, "postgres", "").unwrap();
+    assert_eq!(plain.dbml, into.dbml);
+    assert_eq!(plain.warnings.len(), into.warnings.len());
+}
+
+#[test]
 fn import_sql_ddl_inner_should_reject_unknown_dialect() {
     let err = import_sql_ddl_inner("CREATE TABLE a (id int);", "nosql").unwrap_err();
     assert!(err.to_string().contains("unknown SQL dialect"));

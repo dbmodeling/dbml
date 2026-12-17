@@ -215,8 +215,30 @@ pub(crate) fn import_sql_ddl_inner(
     sql: &str,
     dialect: &str,
 ) -> Result<ImportResult, sql_import::UnknownDialect> {
+    import_sql_ddl_known(sql, dialect, &[])
+}
+
+/// Import em modo Insert: as tabelas de `existing` (o documento aberto) são alvos válidos de FK.
+pub(crate) fn import_sql_ddl_into_inner(
+    sql: &str,
+    dialect: &str,
+    existing: &str,
+) -> Result<ImportResult, sql_import::UnknownDialect> {
+    let known: Vec<sql_import::KnownTable> = dbml_analysis::analyze(existing)
+        .tables
+        .iter()
+        .map(sql_import::KnownTable::from)
+        .collect();
+    import_sql_ddl_known(sql, dialect, &known)
+}
+
+fn import_sql_ddl_known(
+    sql: &str,
+    dialect: &str,
+    known: &[sql_import::KnownTable],
+) -> Result<ImportResult, sql_import::UnknownDialect> {
     let parsed = dialect.parse::<sql_import::SqlDialect>()?;
-    let outcome = sql_import::import_sql_ddl(sql, parsed);
+    let outcome = sql_import::import_sql_ddl_with_known_tables(sql, parsed, known);
     Ok(ImportResult {
         dbml: outcome.dbml,
         warnings: outcome

@@ -3,8 +3,8 @@
 
 use crate::SqlDialect;
 use crate::model::{
-    Column, Comment, DefaultExpr, EnumType, Fk, FkAction, ImportWarning, Index, IndexCol, Ir, Name,
-    Sequence, SequenceDefault, TableConstraint, Text,
+    Column, Comment, DefaultExpr, EnumType, Fk, FkAction, ImportWarning, Index, IndexCol, Ir,
+    KnownTable, Name, Sequence, SequenceDefault, TableConstraint, Text,
 };
 use std::borrow::Cow;
 
@@ -362,13 +362,17 @@ fn target_key_cols<'a>(target: &RTable<'a>) -> Vec<Text<'a>> {
 
 fn resolve_fk<'a>(
     tables: &[RTable<'a>],
+    known: &[RTable<'a>],
     idx: usize,
     fk: Fk<'a>,
     warnings: &mut Vec<ImportWarning>,
 ) -> Option<RRef<'a>> {
     let pos = (fk.line, fk.col);
     let from = tables.get(idx)?;
-    let Some(to) = find_table(tables, &fk.to_table).and_then(|i| tables.get(i)) else {
+    let target = find_table(tables, &fk.to_table)
+        .and_then(|i| tables.get(i))
+        .or_else(|| find_table(known, &fk.to_table).and_then(|i| known.get(i)));
+    let Some(to) = target else {
         warn(
             warnings,
             pos,
@@ -554,13 +558,60 @@ fn bind_comments<'a>(out: &mut [RTable<'a>], comments: Vec<Comment<'a>>) {
     }
 }
 
-/// Binds late constraints, indexes and comments, then validates every reference.
-pub(crate) fn resolve<'a>(mut ir: Ir<'a>, dialect: SqlDialect) -> Resolved<'a> {
-    match dialect {
-        SqlDialect::Postgres => strip_public_schema(&mut ir, "public"),
-        SqlDialect::SqlServer => strip_public_schema(&mut ir, "dbo"),
-        _ => {}
+/// Builds a column-only table for a [`KnownTable`]: just enough for FK validation.
+fn known_to_table<'a>(known: &'a KnownTable, default_schema: Option<&str>) -> RTable<'a> {
+    let mut name = Name {
+        schema: known.schema.as_deref().map(Cow::Borrowed),
+        name: Cow::Borrowed(known.name.as_str()),
+    };
+    if let Some(default) = default_schema {
+        strip_public(&mut name, default);
     }
+    let columns = known
+        .columns
+        .iter()
+        .map(|c| Column {
+            name: Cow::Borrowed(c.as_str()),
+            ty: String::new(),
+            not_null: false,
+            default: None,
+            unique: false,
+            primary_key: known.primary_key.iter().any(|k| k.eq_ignore_ascii_case(c)),
+            auto_increment: false,
+            references: None,
+            enum_values: None,
+            comment: None,
+            check: None,
+            enum_constraint: None,
+        })
+        .collect();
+    RTable {
+        name,
+        columns,
+        indexes: Vec::new(),
+        comment: None,
+    }
+}
+
+/// Binds late constraints, indexes and comments, then validates every reference. `known` are
+/// tables of the host document: valid FK targets that are never emitted.
+pub(crate) fn resolve<'a>(
+    mut ir: Ir<'a>,
+    dialect: SqlDialect,
+    known: &'a [KnownTable],
+) -> Resolved<'a> {
+    let default_schema = match dialect {
+        SqlDialect::Postgres => Some("public"),
+        SqlDialect::SqlServer => Some("dbo"),
+        _ => None,
+    };
+    if let Some(default) = default_schema {
+        strip_public_schema(&mut ir, default);
+    }
+    let known: Vec<RTable<'a>> = known
+        .iter()
+        .map(|k| known_to_table(k, default_schema))
+        .collect();
     let Ir {
         tables,
         mut enums,
@@ -636,7 +687,7 @@ pub(crate) fn resolve<'a>(mut ir: Ir<'a>, dialect: SqlDialect) -> Resolved<'a> {
 
     let refs = pending
         .into_iter()
-        .filter_map(|(idx, fk)| resolve_fk(&out, idx, fk, &mut warnings))
+        .filter_map(|(idx, fk)| resolve_fk(&out, &known, idx, fk, &mut warnings))
         .collect();
 
     let records = resolve_inserts(&out, inserts, &mut warnings);

@@ -1,5 +1,8 @@
 //! Constantes compartilhadas da CLI (cabeçalhos de segurança HTTP, CSP e modos TLS).
 
+/// Nome (sem `--`) da flag de `dbml import` que informa o documento DBML base (modo Insert).
+pub const IMPORT_INTO_FLAG: &str = "into";
+
 /// Caminho padrão do documento HTML principal no bundle embutido.
 pub const INDEX_HTML_PATH: &str = "index.html";
 /// Content-Type do documento HTML da SPA.

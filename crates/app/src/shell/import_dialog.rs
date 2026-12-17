@@ -26,7 +26,13 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         use sql_import::SqlDialect;
-        let model = cx.new(|_| crate::import_sql::ImportSqlModel::new(self.import_dialect));
+        let existing_text = self
+            .doc()
+            .map(|d| d.editor.read(cx).value().to_string())
+            .unwrap_or_default();
+        let model = cx.new(|_| {
+            crate::import_sql::ImportSqlModel::with_existing(self.import_dialect, &existing_text)
+        });
         let sql_editor = cx.new(|cx| EditorState::new(window, cx).line_number(true));
         let shell_entity = cx.entity();
         let has_existing = self

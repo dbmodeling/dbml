@@ -75,3 +75,36 @@ describe('ImportSqlModel', () => {
     expect(model.warnings[0].message).toBe('skipped view');
   });
 });
+
+describe('ImportSqlModel com tabelas do documento (#263)', () => {
+  const EXISTING = 'Table orders {\n  id int [pk]\n}\n';
+  const runInto: RunSqlImport = (_sql, _dialect, existing) => ({
+    dbml: existing ? 'Table pagamentos {\n  order_id int [ref: > orders.id]\n}\n' : 'Table pagamentos {\n  order_id int\n}\n',
+    warnings: existing ? [] : [{ line: 1, column: 1, message: 'unknown table `orders`; dropped' }],
+  });
+
+  it('passa o documento ao importador para a prévia do Insert', () => {
+    const model = new ImportSqlModel('postgres', EXISTING);
+    model.setSql('CREATE TABLE pagamentos (order_id int);', runInto);
+    expect(model.dbml).toContain('ref: > orders.id');
+    expect(model.warnings).toEqual([]);
+  });
+
+  it('Replace usa a conversão sem o documento, para não deixar Ref solta', () => {
+    const model = new ImportSqlModel('postgres', EXISTING);
+    model.setSql('CREATE TABLE pagamentos (order_id int);', runInto);
+    expect(model.buildMergedSource(EXISTING, 'insert')).toContain('ref: > orders.id');
+    const replaced = model.buildMergedSource(EXISTING, 'replace');
+    expect(replaced).not.toContain('ref:');
+  });
+
+  it('sem documento (vazio) chama o importador só uma vez, sem tabelas conhecidas', () => {
+    const calls: Array<string | undefined> = [];
+    const model = new ImportSqlModel('postgres', '  \n');
+    model.setSql('CREATE TABLE t (id int);', (_s, _d, existing) => {
+      calls.push(existing);
+      return { dbml: 'Table t {\n}\n', warnings: [] };
+    });
+    expect(calls).toEqual([undefined]);
+  });
+});

@@ -437,6 +437,15 @@ pub enum Commands {
         #[arg(long, requires = "url")]
         test: bool,
 
+        /// With FILE: a base .dbml document. Foreign keys may point at its tables, which are
+        /// not repeated in the output (same as importing in Insert mode)
+        #[arg(
+            long = crate::constants::IMPORT_INTO_FLAG,
+            value_name = "BASE_DBML",
+            conflicts_with = "url"
+        )]
+        into: Option<PathBuf>,
+
         /// Optional output .dbml file path (writes to stdout if omitted)
         #[arg(short, long, value_name = "OUTPUT")]
         output: Option<PathBuf>,
