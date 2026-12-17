@@ -447,7 +447,7 @@ pub fn arrange_min(how: Arrange) -> usize {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+/// O shell devolve o foco ao canvas (ex.: Esc numa edição inline, #264).
 impl Focusable for Diagram {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()

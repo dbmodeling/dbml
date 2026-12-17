@@ -140,6 +140,7 @@ fn canvas_basic_editing() {
         detail_and_rename(f, cx);
         group_collapse_undo(f, cx);
         keyboard_menu(f, cx);
+        new_table_name_by_keyboard(f, cx);
         viewer_is_read_only(f, cx);
         configurable_bars(f, cx);
         diff_panel_actions(f, cx);
@@ -371,6 +372,61 @@ fn keyboard_menu(f: &Fixture, cx: &mut App) {
     assert_eq!(f.selection(cx), ["a_copy"]);
     f.keys(cx, "ctrl-z");
     assert_eq!(f.text(cx), SRC);
+}
+
+/// #264: `T` no canvas cria a tabela e o nome no inspector recebe o teclado sem clique.
+/// Esc cancela a renomeação e devolve o foco ao canvas.
+fn new_table_name_by_keyboard(f: &Fixture, cx: &mut App) {
+    let canvas_focused = |f: &Fixture, cx: &mut App| {
+        f.update(cx, |shell, window, cx| {
+            let handle = shell.doc().unwrap().diagram.read(cx).focus_handle(cx);
+            handle.is_focused(window)
+        })
+    };
+    let tables = |f: &Fixture, cx: &App| {
+        dbml_analysis::analyze(&f.text(cx))
+            .tables
+            .iter()
+            .map(|t| t.name.clone())
+            .collect::<Vec<_>>()
+    };
+    // com animação, como no app real: o inspector escondido (nada selecionado) só entra aos poucos
+    cx.set_reduce_motion(false);
+    let hide_inspector = |f: &Fixture, cx: &mut App| {
+        f.focus_canvas(cx);
+        f.select(cx, &[]);
+        std::thread::sleep(crate::motion::SLOW * 2);
+        f.draw(cx);
+        f.draw(cx);
+    };
+    hide_inspector(f, cx);
+    f.keys(cx, "t");
+    assert!(tables(f, cx).contains(&NEW_TABLE_NAME.to_string()));
+    let input_focused = f.update(cx, |shell, window, cx| {
+        let (_, state, _) = shell.editing.as_ref().unwrap();
+        // foco no quadro desenhado, não só pedido
+        window.focused(cx) == Some(state.read(cx).focus_handle(cx))
+    });
+    assert!(input_focused, "o campo de nome deve ter o foco após T");
+    f.keys(cx, "ctrl-a p a g a m e n t o s enter");
+    let names = tables(f, cx);
+    assert!(names.contains(&"pagamentos".to_string()), "{names:?}");
+    assert!(!names.contains(&NEW_TABLE_NAME.to_string()), "{names:?}");
+    f.focus_canvas(cx);
+    f.keys(cx, "ctrl-z ctrl-z");
+    assert_eq!(f.text(cx), SRC);
+
+    // Esc: o nome padrão fica e o canvas volta a ter o foco
+    hide_inspector(f, cx);
+    f.keys(cx, "t");
+    f.keys(cx, "ctrl-a x escape");
+    let names = tables(f, cx);
+    assert!(names.contains(&NEW_TABLE_NAME.to_string()), "{names:?}");
+    assert!(f.shell.read(cx).editing.is_none());
+    assert!(canvas_focused(f, cx));
+    f.keys(cx, "ctrl-z");
+    assert_eq!(f.text(cx), SRC);
+    cx.set_reduce_motion(true);
 }
 
 /// Viewer da sala: copiar e selecionar tudo valem; mover, alinhar, colar e recortar não.

@@ -414,6 +414,26 @@ impl Shell {
         cx.notify();
     }
 
+    /// Esc no campo de edição inline: descarta o valor (sem patch) e devolve o foco ao canvas.
+    /// Fora de uma edição inline, o Esc segue adiante.
+    pub(super) fn cancel_edit(&mut self, _: &Escape, window: &mut Window, cx: &mut Context<Self>) {
+        let editing_focused = self
+            .editing
+            .as_ref()
+            .is_some_and(|(_, state, _)| state.read(cx).focus_handle(cx).is_focused(window));
+        if !editing_focused {
+            cx.propagate();
+            return;
+        }
+        // a assinatura sai junto com o estado: o blur que vem depois não aplica o valor
+        self.editing = None;
+        if let Some(doc) = self.doc() {
+            let canvas = doc.diagram.read(cx).focus_handle(cx);
+            window.focus(&canvas, cx);
+        }
+        cx.notify();
+    }
+
     /// Aplica um tipo selecionado via autocomplete imediatamente.
     pub(super) fn apply_column_type(
         &mut self,
