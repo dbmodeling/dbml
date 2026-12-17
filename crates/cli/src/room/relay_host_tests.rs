@@ -9,10 +9,14 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use tokio::net::TcpListener;
 
-use crate::room::http::{StartRoomRequest, start_room_handler, stop_room_handler};
+use crate::args::ShareArgs;
+use crate::room::http::{
+    StartRoomRequest, room_status_handler, start_room_handler, stop_room_handler,
+};
 use crate::room::relay_client::relay_http_origin;
+use crate::room::share::start_shared_room;
 use crate::room::tests::spawn_relay_server;
-use crate::room::{HostRoomInfo, RoomHub};
+use crate::room::{HostRoomInfo, RoomHub, RoomOrigin};
 use crate::state::AppState;
 
 /// Segredo do relay nos testes com autenticação.
@@ -158,4 +162,66 @@ async fn sala_sem_relay_nao_faz_chamada_externa() {
     .await;
     assert_eq!(res.status(), StatusCode::OK);
     assert!(state.rooms.active_host_info().is_some());
+}
+
+fn share_args(relay: SocketAddr) -> ShareArgs {
+    ShareArgs {
+        share: true,
+        relay: Some(ws_url(relay)),
+        relay_secret: Some(RELAY_SECRET.to_string()),
+        ..ShareArgs::default()
+    }
+}
+
+#[tokio::test]
+async fn share_com_relay_e_segredo_registra_a_sala_no_relay() {
+    let relay_hub = RoomHub::new(8, Some(RELAY_SECRET.into()));
+    let relay = spawn_relay_server(relay_hub.clone()).await;
+    let (_dir, state) = host_state().await;
+
+    let info = start_shared_room(&state, "http://127.0.0.1:1", &share_args(relay))
+        .await
+        .expect("o relay com segredo aceita a sala do --share");
+    assert!(relay_hub.get_room(&info.room_id).is_some());
+
+    let sem_segredo = ShareArgs {
+        relay_secret: None,
+        ..share_args(relay)
+    };
+    let erro = start_shared_room(&state, "http://127.0.0.1:1", &sem_segredo)
+        .await
+        .expect_err("sem segredo o relay recusa");
+    assert!(erro.contains("401"), "{erro}");
+}
+
+async fn status_origin(state: &AppState) -> serde_json::Value {
+    let res = room_status_handler(State(state.clone())).await;
+    serde_json::from_str(&body_text(res).await).expect("json")
+}
+
+#[tokio::test]
+async fn status_anuncia_a_origem_da_sala() {
+    let (_dir, state) = host_state().await;
+    assert!(status_origin(&state).await["room"].is_null());
+
+    let res = start_room_handler(
+        State(state.clone()),
+        HeaderMap::new(),
+        Json(StartRoomRequest::default()),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let status = status_origin(&state).await;
+    assert_eq!(status["room"]["origin"], "ui");
+
+    let compartilhada = ShareArgs {
+        share: true,
+        ..ShareArgs::default()
+    };
+    let info = start_shared_room(&state, "http://127.0.0.1:1", &compartilhada)
+        .await
+        .expect("share sem relay");
+    assert_eq!(info.origin, RoomOrigin::Share);
+    let status = status_origin(&state).await;
+    assert_eq!(status["room"]["origin"], "share");
 }

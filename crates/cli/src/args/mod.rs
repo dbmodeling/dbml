@@ -168,6 +168,15 @@ pub struct ShareArgs {
     #[arg(long, value_name = "URL")]
     pub relay: Option<String>,
 
+    /// Optional Bearer secret of the external relay (the one `dbml relay --secret` was started with)
+    #[arg(
+        long,
+        env = crate::constants::ENV_RELAY_SECRET,
+        value_name = "SECRET",
+        hide_env_values = true
+    )]
+    pub relay_secret: Option<String>,
+
     /// Opt-in P2P WebRTC `DataChannel` transport (disabled by default; participants see your IP)
     #[arg(long)]
     pub p2p: bool,

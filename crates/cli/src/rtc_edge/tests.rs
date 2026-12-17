@@ -535,6 +535,7 @@ async fn guest_edge_upgrades_to_rtc_and_syncs_with_a_p2p_host_end_to_end() {
                 p2p: true,
                 stun_servers: Vec::new(),
                 host_display_name: Some("CLI Host".to_string()),
+                ..crate::room::HostRoomOptions::default()
             },
         )
         .expect("host room");

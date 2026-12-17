@@ -404,3 +404,23 @@ fn contrato_cli_v1_subcomandos_e_exit_codes_estaveis() {
     assert_eq!(crate::diff::EXIT_DIFFERENT, 1);
     assert_eq!(crate::diff::EXIT_ERROR, 2);
 }
+
+#[test]
+fn share_relay_secret_vem_da_flag_e_e_opcional() {
+    let cli = Cli::try_parse_from(["dbml", "run", "a.dbml", "--share"]).unwrap();
+    assert_eq!(cli.resolve_config().unwrap().share.relay_secret, None);
+
+    let cli = Cli::try_parse_from([
+        "dbml",
+        "run",
+        "a.dbml",
+        "--share",
+        "--relay",
+        "wss://relay.exemplo.com",
+        "--relay-secret",
+        "s3gredo",
+    ])
+    .unwrap();
+    let cfg = cli.resolve_config().unwrap();
+    assert_eq!(cfg.share.relay_secret.as_deref(), Some("s3gredo"));
+}

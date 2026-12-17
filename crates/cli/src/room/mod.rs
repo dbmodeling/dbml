@@ -4,6 +4,7 @@ pub mod actor;
 pub mod direct;
 pub mod http;
 pub mod relay_client;
+pub mod share;
 pub mod ws;
 
 #[cfg(test)]
@@ -168,6 +169,19 @@ pub struct HostRoomOptions {
     pub stun_servers: Vec<String>,
     /// Optional display name for the Host participant.
     pub host_display_name: Option<String>,
+    /// Quem abriu a sala (terminal `--share` ou UI), anunciado em `/api/room/status`.
+    pub origin: RoomOrigin,
+}
+
+/// Origem da sala hospedada: só a aberta pelo terminal (`--share`) é adotada por uma aba nova.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RoomOrigin {
+    /// Aberta por `dbml run --share`; a aba do dono entra nela sozinha.
+    Share,
+    /// Aberta por uma aba pela UI (`POST /api/room/start`); outras abas não a adotam.
+    #[default]
+    Ui,
 }
 
 impl HostRoomOptions {
@@ -179,6 +193,7 @@ impl HostRoomOptions {
             p2p: false,
             stun_servers: Vec::new(),
             host_display_name: None,
+            origin: RoomOrigin::Ui,
         }
     }
 }
@@ -198,6 +213,9 @@ pub struct HostRoomInfo {
     /// Compressed P-256 Host public key (`#h=`) when `p2p` is enabled; omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_key: Option<String>,
+    /// Quem abriu a sala (`share` = terminal; `ui` = uma aba). Ausente = `ui`.
+    #[serde(default)]
+    pub origin: RoomOrigin,
 }
 
 /// Shared registry of active rooms and per-IP WebSocket connection counts.
@@ -420,6 +438,7 @@ impl RoomHub {
             relay: options.relay,
             p2p: options.p2p,
             host_key,
+            origin: options.origin,
         };
         *self
             .active_host_room

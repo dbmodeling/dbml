@@ -525,6 +525,9 @@ export const COLLAB_LIMITS = {
   CURSOR_LERP_FACTOR: 0.3,
 } as const;
 
+/** Origem da sala em `GET /api/room/status`: só `share` (terminal) é adotada por uma aba nova. */
+export const COLLAB_ROOM_ORIGIN = { SHARE: 'share', UI: 'ui' } as const;
+
 export const COLLAB_STORAGE_KEY = {
   DISPLAY_NAME: 'dbmodeling.collab.displayName',
   RELAY_URL: 'dbmodeling.collab.relayUrl',
@@ -538,6 +541,7 @@ export const ID_COLLAB_BAR = 'collab-live-bar';
 export const ID_COLLAB_OVERLAY = 'collab-presence-overlay';
 export const ID_COLLAB_NAME_INPUT = 'collab-name-input';
 export const ID_COLLAB_RELAY_INPUT = 'collab-relay-input';
+export const ID_COLLAB_RELAY_SECRET_INPUT = 'collab-relay-secret-input';
 export const ID_COLLAB_JOIN_INPUT = 'collab-join-input';
 export const ID_COLLAB_ANSWER_INPUT = 'collab-answer-input';
 export const ID_COLLAB_STUN_INPUT = 'collab-stun-input';
@@ -586,6 +590,8 @@ export const COLLAB_LABEL = {
   VIEW_ONLY: 'Somente leitura',
   /** Estado entre abrir a sala e chegar o `welcome` (não é Viewer nem somente leitura). */
   CONNECTING: 'Conectando à sala…',
+  /** Campo opcional do segredo do relay (mesmo rótulo do Desktop; nunca persistido). */
+  RELAY_SECRET: 'Segredo do relay (opcional)',
   MODE_LOCAL: 'Rede local',
   MODE_RELAY: 'Relay E2EE',
   MODE_P2P_RELAY: 'Sala P2P (com relay de sinalização)',
