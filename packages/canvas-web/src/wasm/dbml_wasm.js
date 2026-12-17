@@ -729,6 +729,32 @@ export function import_sql_ddl(sql, dialect) {
 }
 
 /**
+ * Like [`import_sql_ddl`], for the Insert mode: foreign keys may also reference the tables of
+ * `existing` (the DBML of the open document), which are never emitted.
+ *
+ * # Errors
+ *
+ * Returns an error if `dialect` is not recognized or serialization fails.
+ * @param {string} sql
+ * @param {string} dialect
+ * @param {string} existing
+ * @returns {any}
+ */
+export function import_sql_ddl_into(sql, dialect, existing) {
+    const ptr0 = passStringToWasm0(sql, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(dialect, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(existing, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.import_sql_ddl_into(ptr0, len0, ptr1, len1, ptr2, len2);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Instala o hook de pânico para imprimir a mensagem e localização no `console.error`
  * em vez de falhar silenciosamente com `RuntimeError: unreachable` (#76).
  */
@@ -1180,7 +1206,7 @@ function __wbg_get_imports() {
             const ret = Object.entries(arg0);
             return ret;
         },
-        __wbg_error_7b3e06e35206d48a: function(arg0, arg1) {
+        __wbg_error_4b5571b35f1ed59d: function(arg0, arg1) {
             console.error(getStringFromWasm0(arg0, arg1));
         },
         __wbg_get_658f6698067d9515: function() { return handleError(function (arg0, arg1) {

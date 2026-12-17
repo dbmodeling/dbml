@@ -50,6 +50,9 @@ dbml run schema.dbml --share --host 0.0.0.0
 # Relay E2EE
 dbml run schema.dbml --share --relay https://relay.exemplo.com
 
+# Relay que exige segredo (`dbml relay --secret`): flag ou variável DBML_RELAY_SECRET
+dbml run schema.dbml --share --relay https://relay.exemplo.com --relay-secret "$SEGREDO"
+
 # Sala P2P com relay de sinalização
 dbml run schema.dbml --share --relay https://relay.exemplo.com --p2p
 

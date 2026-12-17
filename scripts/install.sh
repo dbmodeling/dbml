@@ -356,7 +356,7 @@ fi
 
 echo -e "${BOLD}${BLUE}"
 echo "=========================================================="
-echo "          dbmodeling - Assistente de Instalação          "
+echo "          ${DISPLAY_NAME} - Assistente de Instalação          "
 echo "=========================================================="
 echo -e "${RESET}"
 

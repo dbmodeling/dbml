@@ -81,6 +81,45 @@
   ],
   "releases": [
     {
+      "version": "0.9.3",
+      "date": "2026-12-17",
+      "highlights": [
+        {
+          "kind": "fixed",
+          "title": {
+            "pt": "Salas ao vivo hospedadas pela Web",
+            "en": "Live rooms hosted from the Web"
+          },
+          "detail": {
+            "pt": "Salas com relay próprio aceitam convidados (com segredo opcional), a sala P2P direta grava no arquivo e avisa o fim da sala, e no --share as edições do dono chegam aos convidados.",
+            "en": "Rooms with your own relay accept guests (with an optional secret), the direct P2P room writes to the file and announces when it ends, and with --share the owner's edits reach guests."
+          }
+        },
+        {
+          "kind": "fixed",
+          "title": {
+            "pt": "Import SQL mantém relações com tabelas existentes",
+            "en": "SQL import keeps relationships to existing tables"
+          },
+          "detail": {
+            "pt": "No modo Inserir, FKs para tabelas que já estão no diagrama viram relações, no Desktop, na Web, no VS Code e no dbml import --into.",
+            "en": "In Insert mode, foreign keys to tables already in the diagram become relationships, on Desktop, Web, VS Code and dbml import --into."
+          }
+        },
+        {
+          "kind": "fixed",
+          "title": {
+            "pt": "Nome da tabela nova pelo teclado e textos",
+            "en": "New table name by keyboard and copy fixes"
+          },
+          "detail": {
+            "pt": "No Desktop, o nome digitado logo após T entra na tabela nova; a demo oferece restaurar o rascunho ao recarregar; textos e nome do produto corrigidos.",
+            "en": "On Desktop, the name typed right after T goes to the new table; the demo offers to restore the draft on reload; copy and product name fixed."
+          }
+        }
+      ]
+    },
+    {
       "version": "0.9.2",
       "date": "2026-12-17",
       "highlights": [

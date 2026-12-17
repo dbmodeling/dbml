@@ -52,7 +52,11 @@ export interface MigrationResult {
 
 /** O que o host precisa do núcleo DBML (o mesmo `dbml-wasm` do diagrama). */
 export interface DbmlCore extends SavedConnectionsWasmApi {
-  importSql(sql: string, dialect: SqlDialect): SqlImportResult;
+  /**
+   * Com `existing` (DBML do documento ativo, modo Insert), FKs para as tabelas dele viram `Ref`;
+   * sem ele, só o próprio SQL conta como destino.
+   */
+  importSql(sql: string, dialect: SqlDialect, existing?: string): SqlImportResult;
   /** DDL; `withRecords` acrescenta `INSERT` dos blocos `Records`. */
   exportSql(source: string, dialect: SqlDialect, withRecords: boolean): string;
   /** Alguma tabela tem dados de exemplo (`Records`). */
@@ -114,7 +118,10 @@ export function createDbmlCore(wasmBytes: Uint8Array): DbmlCore {
   const savedApi = createSavedConnectionsApi(wasmBytes);
   return {
     ...savedApi,
-    importSql: (sql, dialect) => glue.import_sql_ddl(sql, dialect) as SqlImportResult,
+    importSql: (sql, dialect, existing) =>
+      (existing === undefined
+        ? glue.import_sql_ddl(sql, dialect)
+        : glue.import_sql_ddl_into(sql, dialect, existing)) as SqlImportResult,
     exportSql: (source, dialect, withRecords) => glue.export_sql_with_records(source, dialect, withRecords),
     hasRecords: (source) => {
       const { schema } = glue.parse_and_analyze(source) as { schema: { tables: Array<{ record_count?: number }> } };

@@ -55,48 +55,28 @@ async fn run_server(config: RunConfig) -> anyhow::Result<()> {
 
     if config.share.share {
         let base_origin = format!("http://{local_addr}");
-        let (dbml, layout_snap, dbml_path, layout_path) = {
-            let doc = state.doc.read().await;
-            let snap = doc
-                .layout
-                .as_deref()
-                .and_then(|raw| collab::SidecarLayoutSnapshot::from_json_str(raw).ok())
-                .unwrap_or_default();
-            (
-                doc.content.clone(),
-                snap,
-                doc.file_path.clone(),
-                doc.layout_path.clone(),
-            )
-        };
-        let room_options = dbml_cli::room::HostRoomOptions {
-            relay: config.share.relay.clone(),
-            p2p: config.share.p2p,
-            stun_servers: config.share.resolved_stun_servers(),
-            host_display_name: config.share.room_name.clone(),
-        };
-        if let Ok(room_info) = state.rooms.start_host_room_with_options(
-            &base_origin,
-            &dbml,
-            &layout_snap,
-            dbml_path,
-            layout_path,
-            room_options,
-        ) {
-            println!("  {} {}", "Live Room:".bold(), room_info.room_id.cyan());
-            println!("  {} {}", "Editor:   ".bold(), room_info.editor_url.green());
-            println!(
-                "  {} {}",
-                "Viewer:   ".bold(),
-                room_info.viewer_url.yellow()
-            );
-            if room_info.p2p {
+        // #259: com `--relay`, o convidado só entra se o relay registrar a sala.
+        match dbml_cli::room::share::start_shared_room(&state, &base_origin, &config.share).await {
+            Ok(room_info) => {
+                println!("  {} {}", "Live Room:".bold(), room_info.room_id.cyan());
+                println!("  {} {}", "Editor:   ".bold(), room_info.editor_url.green());
                 println!(
                     "  {} {}",
-                    "P2P:      ".bold(),
-                    dbml_cli::constants::P2P_IP_EXPOSURE_NOTICE.yellow()
+                    "Viewer:   ".bold(),
+                    room_info.viewer_url.yellow()
                 );
+                if room_info.p2p {
+                    println!(
+                        "  {} {}",
+                        "P2P:      ".bold(),
+                        dbml_cli::constants::P2P_IP_EXPOSURE_NOTICE.yellow()
+                    );
+                }
             }
+            Err(detail) => eprintln!(
+                "  {} {detail}",
+                dbml_cli::constants::SHARE_RELAY_REGISTER_FAILED.red()
+            ),
         }
     }
 

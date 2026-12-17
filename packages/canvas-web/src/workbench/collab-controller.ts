@@ -14,6 +14,7 @@ import {
   COLLAB_MSG,
   COLLAB_P2P_SETTINGS,
   COLLAB_ROLE,
+  COLLAB_ROOM_ORIGIN,
   COLLAB_ROUTES,
   COLLAB_SHELL_MODE,
   COLLAB_STORAGE_KEY,
@@ -26,6 +27,7 @@ import {
   ID_COLLAB_P2P_NOTICE,
   ID_COLLAB_POPOVER,
   ID_COLLAB_RELAY_INPUT,
+  ID_COLLAB_RELAY_SECRET_INPUT,
   ID_COLLAB_STUN_INPUT,
   type CollabHostMode,
 } from '../constants';
@@ -83,6 +85,12 @@ interface HostRoomResponse {
   host_key?: string;
 }
 
+/** Resposta de `GET /api/room/status` (só o que a aba do dono usa). */
+interface HostRoomStatusResponse {
+  active: boolean;
+  room?: HostRoomResponse & { p2p?: boolean; origin?: string };
+}
+
 /** Tipo de sala ativa: só `p2p` e `direct` mostram aviso/estado de transporte (D15). */
 const ROOM_KIND = { PLAIN: 'plain', P2P: 'p2p', DIRECT: 'direct' } as const;
 type RoomKind = (typeof ROOM_KIND)[keyof typeof ROOM_KIND];
@@ -112,10 +120,14 @@ export class CollabController extends WorkbenchPart {
   private directAnswerCode: string | null = null;
   /** Mensagem inline (sem modal) da Sala direta; chave i18n. */
   private directMessage: string | null = null;
+  /** Erro (já traduzido) de `POST /api/room/start`, exibido no painel do anfitrião (#259). */
+  private hostStartError: string | null = null;
   private readonly directApi = new DirectHostApi(() => sessionAuthHeaders());
   private followingPeerId: string | null = null;
   private displayName: string = loadStorage(COLLAB_STORAGE_KEY.DISPLAY_NAME) || COLLAB_DEFAULT_DISPLAY_NAME;
   private relayUrl: string = loadStorage(COLLAB_STORAGE_KEY.RELAY_URL) || '';
+  /** Segredo do relay: só em memória (nunca vai para o localStorage). */
+  private relaySecret = '';
   private overlayEl: HTMLElement | null = null;
   private applyingRemote = false;
   /** Último estilo (cores/grupos) local visto: base para detectar o que o usuário mudou. */
@@ -125,6 +137,12 @@ export class CollabController extends WorkbenchPart {
   /** Host em sala LAN/relay aguarda o primeiro `SyncStep2` do servidor para reconciliar edições feitas antes (#240). */
   private awaitingInitialSync = false;
   private pendingHostSource: string | null = null;
+  /** Gravação pendente do `.dbml` na Sala direta (o documento vive neste navegador; debounce). */
+  private roomSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Última gravação disparada ao desconectar; `stopRoom` a aguarda para a base de conflito ficar em dia. */
+  private roomSaveFlush: Promise<unknown> = Promise.resolve();
+  /** `dbml run --share`: a consulta da sala já aberta pelo terminal acontece uma única vez. */
+  private sharedRoomChecked = false;
   private readonly pendingHostPositions = new Map<string, { x: number; y: number }>();
 
   isActive(): boolean {
@@ -163,21 +181,54 @@ export class CollabController extends WorkbenchPart {
     void this.joinFromLink(window.location.href);
   }
 
+  /**
+   * `dbml run --share`: a sala já foi aberta pelo terminal. A aba do dono (URL com token) consulta
+   * `GET /api/room/status` uma vez e entra nela como Host, como se tivesse aberto a sala pela
+   * paleta: mostra a barra "ao vivo", os participantes e passa a editar pelo documento da sala.
+   * Sem servidor de sala, sem sala ativa ou com erro de rede, não faz nada.
+   */
+  async adoptSharedRoom(): Promise<boolean> {
+    if (this.client || this.sharedRoomChecked) return false;
+    this.sharedRoomChecked = true;
+    try {
+      const res = await fetch(COLLAB_ROUTES.API_ROOM_STATUS, { headers: sessionAuthHeaders() });
+      if (!res.ok) return false;
+      const status = (await res.json()) as HostRoomStatusResponse;
+      const info = status.active ? status.room : undefined;
+      // Só a sala aberta pelo terminal é adotada: a aberta pela paleta de outra aba tem o seu Host.
+      if (info?.origin !== COLLAB_ROOM_ORIGIN.SHARE) return false;
+      // A sala pode ter sido aberta pela paleta (ou por link de convite) enquanto a consulta ia.
+      if (!info || this.client) return false;
+      this.hostInfo = info;
+      this.connectClient(info.room_id, info.host_token, info.key, info.relay ?? undefined, undefined, undefined, true);
+      this.awaitingInitialSync = true;
+      this.roomKind = info.p2p ? ROOM_KIND.P2P : ROOM_KIND.PLAIN;
+      this.renderAllCollabUi();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Inicia uma sala local como Host (`POST /api/room/start`) e entra nela. */
   async startRoom(): Promise<void> {
     if (this.hostMode === COLLAB_HOST_MODE.P2P_DIRECT) {
       await this.startDirectRoom();
       return;
     }
+    this.hostStartError = null;
     try {
       const headers: Record<string, string> = { [COLLAB_HTTP.CONTENT_TYPE]: COLLAB_HTTP.JSON, ...sessionAuthHeaders() };
 
       const p2p = this.hostMode === COLLAB_HOST_MODE.P2P_RELAY;
       const usesRelay = this.hostMode === COLLAB_HOST_MODE.RELAY || p2p;
       // D15: os modos LAN/relay mantêm o corpo da v0.6 (sem `p2p`); só a Sala P2P anuncia `p2p-v1`.
+      const relayUrl = usesRelay ? this.relayUrl.trim() : '';
+      const relaySecret = relayUrl ? this.relaySecret.trim() : '';
       const body = {
         base_url: window.location.origin,
-        relay: usesRelay && this.relayUrl.trim() ? this.relayUrl.trim() : null,
+        relay: relayUrl || null,
+        ...(relaySecret ? { relay_secret: relaySecret } : {}),
         ...(p2p ? { p2p: true, stun_servers: this.stunServers() } : {}),
       };
       const res = await fetch(COLLAB_ROUTES.API_ROOM_START, {
@@ -186,6 +237,11 @@ export class CollabController extends WorkbenchPart {
         body: JSON.stringify(body),
       });
       if (!res.ok) {
+        if (res.status === COLLAB_HTTP.STATUS_BAD_GATEWAY) {
+          this.hostStartError = t(COLLAB_MSG.RELAY_REGISTER_FAILED, (await res.text()).trim());
+          this.popoverOpen = true;
+          this.renderPopover();
+        }
         this.ctx.chrome.toast(t('Não foi possível iniciar a sala ao vivo'));
         return;
       }
@@ -276,6 +332,8 @@ export class CollabController extends WorkbenchPart {
         // erro de rede ao encerrar: a desconexão local já foi feita
       }
     }
+    // Sala direta: o que ainda não foi ao disco é gravado agora, e o Salvar seguinte parte do conteúdo gravado.
+    await this.roomSaveFlush;
   }
 
   /** Lê um link de convite (`#room=...&t=...&k=...`) e entra na sala. */
@@ -440,6 +498,31 @@ export class CollabController extends WorkbenchPart {
       return;
     }
     this.client.applyLocalDbmlText(source);
+  }
+
+  /**
+   * `true` quando este navegador hospeda a Sala direta: o hub do servidor só repassa quadros cifrados, então o
+   * documento vive aqui e a gravação do `.dbml` é daqui (na sala com servidor, o ator da sala grava).
+   */
+  persistsRoomOnClient(): boolean {
+    return this.client !== null && this.roomKind === ROOM_KIND.DIRECT && this.directHostInfo !== null;
+  }
+
+  /** Agenda a gravação (debounce) do documento da Sala direta pelo caminho normal de salvar. */
+  scheduleRoomSave(): void {
+    if (this.roomSaveTimer !== null) clearTimeout(this.roomSaveTimer);
+    this.roomSaveTimer = setTimeout(() => {
+      this.roomSaveTimer = null;
+      void this.ctx.doc.saveDocument();
+    }, COLLAB_UI.DIRECT_SAVE_DEBOUNCE_MS);
+  }
+
+  /** Grava já a edição pendente da Sala direta (ao desconectar), sem esperar o debounce. */
+  private flushRoomSave(): void {
+    if (this.roomSaveTimer === null) return;
+    clearTimeout(this.roomSaveTimer);
+    this.roomSaveTimer = null;
+    this.roomSaveFlush = this.ctx.doc.saveDocument();
   }
 
   /** `true` (com aviso) quando o Viewer tenta editar: nada deve mudar localmente. */
@@ -754,6 +837,7 @@ export class CollabController extends WorkbenchPart {
 
   private disconnectClient(): void {
     this.clearConnectTimeout();
+    this.flushRoomSave();
     this.awaitingInitialSync = false;
     this.pendingHostSource = null;
     this.pendingHostPositions.clear();
@@ -857,7 +941,8 @@ export class CollabController extends WorkbenchPart {
     this.applyingRemote = true;
     try {
       this.s.source = text;
-      this.s.hostSource = text;
+      if (this.persistsRoomOnClient()) this.scheduleRoomSave();
+      else this.s.hostSource = text;
       this.ctx.editor.syncEditorValue();
       this.ctx.doc.reanalyze();
       this.ctx.render.renderAll();
@@ -958,7 +1043,8 @@ export class CollabController extends WorkbenchPart {
   }
 
   private directMessageHtml(): string {
-    return this.directMessage ? `<div class="collab-error" role="alert">${esc(t(this.directMessage))}</div>` : '';
+    const message = this.hostStartError ?? (this.directMessage ? t(this.directMessage) : null);
+    return message ? `<div class="collab-error" role="alert">${esc(message)}</div>` : '';
   }
 
   /** Host da Sala direta: convite de uso único (texto + QR) e campo para colar o código de resposta. */
@@ -1046,7 +1132,8 @@ export class CollabController extends WorkbenchPart {
            ${P2P_HOST_MODES.includes(this.hostMode) ? this.p2pNoticeHtml() : ''}
            ${
              this.hostMode === COLLAB_HOST_MODE.RELAY || this.hostMode === COLLAB_HOST_MODE.P2P_RELAY
-               ? `<input id="${ID_COLLAB_RELAY_INPUT}" class="collab-input" placeholder="wss://relay.example.com" value="${esc(this.relayUrl)}" aria-label="Relay" />`
+               ? `<input id="${ID_COLLAB_RELAY_INPUT}" class="collab-input" placeholder="wss://relay.example.com" value="${esc(this.relayUrl)}" aria-label="Relay" />
+                  <input id="${ID_COLLAB_RELAY_SECRET_INPUT}" class="collab-input" type="password" autocomplete="off" placeholder="${esc(t(COLLAB_LABEL.RELAY_SECRET))}" value="${esc(this.relaySecret)}" aria-label="${esc(t(COLLAB_LABEL.RELAY_SECRET))}" />`
                : ''
            }
            <button class="collab-btn primary" data-collab-act="${COLLAB_ACT.START}">${esc(t('Iniciar sala'))}</button>
@@ -1078,6 +1165,8 @@ export class CollabController extends WorkbenchPart {
         saveStorage(COLLAB_STORAGE_KEY.RELAY_URL, this.relayUrl);
       };
     }
+    const secretInput = pop.querySelector<HTMLInputElement>(`#${ID_COLLAB_RELAY_SECRET_INPUT}`);
+    if (secretInput) secretInput.oninput = () => (this.relaySecret = secretInput.value);
     const stunInput = pop.querySelector<HTMLTextAreaElement>(`#${ID_COLLAB_STUN_INPUT}`);
     if (stunInput) stunInput.onchange = () => this.setStunServers(parseStunList(stunInput.value));
     pop.querySelectorAll<HTMLElement>('[data-collab-mode]').forEach((btn) => {
@@ -1085,6 +1174,7 @@ export class CollabController extends WorkbenchPart {
         const mode = btn.dataset['collabMode'] ?? '';
         this.setHostMode(HOST_MODES.includes(mode) ? (mode as CollabHostMode) : COLLAB_HOST_MODE.LOCAL);
         this.directMessage = null;
+        this.hostStartError = null;
         this.renderPopover();
       };
     });

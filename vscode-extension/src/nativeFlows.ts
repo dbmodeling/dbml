@@ -182,7 +182,12 @@ class NativeFlows {
     const dialect = await this.pickSqlDialect(NATIVE_FLOW_TEXT.IMPORT_DIALECT_PLACEHOLDER);
     if (!dialect) return;
 
-    const result = (await this.loadCore()).importSql(sql, dialect);
+    // O destino vem antes da conversão: só o Insert enxerga as tabelas do documento ativo (#263).
+    const target = await this.pickResultTarget();
+    if (!target) return;
+    const existing = target === RESULT_TARGET.INSERT_ACTIVE ? await this.activeDocumentText() : undefined;
+
+    const result = (await this.loadCore()).importSql(sql, dialect, existing);
     if (result.warnings.length > 0) {
       for (const w of result.warnings) this.logLine(`SQL ${w.line}:${w.column}: ${w.message}`);
       void vscode.window.showWarningMessage(NATIVE_FLOW_TEXT.importWarnings(result.warnings.length));
@@ -191,7 +196,13 @@ class NativeFlows {
       void vscode.window.showInformationMessage(NATIVE_FLOW_TEXT.IMPORT_NO_TABLES);
       return;
     }
-    await this.deliver(result.dbml);
+    await this.deliverTo(target, result.dbml);
+  }
+
+  private async activeDocumentText(): Promise<string | undefined> {
+    const active = this.store.active;
+    if (!active) return undefined;
+    return (await vscode.workspace.openTextDocument(vscode.Uri.parse(active.documentId))).getText();
   }
 
   private async readSql(source: ImportSource): Promise<string | undefined> {
@@ -1010,6 +1021,11 @@ class NativeFlows {
 
   /** Pergunta o que fazer com o DBML (novo esquema, arquivo ou inserir no ativo) e executa. */
   private async deliver(dbml: string): Promise<string | undefined> {
+    const target = await this.pickResultTarget();
+    return target ? this.deliverTo(target, dbml) : undefined;
+  }
+
+  private async pickResultTarget(): Promise<ResultTarget | undefined> {
     const items: Array<IdItem<ResultTarget>> = [
       { id: RESULT_TARGET.NEW_DOCUMENT, label: NATIVE_FLOW_TEXT.RESULT_NEW, detail: NATIVE_FLOW_TEXT.RESULT_NEW_DETAIL },
       { id: RESULT_TARGET.SAVE_FILE, label: NATIVE_FLOW_TEXT.RESULT_SAVE, detail: NATIVE_FLOW_TEXT.RESULT_SAVE_DETAIL },
@@ -1017,8 +1033,10 @@ class NativeFlows {
     if (this.store.active) {
       items.push({ id: RESULT_TARGET.INSERT_ACTIVE, label: NATIVE_FLOW_TEXT.RESULT_INSERT, detail: NATIVE_FLOW_TEXT.RESULT_INSERT_DETAIL });
     }
-    const target = await this.pick(items, NATIVE_FLOW_TEXT.RESULT_PLACEHOLDER);
-    if (!target) return undefined;
+    return this.pick(items, NATIVE_FLOW_TEXT.RESULT_PLACEHOLDER);
+  }
+
+  private async deliverTo(target: ResultTarget, dbml: string): Promise<string | undefined> {
     if (target === RESULT_TARGET.NEW_DOCUMENT) {
       const doc = await vscode.workspace.openTextDocument({ language: NATIVE_FLOW_BUILTIN.DBML_LANGUAGE_ID, content: dbml });
       await this.openInDiagram(doc.uri);

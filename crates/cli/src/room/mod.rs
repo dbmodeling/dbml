@@ -3,6 +3,8 @@
 pub mod actor;
 pub mod direct;
 pub mod http;
+pub mod relay_client;
+pub mod share;
 pub mod ws;
 
 #[cfg(test)]
@@ -10,7 +12,11 @@ mod conformance_tests;
 #[cfg(test)]
 mod hardening_tests;
 #[cfg(test)]
+mod owner_write_tests;
+#[cfg(test)]
 mod p2p_tests;
+#[cfg(test)]
+mod relay_host_tests;
 #[cfg(test)]
 mod routing_tests;
 #[cfg(test)]
@@ -54,6 +60,10 @@ pub struct HostPersistence {
 #[derive(Debug, Default)]
 pub struct RecentFlushRing {
     hashes: Mutex<VecDeque<u64>>,
+    /// Hash do último texto que se sabe estar no `CollabDoc` da sala (gravado por ela ou entregue
+    /// a ela). Distingue a gravação do dono (que o `watcher.rs` precisa entregar à sala) do eco
+    /// da própria sala, mesmo quando o hash dela ainda está no anel.
+    synced: Mutex<Option<u64>>,
 }
 
 impl RecentFlushRing {
@@ -67,6 +77,27 @@ impl RecentFlushRing {
             guard.pop_front();
         }
         guard.push_back(hash);
+        drop(guard);
+        // A sala grava o próprio documento: o arquivo passa a ter exatamente o que ela tem.
+        self.mark_synced(hash);
+    }
+
+    /// Marca `hash` como o texto atual do `CollabDoc` da sala.
+    pub fn mark_synced(&self, hash: u64) {
+        *self
+            .synced
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(hash);
+    }
+
+    /// `true` se `hash` é o último texto que a sala tem (nada a entregar a ela).
+    #[must_use]
+    pub fn is_synced(&self, hash: u64) -> bool {
+        *self
+            .synced
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            == Some(hash)
     }
 
     /// Returns `true` if `hash` matches a recent Host self-write.
@@ -138,6 +169,19 @@ pub struct HostRoomOptions {
     pub stun_servers: Vec<String>,
     /// Optional display name for the Host participant.
     pub host_display_name: Option<String>,
+    /// Quem abriu a sala (terminal `--share` ou UI), anunciado em `/api/room/status`.
+    pub origin: RoomOrigin,
+}
+
+/// Origem da sala hospedada: só a aberta pelo terminal (`--share`) é adotada por uma aba nova.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RoomOrigin {
+    /// Aberta por `dbml run --share`; a aba do dono entra nela sozinha.
+    Share,
+    /// Aberta por uma aba pela UI (`POST /api/room/start`); outras abas não a adotam.
+    #[default]
+    Ui,
 }
 
 impl HostRoomOptions {
@@ -149,6 +193,7 @@ impl HostRoomOptions {
             p2p: false,
             stun_servers: Vec::new(),
             host_display_name: None,
+            origin: RoomOrigin::Ui,
         }
     }
 }
@@ -168,6 +213,9 @@ pub struct HostRoomInfo {
     /// Compressed P-256 Host public key (`#h=`) when `p2p` is enabled; omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_key: Option<String>,
+    /// Quem abriu a sala (`share` = terminal; `ui` = uma aba). Ausente = `ui`.
+    #[serde(default)]
+    pub origin: RoomOrigin,
 }
 
 /// Shared registry of active rooms and per-IP WebSocket connection counts.
@@ -390,6 +438,7 @@ impl RoomHub {
             relay: options.relay,
             p2p: options.p2p,
             host_key,
+            origin: options.origin,
         };
         *self
             .active_host_room

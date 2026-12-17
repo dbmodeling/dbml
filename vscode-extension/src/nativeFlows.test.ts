@@ -106,7 +106,10 @@ function setup(opts: { cli?: Partial<CliHost> | null; core?: DbmlCore | 'real' }
       ? opts.core
       : {
           ...stubSavedApi,
-          importSql: (sql, dialect) => ({ dbml: `// ${dialect}\n${sql}`, warnings: [] }),
+          importSql: (sql, dialect, existing) => ({
+            dbml: `// ${dialect}${existing === undefined ? '' : ' +doc'}\n${sql}`,
+            warnings: [],
+          }),
           exportSql: (source, dialect, withRecords) => `-- ${dialect}${withRecords ? ' + records' : ''}\n${source}`,
           hasRecords: (source) => source.includes('records '),
           exportMermaid: () => 'erDiagram\n',
@@ -211,6 +214,28 @@ describe('dbmodeling.importSql', () => {
     expect(inserted?.line).toBe(3);
   });
 
+  it('inserir no esquema ativo: o documento ativo vai ao importador, para a FK virar Ref (#263)', async () => {
+    const s = setup();
+    openActive(s);
+    mockState.clipboardText = 'CREATE TABLE a (id int);';
+    answerPicks(IMPORT_SOURCE.CLIPBOARD, SQL_DIALECT.POSTGRES, RESULT_TARGET.INSERT_ACTIVE);
+    let inserted = '';
+    mockState.afterApplyEdit = (edit) => void (inserted = edit.insertions[0].text);
+    await run(NATIVE_FLOW_COMMAND.IMPORT_SQL);
+
+    expect(inserted).toContain('// postgres +doc');
+  });
+
+  it('novo esquema e arquivo: o importador não recebe o documento ativo', async () => {
+    const s = setup();
+    openActive(s);
+    mockState.clipboardText = 'CREATE TABLE a (id int);';
+    answerPicks(IMPORT_SOURCE.CLIPBOARD, SQL_DIALECT.POSTGRES, RESULT_TARGET.NEW_DOCUMENT);
+    await run(NATIVE_FLOW_COMMAND.IMPORT_SQL);
+
+    expect(mockState.openedDocuments[0].content).not.toContain('+doc');
+  });
+
   it('só oferece "inserir" quando há diagrama ativo', async () => {
     setup();
     mockState.clipboardText = 'CREATE TABLE a (id int);';
@@ -247,7 +272,7 @@ describe('dbmodeling.importSql', () => {
       },
     });
     mockState.clipboardText = 'x';
-    answerPicks(IMPORT_SOURCE.CLIPBOARD, SQL_DIALECT.POSTGRES, undefined);
+    answerPicks(IMPORT_SOURCE.CLIPBOARD, SQL_DIALECT.POSTGRES, RESULT_TARGET.NEW_DOCUMENT);
     await run(NATIVE_FLOW_COMMAND.IMPORT_SQL);
 
     expect(mockState.outputChannels[0].lines).toEqual(['SQL 2:5: unsupported']);

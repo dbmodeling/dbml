@@ -168,6 +168,15 @@ pub struct ShareArgs {
     #[arg(long, value_name = "URL")]
     pub relay: Option<String>,
 
+    /// Optional Bearer secret of the external relay (the one `dbml relay --secret` was started with)
+    #[arg(
+        long,
+        env = crate::constants::ENV_RELAY_SECRET,
+        value_name = "SECRET",
+        hide_env_values = true
+    )]
+    pub relay_secret: Option<String>,
+
     /// Opt-in P2P WebRTC `DataChannel` transport (disabled by default; participants see your IP)
     #[arg(long)]
     pub p2p: bool,
@@ -437,6 +446,15 @@ pub enum Commands {
         #[arg(long, requires = "url")]
         test: bool,
 
+        /// With FILE: a base .dbml document. Foreign keys may point at its tables, which are
+        /// not repeated in the output (same as importing in Insert mode)
+        #[arg(
+            long = crate::constants::IMPORT_INTO_FLAG,
+            value_name = "BASE_DBML",
+            conflicts_with = "url"
+        )]
+        into: Option<PathBuf>,
+
         /// Optional output .dbml file path (writes to stdout if omitted)
         #[arg(short, long, value_name = "OUTPUT")]
         output: Option<PathBuf>,
@@ -471,8 +489,8 @@ pub enum Commands {
         #[arg(long, default_value_t = crate::constants::DEFAULT_RELAY_MAX_ROOMS)]
         max_rooms: usize,
 
-        /// Confia no último IP de `X-Forwarded-For` (o acrescentado pelo proxy imediato) como IP do
-        /// cliente (limites por IP). Ative só atrás de um proxy reverso que acrescente esse cabeçalho.
+        /// Trust the last IP in `X-Forwarded-For` (the one appended by the immediate proxy) as the
+        /// client IP (per-IP limits). Enable only behind a reverse proxy that appends this header.
         #[arg(long, env = crate::constants::ENV_RELAY_TRUST_PROXY)]
         trust_proxy: bool,
     },

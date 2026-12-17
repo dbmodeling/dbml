@@ -7,14 +7,17 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use collab::constants::{DEFAULT_STUN_SERVERS, REASON_RTC_CLOSED};
-use collab::hub::{CollabHub, RoomTokenHashes};
+use collab::constants::{DEFAULT_STUN_SERVERS, REASON_RTC_CLOSED, RTC_SHUTDOWN_GRACE_MS};
+use collab::hub::{
+    CollabHub, DeliveryChannel, FrameReliability, HubEvent, OutboundFrame as HubOutbound,
+    PeerSink as _, RoomTokenHashes,
+};
 use collab::signal::HostIdentity;
 use collab::{InviteLink, PeerRole, RoomKey, generate_random_token, generate_room_id};
 use collab_rtc::{
@@ -343,12 +346,16 @@ async fn run_actor(
     let mut hub: CollabHub<CliPeerSink, RtcWriter> = CollabHub::new_relay(room_id, Instant::now());
     let mut waiting: HashMap<String, (Instant, RtcWriter)> = HashMap::new();
     let mut links: HashMap<String, String> = HashMap::new();
+    let mut closing = false;
     loop {
         tokio::select! {
             cmd = mailbox.recv() => match cmd {
                 None => break,
                 Some(RoomCommand::CloseRoom { reason }) => {
-                    dispatch_events(hub.close_room(&reason, Instant::now()), None);
+                    let mut events = hub.close_room(&reason, Instant::now());
+                    announce_room_closed(&mut events);
+                    dispatch_events(events, None);
+                    closing = true;
                     break;
                 }
                 Some(RoomCommand::ExternalSourceUpdate { .. }) => {}
@@ -362,7 +369,50 @@ async fn run_actor(
             },
         }
     }
+    if closing {
+        flush_closing_links(&mut direct, &mut links).await;
+    }
     direct.shutdown().await;
+}
+
+/// O desligamento do ator RTC tem prioridade sobre a fila de saída: sem esperar, o `RoomClosed` e o
+/// fechamento já enfileirados morreriam na fila. Espera os links admitidos fecharem (limitado).
+async fn flush_closing_links(direct: &mut DirectHostRoom, links: &mut HashMap<String, String>) {
+    let grace = Duration::from_millis(RTC_SHUTDOWN_GRACE_MS);
+    let _ = tokio::time::timeout(grace, async {
+        while !links.is_empty() {
+            match direct.recv_event().await {
+                Some(DirectRoomEvent::Event(
+                    DirectEvent::LinkClosed { link_id, .. }
+                    | DirectEvent::Reconnecting { link_id, .. },
+                )) => {
+                    links.remove(&link_id);
+                }
+                Some(_) => {}
+                None => break,
+            }
+        }
+    })
+    .await;
+}
+
+/// Convidados diretos não têm WebSocket (o `sink` é inerte), então o aviso `RoomClosed` precisa ir
+/// pelo canal P2P antes do fechamento do link; senão o convidado só vê a queda ("conexão perdida").
+fn announce_room_closed(events: &mut [HubEvent<CliPeerSink, RtcWriter>]) {
+    for ev in events {
+        if let HubEvent::CloseRoomPeer {
+            rtc_writer: Some(rtc),
+            room_closed_frame: Some(frame),
+            ..
+        } = ev
+        {
+            let _ = rtc.try_send(HubOutbound::Binary {
+                bytes: frame.clone(),
+                reliability: FrameReliability::Reliable,
+                channel: DeliveryChannel::Data,
+            });
+        }
+    }
 }
 
 /// Define o papel do link em tarefa própria: o ator de E/S pode estar bloqueado em

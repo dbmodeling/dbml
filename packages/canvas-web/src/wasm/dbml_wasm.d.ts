@@ -307,6 +307,16 @@ export function import_conflicts(existing: string, incoming: string): string[];
 export function import_sql_ddl(sql: string, dialect: string): any;
 
 /**
+ * Like [`import_sql_ddl`], for the Insert mode: foreign keys may also reference the tables of
+ * `existing` (the DBML of the open document), which are never emitted.
+ *
+ * # Errors
+ *
+ * Returns an error if `dialect` is not recognized or serialization fails.
+ */
+export function import_sql_ddl_into(sql: string, dialect: string, existing: string): any;
+
+/**
  * Instala o hook de pânico para imprimir a mensagem e localização no `console.error`
  * em vez de falhar silenciosamente com `RuntimeError: unreachable` (#76).
  */
@@ -491,6 +501,7 @@ export interface InitOutput {
     readonly has_connection_name_clash: (a: any, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly import_conflicts: (a: number, b: number, c: number, d: number) => [number, number];
     readonly import_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly import_sql_ddl_into: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly install_panic_hook: () => void;
     readonly layout_metrics: () => [number, number, number];
     readonly migrate_legacy_connection: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];

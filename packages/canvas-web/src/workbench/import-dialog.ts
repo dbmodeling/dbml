@@ -46,7 +46,7 @@ export class ImportSqlDialog extends WorkbenchPart {
   }
 
   openImportSqlModal(): void {
-    new ImportSqlSession(this.ctx, new ImportSqlModel(this.s.importDialect)).open();
+    new ImportSqlSession(this.ctx, new ImportSqlModel(this.s.importDialect, this.s.source)).open();
   }
 }
 
@@ -85,37 +85,44 @@ class ImportSqlSession extends WorkbenchPart {
   }
 
   /** Converte pelo Wasm; sem o importador carregado, devolve um aviso. */
-  private readonly runImport = (sql: string, dialect: ImportDialect): ImportSqlResult => {
+  private readonly runImport = (sql: string, dialect: ImportDialect, existing?: string): ImportSqlResult => {
     if (!this.s.wasm?.import_sql_ddl) {
       return { dbml: '', warnings: [{ line: 1, column: 1, message: translate("O importador SQL (Wasm) ainda não foi carregado.") }] };
+    }
+    // Bundle antigo sem `import_sql_ddl_into`: cai no import sem as tabelas do documento.
+    if (existing !== undefined && this.s.wasm.import_sql_ddl_into) {
+      return this.s.wasm.import_sql_ddl_into(sql, dialect, existing) as ImportSqlResult;
     }
     return this.s.wasm.import_sql_ddl(sql, dialect) as ImportSqlResult;
   };
 
   private syncView(): void {
     const model = this.model;
-    this.previewEl.value = model.dbml;
+    const previewDbml = model.previewDbml();
+    this.previewEl.value = previewDbml;
     const can = model.canApply();
     const conflicts = can ? this.ctx.importSql.importConflicts(model.dbml) : [];
     this.insertBtn.disabled = !can || conflicts.length > 0;
     this.replaceBtn.disabled = !can;
     this.replaceBtn.textContent = model.confirmReplace ? translate("Confirmar substituição?") : translate("Substituir");
-    const nt = (model.dbml.match(/^\s*Table\s/gim) || []).length;
-    const nr = (model.dbml.match(/\bref\s*:/gi) || []).length;
+    const nt = (previewDbml.match(/^\s*Table\s/gim) || []).length;
+    const nr = (previewDbml.match(/\bref\s*:/gi) || []).length;
     this.sumEl.innerHTML = can
       ? `<span style="color:var(--ok);display:flex">${ICON('CircleCheck', 13)}</span>${nt} ${translate(nt === 1 ? 'tabela' : 'tabelas')} · ${nr} ${translate(nr === 1 ? 'relação detectada' : 'relações detectadas')}`
       : '';
-    this.syncWarnings(conflicts);
+    // conflitos de nome só importam ao inserir; Replace descarta o documento
+    this.syncWarnings(model.confirmReplace ? [] : conflicts);
   }
 
   private syncWarnings(conflicts: string[]): void {
     const { model, warnsEl } = this;
+    const previewWarnings = model.previewWarnings();
     if (model.tooLarge) {
       warnsEl.style.display = 'block';
       warnsEl.textContent = translate("A entrada excede o limite de 5 MB; divida o dump em arquivos menores.");
-    } else if (model.warnings.length || conflicts.length) {
+    } else if (previewWarnings.length || conflicts.length) {
       warnsEl.style.display = 'block';
-      const warnings = model.warnings.map((w) => `${w.line}:${w.column}: ${w.message}`);
+      const warnings = previewWarnings.map((w) => `${w.line}:${w.column}: ${w.message}`);
       if (conflicts.length) warnings.push(translate('Já existem no modelo: {}.', conflicts.join(', ')));
       warnsEl.innerHTML = warnings.map((w) => `<div>${esc(w)}</div>`).join('');
     } else {

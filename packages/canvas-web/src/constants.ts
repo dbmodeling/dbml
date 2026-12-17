@@ -525,6 +525,9 @@ export const COLLAB_LIMITS = {
   CURSOR_LERP_FACTOR: 0.3,
 } as const;
 
+/** Origem da sala em `GET /api/room/status`: só `share` (terminal) é adotada por uma aba nova. */
+export const COLLAB_ROOM_ORIGIN = { SHARE: 'share', UI: 'ui' } as const;
+
 export const COLLAB_STORAGE_KEY = {
   DISPLAY_NAME: 'dbmodeling.collab.displayName',
   RELAY_URL: 'dbmodeling.collab.relayUrl',
@@ -538,6 +541,7 @@ export const ID_COLLAB_BAR = 'collab-live-bar';
 export const ID_COLLAB_OVERLAY = 'collab-presence-overlay';
 export const ID_COLLAB_NAME_INPUT = 'collab-name-input';
 export const ID_COLLAB_RELAY_INPUT = 'collab-relay-input';
+export const ID_COLLAB_RELAY_SECRET_INPUT = 'collab-relay-secret-input';
 export const ID_COLLAB_JOIN_INPUT = 'collab-join-input';
 export const ID_COLLAB_ANSWER_INPUT = 'collab-answer-input';
 export const ID_COLLAB_STUN_INPUT = 'collab-stun-input';
@@ -586,6 +590,8 @@ export const COLLAB_LABEL = {
   VIEW_ONLY: 'Somente leitura',
   /** Estado entre abrir a sala e chegar o `welcome` (não é Viewer nem somente leitura). */
   CONNECTING: 'Conectando à sala…',
+  /** Campo opcional do segredo do relay (mesmo rótulo do Desktop; nunca persistido). */
+  RELAY_SECRET: 'Segredo do relay (opcional)',
   MODE_LOCAL: 'Rede local',
   MODE_RELAY: 'Relay E2EE',
   MODE_P2P_RELAY: 'Sala P2P (com relay de sinalização)',
@@ -629,6 +635,8 @@ export const COLLAB_MSG = {
   ROOM_UNAUTHORIZED: 'Acesso negado à sala ao vivo (link inválido ou expirado)',
   CONNECTION_LOST: 'Conexão com a sala ao vivo perdida',
   CONNECT_TIMEOUT: 'Não foi possível conectar à sala ao vivo. Voltando ao modo local.',
+  /** `{}` = relay e motivo devolvidos pelo servidor local (#259). */
+  RELAY_REGISTER_FAILED: 'Não foi possível registrar a sala no relay: {}',
   /** Sala direta (spec `collab-p2p`, "Sala direta sem servidor"). */
   DIRECT_INVITE_USED: 'Convite já usado',
   DIRECT_INVITE_EXPIRED: 'Convite expirado — gere um novo',
@@ -710,6 +718,11 @@ export const COLLAB_UI = {
   READ_ONLY_TOAST_INTERVAL_MS: 3000,
   /** Prazo (ms) para o `welcome` da sala chegar; passado isso o Host volta ao modo local. */
   CONNECT_TIMEOUT_MS: 15000,
+  /**
+   * Debounce (ms) da gravação do `.dbml` na Sala direta, onde o documento vive no navegador do Host
+   * (igual ao `HOST_FLUSH_DEBOUNCE_MS` do ator da sala com servidor).
+   */
+  DIRECT_SAVE_DEBOUNCE_MS: 400,
 } as const;
 
 /** Cabeçalhos/valores HTTP usados pela API de sala do servidor local. */
@@ -719,6 +732,8 @@ export const COLLAB_HTTP = {
   CONTENT_TYPE: 'Content-Type',
   JSON: 'application/json',
   METHOD_POST: 'POST',
+  /** O servidor local não conseguiu registrar a sala no relay externo (#259). */
+  STATUS_BAD_GATEWAY: 502,
   /** Global injetada pelo servidor com o token de sessão do documento. */
   TOKEN_GLOBAL: SESSION_TOKEN.GLOBAL_NAME,
 } as const;
@@ -1200,4 +1215,6 @@ export const DRAFT = {
   ACT_ATTR: 'data-draft',
   ACT_RESTORE: 'restore',
   ACT_DISCARD: 'discard',
+  /** Evento da janela que dispara a gravação imediata do rascunho (fechar ou recarregar a aba). */
+  EVENT_PAGE_HIDE: 'pagehide',
 } as const;

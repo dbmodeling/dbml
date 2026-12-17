@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.3 — 2026-12-17
+
+### Fixed
+- **SQL import into the active schema (`#263`)**: foreign keys pointing to tables already in the active document are kept as `Ref`s; the destination is now picked before conversion.
+- **Shared web bundle**: live-room fixes from `dbml run` (`#259`, `#260`, `#261`) and the public demo draft recovery (`#262`).
+
 ## 0.9.2 — 2026-12-17
 
 ### Added
