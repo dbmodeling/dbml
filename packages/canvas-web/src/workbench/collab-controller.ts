@@ -41,6 +41,7 @@ import {
   type ControlMessage,
   HybridCollabTransport,
   type ParsedInviteLink,
+  type PeerRole,
   type RemotePeerState,
   type TransportState,
   WsCollabTransport,
@@ -120,6 +121,7 @@ export class CollabController extends WorkbenchPart {
   /** Último estilo (cores/grupos) local visto: base para detectar o que o usuário mudou. */
   private styleBaseline: LayoutStyleSnapshot = { colors: {}, groups: {} };
   private lastReadOnlyToast = Number.NEGATIVE_INFINITY;
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
 
   isActive(): boolean {
     return this.client !== null;
@@ -185,12 +187,7 @@ export class CollabController extends WorkbenchPart {
       }
       const info = (await res.json()) as HostRoomResponse;
       this.hostInfo = info;
-      this.connectClient(
-        info.room_id,
-        info.host_token,
-        info.key,
-        info.relay ?? undefined,
-      );
+      this.connectClient(info.room_id, info.host_token, info.key, info.relay ?? undefined, undefined, undefined, true);
       this.roomKind = p2p ? ROOM_KIND.P2P : ROOM_KIND.PLAIN;
       this.renderAllCollabUi();
       this.ctx.chrome.toast(t('Sala ao vivo iniciada'));
@@ -211,7 +208,7 @@ export class CollabController extends WorkbenchPart {
         stun_servers: this.stunServers(),
       });
       this.directHostInfo = info;
-      this.connectClient(info.room_id, info.host_token, info.key);
+      this.connectClient(info.room_id, info.host_token, info.key, undefined, undefined, undefined, true);
       this.roomKind = ROOM_KIND.DIRECT;
       const extra = this.s.extraLayout;
       const normalizedDetail = toSidecarDetail(parseDetail(extra.detail));
@@ -529,7 +526,9 @@ export class CollabController extends WorkbenchPart {
     const peers = this.client.getPeers();
     const visible = peers.slice(0, COLLAB_LIMITS.MAX_VISIBLE_AVATARS);
     const overflow = Math.max(0, peers.length - visible.length);
-    const roleLabel = this.isViewer()
+    const roleLabel = !this.client.hasWelcome()
+      ? t(COLLAB_LABEL.CONNECTING)
+      : this.isViewer()
       ? t(COLLAB_LABEL.VIEW_ONLY)
       : this.client.role === COLLAB_ROLE.HOST
         ? t(COLLAB_LABEL.HOST)
@@ -642,6 +641,7 @@ export class CollabController extends WorkbenchPart {
     relay?: string,
     baseUrl?: string,
     hostKey?: string,
+    host = false,
   ): void {
     this.disconnectClient();
     const wsUrl = roomWsUrl(roomId, relay, baseUrl);
@@ -663,7 +663,29 @@ export class CollabController extends WorkbenchPart {
     } else {
       transport = new WsCollabTransport(wsUrl, token, this.displayName);
     }
-    this.attachClient(roomId, transport, cipher);
+    this.attachClient(roomId, transport, cipher, host ? COLLAB_ROLE.HOST : undefined);
+    this.armConnectTimeout();
+  }
+
+  /**
+   * Sem `welcome` no prazo a sala não conectou (WebSocket bloqueado, servidor fora): avisa e volta ao
+   * modo local, em vez de deixar quem abriu a sala preso num estado de conexão eterno.
+   */
+  private armConnectTimeout(): void {
+    const client = this.client;
+    this.clearConnectTimeout();
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null;
+      if (this.client !== client || !client || client.hasWelcome()) return;
+      this.ctx.chrome.toast(t(COLLAB_MSG.CONNECT_TIMEOUT));
+      void this.stopRoom();
+    }, COLLAB_UI.CONNECT_TIMEOUT_MS);
+  }
+
+  private clearConnectTimeout(): void {
+    if (this.connectTimer === null) return;
+    clearTimeout(this.connectTimer);
+    this.connectTimer = null;
   }
 
   /** Reage a `Direto (P2P)` · `Conectando direto…` · `Via relay` no painel e na barra de status. */
@@ -676,17 +698,24 @@ export class CollabController extends WorkbenchPart {
     this.ctx.chrome.renderStatus();
   }
 
-  private attachClient(roomId: string, transport: CollabTransport, cipher: CollabCipher | null): void {
+  private attachClient(
+    roomId: string,
+    transport: CollabTransport,
+    cipher: CollabCipher | null,
+    initialRole?: PeerRole,
+  ): void {
     const client = new CollabClient({
       roomId,
       transport,
       cipher,
+      initialRole,
       callbacks: {
         onDbmlChange: (text) => this.handleRemoteDbml(text),
         onHydrated: () => this.handleHydrated(),
         onLayoutChange: (layout) => this.handleRemoteLayout(layout),
         onTransportState: (state) => this.handleTransportState(state),
         onPeersChange: () => {
+          this.clearConnectTimeout();
           this.applyFollowedViewport();
           this.renderLiveBar();
           this.renderOverlay();
@@ -708,6 +737,7 @@ export class CollabController extends WorkbenchPart {
   }
 
   private disconnectClient(): void {
+    this.clearConnectTimeout();
     if (this.client) {
       this.client.destroy();
       this.client = null;
@@ -732,7 +762,9 @@ export class CollabController extends WorkbenchPart {
 
   /** Hidratação concluída: o texto da sala substitui o local (mesmo vazio ou igual ao anterior). */
   private handleHydrated(): void {
-    if (this.client) this.handleRemoteDbml(this.client.dbmlText.toString());
+    if (this.client && !this.isEmptyHydrationOfHost(this.client.dbmlText.toString())) {
+      this.handleRemoteDbml(this.client.dbmlText.toString());
+    }
     this.syncEditorLock();
     if (this.directAnswerCode !== null) {
       // O Host aceitou o código de resposta: a sala abriu e o painel volta ao normal.
@@ -740,6 +772,14 @@ export class CollabController extends WorkbenchPart {
       this.popoverOpen = false;
       this.renderAllCollabUi();
     }
+  }
+
+  /**
+   * Hidratação vazia do Host (o servidor ainda não mandou o texto, ou o documento não foi semeado):
+   * adotá-la apagaria, fora do desfazer, o diagrama que o Host acabou de abrir (#241).
+   */
+  private isEmptyHydrationOfHost(text: string): boolean {
+    return text === '' && this.client?.role === COLLAB_ROLE.HOST && this.s.source.trim() !== '';
   }
 
   /** Fechamento definitivo da conexão: avisa pelo código e volta ao modo local. */

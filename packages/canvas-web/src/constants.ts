@@ -567,6 +567,8 @@ export const COLLAB_LABEL = {
   HOST: 'Host',
   LIVE: 'Ao vivo',
   VIEW_ONLY: 'Somente leitura',
+  /** Estado entre abrir a sala e chegar o `welcome` (não é Viewer nem somente leitura). */
+  CONNECTING: 'Conectando à sala…',
   MODE_LOCAL: 'Rede local',
   MODE_RELAY: 'Relay E2EE',
   MODE_P2P_RELAY: 'Sala P2P (com relay de sinalização)',
@@ -609,6 +611,7 @@ export const COLLAB_MSG = {
   ROOM_CLOSED: 'A sala ao vivo foi encerrada pelo Host',
   ROOM_UNAUTHORIZED: 'Acesso negado à sala ao vivo (link inválido ou expirado)',
   CONNECTION_LOST: 'Conexão com a sala ao vivo perdida',
+  CONNECT_TIMEOUT: 'Não foi possível conectar à sala ao vivo. Voltando ao modo local.',
   /** Sala direta (spec `collab-p2p`, "Sala direta sem servidor"). */
   DIRECT_INVITE_USED: 'Convite já usado',
   DIRECT_INVITE_EXPIRED: 'Convite expirado — gere um novo',
@@ -688,6 +691,8 @@ export const COLLAB_UI = {
   NAME_MAX_CHARS: 18,
   /** Intervalo mínimo entre avisos de "somente leitura" (ms). */
   READ_ONLY_TOAST_INTERVAL_MS: 3000,
+  /** Prazo (ms) para o `welcome` da sala chegar; passado isso o Host volta ao modo local. */
+  CONNECT_TIMEOUT_MS: 15000,
 } as const;
 
 /** Cabeçalhos/valores HTTP usados pela API de sala do servidor local. */

@@ -514,6 +514,8 @@ export const translations: ReadonlyArray<readonly [string, string]> = [
   ["A sala ao vivo foi encerrada pelo Host", "The live room was closed by the Host"],
   ["Acesso negado à sala ao vivo (link inválido ou expirado)", "Access to the live room denied (invalid or expired link)"],
   ["Conexão com a sala ao vivo perdida", "Connection to the live room lost"],
+  ["Conectando à sala…", "Connecting to the room…"],
+  ["Não foi possível conectar à sala ao vivo. Voltando ao modo local.", "Could not connect to the live room. Going back to local mode."],
   // Sala P2P (WebRTC)
   ["Sala P2P (com relay de sinalização)", "P2P room (with signaling relay)"],
   ["Sala P2P direta (sem servidor)", "Direct P2P room (no server)"],
