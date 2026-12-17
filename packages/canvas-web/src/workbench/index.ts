@@ -24,6 +24,7 @@ import { ConnectionsController } from './connections-controller';
 import { ConnectDbDialog } from './connect-dialog';
 import type { WorkbenchContext } from './context';
 import { DiffController } from './diff-controller';
+import { DraftController } from './draft-controller';
 import { DocumentController, HistoryStack } from './document-controller';
 import { EditorView } from './editor-view';
 import { GroupCollapseController } from './group-collapse-controller';
@@ -62,6 +63,7 @@ export class WorkbenchParts implements WorkbenchContext {
   readonly importSql: ImportSqlDialog = new ImportSqlDialog(this);
   readonly guide: GuideController = new GuideController(this);
   readonly diffs: DiffController = new DiffController(this);
+  readonly drafts: DraftController = new DraftController(this);
   readonly collab: CollabController = new CollabController(this);
   readonly connections: ConnectionsController = new ConnectionsController(this);
   readonly actions: ActionController = new ActionController(this);
@@ -232,6 +234,7 @@ export class Workbench {
     this.s.tour = null;
     this.s.abort.abort();
     this.ctx.collab.destroy();
+    this.ctx.drafts.destroy();
     this.s.resizeObserver?.disconnect();
     this.s.resizeObserver = null;
     this.ctx.render.stopTween();

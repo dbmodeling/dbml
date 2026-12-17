@@ -138,6 +138,12 @@ export function resolveSessionToken(): string | null {
   return null;
 }
 
+/** URL do `/ws` do servidor que serviu a página: `wss://` quando a página é HTTPS (atrás de proxy TLS). */
+export function resolveWsUrl(loc: Pick<Location, 'protocol' | 'host'> = window.location): string {
+  const scheme = loc.protocol === TRANSPORT_HTTP.PAGE_PROTOCOL_SECURE ? TRANSPORT_HTTP.WS_SCHEME_SECURE : TRANSPORT_HTTP.WS_SCHEME;
+  return `${scheme}${loc.host}${TRANSPORT_HTTP.WS_PATH}`;
+}
+
 /** Transporte para execução dentro do navegador conectado ao servidor Axum CLI */
 export class WebSocketTransport extends BaseHostTransport {
   private ws: WebSocket | null = null;
@@ -156,7 +162,7 @@ export class WebSocketTransport extends BaseHostTransport {
   private pendingLayout: { layout: SidecarLayout; expected_file?: string } | null = null;
 
   constructor(
-    url = `${TRANSPORT_HTTP.WS_SCHEME}${window.location.host}${TRANSPORT_HTTP.WS_PATH}`,
+    url = resolveWsUrl(),
     sessionToken: string | null = resolveSessionToken(),
   ) {
     super();

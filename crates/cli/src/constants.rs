@@ -6,6 +6,8 @@ pub const INDEX_HTML_PATH: &str = "index.html";
 pub const CONTENT_TYPE_HTML: &str = "text/html; charset=utf-8";
 /// Tag de abertura `<head>` onde o shim de token é inserido.
 pub const HEAD_OPEN_TAG: &str = "<head>";
+/// Meta que marca o `index.html` da demo pública (`--public-demo`); o canvas lê `dbml-mode=demo`.
+pub const DEMO_META_TAG: &str = r#"<meta name="dbml-mode" content="demo">"#;
 
 /// Valor do cabeçalho `X-Content-Type-Options`.
 pub const HEADER_NOSNIFF: &str = "nosniff";

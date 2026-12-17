@@ -25,6 +25,11 @@ env:
   VSCE_VERSION: "4.1.1"
   # Versão exata do Microsoft Store Developer CLI (msstore) que publica o MSIX (job `publish-msstore`).
   MSSTORE_CLI_VERSION: "v0.4.5"
+  # Aliases mantidos SÓ para não quebrar links antigos (install.sh da v0.9.1 baixa o .pkg pelo nome
+  # antigo; o site linka o .exe). Repetem o conteúdo de db-modeling-macos-arm64.pkg e
+  # db-modeling-windows-setup.exe, então o `publish` os aceita como duplicata (scripts/check-release-duplicates.sh),
+  # mas não aparecem na tabela das notas. Qualquer outra duplicata derruba o release.
+  LEGACY_ALIAS_ASSETS: "db-modeling-macos-setup.pkg db-modeling-windows-x86_64.exe"
 
 # Assinatura (veja SECURITY.md):
 #   Repository variable  SIGNING_REQUIRED=true  => o build FALHA se os segredos de assinatura
@@ -156,11 +161,15 @@ jobs:
 
   # ============================================================
   # 1. BUILD LINUX (Ubuntu / Debian .deb & Fedora .rpm)
+  #    O runner é FIXO em ubuntu-22.04 (glibc 2.35) de propósito (#247): o binário é linkado contra a
+  #    glibc do runner, e com `ubuntu-latest` o mínimo exigido subiu para GLIBC_2.43 e o app deixou
+  #    de abrir no Ubuntu 24.04. Ao trocar de runner, ajuste LINUX_MIN_GLIBC (scripts/lib/glibc-min.sh
+  #    e scripts/install.sh); os passos de conferência abaixo falham se os dois divergirem.
   # ============================================================
   build-linux:
     name: Build Linux (.deb e .rpm)
     needs: web-bundle
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout do repositório
@@ -217,14 +226,47 @@ jobs:
       - name: Gerar tarball de usuário (db-modeling-linux-x86_64.tar.gz)
         run: ./scripts/build-linux-tarball.sh
 
-      - name: Criar aliases com nomes canônicos e anexar script universal
+      # --- Compatibilidade de glibc (#247) -------------------------------------------------------
+      # 1) Nenhum símbolo acima da glibc mínima declarada. 2) Os pacotes declaram a mesma mínima.
+      # 3) Os binários do .deb abrem em Ubuntu 22.04/24.04 e Debian 12 (falha em `version GLIBC_... not found`).
+      - name: Conferir a glibc exigida pelos binários
+        run: ./scripts/check-glibc-compat.sh symbols target/release/app target/release/dbml
+
+      - name: Conferir a glibc mínima declarada nos pacotes
         run: |
+          set -euo pipefail
+          source scripts/lib/glibc-min.sh
+          deb="$(ls dist/db-modeling_*_amd64.deb)"
+          rpm_file="$(ls dist/db-modeling-*-1.*.rpm)"
+          dpkg-deb -f "${deb}" Depends | grep -F "libc6 (>= ${LINUX_MIN_GLIBC})"
+          rpm -qp --requires "${rpm_file}" | grep -E "^glibc >= ${LINUX_MIN_GLIBC//./\.}"
+
+      - name: Abrir os binários em Ubuntu 22.04, Ubuntu 24.04 e Debian 12
+        run: |
+          set -euo pipefail
+          dpkg-deb -x dist/db-modeling_*_amd64.deb "${RUNNER_TEMP}/deb-root"
+          ./scripts/check-glibc-compat.sh containers "${RUNNER_TEMP}/deb-root/usr/bin"
+
+      # Um nome por arquivo publicado (#249): sem cópias com versão no nome. Os nomes sem versão são
+      # os do manifesto de auto-update, do install.sh e do `releases/latest/download/...`.
+      - name: Dar os nomes canônicos aos pacotes e anexar o script universal
+        run: |
+          set -euo pipefail
           cd dist
-          # Cria links canônicos para download direto sem versão no nome
-          cp $(ls db-modeling_*_amd64.deb | head -n 1) db-modeling-linux-amd64.deb
-          cp $(ls db-modeling-*-1.*.rpm | head -n 1) db-modeling-linux-x86_64.rpm
-          # Anexa o assistente de instalação universal para terminal (curl | bash)
+          canonicalize() { # <glob> <nome>: exige exatamente um arquivo
+            local matches
+            mapfile -t matches < <(compgen -G "$1" || true)
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "::error::esperava exatamente um arquivo para '$1', achei ${#matches[@]}: ${matches[*]:-nenhum}"
+              exit 1
+            fi
+            mv "${matches[0]}" "$2"
+          }
+          canonicalize 'db-modeling_*_amd64.deb' db-modeling-linux-amd64.deb
+          canonicalize 'db-modeling-*-1.*.rpm' db-modeling-linux-x86_64.rpm
+          # Assistente de instalação universal para terminal (curl | bash)
           cp ../scripts/install.sh db-modeling-install.sh
+          ls -l
 
       - name: Upload dos artefatos Linux
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -352,16 +394,16 @@ jobs:
           wait-for-completion: true
           output-artifact-directory: signed
 
-      - name: Substituir pelo instalador assinado e criar aliases
+      # O nome oficial é db-modeling-windows-setup.exe (manifesto de auto-update). O
+      # db-modeling-windows-x86_64.exe é alias legado, só para links antigos (LEGACY_ALIAS_ASSETS).
+      - name: Substituir pelo instalador assinado e criar o alias legado
         shell: bash
         run: |
           if [ "${SIGN_WINDOWS:-}" = "true" ]; then
             test -f signed/db-modeling-windows-setup.exe
             cp -f signed/db-modeling-windows-setup.exe dist/db-modeling-windows-setup.exe
           fi
-          # Aliases versionado e canônico (usado pelo site) a partir do instalador final
-          cp dist/db-modeling-windows-setup.exe "dist/db-modeling-v${VERSION}-windows-setup.exe"
-          cp dist/db-modeling-windows-setup.exe "dist/db-modeling-windows-x86_64.exe"
+          cp dist/db-modeling-windows-setup.exe dist/db-modeling-windows-x86_64.exe
 
       - name: Empacotar MSIX para Microsoft Store
         shell: pwsh
@@ -461,20 +503,33 @@ jobs:
       - name: Gerar instaladores .pkg e .dmg
         run: ./scripts/build-macos.sh arm64
 
+      # Um nome por arquivo publicado (#249): os do manifesto de auto-update (macos-aarch64 e
+      # macos-aarch64-pkg), sem cópias com versão no nome.
+      - name: Dar os nomes canônicos aos instaladores
+        run: |
+          set -euo pipefail
+          cd dist
+          canonicalize() { # <glob> <nome>: exige exatamente um arquivo
+            local matches
+            mapfile -t matches < <(compgen -G "$1" || true)
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "::error::esperava exatamente um arquivo para '$1', achei ${#matches[@]}: ${matches[*]:-nenhum}"
+              exit 1
+            fi
+            mv "${matches[0]}" "$2"
+          }
+          canonicalize 'db-modeling-v*-arm64.dmg' db-modeling-macos-arm64.dmg
+          canonicalize 'db-modeling-v*-arm64.pkg' db-modeling-macos-arm64.pkg
+          # Alias legado, só para links antigos (install.sh da v0.9.1); ver LEGACY_ALIAS_ASSETS.
+          cp db-modeling-macos-arm64.pkg db-modeling-macos-setup.pkg
+          ls -l
+
       # Reconferência independente do pacote publicado (e dos testes das funções), no runner real.
       - name: Conferir que o .pkg não é relocável
         run: |
           ./scripts/tests/macos_pkg_test.sh
           source scripts/lib/macos-pkg.sh
-          macos_pkg_assert_not_relocatable dist/db-modeling-macos-setup.pkg
-
-      - name: Criar aliases com nomes canônicos
-        run: |
-          cd dist
-          cp $(ls db-modeling-*-arm64.dmg | head -n 1) db-modeling-macos-arm64.dmg
-          cp $(ls db-modeling-*-arm64.pkg | head -n 1) db-modeling-macos-setup.pkg
-          # Alias do .pkg arm64 que o manifesto de auto-update referencia (plataforma macos-aarch64-pkg)
-          cp db-modeling-macos-setup.pkg db-modeling-macos-arm64.pkg
+          macos_pkg_assert_not_relocatable dist/db-modeling-macos-arm64.pkg
 
       - name: Upload dos artefatos macOS
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -534,6 +589,9 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           echo "=== Checksums gerados ==="
           cat SHA256SUMS.txt
+          # Um nome por arquivo (#249): dois ativos com o mesmo SHA-256 são uma cópia com outro nome,
+          # salvo os aliases de LEGACY_ALIAS_ASSETS.
+          ../scripts/check-release-duplicates.sh SHA256SUMS.txt
 
       # Valores externos entram por `env:` (nunca interpolados no script) e a tag é validada.
       - name: Determinar Tag
@@ -556,6 +614,13 @@ jobs:
             echo "stable=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Tag '${tag}' é pré-release: sem latest.json e fora do 'latest'."
           fi
+
+      # Tabela "qual arquivo baixar" + "o que mudou" (CHANGELOG), escritas antes da lista de PRs que o
+      # GitHub gera sozinho. Usa o template em .github/release-notes-template.md.
+      - name: Gerar as notas do topo da release
+        env:
+          RELEASE_TAG: ${{ steps.tag_info.outputs.tag }}
+        run: ./scripts/render-release-notes.sh "${RELEASE_TAG}" "${RUNNER_TEMP}/release-notes.md"
 
       # --- Manifesto de auto-update (só tags estáveis) -------------------------------------------
       # rsign2 fixado em versão exata (RSIGN2_VERSION) e instalado com `cargo install --locked`:
@@ -621,6 +686,8 @@ jobs:
             release-manifest/latest.json
             release-manifest/latest.json.sig
           fail_on_unmatched_files: ${{ steps.tag_info.outputs.stable == 'true' }}
+          # O texto (tabela de downloads + o que mudou) vem antes da lista automática de PRs.
+          body_path: ${{ runner.temp }}/release-notes.md
           generate_release_notes: true
           draft: true
           prerelease: ${{ steps.tag_info.outputs.stable != 'true' }}

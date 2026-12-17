@@ -11,6 +11,10 @@ PKG_NAME="db-modeling"
 DIST_DIR="${ROOT_DIR}/dist"
 RPMBUILD_DIR="${ROOT_DIR}/target/rpmbuild"
 
+# glibc mínima do binário (LINUX_MIN_GLIBC): `Requires: glibc >= X` (#247).
+# shellcheck source=lib/glibc-min.sh
+source "${ROOT_DIR}/scripts/lib/glibc-min.sh"
+
 echo "==> Checking Fedora/RPM build dependencies..."
 if ! command -v rpmbuild >/dev/null 2>&1; then
     echo "Error: 'rpmbuild' not found. Install it on Fedora with:"
@@ -88,7 +92,7 @@ License:        Apache-2.0
 URL:            https://github.com/smovisk/db_modeling
 BuildArch:      ${ARCH}
 AutoReqProv:    no
-Requires:       glibc, libgcc, libstdc++, libxcb, libxkbcommon, libxkbcommon-x11, libwayland-client, vulkan-loader, fontconfig, freetype, dbus-libs
+Requires:       glibc >= ${LINUX_MIN_GLIBC}, libgcc, libstdc++, libxcb, libxkbcommon, libxkbcommon-x11, libwayland-client, vulkan-loader, fontconfig, freetype, dbus-libs
 
 %description
 Native, high-performance visual database schema editor using DBML as the canonical
@@ -125,9 +129,8 @@ rpmbuild --define "_topdir ${RPMBUILD_DIR}" -bb "${SPEC_FILE}"
 
 mkdir -p "${DIST_DIR}"
 RPM_GENERATED="$(find "${RPMBUILD_DIR}/RPMS" -name "*.rpm" | head -n 1)"
-OUTPUT_RPM="${DIST_DIR}/db-modeling-v${VERSION}-${ARCH}.rpm"
+OUTPUT_RPM="${DIST_DIR}/$(basename "${RPM_GENERATED}")"
 
-cp "${RPM_GENERATED}" "${DIST_DIR}/"
 cp "${RPM_GENERATED}" "${OUTPUT_RPM}"
 
 echo "==> Fedora (.rpm) package generated successfully:"

@@ -18,6 +18,7 @@ import { collapsedGroupNames, grownCollapsedGroups, renamedGroupPair, renameGrou
 import { CANVAS_EDIT } from '../constants';
 import { parseDetail, renameDetail, toSidecarDetail, type DetailConfig } from '../card-detail';
 import { ActionId, COLUMN_PRESET_ACTIONS } from '../actions';
+import { isPublicDemo } from '../demo-mode';
 import { diagnosticMessage, t, t as translate } from '../i18n';
 import { isFatalWasmError, errorMessage } from './shared';
 import type { Pt, Snapshot } from './state';
@@ -137,6 +138,7 @@ export class DocumentController extends WorkbenchPart {
     if (documentChanged && this.s.diff.status !== 'off') this.ctx.diffs.startDiff();
     this.ctx.render.renderAll();
     this.ctx.guide.maybeStartGuide(meta?.guideState);
+    if (first) this.ctx.drafts.offerRestore();
   }
 
   /** Registra a falha de uma chamada ao Wasm; se for fatal, tenta reinstanciar o módulo ou avisa o usuário (#76). */
@@ -443,12 +445,14 @@ export class DocumentController extends WorkbenchPart {
       try {
         await this.s.transport.sendPatch({ ...patch, expected_source: previous, expected_file: documentId });
         this.s.hostSource = updated;
+        this.ctx.drafts.onPersisted();
       } catch (error) {
         this.s.patchError = error instanceof Error ? error : new Error(String(error));
         console.error('DBML persistence failed:', error);
-        this.ctx.chrome.toast(this.persistenceHint(this.s.patchError.message));
+        this.notifyPersistenceFailure(this.s.patchError.message);
       }
     });
+    this.ctx.drafts.schedule();
     this.scheduleAutosave();
   }
 
@@ -485,7 +489,7 @@ export class DocumentController extends WorkbenchPart {
       } catch (error) {
         this.s.patchError = error instanceof Error ? error : new Error(String(error));
         console.error('DBML persistence failed:', error);
-        this.ctx.chrome.toast(this.persistenceHint(this.s.patchError.message));
+        this.notifyPersistenceFailure(this.s.patchError.message);
         return false;
       }
     });
@@ -618,6 +622,12 @@ export class DocumentController extends WorkbenchPart {
     }
   }
 
+  /** Na demo o aviso de conexão da barra de status já explica; o "tente salvar novamente" só confundiria. */
+  private notifyPersistenceFailure(message: string): void {
+    if (isPublicDemo()) return;
+    this.ctx.chrome.toast(this.persistenceHint(message));
+  }
+
   private persistenceHint(message: string): string {
     return /^(Disconnected;|Connection lost;|Active file changed;|Document changed outside this editor;)/.test(message)
       ? diagnosticMessage(message)
@@ -646,22 +656,40 @@ export class DocumentController extends WorkbenchPart {
     }
   }
 
-  async saveLayout(): Promise<void> {
-    if (this.s.destroyed) return;
-    if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
-    this.s.saveTimer = null;
-    const layout: SidecarLayout = {
+  /** Layout atual do diagrama no formato do sidecar (posições, arestas, viewport e o restante de `extraLayout`). */
+  currentLayout(): SidecarLayout {
+    return {
       ...(this.s.extraLayout as SidecarLayout),
       tables: { ...this.s.positions },
       edges: Object.fromEntries(Object.entries(this.s.edges).sort(([a], [b]) => a.localeCompare(b))),
       viewport: { zoom: this.s.zoom, pan_x: this.s.pan.x, pan_y: this.s.pan.y },
     };
+  }
+
+  /** Adota um layout de sidecar vindo de fora (rascunho local); a cena é recalculada pela próxima análise. */
+  applyLayout(layout: SidecarLayout): void {
+    this.s.extraLayout = layout;
+    this.s.edges = structuredClone(layout.edges || {});
+    if (layout.tables) this.s.positions = { ...layout.tables } as Record<string, Pt>;
+    if (layout.viewport) {
+      this.s.zoom = layout.viewport.zoom;
+      this.s.pan = { x: layout.viewport.pan_x, y: layout.viewport.pan_y };
+      this.s.needsFit = false;
+    }
+  }
+
+  async saveLayout(): Promise<void> {
+    if (this.s.destroyed) return;
+    if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
+    this.s.saveTimer = null;
+    const layout = this.currentLayout();
     this.ctx.collab.notifyLocalLayoutStyle(layout);
     await this.s.transport.saveLayout(layout, this.s.documentId);
   }
 
   queueSaveLayout(): void {
     if (this.s.destroyed) return;
+    this.ctx.drafts.schedule({ layoutOnly: true });
     if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
     this.s.saveTimer = window.setTimeout(() => {
       if (this.s.destroyed) return;
