@@ -270,8 +270,8 @@ fn one_way(
     renames: &[RenameHint],
     matching: Matching,
 ) -> Result<(Vec<Stmt>, Vec<Warning>), MigrationError> {
-    let mut b = prepare::for_dialect(base, dialect);
-    let mut h = prepare::for_dialect(head, dialect);
+    let (mut b, base_checks) = prepare::for_dialect_named(base, dialect);
+    let (mut h, head_checks) = prepare::for_dialect_named(head, dialect);
     if dialect == SqlDialect::Sqlite
         && let Some(s) = [&b, &h]
             .into_iter()
@@ -281,7 +281,7 @@ fn one_way(
         return Err(MigrationError::SqliteSchema(s));
     }
     // Os nomes dos checks são os de antes das renomeações: é como estão no banco.
-    let old_checks = plan::check_names(&b);
+    let old_checks = plan::check_names(&b, &base_checks);
     let renames = rename::apply(&mut b, &h, renames)?;
     let removed_values = removed_enum_values((base, &b), (head, &h), dialect);
     let old_checks = plan::follow_renames(old_checks, &renames);
@@ -305,6 +305,7 @@ fn one_way(
         renames: &renames,
         destructive: destructive(&diff, removed_values),
         old_checks: &old_checks,
+        head_checks: &head_checks,
     };
     let stmts = if dialect == SqlDialect::Sqlite {
         sqlite::plan(&input)

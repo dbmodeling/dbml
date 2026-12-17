@@ -270,3 +270,81 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn parse_should_read_sqlite_note_comments_inside_create_table() {
+    let sql = "\
+CREATE TABLE \"orders\" (
+  -- table: pedidos da loja
+  -- table: segunda linha
+  -- column: id do pedido
+  -- column: terceira linha
+  \"id\" INTEGER PRIMARY KEY,
+  -- um comentario qualquer
+  \"name\" TEXT
+);";
+    let r = ir(sql, SqlDialect::Sqlite);
+    let orders = table(&r, "orders");
+    assert_eq!(
+        orders.comment.as_deref(),
+        Some("pedidos da loja\nsegunda linha")
+    );
+    assert_eq!(
+        col(orders, "id").comment.as_deref(),
+        Some("id do pedido\nterceira linha")
+    );
+    assert_eq!(col(orders, "name").comment, None);
+}
+
+#[test]
+fn parse_should_ignore_note_markers_outside_sqlite_and_outside_create_table() {
+    let sql = "CREATE TABLE a (\n  -- column: x\n  id int\n);";
+    assert_eq!(
+        col(table(&ir(sql, SqlDialect::Postgres), "a"), "id").comment,
+        None
+    );
+    let sql = "CREATE TABLE a (id int);\nINSERT INTO a (id) VALUES (\n  -- column: x\n  1\n);";
+    let r = ir(sql, SqlDialect::Sqlite);
+    assert_eq!(r.inserts.len(), 1);
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+}
+
+#[test]
+fn parse_should_read_sqlserver_description_properties_as_comments() {
+    let sql = "\
+CREATE TABLE [orders] ([id] INT);
+EXEC sp_addextendedproperty @name = N'MS_Description', @value = N'it''s a table', @level0type = N'SCHEMA', @level0name = N'dbo', @level1type = N'TABLE', @level1name = N'orders';
+EXEC sp_addextendedproperty @name = N'MS_Description', @value = N'the id', @level0type = N'SCHEMA', @level0name = N'dbo', @level1type = N'TABLE', @level1name = N'orders', @level2type = N'COLUMN', @level2name = N'id';";
+    let r = ir(sql, SqlDialect::SqlServer);
+    let found: Vec<(Option<&str>, &str)> = r
+        .comments
+        .iter()
+        .map(|c| (c.column.as_deref(), c.text.as_str()))
+        .collect();
+    assert_eq!(found, [(None, "it's a table"), (Some("id"), "the id")]);
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+}
+
+#[test]
+fn parse_should_warn_about_other_exec_statements() {
+    let r = ir("EXEC sp_rename 'a', 'b';", SqlDialect::SqlServer);
+    assert_eq!(r.warnings.len(), 1, "{:?}", r.warnings);
+}
+
+#[test]
+fn parse_should_name_the_enum_after_the_check_constraint() {
+    let sql = "CREATE TABLE t (s TEXT CONSTRAINT enum_kind__t_s CHECK (s IN ('a', 'b')));";
+    let r = ir(sql, SqlDialect::Sqlite);
+    let s = col(table(&r, "t"), "s");
+    assert_eq!(s.enum_constraint.as_deref(), Some("enum_kind__t_s"));
+    assert_eq!(s.check, None);
+}
+
+#[test]
+fn parse_should_keep_the_declared_check_beside_the_enum_check() {
+    let sql = "CREATE TABLE t (s TEXT CHECK ((s IN ('a', 'b')) AND (s <> 'a')));";
+    let r = ir(sql, SqlDialect::Sqlite);
+    let s = col(table(&r, "t"), "s");
+    assert_eq!(s.enum_values.as_deref().map(<[String]>::len), Some(2));
+    assert_eq!(s.check.as_deref(), Some("s<>'a'"));
+}

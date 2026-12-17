@@ -332,3 +332,89 @@ fn mysql_names_unique_constraints_at_table_level() {
         "{sql}"
     );
 }
+
+const NOTES_SAMPLE: &str = "\
+Enum order_status {
+  pending
+  shipped [note: 'saiu para entrega']
+}
+
+Table orders {
+  id int [pk, note: 'id do pedido']
+  status order_status [not null]
+  Note: 'pedidos da loja'
+}
+";
+
+#[test]
+fn enum_check_should_carry_the_enum_name_in_the_constraint() {
+    for (dialect, quoted) in [
+        (SqlDialect::Sqlite, "\"enum_order_status__orders_status\""),
+        (SqlDialect::SqlServer, "[enum_order_status__orders_status]"),
+        (SqlDialect::Oracle, "\"enum_order_status__orders_status\""),
+        (SqlDialect::Mysql, "`enum_order_status__orders_status`"),
+    ] {
+        let sql = export_sql_ddl(NOTES_SAMPLE, dialect);
+        assert!(
+            sql.contains(&format!("CONSTRAINT {quoted} CHECK (")),
+            "{dialect}\n{sql}"
+        );
+    }
+}
+
+#[test]
+fn postgres_should_not_emit_an_enum_check() {
+    let sql = export_sql_ddl(NOTES_SAMPLE, SqlDialect::Postgres);
+    assert!(!sql.contains("CHECK ("), "{sql}");
+}
+
+#[test]
+fn sqlserver_should_export_notes_as_extended_properties() {
+    let sql = export_sql_ddl(NOTES_SAMPLE, SqlDialect::SqlServer);
+    assert!(
+        sql.contains(
+            "EXEC sp_addextendedproperty @name = N'MS_Description', @value = N'pedidos da loja', @level0type = N'SCHEMA', @level0name = N'dbo', @level1type = N'TABLE', @level1name = N'orders';"
+        ),
+        "{sql}"
+    );
+    assert!(
+        sql.contains(
+            "@value = N'id do pedido', @level0type = N'SCHEMA', @level0name = N'dbo', @level1type = N'TABLE', @level1name = N'orders', @level2type = N'COLUMN', @level2name = N'id';"
+        ),
+        "{sql}"
+    );
+}
+
+#[test]
+fn sqlite_should_export_notes_as_comments_inside_create_table() {
+    let sql = export_sql_ddl(NOTES_SAMPLE, SqlDialect::Sqlite);
+    assert!(
+        sql.contains(
+            "CREATE TABLE \"orders\" (\n  -- table: pedidos da loja\n  -- column: id do pedido\n  \"id\" INTEGER PRIMARY KEY"
+        ),
+        "{sql}"
+    );
+}
+
+#[test]
+fn export_should_warn_about_enum_value_notes_in_every_dialect() {
+    for dialect in [
+        SqlDialect::Postgres,
+        SqlDialect::Mysql,
+        SqlDialect::Sqlite,
+        SqlDialect::SqlServer,
+        SqlDialect::Oracle,
+    ] {
+        let sql = export_sql_ddl(NOTES_SAMPLE, dialect);
+        assert!(
+            sql.contains("-- Warning: the note on enum value order_status.shipped"),
+            "{dialect}\n{sql}"
+        );
+    }
+}
+
+#[test]
+fn export_should_not_warn_when_no_enum_value_has_a_note() {
+    let sql = export_sql_ddl(SAMPLE, SqlDialect::Postgres);
+    assert!(!sql.contains("Warning"), "{sql}");
+}

@@ -9,7 +9,8 @@ use schema::{Column, IndexColumn, IndexDef, Ref, RefAction, Schema, Table, physi
 
 use super::super::dialect::SqlDialect;
 use super::super::types::{
-    EnumLookup, column_check_expr, write_column_type, write_default_literal,
+    CheckNames, EnumLookup, column_check_expr, enum_check_names, write_column_type,
+    write_default_literal,
 };
 
 /// Quanto da comparação vale para os dois lados.
@@ -24,21 +25,29 @@ pub(crate) enum Matching {
 
 /// Projeta `schema` para a forma física no `dialect`.
 pub(super) fn for_dialect(schema: &Schema, dialect: SqlDialect) -> Schema {
+    for_dialect_named(schema, dialect).0
+}
+
+/// Como [`for_dialect`], devolvendo também o nome do check de cada coluna de enum, que some quando
+/// o enum vira texto.
+pub(super) fn for_dialect_named(schema: &Schema, dialect: SqlDialect) -> (Schema, CheckNames) {
     let mut s = physical(schema);
     if let Some(default) = default_schema(dialect) {
         strip_schema(&mut s, default);
     }
+    let mut check_names = CheckNames::new();
     if dialect == SqlDialect::Postgres {
         for c in s.tables.iter_mut().flat_map(|t| &mut t.columns) {
             expand_serial(c);
         }
     } else {
+        check_names = enum_check_names(&s, dialect);
         inline_enums(&mut s, dialect);
     }
     for r in &mut s.refs {
         normalize_actions(r, dialect);
     }
-    s
+    (s, check_names)
 }
 
 /// Schema que o banco assume quando o nome vem sem qualificador.

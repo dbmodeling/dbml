@@ -11,7 +11,7 @@ ALTER TABLE "audit" DROP CONSTRAINT "fk_audit_order_id_orders";
 
 DROP INDEX "idx_orders_note";
 
-ALTER TABLE "orders" DROP CONSTRAINT "chk_orders_status";
+ALTER TABLE "orders" DROP CONSTRAINT "enum_status__orders_status";
 
 -- WARNING: drops table audit and all its rows
 DROP TABLE "audit";
@@ -40,7 +40,7 @@ ALTER TABLE "customers" ADD CONSTRAINT "uq_customers_email" UNIQUE ("email");
 
 CREATE INDEX "idx_orders_customer_id_status" ON "orders" ("customer_id", "status");
 
-ALTER TABLE "orders" ADD CONSTRAINT "chk_orders_status" CHECK ("status" IN ('new', 'paid', 'refunded'));
+ALTER TABLE "orders" ADD CONSTRAINT "enum_status__orders_status" CHECK ("status" IN ('new', 'paid', 'refunded'));
 
 ALTER TABLE "orders" ADD CONSTRAINT "chk_orders_total" CHECK (total >= 0);
 
@@ -65,7 +65,7 @@ END;
 DROP INDEX "idx_orders_customer_id_status";
 
 -- WARNING: removes enum value status.refunded: rows using it become invalid
-ALTER TABLE "orders" DROP CONSTRAINT "chk_orders_status";
+ALTER TABLE "orders" DROP CONSTRAINT "enum_status__orders_status";
 
 ALTER TABLE "orders" DROP CONSTRAINT "chk_orders_total";
 
@@ -93,7 +93,7 @@ ALTER TABLE "customers" DROP COLUMN "email";
 
 CREATE INDEX "idx_orders_note" ON "orders" ("note");
 
-ALTER TABLE "orders" ADD CONSTRAINT "chk_orders_status" CHECK ("status" IN ('new', 'paid'));
+ALTER TABLE "orders" ADD CONSTRAINT "enum_status__orders_status" CHECK ("status" IN ('new', 'paid'));
 
 ALTER TABLE "orders" ADD CONSTRAINT "fk_orders_customer_id_customers" FOREIGN KEY ("customer_id") REFERENCES "customers"("id");
 
