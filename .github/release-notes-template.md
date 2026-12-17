@@ -10,7 +10,7 @@
 | Mac com processador Intel | Não há versão | O DB Modeling é só para Mac com Apple Silicon. Não existe build para Intel. |
 | VS Code | [Marketplace: `dbmodeling.dbmodeling-vscode`](https://marketplace.visualstudio.com/items?itemName=dbmodeling.dbmodeling-vscode) ou `dbmodeling-vscode-{{VERSION}}.vsix` | No `.vsix`: **Extensões → … → Instalar do VSIX…**. |
 
-A CLI `dbml` (servidor web local) já vem dentro dos instaladores do app. Para conferir o download, use o `SHA256SUMS.txt`. Os arquivos `latest.json` e `latest.json.sig` são do auto-update; não precisa baixá-los.
+A CLI `dbml` (servidor web local) já vem dentro dos instaladores do app. Para conferir o download, use o `SHA256SUMS.txt`. Os arquivos `latest.json` e `latest.json.sig` são do auto-update; não precisa baixá-los. Dois anexos a mais, um instalador de Windows e um de macOS, existem só para manter funcionando links de versões passadas; têm o mesmo conteúdo dos arquivos da tabela.
 
 ## O que mudou em {{TAG}}
 

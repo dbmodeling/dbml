@@ -71,6 +71,7 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Inspetor", "Inspector"),
     ("Diagrama", "Diagram"),
     ("Dividido · DBML", "Split · DBML"),
+    ("adicionar nota…", "add note…"),
     ("Editar expressão check", "Edit check expression"),
     ("Editar nota da tabela", "Edit table note"),
     ("Editar valor padrão", "Edit default value"),
