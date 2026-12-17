@@ -114,6 +114,10 @@ pub async fn run_host_room_actor_with_p2p(
     mut rx: mpsc::Receiver<RoomCommand>,
 ) {
     let (host_hub_cfg, mut p2p) = init_host_p2p_runtime(room_id, p2p_config).await;
+    // O arquivo começa igual ao documento da sala: só uma gravação diferente disso é do dono.
+    persistence
+        .recent_hashes
+        .mark_synced(compute_hash(&doc.dbml_text()));
     let mut hub: CollabHub<CliPeerSink, RtcWriter> =
         CollabHub::new_host(host_hub_cfg, doc, room_key, nonces, Instant::now());
     let mut signal_limiters: HashMap<String, RateWindow> = HashMap::new();

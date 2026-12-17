@@ -10,6 +10,8 @@ mod conformance_tests;
 #[cfg(test)]
 mod hardening_tests;
 #[cfg(test)]
+mod owner_write_tests;
+#[cfg(test)]
 mod p2p_tests;
 #[cfg(test)]
 mod routing_tests;
@@ -54,6 +56,10 @@ pub struct HostPersistence {
 #[derive(Debug, Default)]
 pub struct RecentFlushRing {
     hashes: Mutex<VecDeque<u64>>,
+    /// Hash do último texto que se sabe estar no `CollabDoc` da sala (gravado por ela ou entregue
+    /// a ela). Distingue a gravação do dono (que o `watcher.rs` precisa entregar à sala) do eco
+    /// da própria sala, mesmo quando o hash dela ainda está no anel.
+    synced: Mutex<Option<u64>>,
 }
 
 impl RecentFlushRing {
@@ -67,6 +73,27 @@ impl RecentFlushRing {
             guard.pop_front();
         }
         guard.push_back(hash);
+        drop(guard);
+        // A sala grava o próprio documento: o arquivo passa a ter exatamente o que ela tem.
+        self.mark_synced(hash);
+    }
+
+    /// Marca `hash` como o texto atual do `CollabDoc` da sala.
+    pub fn mark_synced(&self, hash: u64) {
+        *self
+            .synced
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(hash);
+    }
+
+    /// `true` se `hash` é o último texto que a sala tem (nada a entregar a ela).
+    #[must_use]
+    pub fn is_synced(&self, hash: u64) -> bool {
+        *self
+            .synced
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            == Some(hash)
     }
 
     /// Returns `true` if `hash` matches a recent Host self-write.

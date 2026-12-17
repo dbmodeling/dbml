@@ -222,7 +222,7 @@ enum RoomDelivery {
 }
 
 /// Envia a edição externa ao actor da sala, esperando vaga no mailbox (nunca descarta em silêncio).
-async fn deliver_to_room(room: &crate::room::RoomHandle, source: &str) -> RoomDelivery {
+async fn deliver_to_room(room: &crate::room::RoomHandle, source: &str, hash: u64) -> RoomDelivery {
     let command = crate::room::RoomCommand::ExternalSourceUpdate {
         source: source.to_string(),
     };
@@ -232,8 +232,29 @@ async fn deliver_to_room(room: &crate::room::RoomHandle, source: &str) -> RoomDe
         .await
     {
         Err(tokio::sync::mpsc::error::SendTimeoutError::Timeout(_)) => RoomDelivery::Retry,
-        Ok(()) | Err(tokio::sync::mpsc::error::SendTimeoutError::Closed(_)) => RoomDelivery::Done,
+        Ok(()) | Err(tokio::sync::mpsc::error::SendTimeoutError::Closed(_)) => {
+            if let Some(ring) = &room.recent_hashes {
+                ring.mark_synced(hash);
+            }
+            RoomDelivery::Done
+        }
     }
+}
+
+/// Entrega à sala a gravação do dono (texto que o documento ativo já tem), se ela ainda não o
+/// tem. Devolve `true` se a entrega precisa ser reagendada.
+async fn deliver_owner_write(room: &crate::room::RoomHandle, source: &str, hash: u64) -> bool {
+    if room
+        .recent_hashes
+        .as_ref()
+        .is_some_and(|ring| ring.is_synced(hash))
+    {
+        return false;
+    }
+    matches!(
+        deliver_to_room(room, source, hash).await,
+        RoomDelivery::Retry
+    )
 }
 
 /// Avisa os clientes do `/ws` clássico de que o documento ativo mudou no disco.
@@ -256,9 +277,6 @@ async fn sync_active_document(state: &AppState) -> bool {
         return false;
     };
     let hash = compute_hash(&source);
-    if hash == doc.last_saved_hash {
-        return false;
-    }
     // Só a sala cujo arquivo é o ativo recebe a edição: o actor grava sempre no arquivo fixado.
     let mut room = state.rooms.active_host_handle();
     if let Some(candidate) = &room
@@ -266,13 +284,19 @@ async fn sync_active_document(state: &AppState) -> bool {
     {
         room = None;
     }
+    // Gravação do dono (aba, `/ws` clássico): o documento ativo já tem esse texto, mas a sala
+    // ainda não. Entra no CRDT sem tocar na versão nem avisar o `/ws` (sem eco).
+    if hash == doc.last_saved_hash {
+        let Some(room) = room else { return false };
+        return deliver_owner_write(&room, &source, hash).await;
+    }
     if let Some(room) = room {
         if room
             .recent_hashes
             .as_ref()
             .is_some_and(|ring| ring.contains(hash))
         {
-            // Gravação do próprio Host: não volta ao CRDT, mas o `/ws` clássico precisa do texto
+            // Gravação da própria sala: não volta ao CRDT, mas o `/ws` clássico precisa do texto
             // novo e de `version` nova, senão os patches do shell partem de uma base velha.
             doc.last_saved_hash = hash;
             if doc.content != source {
@@ -282,7 +306,10 @@ async fn sync_active_document(state: &AppState) -> bool {
             }
             return false;
         }
-        if matches!(deliver_to_room(&room, &source).await, RoomDelivery::Retry) {
+        if matches!(
+            deliver_to_room(&room, &source, hash).await,
+            RoomDelivery::Retry
+        ) {
             return true;
         }
     }
@@ -316,7 +343,10 @@ async fn sync_room_file(state: &AppState, path: &std::path::Path) -> bool {
     {
         return false;
     }
-    matches!(deliver_to_room(&room, &source).await, RoomDelivery::Retry)
+    matches!(
+        deliver_to_room(&room, &source, hash).await,
+        RoomDelivery::Retry
+    )
 }
 
 #[cfg(test)]
