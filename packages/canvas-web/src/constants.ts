@@ -481,6 +481,20 @@ export const transportRequestFailed = (status: number): string => `Request faile
 
 export const JUNCTION_INPUT_ID = 'insp-junction-name';
 
+/** Seletor de destino da FK no inspetor (#239): filtro, escolher uma tabela e cancelar. */
+export const FK_PICK = {
+  INPUT_ID: 'insp-fk-pick-filter',
+  ACT_CHOOSE: 'fk-pick-choose',
+  ACT_CANCEL: 'fk-pick-cancel',
+} as const;
+
+/** `kind` devolvido por `fk_target` no Wasm. */
+export const FK_TARGET_KIND = {
+  INFERRED: 'inferred',
+  AMBIGUOUS: 'ambiguous',
+  UNAVAILABLE: 'unavailable',
+} as const;
+
 export const JUNCTION_ACTION = {
   START: 'start-junction',
   CONFIRM: 'confirm-junction',

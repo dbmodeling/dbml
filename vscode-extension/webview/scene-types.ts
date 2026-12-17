@@ -310,12 +310,20 @@ export interface SnapResult {
   guides: SnapGuide[];
 }
 
+/** Resposta de `fk_target`: destino inferido pelo nome, escolha entre candidatas ou nada a oferecer. */
+export type FkTargetResult =
+  | { kind: 'inferred'; table: string; column: string }
+  | { kind: 'ambiguous'; candidates: string[] }
+  | { kind: 'unavailable' };
+
 export interface DbmParser {
   layout_metrics(): LayoutMetrics;
   table_colors(): string[];
   /** Comando semântico (`{ action, payload }`) -> patch textual mínimo. */
   apply_command(source: string, command: unknown): TextPatch;
   query_records?(source: string, table: string, offset: number, limit: number): RecordsPage | null;
+  /** Destino da FK de `table.column` sem chutar a primeira tabela (issue 239). */
+  fk_target?(source: string, table: string, column: string): FkTargetResult;
   /** DBML das tabelas `names` (com as relações entre elas) para a área de transferência; `undefined` se nenhuma existe. */
   copy_tables(source: string, names: string[]): string | undefined;
   /** Alinha ou distribui cartões; devolve o canto superior esquerdo de cada um, na mesma ordem. */

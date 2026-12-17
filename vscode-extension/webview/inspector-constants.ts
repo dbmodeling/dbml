@@ -214,6 +214,20 @@ export const COMBOBOX_ATTR = {
   OPTION_ID_PREFIX: 'opt',
 } as const;
 
+/** Seletor de destino da FK (issue 239): campo de filtro e ações dos botões. */
+export const FK_PICK = {
+  FIELD: 'fk-pick-filter',
+  ACT_CHOOSE: 'fk-pick-choose',
+  ACT_CANCEL: 'fk-pick-cancel',
+} as const;
+
+/** `kind` devolvido por `fk_target` no Wasm. */
+export const FK_TARGET_KIND = {
+  INFERRED: 'inferred',
+  AMBIGUOUS: 'ambiguous',
+  UNAVAILABLE: 'unavailable',
+} as const;
+
 export const COLUMN_FLAG = {
   PK: 'pk',
   FK: 'fk',
@@ -375,6 +389,10 @@ export const INSPECTOR_TEXT = {
   JUNCTION_CREATE: 'Criar tabela associativa',
   JUNCTION_CONFIRM: 'Criar',
   JUNCTION_CANCEL: 'Cancelar',
+  FK_PICK_LABEL: 'Tabela de destino da FK',
+  FK_PICK_PLACEHOLDER: 'Filtrar tabelas',
+  FK_PICK_CANCEL: 'Cancelar',
+  FK_PICK_DRAG_HINT: 'Arraste da coluna até a tabela de destino para criar a FK',
   COLUMN_FLAGS_LABEL: 'Restrições',
   COLUMN_DEFAULT_LABEL: 'Valor padrão',
   COLUMN_DEFAULT_PLACEHOLDER: "Ex.: 'active' ou `now()`",

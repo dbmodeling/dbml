@@ -7,6 +7,15 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "The file changed on disk. Save manually to confirm.",
     ),
     ("Excluir FK", "Delete FK"),
+    ("Tabela de destino", "Target table"),
+    (
+        "Escolha a tabela de destino da FK · Esc cancela",
+        "Pick the FK target table · Esc cancels",
+    ),
+    (
+        "Arraste da coluna até a tabela de destino para criar a FK",
+        "Drag from the column to the target table to create the FK",
+    ),
     ("Já existem no modelo: {}.", "Already in the model: {}."),
     ("Editar", "Edit"),
     ("Exibir", "View"),

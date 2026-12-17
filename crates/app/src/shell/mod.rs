@@ -166,6 +166,8 @@ pub struct Shell {
     acp_prompt_input: Option<Entity<InputState>>,
     acp_cmd_input: Option<Entity<InputState>>,
     acp_args_input: Option<Entity<InputState>>,
+    /// seletor de destino da FK aberto no inspetor (#239): `(tabela, coluna, candidatas)`
+    fk_pick: Option<(String, String, Vec<String>)>,
     /// seletor pesquisável aberto no composer ACP (`"__mode__"` ou `config_option.id`)
     acp_open_picker: Option<String>,
     acp_picker_search: Option<Entity<InputState>>,

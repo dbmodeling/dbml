@@ -159,6 +159,7 @@ export class PropertiesApp {
       selection: this.doc.selection,
       palette: this.palette,
       queryRecords: (table) => parser.query_records?.(source, table, 0, RECORDS_PAGE_SIZE) ?? null,
+      fkTarget: parser.fk_target ? (table, column) => parser.fk_target!(source, table, column) : undefined,
     });
   }
 }

@@ -144,6 +144,10 @@ eol_fn! {
         => model::set_column_flag
 }
 eol_fn! {
+    /// Appends `Ref: table.col > to_table.<pk>` for an FK whose target the user picked (#239).
+    add_fk_ref(table: &str, col: &str, to_table: &str) -> Option<String> => model::add_fk_ref
+}
+eol_fn! {
     /// Appends a `Ref:` line from `from` to `to`.
     add_ref(from: (&str, &str), to: (&str, &str)) -> String => model::add_ref
 }

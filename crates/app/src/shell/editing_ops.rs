@@ -176,9 +176,70 @@ impl Shell {
                 }
             }
         }
+        if flag == "fk" && on {
+            self.start_fk_link(table, col, window, cx);
+            return;
+        }
         self.edit_text(false, window, cx, |t| {
             dbml_edit::set_column_flag(t, table, col, flag, on)
         });
+    }
+
+    /// Ligar FK (#239): infere o destino pelo nome; senão abre o seletor de tabelas no inspetor
+    /// ou, sem candidatas, mostra a dica de arrastar. Nunca escolhe a primeira tabela sozinho.
+    fn start_fk_link(
+        &mut self,
+        table: &str,
+        col: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self.doc() else { return };
+        let text = doc.editor.read(cx).value().to_string();
+        match dbml_edit::fk_target(&text, table, col) {
+            dbml_edit::FkTarget::Inferred { .. } => {
+                self.fk_pick = None;
+                self.edit_text(false, window, cx, |t| {
+                    dbml_edit::set_column_flag(t, table, col, "fk", true)
+                });
+            }
+            dbml_edit::FkTarget::Ambiguous(candidates) => {
+                self.fk_pick = Some((table.to_owned(), col.to_owned(), candidates));
+                window.push_notification(
+                    crate::i18n::t("Escolha a tabela de destino da FK · Esc cancela"),
+                    cx,
+                );
+                cx.notify();
+            }
+            dbml_edit::FkTarget::Unavailable => {
+                self.fk_pick = None;
+                window.push_notification(
+                    crate::i18n::t("Arraste da coluna até a tabela de destino para criar a FK"),
+                    cx,
+                );
+            }
+        }
+    }
+
+    /// Cria a FK `table.col` para a tabela escolhida no seletor (#239).
+    pub(super) fn pick_fk_target(
+        &mut self,
+        table: &str,
+        col: &str,
+        to_table: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.fk_pick = None;
+        self.edit_text(false, window, cx, |t| {
+            dbml_edit::add_fk_ref(t, table, col, to_table)
+        });
+        cx.notify();
+    }
+
+    pub(super) fn cancel_fk_pick(&mut self, cx: &mut Context<Self>) {
+        self.fk_pick = None;
+        cx.notify();
     }
 
     pub(super) fn group_selection(

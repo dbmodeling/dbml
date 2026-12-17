@@ -10,6 +10,8 @@ import {
   DBML_2026_UI,
   DETAIL_UI_ACT,
   DIFF_ACT,
+  FK_PICK,
+  FK_TARGET_KIND,
   JUNCTION_ACTION,
   GROUP_COLLAPSE_UI,
   JUNCTION_INPUT_ID,
@@ -423,6 +425,8 @@ export class ActDispatcher extends WorkbenchPart {
         this.ctx.doc.dispatch({ action: 'set_table_color', payload: { table: d.table!, color: d.color || null } });
         return true;
       case 'toggle-flag': this.toggleColumnFlag(d); return true;
+      case FK_PICK.ACT_CHOOSE: this.ctx.inspector.chooseFkTarget(d.to!); return true;
+      case FK_PICK.ACT_CANCEL: this.ctx.inspector.cancelFkPick(); return true;
       case 'del-col':
         this.ctx.doc.dispatch({ action: 'delete_column', payload: { table: d.table!, column: d.col! } });
         return true;
@@ -445,7 +449,33 @@ export class ActDispatcher extends WorkbenchPart {
         return;
       }
     }
+    if (d.flag === 'fk' && d.on !== '1') {
+      this.startFkLink(d.table!, d.col!);
+      return;
+    }
     this.ctx.doc.dispatch({ action: 'set_column_flag', payload: { table: d.table!, column: d.col!, flag: d.flag!, value: d.on !== '1' } });
+  }
+
+  /**
+   * Ligar FK (#239): o nome indica o destino → cria a relação; senão abre o seletor de tabelas
+   * no inspetor; sem candidatas (ou na PK da própria tabela) só mostra a dica de arrastar.
+   */
+  private startFkLink(table: string, col: string): void {
+    const target = this.s.wasm?.fk_target?.(this.s.source, table, col) ?? {
+      kind: FK_TARGET_KIND.AMBIGUOUS,
+      candidates: this.s.schema.tables.map(qualifiedTableName).filter((q) => q !== table),
+    };
+    if (target.kind === FK_TARGET_KIND.INFERRED) {
+      this.s.fkPick = null;
+      this.ctx.doc.dispatch({ action: 'set_column_flag', payload: { table, column: col, flag: 'fk', value: true } });
+      return;
+    }
+    if (target.kind === FK_TARGET_KIND.AMBIGUOUS && target.candidates.length > 0) {
+      this.ctx.inspector.openFkPick(table, col, target.candidates);
+      return;
+    }
+    this.s.fkPick = null;
+    this.ctx.chrome.toast(t('Arraste da coluna até a tabela de destino para criar a FK'));
   }
 
   private handleIndexAct(act: string, d: Data): boolean {

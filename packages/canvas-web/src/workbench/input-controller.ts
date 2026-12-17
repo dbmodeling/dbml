@@ -2,7 +2,7 @@
  * Ligação de eventos DOM, delegação de `data-act` e atalhos de teclado.
  */
 
-import { CANVAS_EDIT, CONNECTIONS_PANE_ID, CONNECTIONS_UI, GROUP_COLLAPSE_UI, JUNCTION_INPUT_ID, RAIL_SIDE } from '../constants';
+import { CANVAS_EDIT, CONNECTIONS_PANE_ID, CONNECTIONS_UI, FK_PICK, GROUP_COLLAPSE_UI, JUNCTION_INPUT_ID, RAIL_SIDE } from '../constants';
 import { CLIPBOARD_ACTIONS, TEXT_FIELD_YIELD_ACTIONS, catalog } from '../actions';
 import { MINIMAP_H, MINIMAP_W } from '../minimap';
 import { WorkbenchPart } from './part';
@@ -190,6 +190,8 @@ export class InputController extends WorkbenchPart {
         (Array.from(insp.querySelectorAll<HTMLElement>('[data-act=toggle-col]')).find((row) => row.dataset.col === col))?.focus();
         return;
       }
+      if (t.id === FK_PICK.INPUT_ID) { this.ctx.inspector.fkPickKey(e); return; }
+      if (e.key === 'Escape' && t.dataset.act === FK_PICK.ACT_CHOOSE) { e.preventDefault(); e.stopPropagation(); this.ctx.inspector.cancelFkPick(); return; }
       if (t.id === JUNCTION_INPUT_ID) {
         if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); this.ctx.inspector.confirmJunction(); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.s.junctionDraft = null; this.ctx.inspector.renderInspector(); }
@@ -200,7 +202,11 @@ export class InputController extends WorkbenchPart {
       else if (e.key === 'Escape') { t.value = t.dataset.orig || ''; t.blur(); this.ctx.overlays.closeMenus(); e.stopPropagation(); }
     });
     insp.addEventListener('focusin', (e) => this.ctx.inspector.suggest(e.target as HTMLInputElement));
-    insp.addEventListener('input', (e) => this.ctx.inspector.suggest(e.target as HTMLInputElement));
+    insp.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.id === FK_PICK.INPUT_ID) this.ctx.inspector.filterFkPick(t);
+      else this.ctx.inspector.suggest(t);
+    });
     insp.addEventListener('focusout', () => setTimeout(() => this.s.wb.querySelectorAll('.suggest').forEach((n) => n.remove()), 120));
   }
 

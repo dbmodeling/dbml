@@ -196,6 +196,12 @@ fn apply_table_command(
                 format!("Could not toggle flag '{flag}' on column '{column}' in table '{table}'")
             })?
         }
+        Command::AddFkRef {
+            table,
+            column,
+            to_table,
+        } => dbml_edit::add_fk_ref(source, &table, &column, &to_table)
+            .ok_or_else(|| format!("Could not link '{table}.{column}' to table '{to_table}'"))?,
         other => return apply_relation_group_command(source, other, meta),
     })
 }
