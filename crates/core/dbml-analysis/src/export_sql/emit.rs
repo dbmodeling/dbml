@@ -109,8 +109,10 @@ pub(super) fn write_create_table(
             // A linha da coluna fica depois dos comentários, já indentada.
             let mut lines = String::new();
             write_sqlite_note(&mut lines, SQLITE_COLUMN_NOTE_MARKER, note);
-            out.push_str(lines.trim_start());
-            out.push_str("  ");
+            if !lines.is_empty() {
+                out.push_str(lines.trim_start());
+                out.push_str("  ");
+            }
         }
         write_single_ident(out, &col.name, dialect);
         out.push(' ');

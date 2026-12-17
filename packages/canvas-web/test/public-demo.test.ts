@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { catalog } from '../src/actions';
 import { COLLAB_SHELL_MODE, DRAFT } from '../src/constants';
 import { isPublicDemo } from '../src/demo-mode';
-import { t } from '../src/i18n';
+import { setLanguage, t } from '../src/i18n';
 import { resolveWsUrl } from '../src/transport';
 import type { TextPatch } from '../src/types';
 import { fakeTransport, frame, installDomStubs, mount, partsOf } from './helpers/harness';
 
-const DEMO_NOTICE = 'Demo: o que você fizer fica só neste navegador. Use Export DBML para guardar.';
+const DEMO_NOTICE = 'Demo: o que você fizer fica só neste navegador. Use Exportar DBML para guardar.';
 const SAVE_AGAIN = 'Suas alterações continuam abertas. Tente salvar novamente ou exporte uma cópia em DBML.';
 const DRAFT_KEY = `${DRAFT.KEY_PREFIX}doc-1`;
 
@@ -200,5 +201,80 @@ describe('rascunho local na demo', () => {
     const { root } = mount(transport);
     transport.update(SOURCE, undefined, { saved: true, documentId: 'doc-1' });
     expect(root.querySelector(`#${DRAFT.BANNER_ID}`)).toBeNull();
+  });
+
+  it('ações RestoreDraft e DiscardDraft estão na paleta (pt-BR e en)', () => {
+    setLanguage('pt-BR');
+    const pt = catalog();
+    expect(pt.find((a) => a.id === 'RestoreDraft')?.label).toBe('Restaurar rascunho local');
+    expect(pt.find((a) => a.id === 'DiscardDraft')?.label).toBe('Descartar rascunho local');
+    setLanguage('en');
+    const en = catalog();
+    expect(en.find((a) => a.id === 'RestoreDraft')?.label).toBe('Restore local draft');
+    expect(en.find((a) => a.id === 'DiscardDraft')?.label).toBe('Discard local draft');
+    setLanguage('pt-BR');
+  });
+
+  it('RestoreDraft pela paleta restaura mesmo após dispensar o banner com Esc', async () => {
+    markDemo();
+    storeDraft();
+    const transport = fakeTransport();
+    const { root, workbench } = mount(transport);
+    transport.update(SOURCE, undefined, { saved: true, documentId: 'doc-1' });
+    const banner = root.querySelector(`#${DRAFT.BANNER_ID}`) as HTMLElement;
+    banner.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(root.querySelector(`#${DRAFT.BANNER_ID}`)).toBeNull();
+
+    partsOf(workbench).actions.runAction('RestoreDraft');
+    await frame();
+    expect(workbench.source).toBe(EDITED);
+  });
+
+  it('RestoreDraft e DiscardDraft sem rascunho avisam no toast', () => {
+    markDemo();
+    const transport = fakeTransport();
+    const { root, workbench } = mount(transport);
+    transport.update(SOURCE, undefined, { saved: true, documentId: 'doc-1' });
+    partsOf(workbench).actions.runAction('RestoreDraft');
+    expect(root.querySelector('#toast')?.textContent).toContain(t('Não há rascunho local para este documento.'));
+    partsOf(workbench).actions.runAction('DiscardDraft');
+    expect(root.querySelector('#toast')?.textContent).toContain(t('Não há rascunho local para este documento.'));
+  });
+
+  it('clear() cancela o timer pendente e write() não grava se voltar online', async () => {
+    vi.useFakeTimers();
+    const transport = fakeTransport();
+    const { workbench } = mount(transport);
+    transport.update(SOURCE, undefined, { saved: true, documentId: 'doc-1' });
+    transport.setConnection('offline');
+    partsOf(workbench).doc.applyPatch(replaceAll(SOURCE, EDITED));
+    // servidor voltou online antes do debounce disparar
+    transport.setConnection('online');
+    partsOf(workbench).drafts.onPersisted();
+    await vi.advanceTimersByTimeAsync(DRAFT.DEBOUNCE_MS + 1);
+    vi.useRealTimers();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it('trocar de documento cancela timer pendente, fecha banner antigo e oferece rascunho do novo', async () => {
+    markDemo();
+    vi.useFakeTimers();
+    const doc2Key = `${DRAFT.KEY_PREFIX}doc-2`;
+    localStorage.setItem(
+      doc2Key,
+      JSON.stringify({ version: DRAFT.VERSION, source: 'Table doc2_draft { id int }', layout: { tables: {} }, savedAt: 1 }),
+    );
+    const transport = fakeTransport();
+    const { root, workbench } = mount(transport);
+    transport.update(SOURCE, undefined, { saved: true, documentId: 'doc-1' });
+    // agenda rascunho para doc-1 e troca para doc-2 antes do debounce vencer
+    partsOf(workbench).drafts.schedule();
+    transport.update('Table doc2 { id int }', undefined, { saved: true, documentId: 'doc-2' });
+    await vi.advanceTimersByTimeAsync(DRAFT.DEBOUNCE_MS + 1);
+    vi.useRealTimers();
+    // o timer cancelado de doc-1 não sobrescreveu doc-2
+    expect(JSON.parse(localStorage.getItem(doc2Key)!).source).toBe('Table doc2_draft { id int }');
+    // banner do doc-2 está visível
+    expect(root.querySelector(`#${DRAFT.BANNER_ID}`)).not.toBeNull();
   });
 });

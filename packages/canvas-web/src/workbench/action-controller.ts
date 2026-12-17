@@ -32,6 +32,8 @@ export class ActionController extends WorkbenchPart {
       case 'ExportDbml':
         void this.s.transport.exportFile?.(this.s.title || 'schema.dbml', this.s.source, false);
         return 'done';
+      case 'RestoreDraft': this.ctx.drafts.restore(); return 'done';
+      case 'DiscardDraft': this.ctx.drafts.discard(); return 'done';
       case 'ExportSvg': this.doExport('svg'); return 'done';
       case 'ExportPng': this.doExport('png'); return 'done';
       case 'ExportJpeg': this.doExport('jpeg'); return 'done';

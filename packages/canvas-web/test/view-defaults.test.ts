@@ -91,4 +91,29 @@ describe('área livre para a tabela nova', () => {
   it('converte o retângulo de um painel (px da tela) para o mundo', () => {
     expect(screenBoxToWorld({ x: 100, y: 50, w: 200, h: 100 }, { x: 20, y: 10 }, 2)).toEqual({ x: 40, y: 20, w: 100, h: 50 });
   });
+
+  it('arredondamento direcional mantém candidato fracionário fora do obstáculo e dentro da vista', () => {
+    const visible = { x: 0.4, y: 0.4, w: 700, h: 500 };
+    const obs = { x: 300.6, y: 100.6, w: 260, h: 140 };
+    const p = findFreeSpot({ x: 310, y: 110 }, CARD, [obs], { ...OPTS, visible });
+    const box = { ...p, ...CARD };
+    expect(overlaps(box, obs)).toBe(false);
+    expect(box.x).toBeGreaterThanOrEqual(visible.x);
+    expect(box.y).toBeGreaterThanOrEqual(visible.y);
+    expect(box.x + box.w).toBeLessThanOrEqual(visible.x + visible.w);
+    expect(box.y + box.h).toBeLessThanOrEqual(visible.y + visible.h);
+  });
+
+  it('ignora coordenadas não finitas (NaN/Infinity) e tamanho não positivo sem produzir NaN', () => {
+    expect(findFreeSpot({ x: Number.NaN, y: Number.POSITIVE_INFINITY }, CARD, [], OPTS)).toEqual({ x: 0, y: 0 });
+    expect(findFreeSpot({ x: 10, y: 20 }, { w: 0, h: 100 }, [], OPTS)).toEqual({ x: 10, y: 20 });
+    expect(findFreeSpot({ x: 10, y: 20 }, { w: Number.NaN, h: 100 }, [], OPTS)).toEqual({ x: 10, y: 20 });
+    const badObs = { x: Number.NaN, y: 0, w: 100, h: 100 };
+    const p = findFreeSpot({ x: 10, y: 20 }, CARD, [badObs], {
+      ...OPTS,
+      visible: { x: Number.NaN, y: 0, w: 500, h: 500 },
+    });
+    expect(Number.isFinite(p.x)).toBe(true);
+    expect(Number.isFinite(p.y)).toBe(true);
+  });
 });

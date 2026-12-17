@@ -195,6 +195,73 @@ describe('anfitrião da sala ao vivo (#240)', () => {
     expect(controller.isActive()).toBe(true);
     controller.leaveRoom();
   });
+
+  it('edição local do Host antes do Welcome é preservada e reconciliada após SyncStep2 (#240)', async () => {
+    stubStartFetch();
+    const { controller, internals, state } = setup();
+    internals.hostMode = COLLAB_HOST_MODE.LOCAL;
+    await controller.startRoom();
+
+    // Host edita antes do Welcome chegar
+    const edited = `${SOURCE}\nTable orders { id int }`;
+    state.source = edited;
+    controller.notifyLocalSourceChange(edited);
+
+    const sock = FakeSocket.instances[0];
+    sock.readyState = 1;
+    sock.onmessage?.({ data: welcomeFrame('host').buffer });
+    await flush();
+
+    // Servidor envia SyncStep2 com o texto antigo (antes da edição do Host)
+    const client = (
+      internals as unknown as {
+        client: { doc: { transact(fn: () => void, origin: string): void }; dbmlText: { insert(i: number, s: string): void; toString(): string } };
+      }
+    ).client;
+    client.doc.transact(() => {
+      client.dbmlText.insert(0, SOURCE);
+    }, 'remote');
+    await flush();
+
+    // Edição do Host não foi sobrescrita pelo texto antigo do servidor nem duplicada
+    expect(state.source).toBe(edited);
+    expect(client.dbmlText.toString()).toBe(edited);
+    controller.leaveRoom();
+  });
+
+  it('stopRoom desconecta sincronamente antes do fetch, sem derrubar nova sala iniciada em seguida', async () => {
+    let resolveStop!: () => void;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === COLLAB_ROUTES.API_ROOM_STOP) {
+        await new Promise<void>((r) => { resolveStop = r; });
+        return new Response('{}', { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          room_id: 'room1',
+          editor_url: '',
+          viewer_url: '',
+          host_token: HOST_TOKEN,
+          key: ROOM_KEY,
+        }),
+        { status: 200 },
+      );
+    });
+    const { controller, internals } = setup();
+    internals.hostMode = COLLAB_HOST_MODE.LOCAL;
+    await controller.startRoom();
+    const stopPromise = controller.stopRoom();
+    // Já desconectou antes da resposta HTTP de /api/room/stop
+    expect(controller.isActive()).toBe(false);
+    // Nova sala iniciada enquanto o stop anterior ainda está em voo
+    await controller.startRoom();
+    expect(controller.isActive()).toBe(true);
+    resolveStop();
+    await stopPromise;
+    // A resolução tardia do stop anterior não derruba a nova sala
+    expect(controller.isActive()).toBe(true);
+    controller.leaveRoom();
+  });
 });
 
 describe('sala P2P direta não apaga o diagrama do anfitrião (#241)', () => {

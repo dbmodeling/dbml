@@ -152,6 +152,7 @@ impl Shell {
                         tbl_tog.clone(),
                         if open { None } else { Some(col_tog.clone()) },
                     ));
+                    this.fk_pick = None;
                     cx.notify();
                 }))
                 .child(

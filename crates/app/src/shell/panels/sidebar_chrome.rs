@@ -153,6 +153,7 @@ impl Shell {
                         Self::file_row(g, ("open", i), d.title.clone(), tables, on, d.dirty)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.active = i;
+                                this.fk_pick = None;
                                 cx.notify();
                             })),
                     );

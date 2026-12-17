@@ -426,3 +426,37 @@ fn sql_server_keeps_max_size_on_varbinary_and_varchar() {
     assert!(tsql.contains("[blob_col] VARBINARY(max)"), "{tsql}");
     assert!(tsql.contains("[txt] NVARCHAR(max)"), "{tsql}");
 }
+
+#[test]
+fn sqlite_empty_column_note_does_not_double_indent() {
+    let src = "Table items {\n  id int [pk]\n  label text [note: '']\n}\n";
+    let sql = export_sql_ddl(src, SqlDialect::Sqlite);
+    assert!(sql.contains(",\n  \"label\" TEXT\n"), "{sql}");
+    assert!(!sql.contains(",\n    \"label\""), "{sql}");
+}
+
+#[test]
+fn enum_note_warning_sanitizes_newlines_in_names() {
+    let mut s = schema::Schema::default();
+    s.enums.push(schema::EnumDef {
+        schema: Some("my\nschema".into()),
+        name: "bad\renum".into(),
+        values: vec![schema::EnumValue {
+            name: "val\r\ninjected".into(),
+            note: Some("note".into()),
+        }],
+    });
+    let sql = export_schema_sql_ddl("", SqlDialect::Postgres, &s, false);
+    let warning_section = sql
+        .split_once("-- Warning:")
+        .expect("should emit enum note warning")
+        .1;
+    assert_eq!(
+        warning_section.trim_end(),
+        " the note on enum value my schema.bad enum.val  injected has no SQL equivalent and was not exported",
+    );
+    assert!(
+        !warning_section.trim_end().contains(['\r', '\n']),
+        "warning comment must stay on a single line:\n{warning_section}"
+    );
+}

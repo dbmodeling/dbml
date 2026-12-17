@@ -29,6 +29,17 @@ export class NarrowMode extends WorkbenchPart {
     this.ctx.render.scheduleRender();
   }
 
+  /** Em modo estreito, fecha painéis sobrepostos ao tocar/clicar no diagrama; `true` se fechou algo. */
+  dismissOverlays(): boolean {
+    if (!this.s.narrow) return false;
+    if (!this.s.prefs.sidebar && !this.s.editorOpen && !this.s.prefs.inspector) return false;
+    this.s.prefs.sidebar = false;
+    this.s.editorOpen = false;
+    this.s.prefs.inspector = false;
+    this.ctx.render.scheduleRender();
+    return true;
+  }
+
   private enter(): void {
     const p = this.s.prefs;
     this.s.narrowSaved = { sidebar: p.sidebar, inspector: p.inspector, legend: p.legend, minimapOpen: p.minimapOpen };

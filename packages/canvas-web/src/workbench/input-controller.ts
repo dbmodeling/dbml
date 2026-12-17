@@ -79,7 +79,10 @@ export class InputController extends WorkbenchPart {
   /** Ponteiro, roda e menu de contexto das arestas no canvas; observa o tamanho. */
   private bindSurface(): void {
     const surf = this.s.els['surface'];
-    surf.addEventListener('mousedown', (e) => this.ctx.canvas.onDown(e));
+    surf.addEventListener('mousedown', (e) => {
+      if (this.ctx.narrow.dismissOverlays()) return;
+      this.ctx.canvas.onDown(e);
+    });
     surf.addEventListener('contextmenu', (e) => {
       const hit = (e.target as Element).closest('[data-edge]') as HTMLElement | null;
       if (!hit) {
@@ -106,25 +109,47 @@ export class InputController extends WorkbenchPart {
   }
 
   /**
-   * Toque no canvas (#252): um dedo move, pinça dá zoom. Sem `preventDefault`: o toque rápido
-   * continua virando clique (seleciona o cartão); o arrasto não gera eventos de mouse.
+   * Toque no canvas (#252): um dedo move, pinça dá zoom. Só captura o ponteiro após passar do
+   * limiar de arrasto (ou ao tocar com um segundo dedo), para que toques rápidos em cartões
+   * continuem disparando o clique normalmente.
    */
   private bindTouch(): void {
     const surf = this.s.els['surface'];
     const touches = new Map<number, { x: number; y: number }>();
+    const origins = new Map<number, { x: number; y: number }>();
+    const captured = new Set<number>();
     const isTouch = (e: PointerEvent) => e.pointerType === TOUCH_GESTURE.POINTER_TYPE;
+    const capture = (id: number) => {
+      if (captured.has(id)) return;
+      captured.add(id);
+      try { surf.setPointerCapture(id); } catch { /* ponteiro já solto */ }
+    };
     surf.addEventListener('pointerdown', (e) => {
       if (!isTouch(e) || (e.target as Element).closest?.(TOUCH_GESTURE.IGNORE_SELECTOR)) return;
-      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      try { surf.setPointerCapture(e.pointerId); } catch { /* ponteiro já solto */ }
+      if (this.ctx.narrow.dismissOverlays()) return;
+      const pt = { x: e.clientX, y: e.clientY };
+      touches.set(e.pointerId, pt);
+      origins.set(e.pointerId, pt);
+      if (touches.size >= 2) {
+        for (const id of touches.keys()) capture(id);
+      }
     });
     surf.addEventListener('pointermove', (e) => {
       if (!isTouch(e) || !touches.has(e.pointerId)) return;
+      if (!captured.has(e.pointerId)) {
+        const origin = origins.get(e.pointerId)!;
+        if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < TOUCH_GESTURE.DRAG_THRESHOLD_PX) return;
+        capture(e.pointerId);
+      }
       const before = [...touches.values()];
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       this.ctx.canvas.touchCamera(before, [...touches.values()]);
     });
-    const end = (e: PointerEvent) => { touches.delete(e.pointerId); };
+    const end = (e: PointerEvent) => {
+      touches.delete(e.pointerId);
+      origins.delete(e.pointerId);
+      captured.delete(e.pointerId);
+    };
     surf.addEventListener('pointerup', end);
     surf.addEventListener('pointercancel', end);
   }

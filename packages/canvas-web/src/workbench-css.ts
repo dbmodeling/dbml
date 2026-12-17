@@ -535,7 +535,7 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
   align-items: center; gap: 10px; }
 .wb .toast .toast-act { height: 24px; padding: 0 8px; font-size: 12px; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .wb .toast .toast-act:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.wb .draft-banner { position: absolute; z-index: 70; top: 8px; left: 50%; transform: translateX(-50%); padding: 6px 10px 6px 14px; border-radius: 8px;
+.wb .draft-banner { position: absolute; z-index: ${VIEW_DEFAULTS.DRAFT_BANNER_Z}; top: 8px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 16px); flex-wrap: wrap; padding: 6px 10px 6px 14px; border-radius: 8px;
   background: var(--modal); border: 1px solid var(--edge-strong); box-shadow: var(--pop-shadow); color: var(--text); font-size: 12.5px; display: flex; align-items: center; gap: 10px; }
 .wb .draft-banner .btn { height: 24px; padding: 0 10px; font-size: 12px; }
 

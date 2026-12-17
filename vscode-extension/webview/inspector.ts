@@ -170,6 +170,9 @@ export class InspectorView {
   private fkPick: { table: string; column: string; candidates: string[] } | undefined;
   /** Coluna sem destino possível para a FK: mostra a dica de arrastar. */
   private fkDragHintKey: string | undefined;
+  /** Devolve o foco à caixa FK depois de cancelar o seletor com Esc ou Cancelar. */
+  private pendingFocusFk = false;
+  private fkCheckbox: HTMLInputElement | undefined;
 
   constructor(
     private readonly doc: Document,
@@ -198,6 +201,7 @@ export class InspectorView {
       this.junctionDraftKey = undefined;
       this.fkPick = undefined;
       this.fkDragHintKey = undefined;
+      this.pendingFocusFk = false;
       this.lastDraftSelection = key;
     }
     if (!schema || !selection) {
@@ -255,6 +259,7 @@ export class InspectorView {
   // --- Tabela ----------------------------------------------------------------------------------
 
   private renderTable(table: SchemaTable, schema: SceneAnalysis['schema'], palette: readonly string[]): void {
+    this.fkCheckbox = undefined;
     const tableName = qualified(table);
     const group = schema.groups.find((g) => g.tables.includes(tableName) || g.tables.includes(table.name));
     const currentGroup = group?.name ?? '';
@@ -329,6 +334,14 @@ export class InspectorView {
 
     this.element.replaceChildren(tableSection, columnsSection, indexesSection, relationsSection, propertiesSection, recordsSection, actionsSection);
     this.focusMovedColumn(tableName, moveButtons);
+    this.focusPendingFk();
+  }
+
+  /** Restaura o foco ao checkbox de FK quando o seletor de destino é cancelado. */
+  private focusPendingFk(): void {
+    if (!this.pendingFocusFk) return;
+    this.pendingFocusFk = false;
+    this.fkCheckbox?.focus();
   }
 
   /** Depois de mover uma coluna, o foco volta ao botão da mesma coluna (ou ao oposto, se chegou na ponta). */
@@ -528,6 +541,7 @@ export class InspectorView {
       input.setAttribute(A.ARIA_LABEL, flag.ariaLabel);
       input.setAttribute(A.DATA_FIELD, `column-flag-${flag.id}`);
       input.checked = flagValues[flag.id];
+      if (flag.id === COLUMN_FLAG.FK) this.fkCheckbox = input;
       input.addEventListener(E.CHANGE, () => {
         // Desligar a FK exclui a relação (e a coluna FK vinculada), como no Desktop.
         if (flag.id === COLUMN_FLAG.FK && !input.checked && fkRefs.length > 0) {
@@ -1243,6 +1257,7 @@ export class InspectorView {
     };
     const cancel = (): void => {
       this.fkPick = undefined;
+      this.pendingFocusFk = true;
       redraw();
     };
     const id = this.nextId(FK_PICK.FIELD);

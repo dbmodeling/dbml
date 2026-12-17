@@ -44,6 +44,10 @@ version_le() {
 check_symbols() {
   local bin max failed=0
   [ "$#" -gt 0 ] || { echo "::error::symbols: informe ao menos um executável." >&2; return 2; }
+  if ! command -v objdump >/dev/null 2>&1; then
+    echo "::error::objdump não encontrado no PATH (instale binutils)." >&2
+    return 2
+  fi
   for bin in "$@"; do
     [ -f "$bin" ] || { echo "::error::executável não encontrado: ${bin}" >&2; return 2; }
     max="$(max_glibc_required "$bin")"
@@ -137,6 +141,8 @@ self_test() {
   PATH="$tmp/bin:$PATH" check_symbols "$tmp/exe" >/dev/null && t_ok "symbols: 2.35 passa com mínima ${LINUX_MIN_GLIBC}" || t_fail "symbols: 2.35 passa com mínima ${LINUX_MIN_GLIBC}"
   printf '#!/bin/sh\nprintf "0 g DF .text 0 GLIBC_2.43 a\\n"\n' > "$tmp/bin/objdump"
   PATH="$tmp/bin:$PATH" check_symbols "$tmp/exe" >/dev/null 2>&1 && t_fail "symbols: 2.43 deve falhar" || t_ok "symbols: 2.43 falha"
+  mkdir -p "$tmp/empty"
+  PATH="$tmp/empty" check_symbols "$tmp/exe" >/dev/null 2>&1 && t_fail "symbols: sem objdump deve falhar" || t_ok "symbols: sem objdump falha"
 
   # docker de mentira: uma imagem limpa, uma com versão ausente.
   cat > "$tmp/bin/docker" <<'EOF'

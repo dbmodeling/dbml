@@ -5,6 +5,8 @@ use rowan::{NodeOrToken, TextSize};
 
 /// Caracteres que formam os operadores de relação (`<`, `>`, `-`, `<>`).
 const REF_OP_CHARS: [char; 3] = ['<', '>', '-'];
+/// Marcador de cardinalidade opcional nos operadores de `Ref` (`?>`, `>?`, `<?`, `?<`, `-?`, `?-`, `<>?`).
+const REF_OPTIONAL_CHAR: char = '?';
 /// Separador de nome qualificado (`schema.tabela`, `tabela.coluna`).
 const DOT: &str = ".";
 /// Início de comentário de linha.
@@ -103,26 +105,29 @@ impl Line {
         lines
     }
 
-    /// Junta `<` e `>` colados (`<>`) e marca os operadores de relação.
+    /// Junta `<`, `>`, `-` e `?` (em contexto de `Ref`) colados e marca os operadores de relação.
     fn push(&mut self, mut tok: Tok) {
+        let in_ref = tok
+            .parent
+            .as_ref()
+            .is_some_and(|p| p.kind() == SyntaxKind::Ref)
+            || self.after_ref_setting();
         if tok.is(SyntaxKind::Other)
-            && is_ref_op(&tok.text)
             && !tok.space
             && let Some(prev) = self.toks.last_mut()
             && prev.is(SyntaxKind::Other)
-            && is_ref_op(&prev.text)
         {
-            prev.text.push_str(&tok.text);
-            return;
+            let merge_ref = (prev.op || in_ref)
+                && is_optional_ref_op(&prev.text)
+                && is_optional_ref_op(&tok.text);
+            let merge_plain = is_ref_op(&prev.text) && is_ref_op(&tok.text);
+            if merge_ref || merge_plain {
+                prev.text.push_str(&tok.text);
+                return;
+            }
         }
         tok.op = tok.is(SyntaxKind::Arrow)
-            || (tok.is(SyntaxKind::Other)
-                && is_ref_op(&tok.text)
-                && (tok
-                    .parent
-                    .as_ref()
-                    .is_some_and(|p| p.kind() == SyntaxKind::Ref)
-                    || self.after_ref_setting()));
+            || (tok.is(SyntaxKind::Other) && in_ref && is_optional_ref_op(&tok.text));
         self.toks.push(tok);
     }
 
@@ -239,8 +244,19 @@ fn closes_at_end(toks: &[Tok]) -> bool {
     false
 }
 
+fn is_ref_op_char(c: char) -> bool {
+    REF_OP_CHARS.contains(&c)
+}
+
 fn is_ref_op(text: &str) -> bool {
-    !text.is_empty() && text.chars().all(|c| REF_OP_CHARS.contains(&c))
+    !text.is_empty() && text.chars().all(is_ref_op_char)
+}
+
+fn is_optional_ref_op(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|c| is_ref_op_char(c) || c == REF_OPTIONAL_CHAR)
 }
 
 /// Junta os tokens; com `preserve`, só reduz o espaço original a um.

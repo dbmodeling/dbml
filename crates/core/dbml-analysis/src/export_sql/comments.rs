@@ -121,6 +121,13 @@ pub(super) fn write_sqlite_note(out: &mut String, marker: &str, note: &str) {
     }
 }
 
+/// Substitui quebras de linha por espaço para que um comentário `--` nunca quebre o SQL.
+fn push_sanitized_comment_text(out: &mut String, text: &str) {
+    for ch in text.chars() {
+        out.push(if matches!(ch, '\r' | '\n') { ' ' } else { ch });
+    }
+}
+
 /// Avisos, como comentário `--`, das notas de valores de enum: nenhum dialeto as guarda.
 pub(super) fn emit_enum_note_warnings(out: &mut String, schema: &Schema) {
     let mut wrote_any = false;
@@ -131,9 +138,9 @@ pub(super) fn emit_enum_note_warnings(out: &mut String, schema: &Schema) {
                 wrote_any = true;
             }
             out.push_str("-- Warning: the note on enum value ");
-            out.push_str(&e.qualified_name());
+            push_sanitized_comment_text(out, &e.qualified_name());
             out.push('.');
-            out.push_str(&v.name);
+            push_sanitized_comment_text(out, &v.name);
             out.push_str(" has no SQL equivalent and was not exported\n");
         }
     }

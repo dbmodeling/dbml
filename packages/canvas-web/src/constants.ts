@@ -801,6 +801,8 @@ export const VIEW_DEFAULTS = {
   NARROW_PANEL_MAX_VW: 86,
   /** Camada dos painéis por cima do diagrama (acima das ilhas, abaixo de menus e diálogos). */
   NARROW_PANEL_Z: 40,
+  /** Camada do banner de rascunho local (acima dos painéis e menus, abaixo do toast). */
+  DRAFT_BANNER_Z: 70,
 } as const;
 
 /**
@@ -822,6 +824,8 @@ export const TOUCH_GESTURE = {
   POINTER_TYPE: 'touch',
   /** Partes do canvas que tratam o toque sozinhas (botões, painéis flutuantes). */
   IGNORE_SELECTOR: '.island, .legend, .minimap, .empty, button, input, textarea, select',
+  /** Deslocamento mínimo (px) antes de capturar o ponteiro e iniciar o pan (toque rápido continua clicando). */
+  DRAG_THRESHOLD_PX: 6,
 } as const;
 
 /** `data-act` do inspector para mover coluna. */

@@ -35,7 +35,8 @@ export class GuideController extends WorkbenchPart {
 
   maybeStartGuide(hostState?: GuideState): void {
     if (hostState) this.s.guideState = { ...hostState };
-    if (this.s.guideChecked || !this.s.autoGuide) return;
+    // modo estreito (#252): não dispara o tour nem marca onboarding como concluído
+    if (this.s.guideChecked || !this.s.autoGuide || this.s.narrow) return;
     this.s.guideChecked = true;
     const decision = decideStartupGuide(APP_VERSION, this.s.guideState.onboardingDone, this.s.guideState.lastSeenVersion);
     if (decision === 'tour') {

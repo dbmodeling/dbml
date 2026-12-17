@@ -51,7 +51,7 @@ async function setup(col: string, target: FkTargetResult) {
     root.querySelector(`[data-act="toggle-flag"][data-col="${col}"][data-flag="fk"]`) as HTMLButtonElement;
   const options = () => Array.from(root.querySelectorAll<HTMLButtonElement>(`[data-act="${FK_PICK.ACT_CHOOSE}"]`));
   const filter = () => root.querySelector(`#${FK_PICK.INPUT_ID}`) as HTMLInputElement | null;
-  return { root, s, wasm, commands, fkButton, options, filter };
+  return { root, s, wasm, parts, commands, fkButton, options, filter };
 }
 
 describe('botão FK do inspetor (#239)', () => {
@@ -121,5 +121,30 @@ describe('botão FK do inspetor (#239)', () => {
     expect(options()).toEqual([]);
     expect(commands()).toEqual([]);
     expect(root.textContent).toContain('Arraste da coluna até a tabela de destino para criar a FK');
+  });
+
+  it('trocar a tabela selecionada ou fechar a coluna limpa fkPick', async () => {
+    const { root, s, parts, fkButton, options } = await setup('buyer_id', {
+      kind: 'ambiguous',
+      candidates: ['products', 'users'],
+    });
+    fkButton().click();
+    expect(s.fkPick).not.toBeNull();
+    expect(options()).toHaveLength(2);
+
+    // fechar a coluna limpa fkPick
+    const colToggle = () => root.querySelector('[data-act="toggle-col"][data-col="buyer_id"]') as HTMLElement;
+    colToggle().click();
+    expect(s.fkPick).toBeNull();
+    expect(options()).toEqual([]);
+
+    // reabrir coluna e seletor, então trocar de tabela
+    colToggle().click();
+    fkButton().click();
+    expect(s.fkPick).not.toBeNull();
+    s.selection = ['users'];
+    parts.inspector.renderInspector();
+    expect(s.fkPick).toBeNull();
+    expect(options()).toEqual([]);
   });
 });

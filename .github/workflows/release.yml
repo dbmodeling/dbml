@@ -254,8 +254,12 @@ jobs:
           set -euo pipefail
           cd dist
           canonicalize() { # <glob> <nome>: exige exatamente um arquivo
-            local matches
-            mapfile -t matches < <(compgen -G "$1" || true)
+            local matches=() line
+            while IFS= read -r line; do
+              if [ -n "$line" ]; then
+                matches+=("$line")
+              fi
+            done < <(compgen -G "$1" || true)
             if [ "${#matches[@]}" -ne 1 ]; then
               echo "::error::esperava exatamente um arquivo para '$1', achei ${#matches[@]}: ${matches[*]:-nenhum}"
               exit 1
@@ -510,8 +514,12 @@ jobs:
           set -euo pipefail
           cd dist
           canonicalize() { # <glob> <nome>: exige exatamente um arquivo
-            local matches
-            mapfile -t matches < <(compgen -G "$1" || true)
+            local matches=() line
+            while IFS= read -r line; do
+              if [ -n "$line" ]; then
+                matches+=("$line")
+              fi
+            done < <(compgen -G "$1" || true)
             if [ "${#matches[@]}" -ne 1 ]; then
               echo "::error::esperava exatamente um arquivo para '$1', achei ${#matches[@]}: ${matches[*]:-nenhum}"
               exit 1

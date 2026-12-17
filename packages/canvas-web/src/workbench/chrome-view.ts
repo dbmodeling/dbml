@@ -6,6 +6,7 @@ import { WHITE, WHITE_30, WHITE_20, WHITE_75, BLACK_20, BLACK_30, getGlass, UI_B
 import { DETAIL_LEVEL } from '../card-detail';
 import {
   COLLAB_LABEL,
+  COLLAB_SHELL_MODE,
   CONNECTIONS_LIMITS,
   CONNECTIONS_PANE_ID,
   CONNECTIONS_UI,
@@ -249,7 +250,7 @@ export class ChromeView extends WorkbenchPart {
   private connectionHtml(): string {
     if (this.s.connection === 'online') return '';
     if (isPublicDemo()) {
-      return `<span class="stat conn" role="status" data-conn="demo">${ICON('Info', 12)}${esc(t('Demo: o que você fizer fica só neste navegador. Use Export DBML para guardar.'))}</span>`;
+      return `<span class="stat conn" role="status" data-conn="${COLLAB_SHELL_MODE.META_DEMO}">${ICON('Info', 12)}${esc(t('Demo: o que você fizer fica só neste navegador. Use Exportar DBML para guardar.'))}</span>`;
     }
     const offline = this.s.connection === 'offline';
     const label = esc(offline ? t('Sem conexão com o servidor. Edições não serão salvas.') : t('Reconectando ao servidor…'));

@@ -42,6 +42,7 @@ const KNOWN_TYPES: &[&str] = &[
     "longtext",
     "clob",
     "uuid",
+    "uniqueidentifier",
     "boolean",
     "bool",
     "bit",
@@ -146,7 +147,7 @@ const TEMPORAL_TYPES: &[&str] = &[
 ];
 const BINARY_TYPES: &[&str] = &["bytea", "blob", "binary", "varbinary"];
 const JSON_TYPES: &[&str] = &["json", "jsonb"];
-const UUID_TYPE: &str = "uuid";
+const UUID_TYPES: &[&str] = &["uuid", "uniqueidentifier"];
 
 /// Tipos de tamanho variável que aceitam `(max)` no lugar do número (SQL Server).
 const MAX_SIZE_TYPES: &[&str] = &["varchar", "nvarchar", "varbinary"];
@@ -155,17 +156,15 @@ const MAX_SIZE_KEYWORD: &str = "max";
 
 /// Família do tipo-base (minúsculo); `None` para enums, tipos próprios e arrays.
 pub(super) fn type_family(base: &str) -> Option<TypeFamily> {
-    let families: [(&[&str], TypeFamily); 6] = [
+    let families: [(&[&str], TypeFamily); 7] = [
         (NUMBER_TYPES, TypeFamily::Number),
         (TEXT_TYPES, TypeFamily::Text),
+        (UUID_TYPES, TypeFamily::Uuid),
         (BOOL_TYPES, TypeFamily::Bool),
         (TEMPORAL_TYPES, TypeFamily::Temporal),
         (BINARY_TYPES, TypeFamily::Binary),
         (JSON_TYPES, TypeFamily::Json),
     ];
-    if base == UUID_TYPE {
-        return Some(TypeFamily::Uuid);
-    }
     families
         .iter()
         .find_map(|(names, family)| names.contains(&base).then_some(*family))

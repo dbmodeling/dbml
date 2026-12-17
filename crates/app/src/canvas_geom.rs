@@ -91,6 +91,9 @@ pub fn overlay_screen_rects(
     minimap_visible: bool,
 ) -> Vec<layout::Rect> {
     let (w, h) = canvas;
+    if w <= 0. || h <= 0. {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     if minimap_visible {
         out.push(layout::Rect {
@@ -240,6 +243,10 @@ mod tests {
     #[test]
     fn paineis_fechados_nao_cobrem_nada_e_abertos_ficam_no_canto() {
         assert_eq!(overlay_screen_rects((1200., 700.), false, false), vec![]);
+        assert_eq!(overlay_screen_rects((0., 0.), true, true), vec![]);
+        assert_eq!(overlay_screen_rects((0., 700.), true, true), vec![]);
+        assert_eq!(overlay_screen_rects((1200., 0.), true, true), vec![]);
+        assert_eq!(overlay_screen_rects((-10., 700.), true, true), vec![]);
         let rects = overlay_screen_rects((1200., 700.), true, true);
         assert_eq!(rects.len(), 2);
         for r in &rects {

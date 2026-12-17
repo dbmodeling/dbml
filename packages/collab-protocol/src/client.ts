@@ -376,6 +376,8 @@ export interface CollabClientCallbacks {
    * `applyLocalDbmlText` é recusado; o consumidor deve então adotar `dbmlText` como fonte.
    */
   onHydrated?: () => void;
+  /** Disparado sempre que um `SyncStep2` remoto termina de ser aplicado ao `Y.Doc`. */
+  onSyncStep2?: () => void;
   onPeersChange?: (peers: RemotePeerState[]) => void;
   onControlEvent?: (msg: ControlMessage) => void;
   onTransportState?: (state: TransportState) => void;
@@ -922,7 +924,10 @@ export class CollabClient {
       if (msgType !== YJS_SYNC_STEP2 && msgType !== YJS_SYNC_UPDATE) return;
       const update = decoding.readVarUint8Array(dec);
       Y.applyUpdate(this.doc, update, COLLAB_ORIGIN.REMOTE);
-      if (msgType === YJS_SYNC_STEP2) this.markHydrated();
+      if (msgType === YJS_SYNC_STEP2) {
+        this.markHydrated();
+        this.callbacks.onSyncStep2?.();
+      }
     } catch {
       // ignore malformed update
     }

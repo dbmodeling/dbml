@@ -425,3 +425,17 @@ fn max_is_rejected_for_other_types_and_other_words() {
         "{m:?}"
     );
 }
+
+#[test]
+fn uniqueidentifier_is_known_and_matches_uuid_fk_family() {
+    let src = "\
+Table users {
+  id uuid [pk]
+}
+Table orders {
+  id uniqueidentifier [pk]
+  user_id uniqueidentifier [ref: > users.id]
+}
+";
+    assert!(lint(src).is_empty(), "{:?}", lint(src));
+}

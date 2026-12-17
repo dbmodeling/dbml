@@ -38,6 +38,7 @@ impl Shell {
         self.save_layout(active, cx);
         self.inspector_open = true;
         self.open_col = Some((created_name, None));
+        self.fk_pick = None;
     }
 
     pub(super) fn add_column_to(
@@ -57,6 +58,7 @@ impl Shell {
         });
         self.inspector_open = true;
         self.open_col = Some((table.clone(), Some(name.clone())));
+        self.fk_pick = None;
         self.start_edit(EditTarget::ColName(table, name.clone()), name, window, cx);
     }
 
@@ -71,6 +73,7 @@ impl Shell {
         self.with_diagram(cx, |d| d.place_new(&name));
         self.inspector_open = true;
         self.open_col = Some((name.clone(), None));
+        self.fk_pick = None;
         self.start_edit(EditTarget::Table(name.clone()), name, window, cx);
     }
 

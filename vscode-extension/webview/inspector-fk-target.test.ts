@@ -23,7 +23,8 @@ type Field = FakeElement & { value: string; checked: boolean };
 
 function setup(column: string, target: FkTargetResult) {
   const commands: EditCommand[] = [];
-  const view = new InspectorView(new FakeDocument() as unknown as Document, {
+  const doc = new FakeDocument();
+  const view = new InspectorView(doc as unknown as Document, {
     onCommand: (cmd) => commands.push(cmd),
     onNewTable: () => undefined,
     onImportSql: () => undefined,
@@ -42,7 +43,7 @@ function setup(column: string, target: FkTargetResult) {
     fk.dispatch('change');
   };
   const options = () => byAction(FK_PICK.ACT_CHOOSE).map((b) => b.getAttribute(A.DATA_VALUE));
-  return { el, commands, fkTarget, byAction, field, checkFk, options };
+  return { doc, el, commands, fkTarget, byAction, field, checkFk, options };
 }
 
 describe('FK no inspetor do VS Code (#239)', () => {
@@ -95,5 +96,16 @@ describe('FK no inspetor do VS Code (#239)', () => {
     expect(ctx.options()).toEqual([]);
     expect(ctx.commands).toEqual([]);
     expect(ctx.el.textContent).toContain(INSPECTOR_TEXT.FK_PICK_DRAG_HINT);
+  });
+
+  it('cancelar o seletor (Esc ou botão Cancelar) devolve o foco ao checkbox FK', () => {
+    const ctx = setup('buyer_id', { kind: 'ambiguous', candidates: ['products', 'users'] });
+    ctx.checkFk();
+    ctx.field(FK_PICK.FIELD)!.dispatch('keydown', { key: 'Escape' });
+    expect(ctx.doc.activeElement).toBe(ctx.field('column-flag-fk'));
+
+    ctx.checkFk();
+    ctx.byAction(FK_PICK.ACT_CANCEL)[0].dispatch('click');
+    expect(ctx.doc.activeElement).toBe(ctx.field('column-flag-fk'));
   });
 });

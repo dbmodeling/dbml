@@ -208,6 +208,108 @@ fn single_line_blocks_and_trailing_comments() {
     ");
 }
 
+#[test]
+fn optional_ref_operators_stay_intact() {
+    let src = "\
+Table a {
+  id int [pk]
+  b_id int [ref:>?b.id]
+  c_id int [ref:?>c.id]
+  d_id int [ref:<?d.id]
+  e_id int [ref:?<e.id]
+  f_id int [ref:-?f.id]
+  g_id int [ref:?-g.id]
+  h_id int [ref:<>?h.id]
+}
+Table b {
+  id int [pk]
+}
+Table c {
+  id int [pk]
+}
+Table d {
+  id int [pk]
+}
+Table e {
+  id int [pk]
+}
+Table f {
+  id int [pk]
+}
+Table g {
+  id int [pk]
+}
+Table h {
+  id int [pk]
+}
+Ref:a.b_id?>b.id
+Ref:a.c_id>?c.id
+Ref:a.d_id<?d.id
+Ref:a.e_id?<e.id
+Ref:a.f_id-?f.id
+Ref:a.g_id?-g.id
+Ref:a.h_id<>?h.id
+Ref {
+  a.b_id ?> b.id
+  a.c_id ?<>? c.id
+}
+";
+    let expected = "\
+Table a {
+  id   int [pk]
+  b_id int [ref: >? b.id]
+  c_id int [ref: ?> c.id]
+  d_id int [ref: <? d.id]
+  e_id int [ref: ?< e.id]
+  f_id int [ref: -? f.id]
+  g_id int [ref: ?- g.id]
+  h_id int [ref: <>? h.id]
+}
+
+Table b {
+  id int [pk]
+}
+
+Table c {
+  id int [pk]
+}
+
+Table d {
+  id int [pk]
+}
+
+Table e {
+  id int [pk]
+}
+
+Table f {
+  id int [pk]
+}
+
+Table g {
+  id int [pk]
+}
+
+Table h {
+  id int [pk]
+}
+
+Ref: a.b_id ?> b.id
+Ref: a.c_id >? c.id
+Ref: a.d_id <? d.id
+Ref: a.e_id ?< e.id
+Ref: a.f_id -? f.id
+Ref: a.g_id ?- g.id
+Ref: a.h_id <>? h.id
+
+Ref {
+  a.b_id ?> b.id
+  a.c_id ?<>? c.id
+}
+";
+    assert_eq!(fmt(src), expected);
+}
+
 proptest::proptest! {
     #[test]
     fn idempotent_on_dbmlish_text(

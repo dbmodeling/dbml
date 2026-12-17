@@ -659,6 +659,22 @@ describe('hidratação e reconexão (C5)', () => {
     client.destroy();
   });
 
+  it('onSyncStep2 dispara mesmo quando o Host já hidratou no Welcome', async () => {
+    const syncStep2 = vi.fn();
+    const { client, push } = manualClient({ onSyncStep2: syncStep2 }, 'host');
+    push(welcome('peer-h', 'host'));
+    await tick();
+    expect(client.isHydrated()).toBe(true);
+    expect(syncStep2).not.toHaveBeenCalled();
+
+    const server = new Y.Doc();
+    server.getText('dbml').insert(0, 'Table s { id int }');
+    push(plainFrame(COLLAB_FRAME.SYNC_UPDATE, encodeYjsSyncStep2(server, Y.encodeStateVector(new Y.Doc()))), 'peer-b');
+    await tick();
+    expect(syncStep2).toHaveBeenCalledTimes(1);
+    client.destroy();
+  });
+
   it('Welcome de reconexão empurra o estado completo além do SyncStep1', async () => {
     const { client, sent, push } = manualClient();
     client.seedInitial('Table t { id int }');

@@ -62,6 +62,7 @@ export class DocumentController extends WorkbenchPart {
       window.clearTimeout(this.s.autosaveTimer);
       if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
       this.s.saveTimer = null;
+      this.ctx.drafts.cancelPending();
       this.s.positions = {};
       this.s.edges = {};
       this.s.extraLayout = {};

@@ -61,3 +61,71 @@ fn sem_lugar_na_vista_aceita_ponto_livre_fora_dela() {
     let p = find_free_spot(Pos { x: 0., y: 0. }, CARD, &[block], Some(visible));
     assert!(!at(p).intersects(&block));
 }
+
+#[test]
+fn obstaculos_fracionarios_nao_invadem_a_folga() {
+    let visible = rect(0., 0., 1200., 700.);
+    // `r.x - CARD.w - gap = 300.6 - 260 - 32 = 8.6` (round() daria 9.0, invadindo a folga).
+    let obs_left = rect(300.6, 200.6, 260., 140.);
+    let p_left = find_free_spot(Pos { x: 200., y: 200. }, CARD, &[obs_left], Some(visible));
+    assert!(inside(&at(p_left), &visible));
+    let clearance_left = (p_left.x + CARD.w + FREE_SPOT_GAP <= obs_left.x)
+        || (p_left.x >= obs_left.x + obs_left.w + FREE_SPOT_GAP)
+        || (p_left.y + CARD.h + FREE_SPOT_GAP <= obs_left.y)
+        || (p_left.y >= obs_left.y + obs_left.h + FREE_SPOT_GAP);
+    assert!(
+        clearance_left,
+        "p_left={p_left:?} invadiu a folga de {obs_left:?}"
+    );
+
+    // `r.x + r.w + gap = 10.4 + 260 + 32 = 302.4` (round() daria 302.0, invadindo a folga).
+    let obs_right = rect(10.4, 10.4, 260., 140.);
+    let p_right = find_free_spot(Pos { x: 250., y: 50. }, CARD, &[obs_right], Some(visible));
+    assert!(inside(&at(p_right), &visible));
+    let clearance_right = (p_right.x + CARD.w + FREE_SPOT_GAP <= obs_right.x)
+        || (p_right.x >= obs_right.x + obs_right.w + FREE_SPOT_GAP)
+        || (p_right.y + CARD.h + FREE_SPOT_GAP <= obs_right.y)
+        || (p_right.y >= obs_right.y + obs_right.h + FREE_SPOT_GAP);
+    assert!(
+        clearance_right,
+        "p_right={p_right:?} invadiu a folga de {obs_right:?}"
+    );
+}
+
+#[test]
+fn entradas_nao_finitas_ou_tamanho_invalido_sao_seguras() {
+    let p_nan = find_free_spot(
+        Pos {
+            x: f32::NAN,
+            y: f32::INFINITY,
+        },
+        CARD,
+        &[],
+        None,
+    );
+    assert_eq!(p_nan, Pos { x: 0., y: 0. });
+
+    let p_zero = find_free_spot(
+        Pos { x: 40., y: 50. },
+        Size { w: 0., h: 100. },
+        &[rect(0., 0., 200., 200.)],
+        None,
+    );
+    assert_eq!(p_zero, Pos { x: 40., y: 50. });
+
+    let p_neg = find_free_spot(
+        Pos {
+            x: f32::NAN,
+            y: 10.,
+        },
+        Size { w: -10., h: 100. },
+        &[],
+        None,
+    );
+    assert_eq!(p_neg, Pos { x: 0., y: 0. });
+
+    let nan_obs = rect(f32::NAN, 0., 100., 100.);
+    let nan_vis = rect(0., 0., f32::NAN, 500.);
+    let p_filtered = find_free_spot(Pos { x: 20., y: 30. }, CARD, &[nan_obs], Some(nan_vis));
+    assert_eq!(p_filtered, Pos { x: 20., y: 30. });
+}

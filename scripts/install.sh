@@ -76,8 +76,9 @@ verify_sha256() {
 
 # Versão da glibc da máquina (ex.: 2.39), lida de `ldd --version`. Falha se não for glibc (musl, etc.).
 host_glibc_version() {
-    local line version
-    line="$(ldd --version 2>&1 | head -n 1)" || return 1
+    local out line version
+    out="$(ldd --version 2>&1)" || return 1
+    line="${out%%$'\n'*}"
     version="$(printf '%s\n' "$line" | grep -oE '[0-9]+\.[0-9]+$')" || return 1
     [ -n "$version" ] || return 1
     echo "$version"
@@ -86,8 +87,9 @@ host_glibc_version() {
 # 0 se a versão `have` é >= `min` (comparação por versão, não por texto: 2.9 < 2.35).
 #   glibc_at_least <have> <min>
 glibc_at_least() {
-    local have="$1" min="$2"
-    [ "$(printf '%s\n%s\n' "$min" "$have" | sort -V | head -n 1)" = "$min" ]
+    local have="$1" min="$2" sorted
+    sorted="$(printf '%s\n%s\n' "$min" "$have" | sort -V)" || return 1
+    [ "${sorted%%$'\n'*}" = "$min" ]
 }
 
 # Aborta (!= 0), ANTES de baixar ou instalar qualquer coisa, se a glibc da máquina for mais antiga

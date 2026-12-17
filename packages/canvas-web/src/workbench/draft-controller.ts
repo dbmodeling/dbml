@@ -44,7 +44,21 @@ export class DraftController extends WorkbenchPart {
     }
   }
 
+  private cancelTimer(): void {
+    if (this.timer !== null) {
+      window.clearTimeout(this.timer);
+      this.timer = null;
+    }
+  }
+
+  /** Cancela gravação pendente e dispensa o banner ao trocar de documento (sem apagar o rascunho do anterior). */
+  cancelPending(): void {
+    this.cancelTimer();
+    this.dismissBanner();
+  }
+
   clear(): void {
+    this.cancelTimer();
     try {
       window.localStorage.removeItem(this.key());
     } catch {
@@ -65,7 +79,7 @@ export class DraftController extends WorkbenchPart {
 
   private write(): void {
     this.timer = null;
-    if (this.s.destroyed) return;
+    if (this.s.destroyed || !this.enabled()) return;
     const source = this.s.source;
     if (source.length > DRAFT.MAX_CHARS) {
       console.warn('Draft skipped: document exceeds the local draft size limit.');
@@ -121,9 +135,12 @@ export class DraftController extends WorkbenchPart {
 
   /** Aplica o rascunho como uma edição normal (um passo de desfazer, gravada no servidor se houver). */
   restore(): void {
-    const draft = this.offered;
+    const draft = this.offered ?? this.load();
     this.dismissBanner();
-    if (!draft) return;
+    if (!draft) {
+      this.ctx.chrome.toast(t('Não há rascunho local para este documento.'));
+      return;
+    }
     const doc = this.ctx.doc;
     this.ctx.history.pushHistory();
     doc.applyLayout(draft.layout);
@@ -134,8 +151,10 @@ export class DraftController extends WorkbenchPart {
   }
 
   discard(): void {
+    const hadDraft = this.offered !== null || this.load() !== null;
     this.dismissBanner();
     this.clear();
+    this.ctx.chrome.toast(t(hadDraft ? 'Rascunho local descartado.' : 'Não há rascunho local para este documento.'));
   }
 
   private dismissBanner(): void {
@@ -145,8 +164,7 @@ export class DraftController extends WorkbenchPart {
   }
 
   destroy(): void {
-    if (this.timer !== null) window.clearTimeout(this.timer);
-    this.timer = null;
+    this.cancelTimer();
     this.dismissBanner();
   }
 }

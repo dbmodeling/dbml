@@ -147,15 +147,22 @@ export class InspectorView extends WorkbenchPart {
     const show = this.ctx.render.inspectorVisible();
     this.ctx.render.setShown(el, show, 'flex', 'Right');
     if (!show) return;
+    if (this.s.fkPick && (sel.length !== 1 || sel[0] !== this.s.fkPick.table)) {
+      this.s.fkPick = null;
+      const focused = document.activeElement as HTMLElement | null;
+      if (focused?.id === FK_PICK.INPUT_ID && el.contains(focused)) focused.blur();
+    }
     // não recria o inspector enquanto o usuário digita num campo dele
     const ae = document.activeElement as HTMLElement | null;
     if (ae && el.contains(ae) && ae.tagName === 'INPUT' && !this.s.focusCol) return;
     if (sel.length > 1) {
+      this.s.fkPick = null;
       el.innerHTML = this.multiSelectInspector(sel);
       return;
     }
     const t = sel.length === 1 ? this.s.schema.tables.find((x) => qualifiedTableName(x) === sel[0]) : undefined;
     if (!t) {
+      this.s.fkPick = null;
       el.innerHTML = this.enumInspector() ?? this.refInspector() ?? emptyHtml();
       return;
     }
@@ -211,8 +218,13 @@ export class InspectorView extends WorkbenchPart {
     if (this.s.openColTable !== tq) {
       this.s.openColTable = tq;
       this.s.openCol = t.columns[1]?.name ?? t.columns[0]?.name ?? null;
+      this.s.fkPick = null;
     } else if (this.s.openCol && !t.columns.some((c) => c.name === this.s.openCol)) {
       this.s.openCol = null;
+      this.s.fkPick = null;
+    }
+    if (this.s.fkPick && (this.s.fkPick.table !== tq || this.s.fkPick.col !== this.s.openCol)) {
+      this.s.fkPick = null;
     }
     const g = this.glass();
     const grp = this.s.schema.groups.find((x) => x.tables.includes(tq));

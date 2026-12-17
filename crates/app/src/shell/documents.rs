@@ -83,6 +83,10 @@ impl Shell {
         }
         let sum = d.read(cx).summary();
         if self.last_summary.as_ref() != Some(&sum) {
+            let prev_selected = self.last_summary.as_ref().and_then(|s| s.0.as_deref());
+            if prev_selected != sum.0.as_deref() {
+                self.fk_pick = None;
+            }
             let had_selection = self
                 .last_summary
                 .as_ref()
@@ -125,6 +129,7 @@ impl Shell {
             }
             DiagramEvent::SelectEnum(name) => {
                 let _ = name;
+                self.fk_pick = None;
                 self.inspector_open = true;
                 self.save_prefs();
                 cx.notify();
@@ -335,6 +340,7 @@ impl Shell {
             hl_key: (None, std::sync::Arc::from("")),
         });
         self.active = self.docs.len() - 1;
+        self.fk_pick = None;
         // DBM_SELECT: tabela pré-selecionada (harness de screenshot)
         if let Some(t) = self.preselect.take() {
             self.with_diagram(cx, |d| d.select(&t));
@@ -514,6 +520,7 @@ impl Shell {
             .position(|d| d.path.as_ref() == Some(&path))
         {
             self.active = i;
+            self.fk_pick = None;
             self.save_session(cx);
             cx.notify();
             return;
@@ -548,6 +555,7 @@ impl Shell {
             .position(|d| d.path.as_ref() == Some(&path))
         {
             self.active = i;
+            self.fk_pick = None;
             self.save_session(cx);
             cx.notify();
             return;

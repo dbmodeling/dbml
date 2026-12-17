@@ -411,6 +411,7 @@ export class ActDispatcher extends WorkbenchPart {
         const ae = document.activeElement as HTMLElement | null;
         if (ae && this.s.els['inspector'].contains(ae)) ae.blur();
         this.s.openCol = this.s.openCol === d.col ? null : (d.col || null);
+        if (this.s.fkPick && this.s.fkPick.col !== this.s.openCol) this.s.fkPick = null;
         this.ctx.inspector.renderInspector();
         return true;
       }
