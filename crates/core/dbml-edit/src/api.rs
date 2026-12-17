@@ -13,7 +13,7 @@ use props::PropertyTarget;
 use schema::{IndexDef, Schema, SchemaDiff};
 
 eol_fn! {
-    /// Formats a DBML document with consistent indentation while preserving comments.
+    /// Formats a DBML document into the canonical style (aligned columns, `, ` in settings, spaced `Ref` operators) while preserving comments and strings; returns the input unchanged on syntax errors.
     format() -> String => formatting::format
 }
 
