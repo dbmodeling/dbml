@@ -58,6 +58,9 @@ use std::path::PathBuf;
 /// nome do `.desktop` instalado pelos pacotes (`scripts/build-deb.sh`, `scripts/build-fedora.sh`).
 const APP_ID: &str = "db-modeling";
 
+/// Nome do produto exibido ao usuário (título da janela e tela inicial).
+pub(crate) const APP_DISPLAY_NAME: &str = "DB Modeling";
+
 pub(crate) const FONTS: [&[u8]; 5] = [
     include_bytes!("../assets/fonts/Geist-Regular.ttf"),
     include_bytes!("../assets/fonts/Geist-Medium.ttf"),
@@ -140,7 +143,7 @@ fn build_window_options(translucent: bool, cx: &App) -> WindowOptions {
         window_min_size: Some(size(px(640.), px(420.))),
         // Barra de título própria só no Windows (legenda desenhada pelo app).
         titlebar: Some(TitlebarOptions {
-            title: Some("dbmodeling".into()),
+            title: Some(APP_DISPLAY_NAME.into()),
             appears_transparent: cfg!(windows),
             ..Default::default()
         }),
