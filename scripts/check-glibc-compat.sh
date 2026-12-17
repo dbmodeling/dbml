@@ -24,6 +24,7 @@ source "${ROOT_DIR}/scripts/lib/glibc-min.sh"
 
 readonly CLI_EXECUTABLE="dbml"
 readonly CLI_VERSION_FLAG="--version"
+readonly CLI_RUNTIME_APT_PKG="libdbus-1-3"
 readonly CONTAINER_MOUNT="/opt/dbm"
 readonly MISSING_VERSION_REGEX="version .[A-Za-z_]+[0-9.]+. not found"
 
@@ -75,17 +76,21 @@ missing_version_lines() {
 run_in_image() {
   local image="$1" dir="$2"
   docker run --rm -v "${dir}:${CONTAINER_MOUNT}:ro" "$image" sh -c '
-    mount="$1"; cli="$2"; flag="$3"; status=0
+    mount="$1"; cli="$2"; flag="$3"; runtime_pkg="$4"; status=0
     for f in "$mount"/*; do
       echo "== ldd $f"
       ldd "$f" 2>&1 || true
     done
     if [ -x "$mount/$cli" ]; then
+      if command -v apt-get >/dev/null 2>&1 && [ -n "$runtime_pkg" ]; then
+        DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$runtime_pkg" >/dev/null
+      fi
       echo "== $cli $flag"
       "$mount/$cli" "$flag" 2>&1 || status=$?
       echo "== exit $status"
     fi
-  ' sh "$CONTAINER_MOUNT" "$CLI_EXECUTABLE" "$CLI_VERSION_FLAG" 2>&1
+  ' sh "$CONTAINER_MOUNT" "$CLI_EXECUTABLE" "$CLI_VERSION_FLAG" "$CLI_RUNTIME_APT_PKG" 2>&1
 }
 
 check_containers() {
