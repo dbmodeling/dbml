@@ -12,4 +12,5 @@ export {
   parseGitBaseResult,
   reconnectDelay,
   resolveSessionToken,
+  resolveWsUrl,
 } from './transport/index';

@@ -41,6 +41,7 @@ import {
   type ControlMessage,
   HybridCollabTransport,
   type ParsedInviteLink,
+  type PeerRole,
   type RemotePeerState,
   type TransportState,
   WsCollabTransport,
@@ -120,6 +121,11 @@ export class CollabController extends WorkbenchPart {
   /** Último estilo (cores/grupos) local visto: base para detectar o que o usuário mudou. */
   private styleBaseline: LayoutStyleSnapshot = { colors: {}, groups: {} };
   private lastReadOnlyToast = Number.NEGATIVE_INFINITY;
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Host em sala LAN/relay aguarda o primeiro `SyncStep2` do servidor para reconciliar edições feitas antes (#240). */
+  private awaitingInitialSync = false;
+  private pendingHostSource: string | null = null;
+  private readonly pendingHostPositions = new Map<string, { x: number; y: number }>();
 
   isActive(): boolean {
     return this.client !== null;
@@ -185,12 +191,8 @@ export class CollabController extends WorkbenchPart {
       }
       const info = (await res.json()) as HostRoomResponse;
       this.hostInfo = info;
-      this.connectClient(
-        info.room_id,
-        info.host_token,
-        info.key,
-        info.relay ?? undefined,
-      );
+      this.connectClient(info.room_id, info.host_token, info.key, info.relay ?? undefined, undefined, undefined, true);
+      this.awaitingInitialSync = true;
       this.roomKind = p2p ? ROOM_KIND.P2P : ROOM_KIND.PLAIN;
       this.renderAllCollabUi();
       this.ctx.chrome.toast(t('Sala ao vivo iniciada'));
@@ -211,7 +213,7 @@ export class CollabController extends WorkbenchPart {
         stun_servers: this.stunServers(),
       });
       this.directHostInfo = info;
-      this.connectClient(info.room_id, info.host_token, info.key);
+      this.connectClient(info.room_id, info.host_token, info.key, undefined, undefined, undefined, true);
       this.roomKind = ROOM_KIND.DIRECT;
       const extra = this.s.extraLayout;
       const normalizedDetail = toSidecarDetail(parseDetail(extra.detail));
@@ -262,17 +264,18 @@ export class CollabController extends WorkbenchPart {
 
   /** Encerra a sala hospedada (`POST /api/room/stop`) e desconecta. */
   async stopRoom(): Promise<void> {
-    if (this.hostInfo || this.directHostInfo) {
-      try {
-        await fetch(COLLAB_ROUTES.API_ROOM_STOP, { method: COLLAB_HTTP.METHOD_POST, headers: sessionAuthHeaders() });
-      } catch {
-        // erro de rede ao encerrar: a desconexão local segue mesmo assim
-      }
-    }
+    const shouldStopServer = Boolean(this.hostInfo || this.directHostInfo);
     this.hostInfo = null;
     this.directHostInfo = null;
     this.disconnectClient();
     this.renderAllCollabUi();
+    if (shouldStopServer) {
+      try {
+        await fetch(COLLAB_ROUTES.API_ROOM_STOP, { method: COLLAB_HTTP.METHOD_POST, headers: sessionAuthHeaders() });
+      } catch {
+        // erro de rede ao encerrar: a desconexão local já foi feita
+      }
+    }
   }
 
   /** Lê um link de convite (`#room=...&t=...&k=...`) e entra na sala. */
@@ -427,10 +430,15 @@ export class CollabController extends WorkbenchPart {
 
   /**
    * Repassa a edição local do DBML ao `CollabClient` (sala ativa e sem aplicação remota em curso).
-   * Antes de hidratar o cliente recusa a publicação (`false`): o texto da sala vai substituir o local.
+   * Antes de hidratar/sincronizar: o Host guarda a última edição local para reconciliar após `SyncStep2`
+   * (sem perder edições feitas antes do `welcome`, #240); demais papéis recusam a publicação.
    */
   notifyLocalSourceChange(source: string): void {
-    if (!this.client || this.applyingRemote || !this.client.canEdit() || !this.client.isHydrated()) return;
+    if (!this.client || this.applyingRemote || !this.client.canEdit()) return;
+    if (!this.client.isHydrated() || this.awaitingInitialSync) {
+      if (this.client.role === COLLAB_ROLE.HOST) this.pendingHostSource = source;
+      return;
+    }
     this.client.applyLocalDbmlText(source);
   }
 
@@ -476,6 +484,10 @@ export class CollabController extends WorkbenchPart {
   /** Repassa a posição de um cartão arrastado (ou restaurado por desfazer) ao `CollabClient`. */
   notifyLocalTablePos(tableKey: string, x: number, y: number): void {
     if (!this.client || this.applyingRemote || !this.client.canEdit()) return;
+    if (!this.client.isHydrated() || this.awaitingInitialSync) {
+      if (this.client.role === COLLAB_ROLE.HOST) this.pendingHostPositions.set(tableKey, { x, y });
+      return;
+    }
     this.client.setTablePos(tableKey, x, y);
   }
 
@@ -529,7 +541,9 @@ export class CollabController extends WorkbenchPart {
     const peers = this.client.getPeers();
     const visible = peers.slice(0, COLLAB_LIMITS.MAX_VISIBLE_AVATARS);
     const overflow = Math.max(0, peers.length - visible.length);
-    const roleLabel = this.isViewer()
+    const roleLabel = !this.client.hasWelcome()
+      ? t(COLLAB_LABEL.CONNECTING)
+      : this.isViewer()
       ? t(COLLAB_LABEL.VIEW_ONLY)
       : this.client.role === COLLAB_ROLE.HOST
         ? t(COLLAB_LABEL.HOST)
@@ -642,6 +656,7 @@ export class CollabController extends WorkbenchPart {
     relay?: string,
     baseUrl?: string,
     hostKey?: string,
+    host = false,
   ): void {
     this.disconnectClient();
     const wsUrl = roomWsUrl(roomId, relay, baseUrl);
@@ -663,7 +678,29 @@ export class CollabController extends WorkbenchPart {
     } else {
       transport = new WsCollabTransport(wsUrl, token, this.displayName);
     }
-    this.attachClient(roomId, transport, cipher);
+    this.attachClient(roomId, transport, cipher, host ? COLLAB_ROLE.HOST : undefined);
+    this.armConnectTimeout();
+  }
+
+  /**
+   * Sem `welcome` no prazo a sala não conectou (WebSocket bloqueado, servidor fora): avisa e volta ao
+   * modo local, em vez de deixar quem abriu a sala preso num estado de conexão eterno.
+   */
+  private armConnectTimeout(): void {
+    const client = this.client;
+    this.clearConnectTimeout();
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null;
+      if (this.client !== client || !client || client.hasWelcome()) return;
+      this.ctx.chrome.toast(t(COLLAB_MSG.CONNECT_TIMEOUT));
+      void this.stopRoom();
+    }, COLLAB_UI.CONNECT_TIMEOUT_MS);
+  }
+
+  private clearConnectTimeout(): void {
+    if (this.connectTimer === null) return;
+    clearTimeout(this.connectTimer);
+    this.connectTimer = null;
   }
 
   /** Reage a `Direto (P2P)` · `Conectando direto…` · `Via relay` no painel e na barra de status. */
@@ -676,17 +713,25 @@ export class CollabController extends WorkbenchPart {
     this.ctx.chrome.renderStatus();
   }
 
-  private attachClient(roomId: string, transport: CollabTransport, cipher: CollabCipher | null): void {
+  private attachClient(
+    roomId: string,
+    transport: CollabTransport,
+    cipher: CollabCipher | null,
+    initialRole?: PeerRole,
+  ): void {
     const client = new CollabClient({
       roomId,
       transport,
       cipher,
+      initialRole,
       callbacks: {
         onDbmlChange: (text) => this.handleRemoteDbml(text),
         onHydrated: () => this.handleHydrated(),
+        onSyncStep2: () => this.flushPendingHostEdits(),
         onLayoutChange: (layout) => this.handleRemoteLayout(layout),
         onTransportState: (state) => this.handleTransportState(state),
         onPeersChange: () => {
+          this.clearConnectTimeout();
           this.applyFollowedViewport();
           this.renderLiveBar();
           this.renderOverlay();
@@ -708,6 +753,10 @@ export class CollabController extends WorkbenchPart {
   }
 
   private disconnectClient(): void {
+    this.clearConnectTimeout();
+    this.awaitingInitialSync = false;
+    this.pendingHostSource = null;
+    this.pendingHostPositions.clear();
     if (this.client) {
       this.client.destroy();
       this.client = null;
@@ -732,7 +781,9 @@ export class CollabController extends WorkbenchPart {
 
   /** Hidratação concluída: o texto da sala substitui o local (mesmo vazio ou igual ao anterior). */
   private handleHydrated(): void {
-    if (this.client) this.handleRemoteDbml(this.client.dbmlText.toString());
+    if (this.client && !this.isEmptyHydrationOfHost(this.client.dbmlText.toString())) {
+      this.handleRemoteDbml(this.client.dbmlText.toString());
+    }
     this.syncEditorLock();
     if (this.directAnswerCode !== null) {
       // O Host aceitou o código de resposta: a sala abriu e o painel volta ao normal.
@@ -740,6 +791,14 @@ export class CollabController extends WorkbenchPart {
       this.popoverOpen = false;
       this.renderAllCollabUi();
     }
+  }
+
+  /**
+   * Hidratação vazia do Host (o servidor ainda não mandou o texto, ou o documento não foi semeado):
+   * adotá-la apagaria, fora do desfazer, o diagrama que o Host acabou de abrir (#241).
+   */
+  private isEmptyHydrationOfHost(text: string): boolean {
+    return text === '' && this.client?.role === COLLAB_ROLE.HOST && this.s.source.trim() !== '';
   }
 
   /** Fechamento definitivo da conexão: avisa pelo código e volta ao modo local. */
@@ -766,7 +825,34 @@ export class CollabController extends WorkbenchPart {
     this.renderAllCollabUi();
   }
 
+  /** Reconcilia edições locais que o Host fez antes do `SyncStep2` inicial do servidor (#240). */
+  private flushPendingHostEdits(): void {
+    if (!this.awaitingInitialSync) return;
+    this.awaitingInitialSync = false;
+    const pendingSource = this.pendingHostSource;
+    this.pendingHostSource = null;
+    if (pendingSource !== null && this.client?.canEdit() && this.client.isHydrated()) {
+      this.client.applyLocalDbmlText(pendingSource);
+    }
+    if (this.pendingHostPositions.size > 0) {
+      const positions = new Map(this.pendingHostPositions);
+      this.pendingHostPositions.clear();
+      for (const [key, pos] of positions) {
+        this.s.positions[key] = pos;
+        this.client?.setTablePos(key, pos.x, pos.y);
+      }
+    }
+  }
+
   private handleRemoteDbml(text: string): void {
+    if (this.awaitingInitialSync && this.pendingHostSource !== null) {
+      const pendingSource = this.pendingHostSource;
+      this.pendingHostSource = null;
+      if (this.client?.canEdit() && this.client.isHydrated()) {
+        this.client.applyLocalDbmlText(pendingSource);
+      }
+      return;
+    }
     if (text === this.s.source) return;
     this.applyingRemote = true;
     try {
@@ -784,7 +870,7 @@ export class CollabController extends WorkbenchPart {
     this.applyingRemote = true;
     try {
       for (const [k, pos] of Object.entries(layout.tables)) {
-        this.s.positions[k] = { x: pos.x, y: pos.y };
+        if (!this.pendingHostPositions.has(k)) this.s.positions[k] = { x: pos.x, y: pos.y };
       }
       // Cores, detalhe e grupos da sala entram no layout em memória (o próximo `saveLayout` não os reverte) e
       // viram a base local: não são mudança do usuário.
@@ -820,6 +906,12 @@ export class CollabController extends WorkbenchPart {
     } else if (msg.type === 'host_disconnected' || msg.type === 'host_reconnected') {
       this.renderLiveBar();
     } else if (msg.type === 'welcome') {
+      this.clearConnectTimeout();
+      if (msg.role !== COLLAB_ROLE.HOST) {
+        this.awaitingInitialSync = false;
+        this.pendingHostSource = null;
+        this.pendingHostPositions.clear();
+      }
       this.syncEditorLock();
       this.renderAllCollabUi();
     }

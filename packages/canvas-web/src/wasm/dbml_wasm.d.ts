@@ -256,6 +256,26 @@ export function export_sql_with_records(source: string, dialect: string, include
 export function find_duplicate_connection(state_val: any, candidate_val: any): any;
 
 /**
+ * Lugar livre para um cartão novo (#230/#251): `card` (`{x, y, w, h}`) traz o ponto desejado e o
+ * tamanho; o resultado (`{x, y}`) não encosta em nenhum de `obstacles` (`{x, y, w, h}[]`) e fica,
+ * se der, inteiro dentro de `visible` (`{x, y, w, h}` ou `null`). Ver [`layout::find_free_spot`].
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if any argument fails deserialization.
+ */
+export function find_free_spot(card_js: any, obstacles_js: any, visible_js: any): any;
+
+/**
+ * Destino da FK de `table.column`: `{ kind: 'inferred' | 'ambiguous' | 'unavailable', ... }`.
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if serialization fails.
+ */
+export function fk_target(source: string, table: string, column: string): any;
+
+/**
  * Executa a formatação canônica de código do documento DBML.
  */
 export function format_dbml(source: string): string;
@@ -465,6 +485,8 @@ export interface InitOutput {
     readonly export_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly export_sql_with_records: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly find_duplicate_connection: (a: any, b: any) => [number, number, number];
+    readonly find_free_spot: (a: any, b: any, c: any) => [number, number, number];
+    readonly fk_target: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly format_dbml: (a: number, b: number) => [number, number];
     readonly has_connection_name_clash: (a: any, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
     readonly import_conflicts: (a: number, b: number, c: number, d: number) => [number, number];

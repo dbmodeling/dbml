@@ -17,6 +17,8 @@ export const export_docs_markdown: (a: number, b: number, c: number, d: number) 
 export const export_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const export_sql_with_records: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const find_duplicate_connection: (a: any, b: any) => [number, number, number];
+export const find_free_spot: (a: any, b: any, c: any) => [number, number, number];
+export const fk_target: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
 export const format_dbml: (a: number, b: number) => [number, number];
 export const has_connection_name_clash: (a: any, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
 export const import_conflicts: (a: number, b: number, c: number, d: number) => [number, number];

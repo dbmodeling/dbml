@@ -298,6 +298,9 @@ export const GRID_PATTERN_REF = `url(#${GRID_PATTERN_ID})`;
 
 // --- Viewport / navegação ---------------------------------------------------------------------
 
+/** Colunas da tabela criada por "Nova tabela" (`id int [pk]`), para medir o cartão antes da cena. */
+export const NEW_TABLE_ROWS = 1;
+
 export const VIEW = {
   ZOOM_MIN: 0.15,
   ZOOM_MAX: 3,
@@ -546,6 +549,7 @@ export const EDIT_ACTION = {
   RENAME_COLUMN: 'rename_column',
   SET_COLUMN_TYPE: 'set_column_type',
   SET_COLUMN_FLAG: 'set_column_flag',
+  ADD_FK_REF: 'add_fk_ref',
   SET_COLUMN_DEFAULT: 'set_column_default',
   SET_COLUMN_CHECK: 'set_column_check',
   SET_COLUMN_NOTE: 'set_column_note',

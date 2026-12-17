@@ -1,6 +1,6 @@
 use crate::constants::{
     API_PATH_PREFIX, API_PATH_ROOT, CACHE_CONTROL_IMMUTABLE, CACHE_CONTROL_NO_CACHE,
-    CONTENT_TYPE_HTML, CSP_PREFIX, CSP_SUFFIX, ETAG_HEADER_CAPACITY, HEAD_OPEN_TAG,
+    CONTENT_TYPE_HTML, CSP_PREFIX, CSP_SUFFIX, DEMO_META_TAG, ETAG_HEADER_CAPACITY, HEAD_OPEN_TAG,
     HEADER_FRAME_DENY, HEADER_NOSNIFF, HEADER_REFERRER_NO_REFERRER, IMMUTABLE_ASSETS_PREFIX,
     INDEX_HTML_PATH,
 };
@@ -23,14 +23,17 @@ pub struct WebAssets;
 /// primeira mensagem JSON em `WebSocketTransport`).
 const TOKEN_SHIM_BODY: &str = r#"(function(){try{var k="dbml-token",g="__DBML_TOKEN__",q=new URLSearchParams(location.search),t=q.get("token");if(t){try{sessionStorage.setItem(k,t)}catch(_){}q.delete("token");var s=q.toString();history.replaceState(null,"",location.pathname+(s?"?"+s:"")+location.hash)}if(!t){try{t=sessionStorage.getItem(k)}catch(_){}}if(!t)return;window[g]=t;var F=window.fetch;window.fetch=function(i,o){var u=new URL(typeof i==="string"?i:i.url||String(i),location.href);if(u.host===location.host&&u.pathname.indexOf("/api/")===0){o=Object.assign({},o);var h=new Headers(o.headers||(typeof i==="object"&&i.headers)||undefined);h.set("X-DBML-Token",t);o.headers=h}return F.call(this,i,o)}}catch(e){}})();"#;
 
-/// Insere o shim com `nonce` logo após `<head>`; devolve o HTML intacto se não houver `<head>`.
-fn inject_token_shim(html: &[u8], nonce: &str) -> Vec<u8> {
+/// Insere o shim com `nonce` logo após `<head>` (e, na demo pública, a meta `dbml-mode=demo` que o
+/// canvas lê para trocar o aviso de desconexão e guardar rascunho local); devolve o HTML intacto se
+/// não houver `<head>`.
+fn inject_token_shim(html: &[u8], nonce: &str, demo: bool) -> Vec<u8> {
     let text = String::from_utf8_lossy(html);
     match text.find(HEAD_OPEN_TAG) {
         Some(at) => {
             let at = at + HEAD_OPEN_TAG.len();
+            let meta = if demo { DEMO_META_TAG } else { "" };
             format!(
-                "{}<script nonce=\"{nonce}\">{TOKEN_SHIM_BODY}</script>{}",
+                "{}{meta}<script nonce=\"{nonce}\">{TOKEN_SHIM_BODY}</script>{}",
                 &text[..at],
                 &text[at..]
             )
@@ -69,7 +72,7 @@ fn cache_control_for(path: &str) -> &'static str {
     }
 }
 
-fn html_response(html: &[u8]) -> Response {
+fn html_response(html: &[u8], demo: bool) -> Response {
     let nonce = crate::state::generate_token();
     Response::builder()
         .status(StatusCode::OK)
@@ -79,22 +82,31 @@ fn html_response(html: &[u8]) -> Response {
         .header(header::X_CONTENT_TYPE_OPTIONS, HEADER_NOSNIFF)
         .header(header::X_FRAME_OPTIONS, HEADER_FRAME_DENY)
         .header(header::REFERRER_POLICY, HEADER_REFERRER_NO_REFERRER)
-        .body(Body::from(inject_token_shim(html, &nonce)))
+        .body(Body::from(inject_token_shim(html, &nonce, demo)))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 pub async fn static_handler(uri: axum::http::Uri, headers: HeaderMap) -> Response {
+    static_response(&uri, &headers, false)
+}
+
+/// Como [`static_handler`], marcando o `index.html` como demo pública (`--public-demo`).
+pub async fn demo_static_handler(uri: axum::http::Uri, headers: HeaderMap) -> Response {
+    static_response(&uri, &headers, true)
+}
+
+fn static_response(uri: &axum::http::Uri, headers: &HeaderMap, demo: bool) -> Response {
     let mut path = uri.path().trim_start_matches('/').to_string();
     if path.is_empty() {
         path = INDEX_HTML_PATH.to_string();
     }
 
     match WebAssets::get(&path) {
-        Some(content) if path == INDEX_HTML_PATH => html_response(&content.data),
+        Some(content) if path == INDEX_HTML_PATH => html_response(&content.data, demo),
         Some(content) => {
             let etag = format_etag(&content.metadata.sha256_hash());
             let cache_control = cache_control_for(&path);
-            if if_none_match_hits(&headers, &etag) {
+            if if_none_match_hits(headers, &etag) {
                 return Response::builder()
                     .status(StatusCode::NOT_MODIFIED)
                     .header(header::ETAG, etag)
@@ -120,7 +132,7 @@ pub async fn static_handler(uri: axum::http::Uri, headers: HeaderMap) -> Respons
             }
             // Fallback para index.html (SPA routing)
             if let Some(content) = WebAssets::get(INDEX_HTML_PATH) {
-                html_response(&content.data)
+                html_response(&content.data, demo)
             } else {
                 StatusCode::NOT_FOUND.into_response()
             }
@@ -134,7 +146,10 @@ mod tests {
 
     #[test]
     fn html_response_sets_csp_nonce_and_security_headers() {
-        let resp = html_response(b"<!doctype html><html><head></head><body></body></html>");
+        let resp = html_response(
+            b"<!doctype html><html><head></head><body></body></html>",
+            false,
+        );
         assert_eq!(resp.status(), StatusCode::OK);
         let headers = resp.headers();
         assert_eq!(
@@ -156,6 +171,29 @@ mod tests {
         assert!(csp.contains("script-src 'self' 'nonce-"), "{csp}");
         assert!(csp.contains("'wasm-unsafe-eval'"), "{csp}");
         assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+    }
+
+    async fn index_body(demo: bool) -> String {
+        let uri: axum::http::Uri = "/".parse().unwrap();
+        let resp = if demo {
+            demo_static_handler(uri, HeaderMap::new()).await
+        } else {
+            static_handler(uri, HeaderMap::new()).await
+        };
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    #[tokio::test]
+    async fn demo_marks_index_html_with_demo_meta() {
+        assert!(index_body(true).await.contains(DEMO_META_TAG));
+    }
+
+    #[tokio::test]
+    async fn regular_index_html_has_no_demo_meta() {
+        assert!(!index_body(false).await.contains(DEMO_META_TAG));
     }
 
     #[test]

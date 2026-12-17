@@ -2,7 +2,8 @@
  * Documento DBML: análise/cena via Wasm, patches textuais, autosave e layout (`DocumentController`) e histórico de desfazer/refazer (`HistoryStack`).
  */
 
-import { CONNECTIONS_PANE_ID, MAX_WASM_RECOVERY_ATTEMPTS } from '../constants';
+import { CONNECTIONS_PANE_ID, FREE_SPOT, MAX_WASM_RECOVERY_ATTEMPTS } from '../constants';
+import { findFreeSpot, type Box } from '../view-defaults';
 import {
   Command,
   Diagnostic,
@@ -17,6 +18,7 @@ import { collapsedGroupNames, grownCollapsedGroups, renamedGroupPair, renameGrou
 import { CANVAS_EDIT } from '../constants';
 import { parseDetail, renameDetail, toSidecarDetail, type DetailConfig } from '../card-detail';
 import { ActionId, COLUMN_PRESET_ACTIONS } from '../actions';
+import { isPublicDemo } from '../demo-mode';
 import { diagnosticMessage, t, t as translate } from '../i18n';
 import { isFatalWasmError, errorMessage } from './shared';
 import type { Pt, Snapshot } from './state';
@@ -60,6 +62,7 @@ export class DocumentController extends WorkbenchPart {
       window.clearTimeout(this.s.autosaveTimer);
       if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
       this.s.saveTimer = null;
+      this.ctx.drafts.cancelPending();
       this.s.positions = {};
       this.s.edges = {};
       this.s.extraLayout = {};
@@ -117,6 +120,8 @@ export class DocumentController extends WorkbenchPart {
           this.s.selectedEnum = session.selectedEnum;
         }
       }
+      // tela estreita: a câmera salva é de outra largura, abre ajustado à tela (#252)
+      if (this.s.narrow) this.s.needsFit = true;
     }
     this.s.hostSource = source;
     if (source === this.s.source && !first) {
@@ -134,6 +139,7 @@ export class DocumentController extends WorkbenchPart {
     if (documentChanged && this.s.diff.status !== 'off') this.ctx.diffs.startDiff();
     this.ctx.render.renderAll();
     this.ctx.guide.maybeStartGuide(meta?.guideState);
+    if (first) this.ctx.drafts.offerRestore();
   }
 
   /** Registra a falha de uma chamada ao Wasm; se for fatal, tenta reinstanciar o módulo ou avisa o usuário (#76). */
@@ -376,46 +382,24 @@ export class DocumentController extends WorkbenchPart {
   }
 
   /**
-   * Encontra um espaço livre próximo a `desired` para uma tabela nova sem sobrepor cartões ou
-   * blocos já posicionados (#230).
+   * Espaço livre perto de `desired` para a tabela nova: sem sobrepor cartões ou blocos (#230) nem
+   * ficar embaixo da Legenda ou do Minimapa, de preferência dentro da parte visível (#251).
    */
   private findFreeTableSpot(desired: Pt, known: Record<string, Pt>): Pt {
-    const GAP = 32;
-    const MAX_RING = 12;
     const newTbl = this.s.schema.tables.find((t) => qualifiedTableName(t) === this.s.pendingNew);
     const newH = cardH(Math.max(1, newTbl?.columns.length ?? 2));
-    const rects: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const rects: Box[] = [];
     for (const t of this.s.schema.tables) {
-      const q = qualifiedTableName(t);
-      const p = known[q];
-      if (!p) continue;
-      rects.push({ x: p.x, y: p.y, w: CARD_W, h: cardH(t.columns.length) });
+      const p = known[qualifiedTableName(t)];
+      if (p) rects.push({ x: p.x, y: p.y, w: CARD_W, h: cardH(t.columns.length) });
     }
-    for (const b of this.s.scene?.blocks ?? []) {
-      rects.push({ x: b.x, y: b.y, w: b.w, h: b.h });
-    }
-    const overlaps = (x: number, y: number): boolean =>
-      rects.some(
-        (r) =>
-          x < r.x + r.w + GAP &&
-          x + CARD_W + GAP > r.x &&
-          y < r.y + r.h + GAP &&
-          y + newH + GAP > r.y,
-      );
-    if (!overlaps(desired.x, desired.y)) return desired;
-    const stepX = CARD_W + GAP;
-    const stepY = newH + GAP;
-    for (let ring = 1; ring <= MAX_RING; ring++) {
-      for (let dy = -ring; dy <= ring; dy++) {
-        for (let dx = -ring; dx <= ring; dx++) {
-          if (Math.abs(dx) !== ring && Math.abs(dy) !== ring) continue;
-          const x = Math.round(desired.x + dx * stepX);
-          const y = Math.round(desired.y + dy * stepY);
-          if (!overlaps(x, y)) return { x, y };
-        }
-      }
-    }
-    return desired;
+    for (const b of this.s.scene?.blocks ?? []) rects.push({ x: b.x, y: b.y, w: b.w, h: b.h });
+    rects.push(...this.ctx.canvas.overlayWorldRects());
+    return findFreeSpot(desired, { w: CARD_W, h: newH }, rects, {
+      gap: FREE_SPOT.GAP,
+      maxRing: FREE_SPOT.MAX_RING,
+      visible: this.ctx.canvas.visibleWorldRect() ?? undefined,
+    });
   }
 
   // ───────────────────────── comandos / patches ─────────────────────────
@@ -462,12 +446,14 @@ export class DocumentController extends WorkbenchPart {
       try {
         await this.s.transport.sendPatch({ ...patch, expected_source: previous, expected_file: documentId });
         this.s.hostSource = updated;
+        this.ctx.drafts.onPersisted();
       } catch (error) {
         this.s.patchError = error instanceof Error ? error : new Error(String(error));
         console.error('DBML persistence failed:', error);
-        this.ctx.chrome.toast(this.persistenceHint(this.s.patchError.message));
+        this.notifyPersistenceFailure(this.s.patchError.message);
       }
     });
+    this.ctx.drafts.schedule();
     this.scheduleAutosave();
   }
 
@@ -504,7 +490,7 @@ export class DocumentController extends WorkbenchPart {
       } catch (error) {
         this.s.patchError = error instanceof Error ? error : new Error(String(error));
         console.error('DBML persistence failed:', error);
-        this.ctx.chrome.toast(this.persistenceHint(this.s.patchError.message));
+        this.notifyPersistenceFailure(this.s.patchError.message);
         return false;
       }
     });
@@ -637,6 +623,12 @@ export class DocumentController extends WorkbenchPart {
     }
   }
 
+  /** Na demo o aviso de conexão da barra de status já explica; o "tente salvar novamente" só confundiria. */
+  private notifyPersistenceFailure(message: string): void {
+    if (isPublicDemo()) return;
+    this.ctx.chrome.toast(this.persistenceHint(message));
+  }
+
   private persistenceHint(message: string): string {
     return /^(Disconnected;|Connection lost;|Active file changed;|Document changed outside this editor;)/.test(message)
       ? diagnosticMessage(message)
@@ -665,22 +657,40 @@ export class DocumentController extends WorkbenchPart {
     }
   }
 
-  async saveLayout(): Promise<void> {
-    if (this.s.destroyed) return;
-    if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
-    this.s.saveTimer = null;
-    const layout: SidecarLayout = {
+  /** Layout atual do diagrama no formato do sidecar (posições, arestas, viewport e o restante de `extraLayout`). */
+  currentLayout(): SidecarLayout {
+    return {
       ...(this.s.extraLayout as SidecarLayout),
       tables: { ...this.s.positions },
       edges: Object.fromEntries(Object.entries(this.s.edges).sort(([a], [b]) => a.localeCompare(b))),
       viewport: { zoom: this.s.zoom, pan_x: this.s.pan.x, pan_y: this.s.pan.y },
     };
+  }
+
+  /** Adota um layout de sidecar vindo de fora (rascunho local); a cena é recalculada pela próxima análise. */
+  applyLayout(layout: SidecarLayout): void {
+    this.s.extraLayout = layout;
+    this.s.edges = structuredClone(layout.edges || {});
+    if (layout.tables) this.s.positions = { ...layout.tables } as Record<string, Pt>;
+    if (layout.viewport) {
+      this.s.zoom = layout.viewport.zoom;
+      this.s.pan = { x: layout.viewport.pan_x, y: layout.viewport.pan_y };
+      this.s.needsFit = false;
+    }
+  }
+
+  async saveLayout(): Promise<void> {
+    if (this.s.destroyed) return;
+    if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
+    this.s.saveTimer = null;
+    const layout = this.currentLayout();
     this.ctx.collab.notifyLocalLayoutStyle(layout);
     await this.s.transport.saveLayout(layout, this.s.documentId);
   }
 
   queueSaveLayout(): void {
     if (this.s.destroyed) return;
+    this.ctx.drafts.schedule({ layoutOnly: true });
     if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
     this.s.saveTimer = window.setTimeout(() => {
       if (this.s.destroyed) return;

@@ -227,6 +227,8 @@ pub(super) fn render(tokens: &[Token<'_>]) -> String {
                 out.push_str("$$");
             }
             TokenKind::Punct(c) | TokenKind::Unknown(c) => out.push(*c),
+            // Notes are comments: they never belong to an expression.
+            TokenKind::Note(..) => {}
         }
         prev_word = word;
     }

@@ -595,6 +595,52 @@ export function find_duplicate_connection(state_val, candidate_val) {
 }
 
 /**
+ * Lugar livre para um cartão novo (#230/#251): `card` (`{x, y, w, h}`) traz o ponto desejado e o
+ * tamanho; o resultado (`{x, y}`) não encosta em nenhum de `obstacles` (`{x, y, w, h}[]`) e fica,
+ * se der, inteiro dentro de `visible` (`{x, y, w, h}` ou `null`). Ver [`layout::find_free_spot`].
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if any argument fails deserialization.
+ * @param {any} card_js
+ * @param {any} obstacles_js
+ * @param {any} visible_js
+ * @returns {any}
+ */
+export function find_free_spot(card_js, obstacles_js, visible_js) {
+    const ret = wasm.find_free_spot(card_js, obstacles_js, visible_js);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * Destino da FK de `table.column`: `{ kind: 'inferred' | 'ambiguous' | 'unavailable', ... }`.
+ *
+ * # Errors
+ *
+ * Returns a [`JsValue`] error if serialization fails.
+ * @param {string} source
+ * @param {string} table
+ * @param {string} column
+ * @returns {any}
+ */
+export function fk_target(source, table, column) {
+    const ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(table, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ptr2 = passStringToWasm0(column, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len2 = WASM_VECTOR_LEN;
+    const ret = wasm.fk_target(ptr0, len0, ptr1, len1, ptr2, len2);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * Executa a formatação canônica de código do documento DBML.
  * @param {string} source
  * @returns {string}
@@ -1134,7 +1180,7 @@ function __wbg_get_imports() {
             const ret = Object.entries(arg0);
             return ret;
         },
-        __wbg_error_703a55ade8b1372c: function(arg0, arg1) {
+        __wbg_error_7b3e06e35206d48a: function(arg0, arg1) {
             console.error(getStringFromWasm0(arg0, arg1));
         },
         __wbg_get_658f6698067d9515: function() { return handleError(function (arg0, arg1) {

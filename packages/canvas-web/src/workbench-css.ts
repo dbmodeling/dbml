@@ -2,7 +2,11 @@
  * Estilos do Workbench (protótipo "DB Modeling v5"). Cores vêm só das variáveis CSS
  * preenchidas por `applyTheme` a partir de `glass.ts`; aqui só medidas e composição.
  */
-import { RAIL_RIGHT_CLASS, TOOLS_ISLAND } from './constants';
+import { RAIL_RIGHT_CLASS, TOOLS_ISLAND, VIEW_DEFAULTS } from './constants';
+
+const NARROW = VIEW_DEFAULTS.NARROW_CLASS;
+const NARROW_RAIL = `${VIEW_DEFAULTS.NARROW_RAIL_W_PX}px`;
+const NARROW_PANEL_MAX = `${VIEW_DEFAULTS.NARROW_PANEL_MAX_VW}vw`;
 import { FONT_FACE_CSS } from './fonts';
 
 export const WORKBENCH_CSS = `${FONT_FACE_CSS}
@@ -96,6 +100,17 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
 .wb.${RAIL_RIGHT_CLASS} .sidebar, .wb.${RAIL_RIGHT_CLASS} .editor { border-right: 0; border-left: 1px solid var(--edge-soft); }
 .wb.${RAIL_RIGHT_CLASS} .inspector { border-left: 0; border-right: 1px solid var(--edge-soft); }
 .wb.${RAIL_RIGHT_CLASS} .menu.app { left: auto; right: ${TOOLS_ISLAND.RAIL_POPOVER_OFFSET_PX}px; }
+
+/* Modo estreito (#252): painel lateral, editor e inspetor abrem por cima do diagrama, que fica com a largura toda */
+.wb.${NARROW} .main { position: relative; }
+.wb.${NARROW} .sidebar, .wb.${NARROW} .editor, .wb.${NARROW} .inspector { position: absolute; top: 0; bottom: 0; z-index: ${VIEW_DEFAULTS.NARROW_PANEL_Z};
+  min-width: 0; max-width: min(${NARROW_PANEL_MAX}, calc(100% - ${NARROW_RAIL})); box-shadow: var(--pop-shadow); }
+.wb.${NARROW} .sidebar, .wb.${NARROW} .editor { left: ${NARROW_RAIL}; }
+.wb.${NARROW} .inspector { right: 0; }
+.wb.${NARROW}.${RAIL_RIGHT_CLASS} .sidebar, .wb.${NARROW}.${RAIL_RIGHT_CLASS} .editor { left: auto; right: ${NARROW_RAIL}; }
+.wb.${NARROW}.${RAIL_RIGHT_CLASS} .inspector { right: auto; left: 0; }
+.wb.${NARROW} .panel-resize { display: none; }
+.wb.${NARROW} .status { gap: 10px; }
 .wb .rbadge { position: absolute; right: 2px; top: 2px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: var(--danger);
   color: var(--white); font: 600 9px/14px var(--mono); text-align: center; }
 
@@ -151,7 +166,7 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
 .wb textarea.code::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 
 /* Canvas */
-.wb .surface { flex: 1; min-width: 0; position: relative; overflow: hidden; background-color: var(--surface); outline: none; }
+.wb .surface { flex: 1; min-width: 0; position: relative; overflow: hidden; background-color: var(--surface); outline: none; touch-action: none; }
 .wb .world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
 .wb .world svg.edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .wb[data-cursor="grab"] .surface, .wb[data-cursor="grab"] .world * { cursor: grab !important; }
@@ -520,6 +535,9 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
   align-items: center; gap: 10px; }
 .wb .toast .toast-act { height: 24px; padding: 0 8px; font-size: 12px; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .wb .toast .toast-act:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.wb .draft-banner { position: absolute; z-index: ${VIEW_DEFAULTS.DRAFT_BANNER_Z}; top: 8px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 16px); flex-wrap: wrap; padding: 6px 10px 6px 14px; border-radius: 8px;
+  background: var(--modal); border: 1px solid var(--edge-strong); box-shadow: var(--pop-shadow); color: var(--text); font-size: 12.5px; display: flex; align-items: center; gap: 10px; }
+.wb .draft-banner .btn { height: 24px; padding: 0 10px; font-size: 12px; }
 
 /* Painel Conexões & Diálogo Salvar Conexão */
 .wb .conn-search-wrap { display: flex; align-items: center; gap: 4px; padding: 0 10px 8px; }

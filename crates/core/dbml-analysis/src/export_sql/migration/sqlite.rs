@@ -9,7 +9,8 @@ use super::super::dialect::SqlDialect;
 use super::super::emit::{write_create_index, write_create_table, write_default_clause};
 use super::super::graph::topological_order;
 use super::super::types::{
-    EnumLookup, write_column_type, write_default_literal, write_single_ident,
+    CheckNames, EnumLookup, column_check_name, write_column_type, write_default_literal,
+    write_single_ident,
 };
 use super::plan::{Input, key};
 use super::rename::Rename;
@@ -55,7 +56,7 @@ pub(super) fn plan(input: &Input<'_>) -> Vec<Stmt> {
         let refs = refs_of(&input.head.refs, t);
         match base {
             None => {
-                push(&mut out, create_table(t, &refs, &enums));
+                push(&mut out, create_table(t, &refs, &enums, input.head_checks));
                 create_indexes(&mut out, t);
             }
             Some(b) => {
@@ -115,9 +116,14 @@ fn refs_of<'a>(refs: &'a [Ref], t: &Table) -> Vec<&'a Ref> {
     out
 }
 
-fn create_table(t: &Table, refs: &[&Ref], enums: &EnumLookup<'_>) -> String {
+fn create_table(
+    t: &Table,
+    refs: &[&Ref],
+    enums: &EnumLookup<'_>,
+    check_names: &CheckNames,
+) -> String {
     let mut sql = String::new();
-    write_create_table(&mut sql, t, enums, refs, D);
+    write_create_table(&mut sql, t, enums, check_names, refs, D);
     sql
 }
 
@@ -198,7 +204,7 @@ fn alter(
                 }
                 if let Some(check) = &c.check {
                     def.push_str(" CONSTRAINT ");
-                    def.push_str(&ident(&schema::naming::check_name(&head.name, &c.name)));
+                    def.push_str(&ident(&column_check_name(input.head_checks, head, &c.name)));
                     let _ = write!(def, " CHECK ({check})");
                 }
                 push(out, format!("ALTER TABLE {table} ADD COLUMN {def};"));
@@ -260,7 +266,7 @@ fn rebuild(
     push_warned(out, format!("SAVEPOINT {SAVEPOINT};"), warnings);
     push(out, "PRAGMA legacy_alter_table = ON;");
     push(out, format!("ALTER TABLE {table} RENAME TO {old};"));
-    push(out, create_table(head, refs, enums));
+    push(out, create_table(head, refs, enums, input.head_checks));
 
     let (columns, values): (Vec<String>, Vec<String>) = head
         .columns

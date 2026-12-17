@@ -13,6 +13,19 @@ use super::overlays::float;
 use super::{Diagram, Drag};
 
 impl Diagram {
+    /// Minimapa visível: escolha do usuário ou, sem ela, só em diagramas grandes (#251).
+    pub fn minimap_visible(&self) -> bool {
+        self.minimap_has_cards()
+            && self.minimap_open.unwrap_or_else(|| {
+                crate::canvas_geom::minimap_open_by_default(self.schema.tables.len())
+            })
+    }
+
+    /// Alterna o minimapa a partir do que está na tela; a escolha passa a valer sobre o padrão.
+    pub fn toggle_minimap(&mut self) {
+        self.minimap_open = Some(!self.minimap_visible());
+    }
+
     /// O minimapa tem o que mostrar: tabelas do esquema ou fantasmas do modo Comparar.
     pub(super) fn minimap_has_cards(&self) -> bool {
         !self.schema.tables.is_empty()
@@ -203,7 +216,7 @@ impl Diagram {
                 .aria_label(crate::i18n::t("Minimapa"))
                 .absolute()
                 .bottom(px(crate::canvas_geom::MINIMAP_BOTTOM_PX))
-                .right(px(12.))
+                .right(px(crate::canvas_geom::OVERLAY_RIGHT_PX))
                 .w(px(map_w))
                 .h(px(map_h))
                 .overflow_hidden()

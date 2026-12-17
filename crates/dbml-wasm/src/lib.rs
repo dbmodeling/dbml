@@ -212,6 +212,22 @@ pub fn suggest_junction_name(source: &str, left_table: &str, right_table: &str) 
     dbml_edit::suggest_junction_name(source, left_table, right_table)
 }
 
+/// Destino da FK de `table.column` sem chutar a primeira tabela (#239).
+#[must_use]
+pub fn fk_target_dto(source: &str, table: &str, column: &str) -> types::FkTargetDto {
+    dbml_edit::fk_target(source, table, column).into()
+}
+
+/// Destino da FK de `table.column`: `{ kind: 'inferred' | 'ambiguous' | 'unavailable', ... }`.
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if serialization fails.
+#[wasm_bindgen]
+pub fn fk_target(source: &str, table: &str, column: &str) -> Result<JsValue, JsValue> {
+    to_js_json(&fk_target_dto(source, table, column))
+}
+
 /// Aplica um comando semântico e gera o patch textual mínimo com metadados de UI.
 ///
 /// # Errors
@@ -324,6 +340,48 @@ pub fn copy_offset(sources_js: JsValue, taken_js: JsValue) -> Result<f32, JsValu
         &points(sources_js)?,
         &points(taken_js)?,
     ))
+}
+
+/// Lugar livre para um cartão novo (#230/#251): `card` (`{x, y, w, h}`) traz o ponto desejado e o
+/// tamanho; o resultado (`{x, y}`) não encosta em nenhum de `obstacles` (`{x, y, w, h}[]`) e fica,
+/// se der, inteiro dentro de `visible` (`{x, y, w, h}` ou `null`). Ver [`layout::find_free_spot`].
+///
+/// # Errors
+///
+/// Returns a [`JsValue`] error if any argument fails deserialization.
+#[wasm_bindgen]
+pub fn find_free_spot(
+    card_js: JsValue,
+    obstacles_js: JsValue,
+    visible_js: JsValue,
+) -> Result<JsValue, JsValue> {
+    let card: types::CardRect = serde_wasm_bindgen::from_value(card_js)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?;
+    let obstacles: Vec<types::CardRect> = serde_wasm_bindgen::from_value(obstacles_js)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?;
+    let visible: Option<types::CardRect> = if visible_js.is_null() || visible_js.is_undefined() {
+        None
+    } else {
+        Some(
+            serde_wasm_bindgen::from_value(visible_js)
+                .map_err(|e| WasmError::Deserialize(e.to_string()))?,
+        )
+    };
+    let obstacles: Vec<layout::Rect> = obstacles.into_iter().map(Into::into).collect();
+    let card: layout::Rect = card.into();
+    let p = layout::find_free_spot(
+        layout::Pos {
+            x: card.x,
+            y: card.y,
+        },
+        layout::Size {
+            w: card.w,
+            h: card.h,
+        },
+        &obstacles,
+        visible.map(Into::into),
+    );
+    to_js_json(&NodeCoordinate { x: p.x, y: p.y })
 }
 
 /// Move uma linha para cima ou para baixo (`Alt+Up` / `Alt+Down`) preservando terminadores CRLF/LF.

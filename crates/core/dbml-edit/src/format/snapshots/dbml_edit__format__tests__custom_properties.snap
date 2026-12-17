@@ -1,0 +1,40 @@
+---
+source: crates/core/dbml-edit/src/format/tests.rs
+expression: fmt(src)
+---
+// Official DBML 2025-2026 corpus: Custom Properties & Metadata
+
+Table users [owner: "data-team", sla_hours: 24, pii: true, brand_color: #3498DB] {
+  id    int     [pk, masking: "partial"]
+  email varchar [classification: 'confidential', weight: 0.75]
+}
+
+TableGroup e_commerce [team: "growth", color: #2ecc71] {
+  users
+}
+
+Note reminder [author: "docs"] {
+  'Remember to review this schema'
+}
+
+Ref user_self: users.id > users.id [delete: cascade, owner: "data-team"]
+
+Metadata Table users {
+  owner: 'scott'
+  note: 'scott is the owner'
+}
+
+Metadata Column users.id {
+  pii: true
+  masking: 'full'
+}
+
+Metadata TableGroup e_commerce {
+  team: 'platform'
+  color: #3498DB
+}
+
+Metadata Ref user_self {
+  owner: 'reporting'
+  critical: true
+}

@@ -12,6 +12,11 @@ DEB_NAME="${PKG_NAME}_${VERSION}_${ARCH}"
 STAGE_DIR="${ROOT_DIR}/target/deb/${DEB_NAME}"
 DIST_DIR="${ROOT_DIR}/dist"
 
+# glibc mínima do binário (LINUX_MIN_GLIBC): vira `libc6 (>= X)` para o apt recusar a instalação
+# numa máquina onde o app não abre (#247).
+# shellcheck source=lib/glibc-min.sh
+source "${ROOT_DIR}/scripts/lib/glibc-min.sh"
+
 echo "==> Building binary in release mode (v${VERSION})..."
 cargo build --release -p app -p dbml-cli
 
@@ -76,7 +81,7 @@ Section: devel
 Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
-Depends: libc6, libgcc-s1, libstdc++6, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libvulkan1, libfontconfig1, libfreetype6, libdbus-1-3
+Depends: libc6 (>= ${LINUX_MIN_GLIBC}), libgcc-s1, libstdc++6, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libvulkan1, libfontconfig1, libfreetype6, libdbus-1-3
 Maintainer: DB Modeling Team <dev@dbmodeling.local>
 Homepage: https://github.com/db-modeling/db-modeling
 Description: Visual Database Modeler powered by DBML
@@ -104,9 +109,5 @@ mkdir -p "${DIST_DIR}"
 OUTPUT_DEB="${DIST_DIR}/${DEB_NAME}.deb"
 dpkg-deb --build --root-owner-group "${STAGE_DIR}" "${OUTPUT_DEB}"
 
-# Also copy with standard release asset name
-cp "${OUTPUT_DEB}" "${DIST_DIR}/db-modeling-v${VERSION}-${ARCH}.deb"
-
 echo "==> Package generated successfully:"
 echo "    ${OUTPUT_DEB}"
-echo "    ${DIST_DIR}/db-modeling-v${VERSION}-${ARCH}.deb"

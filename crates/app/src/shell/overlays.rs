@@ -335,6 +335,7 @@ impl Shell {
                                             d.focus_column(&table, &column);
                                         });
                                         this.open_col = Some((table.clone(), Some(column)));
+                                        this.fk_pick = None;
                                         if this.editor_open
                                             && let Some(doc) = this.doc()
                                         {

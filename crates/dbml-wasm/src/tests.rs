@@ -404,11 +404,8 @@ fn sql_round_trip_preserves_schema_for_every_export_dialect() {
             .iter()
             .find(|c| c.name == "st")
             .unwrap();
-        // só o Postgres tem tipo enum nomeado; nos outros o SQL guarda apenas os valores
-        // (ENUM inline / CHECK IN), então o nome volta derivado (`tabela_coluna`)
-        if dialect == "postgres" {
-            assert_eq!(st.ty, "status", "{ctx}");
-        }
+        // fora do Postgres o nome do enum vai no nome do CHECK e volta na importação (#244)
+        assert_eq!(st.ty, "status", "{ctx}");
     }
 }
 
@@ -1151,4 +1148,58 @@ fn migrate_legacy_connection_impl_separates_password_and_never_leaks_secrets() {
     .unwrap_err();
     assert_eq!(empty_id_err.code, constants::SAVED_ERR_INVALID_ID);
     assert!(!empty_id_err.to_string().contains(leak_secret));
+}
+
+const FK_SHOP: &str = "Table products {\n  id int [pk]\n}\n\nTable users {\n  id int [pk]\n}\n\nTable orders {\n  id int [pk]\n  buyer_id int\n  user_id int\n}\n";
+
+#[test]
+fn fk_target_dto_reports_inferred_ambiguous_and_unavailable() {
+    use crate::types::FkTargetDto;
+    assert_eq!(
+        fk_target_dto(FK_SHOP, "orders", "user_id"),
+        FkTargetDto::Inferred {
+            table: "users".into(),
+            column: "id".into()
+        }
+    );
+    assert_eq!(
+        fk_target_dto(FK_SHOP, "orders", "buyer_id"),
+        FkTargetDto::Ambiguous {
+            candidates: vec!["products".into(), "users".into()]
+        }
+    );
+    assert_eq!(
+        fk_target_dto(FK_SHOP, "orders", "id"),
+        FkTargetDto::Unavailable
+    );
+    let json = serde_json::to_string(&fk_target_dto(FK_SHOP, "orders", "buyer_id")).unwrap();
+    assert!(json.contains("\"kind\":\"ambiguous\""), "{json}");
+}
+
+#[test]
+fn add_fk_ref_command_links_column_to_chosen_table() {
+    let patch = apply_command_internal(
+        FK_SHOP,
+        Command::AddFkRef {
+            table: "orders".into(),
+            column: "buyer_id".into(),
+            to_table: "users".into(),
+        },
+    )
+    .unwrap();
+    let out = patch.updated_source.unwrap();
+    assert!(out.contains("Ref: orders.buyer_id > users.id"), "{out}");
+    let ambiguous = apply_command_internal(
+        FK_SHOP,
+        Command::SetColumnFlag {
+            table: "orders".into(),
+            column: "buyer_id".into(),
+            flag: "fk".into(),
+            value: true,
+        },
+    );
+    assert!(
+        ambiguous.is_err(),
+        "não pode chutar products: {ambiguous:?}"
+    );
 }

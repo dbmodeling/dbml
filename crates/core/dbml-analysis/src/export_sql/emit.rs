@@ -1,9 +1,10 @@
 //! DDL statement emitters for schemas, tables, constraints, comments, and indexes.
 
+use super::comments::{SQLITE_COLUMN_NOTE_MARKER, write_sqlite_note, write_sqlite_table_note};
 use super::dialect::SqlDialect;
 use super::types::{
-    EnumLookup, column_check_expr, write_column_type, write_default_literal, write_qualified_ident,
-    write_single_ident, write_sql_string,
+    CheckNames, EnumLookup, column_check_expr, column_check_name, write_column_type,
+    write_default_literal, write_qualified_ident, write_single_ident, write_sql_string,
 };
 use schema::{
     Column, Endpoint, EnumDef, IndexColumn, IndexDef, Nullability, Ref, RefAction, Schema, Table,
@@ -54,30 +55,6 @@ pub(super) fn write_create_schema(out: &mut String, name: &str, dialect: SqlDial
     }
 }
 
-pub(super) fn emit_table_comments(out: &mut String, table: &Table, dialect: SqlDialect) {
-    if !matches!(dialect, SqlDialect::Postgres | SqlDialect::Oracle) {
-        return;
-    }
-    if let Some(note) = &table.note {
-        out.push_str("COMMENT ON TABLE ");
-        write_qualified_ident(out, table.schema.as_deref(), &table.name, dialect);
-        out.push_str(" IS ");
-        write_sql_string(out, note, dialect);
-        out.push_str(";\n");
-    }
-    for col in &table.columns {
-        if let Some(note) = &col.note {
-            out.push_str("COMMENT ON COLUMN ");
-            write_qualified_ident(out, table.schema.as_deref(), &table.name, dialect);
-            out.push('.');
-            write_single_ident(out, &col.name, dialect);
-            out.push_str(" IS ");
-            write_sql_string(out, note, dialect);
-            out.push_str(";\n");
-        }
-    }
-}
-
 pub(super) fn write_create_enum(out: &mut String, e: &EnumDef, dialect: SqlDialect) {
     out.push_str("CREATE TYPE ");
     write_qualified_ident(out, e.schema.as_deref(), &e.name, dialect);
@@ -104,12 +81,16 @@ pub(super) fn write_create_table(
     out: &mut String,
     table: &Table,
     enums: &EnumLookup<'_>,
+    check_names: &CheckNames,
     inline_fks: &[&Ref],
     dialect: SqlDialect,
 ) {
     out.push_str("CREATE TABLE ");
     write_qualified_ident(out, table.schema.as_deref(), &table.name, dialect);
     out.push_str(" (\n");
+    if dialect == SqlDialect::Sqlite {
+        write_sqlite_table_note(out, table);
+    }
 
     let pk_count = table.columns.iter().filter(|c| c.pk).count();
     let composite_pk_index = table.indexes.iter().find(|ix| ix.pk);
@@ -122,6 +103,17 @@ pub(super) fn write_create_table(
 
     for col in &table.columns {
         begin_table_item(out, &mut first);
+        if dialect == SqlDialect::Sqlite
+            && let Some(note) = &col.note
+        {
+            // A linha da coluna fica depois dos comentários, já indentada.
+            let mut lines = String::new();
+            write_sqlite_note(&mut lines, SQLITE_COLUMN_NOTE_MARKER, note);
+            if !lines.is_empty() {
+                out.push_str(lines.trim_start());
+                out.push_str("  ");
+            }
+        }
         write_single_ident(out, &col.name, dialect);
         out.push(' ');
         write_column_type(out, &col.ty, enums.get(&col.ty), dialect);
@@ -149,7 +141,11 @@ pub(super) fn write_create_table(
         }
         if let Some(expr) = column_check_expr(col, enums.get(&col.ty), dialect) {
             out.push_str(" CONSTRAINT ");
-            write_single_ident(out, &naming::check_name(&table.name, &col.name), dialect);
+            write_single_ident(
+                out,
+                &column_check_name(check_names, table, &col.name),
+                dialect,
+            );
             out.push_str(" CHECK (");
             out.push_str(&expr);
             out.push(')');

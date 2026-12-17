@@ -42,6 +42,7 @@ const KNOWN_TYPES: &[&str] = &[
     "longtext",
     "clob",
     "uuid",
+    "uniqueidentifier",
     "boolean",
     "bool",
     "bit",
@@ -82,7 +83,94 @@ const KNOWN_TYPES: &[&str] = &[
     "set",
 ];
 
-fn levenshtein(a: &str, b: &str) -> usize {
+/// Família de um tipo para comparar as pontas de uma FK: o tamanho (`int` x `bigint`) não conta.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TypeFamily {
+    Number,
+    Text,
+    Uuid,
+    Bool,
+    Temporal,
+    Binary,
+    Json,
+}
+
+const NUMBER_TYPES: &[&str] = &[
+    "int",
+    "integer",
+    "tinyint",
+    "smallint",
+    "mediumint",
+    "bigint",
+    "int2",
+    "int4",
+    "int8",
+    "serial",
+    "smallserial",
+    "bigserial",
+    "decimal",
+    "numeric",
+    "number",
+    "real",
+    "float",
+    "float4",
+    "float8",
+    "double",
+    "money",
+];
+const TEXT_TYPES: &[&str] = &[
+    "varchar",
+    "varchar2",
+    "char",
+    "character",
+    "nvarchar",
+    "nvarchar2",
+    "nchar",
+    "text",
+    "tinytext",
+    "mediumtext",
+    "longtext",
+    "clob",
+];
+const BOOL_TYPES: &[&str] = &["boolean", "bool", "bit"];
+const TEMPORAL_TYPES: &[&str] = &[
+    "date",
+    "datetime",
+    "datetime2",
+    "smalldatetime",
+    "time",
+    "timetz",
+    "timestamp",
+    "timestamptz",
+    "interval",
+    "year",
+];
+const BINARY_TYPES: &[&str] = &["bytea", "blob", "binary", "varbinary"];
+const JSON_TYPES: &[&str] = &["json", "jsonb"];
+const UUID_TYPES: &[&str] = &["uuid", "uniqueidentifier"];
+
+/// Tipos de tamanho variável que aceitam `(max)` no lugar do número (SQL Server).
+const MAX_SIZE_TYPES: &[&str] = &["varchar", "nvarchar", "varbinary"];
+/// Palavra que substitui o tamanho em `varchar(max)`; sem diferenciar maiúsculas.
+const MAX_SIZE_KEYWORD: &str = "max";
+
+/// Família do tipo-base (minúsculo); `None` para enums, tipos próprios e arrays.
+pub(super) fn type_family(base: &str) -> Option<TypeFamily> {
+    let families: [(&[&str], TypeFamily); 7] = [
+        (NUMBER_TYPES, TypeFamily::Number),
+        (TEXT_TYPES, TypeFamily::Text),
+        (UUID_TYPES, TypeFamily::Uuid),
+        (BOOL_TYPES, TypeFamily::Bool),
+        (TEMPORAL_TYPES, TypeFamily::Temporal),
+        (BINARY_TYPES, TypeFamily::Binary),
+        (JSON_TYPES, TypeFamily::Json),
+    ];
+    families
+        .iter()
+        .find_map(|(names, family)| names.contains(&base).then_some(*family))
+}
+
+pub(super) fn levenshtein(a: &str, b: &str) -> usize {
     let b_chars: Vec<char> = b.chars().collect();
     let mut costs: Vec<usize> = (0..=b_chars.len()).collect();
     for (i, ca) in a.chars().enumerate() {
@@ -214,12 +302,17 @@ pub(super) fn check_column_type(
                     && inner
                         .iter()
                         .all(|k| matches!(k.kind(), SyntaxKind::Str | SyntaxKind::Comma));
+                let is_max_size = MAX_SIZE_TYPES.contains(&base.as_str())
+                    && matches!(inner, [k] if k.kind() == SyntaxKind::Ident
+                        && k.text().eq_ignore_ascii_case(MAX_SIZE_KEYWORD));
                 if inner.is_empty() {
                     out.push(diag(
                         range(&rest[0]),
                         Severity::Error,
                         format!("Empty type parameters `()` in type `{}`", base_tok.text()),
                     ));
+                } else if is_max_size {
+                    // SQL Server `varchar(max)` / `nvarchar(max)` / `varbinary(max)`
                 } else if is_value_list {
                     // MySQL `set('a', 'b')` / inline `enum('a', 'b')` (#225)
                 } else if inner

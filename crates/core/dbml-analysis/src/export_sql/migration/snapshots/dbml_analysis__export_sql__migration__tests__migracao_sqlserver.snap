@@ -7,7 +7,7 @@ expression: "format!(\"{}\\n{}\", s.render_up(), s.render_down())"
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;
 
-ALTER TABLE [orders] DROP CONSTRAINT [chk_orders_status];
+ALTER TABLE [orders] DROP CONSTRAINT [enum_status__orders_status];
 
 ALTER TABLE [orders] DROP CONSTRAINT [fk_orders_customer_id_customers];
 
@@ -45,7 +45,7 @@ CREATE UNIQUE INDEX [uq_customers_email] ON [customers] ([email]);
 
 CREATE INDEX [idx_orders_customer_id_status] ON [orders] ([customer_id], [status]);
 
-ALTER TABLE [orders] ADD CONSTRAINT [chk_orders_status] CHECK ([status] IN ('new', 'paid', 'refunded'));
+ALTER TABLE [orders] ADD CONSTRAINT [enum_status__orders_status] CHECK ([status] IN ('new', 'paid', 'refunded'));
 
 ALTER TABLE [orders] ADD CONSTRAINT [chk_orders_total] CHECK (total >= 0);
 
@@ -61,7 +61,7 @@ SET XACT_ABORT ON;
 BEGIN TRANSACTION;
 
 -- WARNING: removes enum value status.refunded: rows using it become invalid
-ALTER TABLE [orders] DROP CONSTRAINT [chk_orders_status];
+ALTER TABLE [orders] DROP CONSTRAINT [enum_status__orders_status];
 
 ALTER TABLE [orders] DROP CONSTRAINT [chk_orders_total];
 
@@ -101,7 +101,7 @@ ALTER TABLE [customers] DROP COLUMN [email];
 
 CREATE INDEX [idx_orders_note] ON [orders] ([note]);
 
-ALTER TABLE [orders] ADD CONSTRAINT [chk_orders_status] CHECK ([status] IN ('new', 'paid'));
+ALTER TABLE [orders] ADD CONSTRAINT [enum_status__orders_status] CHECK ([status] IN ('new', 'paid'));
 
 ALTER TABLE [orders] ADD CONSTRAINT [fk_orders_customer_id_customers] FOREIGN KEY ([customer_id]) REFERENCES [customers]([id]);
 

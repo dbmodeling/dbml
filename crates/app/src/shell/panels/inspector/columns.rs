@@ -2,6 +2,7 @@
 
 use super::column_widgets::{column_presets_bar, inline_col_field, type_suggestions_box};
 use super::*;
+use crate::constants::{ID_FK_PICK_CANCEL_PREFIX, ID_FK_PICK_OPT_PREFIX};
 
 impl Shell {
     /// Seção COLUNAS da tabela selecionada.
@@ -151,6 +152,7 @@ impl Shell {
                         tbl_tog.clone(),
                         if open { None } else { Some(col_tog.clone()) },
                     ));
+                    this.fk_pick = None;
                     cx.notify();
                 }))
                 .child(
@@ -490,6 +492,18 @@ impl Shell {
                             .child(row_lbl("Flags"))
                             .child(flags_track),
                     )
+                    .when_some(
+                        self.fk_target_picker(g, &qname, &c.name, cx),
+                        |d, picker| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .gap(px(8.))
+                                    .child(div().w(px(48.)).flex_none())
+                                    .child(picker),
+                            )
+                        },
+                    )
                     .child(
                         div()
                             .flex()
@@ -674,5 +688,71 @@ impl Shell {
             )))
             .child(cols)
             .child(presets_el)
+    }
+}
+
+impl Shell {
+    /// Seletor não modal de destino da FK (#239): uma tabela por botão (Tab/Enter), `Cancelar`
+    /// ou Esc fecham sem criar nada. `None` quando o seletor não é desta coluna.
+    fn fk_target_picker(
+        &self,
+        g: &Glass,
+        table: &str,
+        col: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let (_, _, candidates) = self
+            .fk_pick
+            .as_ref()
+            .filter(|(t, c, _)| t == table && c == col)?;
+        let mut list = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .p(px(4.))
+            .rounded(px(9.))
+            .bg(g.modal.alpha(1.))
+            .border_1()
+            .border_color(g.edge_strong)
+            .child(
+                div()
+                    .h(px(22.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px(px(6.))
+                    .text_size(px(10.5))
+                    .text_color(g.text_faint)
+                    .child(crate::i18n::t("Tabela de destino"))
+                    .child("Esc"),
+            );
+        for to in candidates {
+            let (t, c, dest) = (table.to_owned(), col.to_owned(), to.clone());
+            list = list.child(
+                Button::new(SharedString::from(format!(
+                    "{ID_FK_PICK_OPT_PREFIX}{table}-{col}-{to}"
+                )))
+                .ghost()
+                .small()
+                .w_full()
+                .label(to.clone())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.pick_fk_target(&t, &c, &dest, window, cx);
+                })),
+            );
+        }
+        Some(
+            list.child(
+                Button::new(SharedString::from(format!(
+                    "{ID_FK_PICK_CANCEL_PREFIX}{table}-{col}"
+                )))
+                .small()
+                .w_full()
+                .label(crate::i18n::t("Cancelar"))
+                .on_click(cx.listener(|this, _, _, cx| this.cancel_fk_pick(cx))),
+            ),
+        )
     }
 }

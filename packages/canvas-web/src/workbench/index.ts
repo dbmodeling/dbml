@@ -24,6 +24,7 @@ import { ConnectionsController } from './connections-controller';
 import { ConnectDbDialog } from './connect-dialog';
 import type { WorkbenchContext } from './context';
 import { DiffController } from './diff-controller';
+import { DraftController } from './draft-controller';
 import { DocumentController, HistoryStack } from './document-controller';
 import { EditorView } from './editor-view';
 import { GroupCollapseController } from './group-collapse-controller';
@@ -31,6 +32,7 @@ import { GuideController } from './guide-controller';
 import { ImportSqlDialog } from './import-dialog';
 import { InputController } from './input-controller';
 import { InspectorView } from './inspector-view';
+import { NarrowMode } from './narrow-mode';
 import { OverlayController } from './overlay-controller';
 import { PrefsStore, SessionStore } from './prefs-store';
 import { RenderLoop } from './render-loop';
@@ -61,12 +63,14 @@ export class WorkbenchParts implements WorkbenchContext {
   readonly importSql: ImportSqlDialog = new ImportSqlDialog(this);
   readonly guide: GuideController = new GuideController(this);
   readonly diffs: DiffController = new DiffController(this);
+  readonly drafts: DraftController = new DraftController(this);
   readonly collab: CollabController = new CollabController(this);
   readonly connections: ConnectionsController = new ConnectionsController(this);
   readonly actions: ActionController = new ActionController(this);
   readonly input: InputController = new InputController(this);
   readonly edit: TableEditController = new TableEditController(this);
   readonly contextMenu: ContextMenuController = new ContextMenuController(this);
+  readonly narrow: NarrowMode = new NarrowMode(this);
 
   constructor(readonly state: WorkbenchState) {}
 }
@@ -94,6 +98,7 @@ export class Workbench {
       onClose: () => this.ctx.chrome.renderRails(),
     });
     this.build();
+    this.ctx.narrow.bind();
     this.ctx.input.bind();
     if (this.s.els[ACP_PANEL_ID]) {
       this.s.acpPanel.mount(this.s.els[ACP_PANEL_ID]);
@@ -229,6 +234,7 @@ export class Workbench {
     this.s.tour = null;
     this.s.abort.abort();
     this.ctx.collab.destroy();
+    this.ctx.drafts.destroy();
     this.s.resizeObserver?.disconnect();
     this.s.resizeObserver = null;
     this.ctx.render.stopTween();

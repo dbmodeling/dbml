@@ -46,6 +46,11 @@ export class DiagramView {
     return this.controller.handActive;
   }
 
+  /** Tamanho atual da janela do diagrama (px). */
+  get viewSize(): Size {
+    return this.size;
+  }
+
   /** Cena desenhada por último. */
   get scene(): SceneModel | undefined {
     return this.model;

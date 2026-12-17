@@ -29,8 +29,15 @@ set -euo pipefail
 REPO="${DBML_REPO:-dbmodeling/dbml}"
 APP_NAME="db-modeling"
 CLI_NAME="dbml"
-DISPLAY_NAME="dbmodeling"
+DISPLAY_NAME="DB Modeling"
 SUMS_FILE="SHA256SUMS.txt"
+
+# glibc mínima do binário Linux (o build da release roda em ubuntu-22.04). Mesmo valor de
+# scripts/lib/glibc-min.sh, que o install_test.sh confere; aqui fica a cópia porque este script
+# é baixado e executado sozinho.
+readonly LINUX_MIN_GLIBC="2.35"
+# Definir como 1 segue a instalação mesmo com glibc abaixo da mínima (por conta e risco).
+readonly GLIBC_IGNORE_ENV="DBML_IGNORE_GLIBC_CHECK"
 
 BOLD="\033[1m"
 GREEN="\033[32m"
@@ -65,6 +72,45 @@ verify_sha256() {
         echo "SHA-256 divergente para ${name}: esperado ${expected}, obtido ${actual}." >&2
         return 1
     fi
+}
+
+# Versão da glibc da máquina (ex.: 2.39), lida de `ldd --version`. Falha se não for glibc (musl, etc.).
+host_glibc_version() {
+    local out line version
+    out="$(ldd --version 2>&1)" || return 1
+    line="${out%%$'\n'*}"
+    version="$(printf '%s\n' "$line" | grep -oE '[0-9]+\.[0-9]+$')" || return 1
+    [ -n "$version" ] || return 1
+    echo "$version"
+}
+
+# 0 se a versão `have` é >= `min` (comparação por versão, não por texto: 2.9 < 2.35).
+#   glibc_at_least <have> <min>
+glibc_at_least() {
+    local have="$1" min="$2" sorted
+    sorted="$(printf '%s\n%s\n' "$min" "$have" | sort -V)" || return 1
+    [ "${sorted%%$'\n'*}" = "$min" ]
+}
+
+# Aborta (!= 0), ANTES de baixar ou instalar qualquer coisa, se a glibc da máquina for mais antiga
+# que a exigida pelo binário. Glibc não detectada só avisa.
+require_min_glibc() {
+    local have
+    if ! have="$(host_glibc_version)"; then
+        echo -e "${YELLOW}Não consegui ler a versão da glibc (ldd --version); o ${DISPLAY_NAME} exige glibc ${LINUX_MIN_GLIBC} ou mais nova.${RESET}" >&2
+        return 0
+    fi
+    if glibc_at_least "$have" "$LINUX_MIN_GLIBC"; then
+        return 0
+    fi
+    echo -e "${RED}O ${DISPLAY_NAME} exige glibc ${LINUX_MIN_GLIBC} ou mais nova, e esta máquina tem a ${have}.${RESET}" >&2
+    echo "Use uma distribuição mais recente (Ubuntu 22.04+, Debian 12+, Fedora atual) ou rode a CLI pelo Docker." >&2
+    if [ "${!GLIBC_IGNORE_ENV:-}" = "1" ]; then
+        echo -e "${YELLOW}${GLIBC_IGNORE_ENV}=1: seguindo mesmo assim; o app pode não abrir.${RESET}" >&2
+        return 0
+    fi
+    echo "Para instalar mesmo assim: ${GLIBC_IGNORE_ENV}=1 (o app pode não abrir)." >&2
+    return 1
 }
 
 # Tag da release a instalar: DBML_VERSION ou a última publicada.
@@ -275,7 +321,7 @@ warn_missing_libs() {
 # existe ou vale 0. Os testes sobrescrevem a função `sysctl`.
 readonly MACOS_ARM64_SYSCTL_KEY="hw.optional.arm64"
 readonly MACOS_ARM64_SYSCTL_YES="1"
-readonly MACOS_PKG_ASSET="db-modeling-macos-setup.pkg"
+readonly MACOS_PKG_ASSET="db-modeling-macos-arm64.pkg"
 readonly MACOS_INSTALL_TARGET="/"
 
 is_apple_silicon() {
@@ -287,7 +333,7 @@ is_apple_silicon() {
 # Aborta (!= 0) ANTES de qualquer download se o Mac não for Apple Silicon.
 require_apple_silicon() {
     if ! is_apple_silicon; then
-        echo -e "${RED}Mac Intel ainda não tem build do ${DISPLAY_NAME}; veja https://github.com/${REPO}/releases${RESET}" >&2
+        echo -e "${RED}Mac Intel não tem build do ${DISPLAY_NAME}; veja https://github.com/${REPO}/releases${RESET}" >&2
         return 1
     fi
 }
@@ -351,6 +397,7 @@ run_user_install() {
             ;;
     esac
     echo -e "${BOLD}Sistema detectado: Linux (${ARCH}); instalação de usuário, sem sudo${RESET}"
+    require_min_glibc || exit 1
     if [ -z "$tarball" ] || [ ! -f "$tarball" ]; then
         tag="$(resolve_tag)" || exit 1
         echo "Baixando o tarball da release ${tag}..."
@@ -428,6 +475,7 @@ case "$OS" in
             DISTRO="${ID:-unknown}"
         fi
         echo -e "${BOLD}Sistema detectado: Linux (${DISTRO} ${ARCH})${RESET}"
+        require_min_glibc || exit 1
 
         case "$DISTRO" in
             ubuntu|debian|pop|linuxmint|elementary)

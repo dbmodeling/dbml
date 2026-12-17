@@ -10,10 +10,10 @@ mod types;
 use dbml_syntax::{
     SyntaxKind, SyntaxNode, SyntaxToken, descendant_tokens as sig_tokens, parse, unquote,
 };
-use settings::{ColumnFlags, check_column_settings, collect_index_uniques};
+use settings::{ColumnFlags, EnumContext, check_column_settings, collect_index_uniques};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use types::{check_column_type, collect_enums};
+use types::{check_column_type, collect_enums, levenshtein};
 
 /// Severity level of a [`Diagnostic`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +62,11 @@ const KNOWN_TOP: [&str; 9] = [
     "diagramview",
 ];
 
+/// Palavras-chave de topo sugeridas quando o texto solto é um erro de digitação (`Tabel`).
+const SUGGESTED_KEYWORDS: [&str; 6] = ["Table", "Enum", "Ref", "TableGroup", "Project", "Note"];
+/// Distância de edição máxima entre o texto solto e a palavra-chave sugerida.
+const MAX_KEYWORD_EDIT_DISTANCE: usize = 2;
+
 /// Índice das tabelas coletado na 1ª passada e consultado pelas passadas seguintes.
 #[derive(Default)]
 struct TableIndex {
@@ -73,6 +78,8 @@ struct TableIndex {
     col_types: HashMap<(String, String), String>,
     /// (tabela, coluna) → flags de unicidade/nulidade/default.
     col_flags: HashMap<(String, String), ColumnFlags>,
+    /// Nome do enum em minúsculas (simples e `schema.nome`) → valores declarados.
+    enum_values: HashMap<String, Vec<String>>,
 }
 
 /// Analyzes `text` and returns syntax and semantic [`Diagnostic`]s.
@@ -84,6 +91,15 @@ pub fn lint(text: &str) -> Vec<Diagnostic> {
     let enums = collect_enums(text);
 
     let schema = crate::analyze(text);
+    for e in &schema.enums {
+        let values: Vec<String> = e.values.iter().map(|v| v.name.clone()).collect();
+        let bare = e.name.to_ascii_lowercase();
+        if let Some(s) = &e.schema {
+            idx.enum_values
+                .insert(format!("{}.{bare}", s.to_ascii_lowercase()), values.clone());
+        }
+        idx.enum_values.insert(bare, values);
+    }
 
     // 1ª passada: tabelas, colunas, duplicatas, estrutura
     for t in root.children().filter(|n| n.kind() == SyntaxKind::Table) {
@@ -283,7 +299,15 @@ fn lint_column(
         *has_pk = true;
     }
     let flags = if let Some(open) = bracket_pos {
-        check_column_settings(&cname, &ct, open, out)
+        let enum_name = enum_type_name(ty_toks);
+        let enum_ctx = idx
+            .enum_values
+            .get(&enum_name.to_ascii_lowercase())
+            .map(|values| EnumContext {
+                name: &enum_name,
+                values,
+            });
+        check_column_settings(&cname, &ct, open, enum_ctx, out)
     } else {
         if let Some(unopened_close) = ct.iter().enumerate().find_map(|(i, k)| {
             (k.kind() == SyntaxKind::RBracket
@@ -299,6 +323,17 @@ fn lint_column(
         ColumnFlags::default()
     };
     idx.col_flags.insert((name.to_string(), cname), flags);
+}
+
+/// Nome do tipo da coluna como escrito, com `schema.` quando qualificado (sem parâmetros).
+fn enum_type_name(ty_toks: &[SyntaxToken]) -> String {
+    match ty_toks {
+        [schema, dot, name, ..] if dot.text() == "." => {
+            format!("{}.{}", unquote(schema.text()), unquote(name.text()))
+        }
+        [first, ..] => unquote(first.text()).to_string(),
+        [] => String::new(),
+    }
 }
 
 /// `TableGroup`: nome, fechamento e existência das tabelas listadas.
@@ -349,29 +384,69 @@ fn lint_table_group(g: &SyntaxNode, idx: &TableIndex, out: &mut Vec<Diagnostic>)
     }
 }
 
+/// Palavra-chave de topo parecida (distância de edição 1 a 2) com o texto solto `word`.
+fn suggest_keyword(word: &str) -> Option<&'static str> {
+    let low = word.to_ascii_lowercase();
+    SUGGESTED_KEYWORDS
+        .iter()
+        .copied()
+        .map(|kw| (levenshtein(&low, &kw.to_ascii_lowercase()), kw))
+        .filter(|(d, _)| (1..=MAX_KEYWORD_EDIT_DISTANCE).contains(d))
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, kw)| kw)
+}
+
 /// Texto solto no início de linha do topo que não é uma construção DBML conhecida.
+///
+/// Uma palavra-chave com erro de digitação (`Tabel users { ... }`) vira um único aviso com
+/// sugestão, e as linhas do bloco dela são puladas.
 fn lint_stray_text(root: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     let mut line_start = true;
+    // Profundidade de chaves do bloco pulado; `Some(0)` = ainda procurando o `{` da linha.
+    let mut skipping: Option<usize> = None;
     for e in root.children_with_tokens() {
-        match e {
-            rowan::NodeOrToken::Token(t) => {
-                if t.kind() == SyntaxKind::Newline {
-                    line_start = true;
-                } else if !t.kind().is_trivia() {
-                    if line_start
-                        && !(t.kind() == SyntaxKind::Ident
-                            && KNOWN_TOP.contains(&t.text().to_ascii_lowercase().as_str()))
-                    {
-                        out.push(diag(
-                            range(&t),
-                            Severity::Warning,
-                            format!("Unrecognized construct: `{}`", t.text()),
-                        ));
-                    }
-                    line_start = false;
+        let rowan::NodeOrToken::Token(t) = e else {
+            line_start = false;
+            continue;
+        };
+        if let Some(depth) = skipping {
+            match t.kind() {
+                SyntaxKind::LBrace => skipping = Some(depth + 1),
+                SyntaxKind::RBrace if depth > 0 => {
+                    skipping = (depth > 1).then_some(depth - 1);
+                }
+                SyntaxKind::Newline if depth == 0 => skipping = None,
+                _ => {}
+            }
+            line_start = t.kind() == SyntaxKind::Newline;
+            continue;
+        }
+        if t.kind() == SyntaxKind::Newline {
+            line_start = true;
+        } else if !t.kind().is_trivia() {
+            if line_start
+                && !(t.kind() == SyntaxKind::Ident
+                    && KNOWN_TOP.contains(&t.text().to_ascii_lowercase().as_str()))
+            {
+                let suggestion = (t.kind() == SyntaxKind::Ident)
+                    .then(|| suggest_keyword(t.text()))
+                    .flatten();
+                if let Some(kw) = suggestion {
+                    out.push(diag(
+                        range(&t),
+                        Severity::Warning,
+                        format!("Unknown keyword `{}`. Did you mean `{kw}`?", t.text()),
+                    ));
+                    skipping = Some(0);
+                } else {
+                    out.push(diag(
+                        range(&t),
+                        Severity::Warning,
+                        format!("Unrecognized construct: `{}`", t.text()),
+                    ));
                 }
             }
-            rowan::NodeOrToken::Node(_) => line_start = false,
+            line_start = false;
         }
     }
 }

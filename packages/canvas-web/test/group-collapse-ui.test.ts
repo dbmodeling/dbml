@@ -399,7 +399,7 @@ describe('canvas com grupo recolhido', () => {
 
   it('minimapa e presença da sala usam o bloco', async () => {
     const { parts } = setup({ groups: { core: { collapsed: true } } });
-    parts.state.prefs.minimap = true;
+    parts.state.prefs.minimapOpen = true;
     parts.world.renderMinimap();
     expect(parts.state.els['minimap'].querySelectorAll('rect.mm-block').length).toBe(1);
     expect(parts.canvas.nodeRectOfTable('a')).toEqual(

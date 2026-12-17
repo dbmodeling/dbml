@@ -249,7 +249,7 @@ impl Diagram {
                             IconName::Frame,
                             crate::i18n::t("Minimapa"),
                             Box::new(ToggleMinimap),
-                            self.minimap_open && self.minimap_has_cards(),
+                            self.minimap_visible(),
                             self.minimap_has_cards(),
                             30.,
                         ))
@@ -266,7 +266,7 @@ impl Diagram {
                 .into_any_element(),
         );
 
-        let minimap_visible = self.minimap_open && self.minimap_has_cards();
+        let minimap_visible = self.minimap_visible();
         if minimap_visible && let Some(minimap) = self.minimap_overlay(g, cx) {
             out.push(minimap);
         }

@@ -1,6 +1,5 @@
 ---
 source: crates/sql-import/src/parser/tests.rs
-assertion_line: 35
 expression: "ir(MYSQL, SqlDialect::Mysql)"
 ---
 Ir {
@@ -23,6 +22,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "email",
@@ -38,6 +38,7 @@ Ir {
                         "Login e-mail",
                     ),
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "role",
@@ -60,6 +61,7 @@ Ir {
                     ),
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "active",
@@ -77,6 +79,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "updated_at",
@@ -94,6 +97,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
             ],
             constraints: [
@@ -135,6 +139,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "user_id",
@@ -148,6 +153,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
             ],
             constraints: [
@@ -206,10 +212,13 @@ Ir {
                 ),
             ],
             unique: false,
+            note: None,
             line: 11,
             col: 3,
         },
     ],
+    sequences: [],
+    sequence_defaults: [],
     alter_constraints: [],
     comments: [],
     inserts: [],

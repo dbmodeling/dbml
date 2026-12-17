@@ -216,7 +216,8 @@ pub struct Diagram {
     /// barra de espaço pressionada: arrastar move a vista (temporariamente)
     space: bool,
     pub legend_open: bool,
-    pub minimap_open: bool,
+    /// Minimapa escolhido pelo usuário; `None` = nunca escolheu (abre só em diagramas grandes, #251).
+    pub minimap_open: Option<bool>,
     minimap_origin: std::cell::Cell<Option<Point<Pixels>>>,
     minimap_xform: std::cell::Cell<Option<crate::canvas_geom::MinimapTransform>>,
     focus: FocusHandle,
@@ -304,7 +305,7 @@ impl Diagram {
             tool: Tool::Select,
             space: false,
             legend_open: false,
-            minimap_open: true,
+            minimap_open: None,
             show_lineage: true,
             tools_layout: (crate::bars::ToolsDock::default(), false),
             tools_peek: false,

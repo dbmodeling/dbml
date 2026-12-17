@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.2 — 2026-12-17
+
+### Added
+- **FK target picker (`#239`)**: marking a column as `FK` in Properties infers the target table when unambiguous or opens a filterable target picker when multiple tables match.
+- **CST DBML formatter (`#246`)**: formatting preserves comments, string literals, optional `Ref` operators and original line endings.
+
+### Fixed
+- **English i18n (`#238`)**, **SQL import/export round-trip (`#242`, `#243`, `#244`)**, **lint type families & `varbinary(max)` (`#245`)**, and **new table free-spot placement (`#251`)**.
+
 ## 0.9.1 — 2026-12-16
 
 ### Added

@@ -22,6 +22,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "email",
@@ -35,6 +36,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "status",
@@ -57,9 +59,8 @@ Ir {
                         ],
                     ),
                     comment: None,
-                    check: Some(
-                        "status IN('new','active','banned')",
-                    ),
+                    check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "created",
@@ -77,6 +78,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
             ],
             constraints: [],
@@ -102,6 +104,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "user_id",
@@ -135,6 +138,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "body",
@@ -148,6 +152,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
             ],
             constraints: [
@@ -178,10 +183,13 @@ Ir {
                 ),
             ],
             unique: false,
+            note: None,
             line: 5,
             col: 14,
         },
     ],
+    sequences: [],
+    sequence_defaults: [],
     alter_constraints: [],
     comments: [],
     inserts: [],

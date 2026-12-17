@@ -2,7 +2,7 @@
  * Ligação de eventos DOM, delegação de `data-act` e atalhos de teclado.
  */
 
-import { CANVAS_EDIT, CONNECTIONS_PANE_ID, CONNECTIONS_UI, GROUP_COLLAPSE_UI, JUNCTION_INPUT_ID, RAIL_SIDE } from '../constants';
+import { CANVAS_EDIT, CONNECTIONS_PANE_ID, CONNECTIONS_UI, FK_PICK, GROUP_COLLAPSE_UI, JUNCTION_INPUT_ID, RAIL_SIDE, TOUCH_GESTURE } from '../constants';
 import { CLIPBOARD_ACTIONS, TEXT_FIELD_YIELD_ACTIONS, catalog } from '../actions';
 import { MINIMAP_H, MINIMAP_W } from '../minimap';
 import { WorkbenchPart } from './part';
@@ -27,6 +27,7 @@ export class InputController extends WorkbenchPart {
     this.ctx.bars.bind();
     this.bindMinimap();
     this.bindSurface();
+    this.bindTouch();
     this.bindPanelResize();
     this.bindWindowKeys();
     this.bindEditor();
@@ -78,7 +79,10 @@ export class InputController extends WorkbenchPart {
   /** Ponteiro, roda e menu de contexto das arestas no canvas; observa o tamanho. */
   private bindSurface(): void {
     const surf = this.s.els['surface'];
-    surf.addEventListener('mousedown', (e) => this.ctx.canvas.onDown(e));
+    surf.addEventListener('mousedown', (e) => {
+      if (this.ctx.narrow.dismissOverlays()) return;
+      this.ctx.canvas.onDown(e);
+    });
     surf.addEventListener('contextmenu', (e) => {
       const hit = (e.target as Element).closest('[data-edge]') as HTMLElement | null;
       if (!hit) {
@@ -102,6 +106,52 @@ export class InputController extends WorkbenchPart {
     surf.addEventListener('wheel', (e) => this.ctx.canvas.onWheel(e), { passive: false });
     this.s.resizeObserver = new ResizeObserver(() => this.ctx.render.scheduleRender());
     this.s.resizeObserver.observe(surf);
+  }
+
+  /**
+   * Toque no canvas (#252): um dedo move, pinça dá zoom. Só captura o ponteiro após passar do
+   * limiar de arrasto (ou ao tocar com um segundo dedo), para que toques rápidos em cartões
+   * continuem disparando o clique normalmente.
+   */
+  private bindTouch(): void {
+    const surf = this.s.els['surface'];
+    const touches = new Map<number, { x: number; y: number }>();
+    const origins = new Map<number, { x: number; y: number }>();
+    const captured = new Set<number>();
+    const isTouch = (e: PointerEvent) => e.pointerType === TOUCH_GESTURE.POINTER_TYPE;
+    const capture = (id: number) => {
+      if (captured.has(id)) return;
+      captured.add(id);
+      try { surf.setPointerCapture(id); } catch { /* ponteiro já solto */ }
+    };
+    surf.addEventListener('pointerdown', (e) => {
+      if (!isTouch(e) || (e.target as Element).closest?.(TOUCH_GESTURE.IGNORE_SELECTOR)) return;
+      if (this.ctx.narrow.dismissOverlays()) return;
+      const pt = { x: e.clientX, y: e.clientY };
+      touches.set(e.pointerId, pt);
+      origins.set(e.pointerId, pt);
+      if (touches.size >= 2) {
+        for (const id of touches.keys()) capture(id);
+      }
+    });
+    surf.addEventListener('pointermove', (e) => {
+      if (!isTouch(e) || !touches.has(e.pointerId)) return;
+      if (!captured.has(e.pointerId)) {
+        const origin = origins.get(e.pointerId)!;
+        if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < TOUCH_GESTURE.DRAG_THRESHOLD_PX) return;
+        capture(e.pointerId);
+      }
+      const before = [...touches.values()];
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.ctx.canvas.touchCamera(before, [...touches.values()]);
+    });
+    const end = (e: PointerEvent) => {
+      touches.delete(e.pointerId);
+      origins.delete(e.pointerId);
+      captured.delete(e.pointerId);
+    };
+    surf.addEventListener('pointerup', end);
+    surf.addEventListener('pointercancel', end);
   }
 
   /** Alças de redimensionar painéis (ponteiro e setas). */
@@ -190,6 +240,8 @@ export class InputController extends WorkbenchPart {
         (Array.from(insp.querySelectorAll<HTMLElement>('[data-act=toggle-col]')).find((row) => row.dataset.col === col))?.focus();
         return;
       }
+      if (t.id === FK_PICK.INPUT_ID) { this.ctx.inspector.fkPickKey(e); return; }
+      if (e.key === 'Escape' && t.dataset.act === FK_PICK.ACT_CHOOSE) { e.preventDefault(); e.stopPropagation(); this.ctx.inspector.cancelFkPick(); return; }
       if (t.id === JUNCTION_INPUT_ID) {
         if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); this.ctx.inspector.confirmJunction(); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.s.junctionDraft = null; this.ctx.inspector.renderInspector(); }
@@ -200,7 +252,11 @@ export class InputController extends WorkbenchPart {
       else if (e.key === 'Escape') { t.value = t.dataset.orig || ''; t.blur(); this.ctx.overlays.closeMenus(); e.stopPropagation(); }
     });
     insp.addEventListener('focusin', (e) => this.ctx.inspector.suggest(e.target as HTMLInputElement));
-    insp.addEventListener('input', (e) => this.ctx.inspector.suggest(e.target as HTMLInputElement));
+    insp.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.id === FK_PICK.INPUT_ID) this.ctx.inspector.filterFkPick(t);
+      else this.ctx.inspector.suggest(t);
+    });
     insp.addEventListener('focusout', () => setTimeout(() => this.s.wb.querySelectorAll('.suggest').forEach((n) => n.remove()), 120));
   }
 
