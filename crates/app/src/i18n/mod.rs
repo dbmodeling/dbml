@@ -125,6 +125,22 @@ fn diagnostic_pt(message: &str) -> String {
             "Unrecognized construct: `{}`",
             "Construção não reconhecida: `{}`",
         ),
+        (
+            "Default `{}` is not a value of enum `{}` (expected: {})",
+            "O default `{}` não é um valor do enum `{}` (esperado: {})",
+        ),
+        (
+            "FK `{}` ({}) references `{}` ({}): types differ",
+            "A FK `{}` ({}) referencia `{}` ({}): os tipos diferem",
+        ),
+        (
+            "Unclosed string starting here",
+            "String sem fechar começando aqui",
+        ),
+        (
+            "Unknown keyword `{}`. Did you mean `{}`?",
+            "Palavra-chave desconhecida `{}`. Você quis dizer `{}`?",
+        ),
     ];
     for (source, target) in TEMPLATES {
         let parts: Vec<_> = source.split("{}").collect();
@@ -192,6 +208,22 @@ mod tests {
         assert_eq!(
             diagnostic_pt("Unknown type `intt` on column `x` (did you mean `int`?)"),
             "Tipo desconhecido `intt` na coluna `x` (você quis dizer `int`?)"
+        );
+        assert_eq!(
+            diagnostic_pt("Default `zz` is not a value of enum `st` (expected: a, b)"),
+            "O default `zz` não é um valor do enum `st` (esperado: a, b)"
+        );
+        assert_eq!(
+            diagnostic_pt("FK `b.a_id` (int) references `a.id` (uuid): types differ"),
+            "A FK `b.a_id` (int) referencia `a.id` (uuid): os tipos diferem"
+        );
+        assert_eq!(
+            diagnostic_pt("Unclosed string starting here"),
+            "String sem fechar começando aqui"
+        );
+        assert_eq!(
+            diagnostic_pt("Unknown keyword `Tabel`. Did you mean `Table`?"),
+            "Palavra-chave desconhecida `Tabel`. Você quis dizer `Table`?"
         );
         assert_eq!(
             diagnostic_pt("unrecognized `Table`"),
