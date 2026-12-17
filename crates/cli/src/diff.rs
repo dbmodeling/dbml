@@ -335,7 +335,9 @@ fn write_table_change(out: &mut String, change: &TableChange) {
 }
 
 fn table_label(t: &Table) -> String {
-    format!("{} ({} columns)", t.qualified_name(), t.columns.len())
+    let n = t.columns.len();
+    let noun = if n == 1 { "column" } else { "columns" };
+    format!("{} ({n} {noun})", t.qualified_name())
 }
 
 fn write_enum_change(out: &mut String, change: &EnumChange) {
@@ -566,6 +568,14 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn table_label_uses_singular_for_one_column_and_plural_otherwise() {
+        let one = dbml_analysis::analyze("Table t { a int }");
+        let two = dbml_analysis::analyze("Table t { a int\n b int }");
+        assert_eq!(table_label(&one.tables[0]), "t (1 column)");
+        assert_eq!(table_label(&two.tables[0]), "t (2 columns)");
+    }
+
     fn diff_of(old: &str, new: &str) -> SchemaDiff {
         diff_schemas(&dbml_analysis::analyze(old), &dbml_analysis::analyze(new))
     }
@@ -598,12 +608,12 @@ mod tests {
         let text = format_text(&diff_of(old, new));
         let expect = "\
 Tables
-  - legacy (1 columns)
+  - legacy (1 column)
   ~ orders
       ~ column status: varchar [not null] -> varchar(50) [not null]
       - column old_col: text
       + column total: numeric
-  + audit (1 columns)
+  + audit (1 column)
 Enums
   ~ kind
       - value b

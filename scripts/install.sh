@@ -29,7 +29,7 @@ set -euo pipefail
 REPO="${DBML_REPO:-dbmodeling/dbml}"
 APP_NAME="db-modeling"
 CLI_NAME="dbml"
-DISPLAY_NAME="dbmodeling"
+DISPLAY_NAME="DB Modeling"
 SUMS_FILE="SHA256SUMS.txt"
 
 BOLD="\033[1m"
