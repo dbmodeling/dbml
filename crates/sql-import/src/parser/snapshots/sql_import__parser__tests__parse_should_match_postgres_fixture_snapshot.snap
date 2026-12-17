@@ -24,6 +24,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "email",
@@ -37,6 +38,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "name",
@@ -50,6 +52,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "balance",
@@ -67,6 +70,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "active",
@@ -84,6 +88,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "created_at",
@@ -101,6 +106,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "tags",
@@ -114,6 +120,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "uid",
@@ -131,6 +138,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
             ],
             constraints: [],
@@ -158,6 +166,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "user_id",
@@ -193,6 +202,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "status",
@@ -210,6 +220,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "note",
@@ -227,6 +238,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
             ],
             constraints: [],
@@ -254,6 +266,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "order_id",
@@ -267,6 +280,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "sku",
@@ -280,6 +294,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
                 Column {
                     name: "qty",
@@ -297,6 +312,7 @@ Ir {
                     enum_values: None,
                     comment: None,
                     check: None,
+                    enum_constraint: None,
                 },
             ],
             constraints: [
@@ -368,6 +384,7 @@ Ir {
                 ),
             ],
             unique: true,
+            note: None,
             line: 35,
             col: 21,
         },
@@ -390,10 +407,13 @@ Ir {
                 ),
             ],
             unique: false,
+            note: None,
             line: 36,
             col: 14,
         },
     ],
+    sequences: [],
+    sequence_defaults: [],
     alter_constraints: [
         AlterConstraint {
             table: Name {

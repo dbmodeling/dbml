@@ -13,7 +13,7 @@ use super::overlays::float;
 
 /// Legenda acima da ilha de zoom (ou acima do minimapa quando visível).
 pub(super) fn legend(g: &Glass, legend_progress: f32, minimap_visible: bool) -> AnyElement {
-    let legend_bottom = if minimap_visible { 202. } else { 56. };
+    let legend_bottom = crate::canvas_geom::legend_bottom_px(minimap_visible);
     let row = |swatch: AnyElement, text: &'static str| {
         div()
             .h(px(28.))
@@ -44,8 +44,8 @@ pub(super) fn legend(g: &Glass, legend_progress: f32, minimap_visible: bool) -> 
         .absolute()
         .bottom(px(legend_bottom - 6. * (1. - legend_progress)))
         .opacity(legend_progress)
-        .right(px(12.))
-        .w(px(256.))
+        .right(px(crate::canvas_geom::OVERLAY_RIGHT_PX))
+        .w(px(crate::canvas_geom::LEGEND_W_PX))
         .p(px(6.))
         .bg(g.modal)
         .flex()

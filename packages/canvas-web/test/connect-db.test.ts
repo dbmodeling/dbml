@@ -105,7 +105,7 @@ describe('test connection', () => {
     expect(m.canApply()).toBe(true);
     m.finishTest('MySQL 8.4', ['shop']);
     expect(m.status).toBe('tested');
-    expect(m.error).toBe('Conectado a MySQL 8.4 · 1 schemas');
+    expect(m.error).toBe('Conectado a MySQL 8.4 · 1 schema');
     expect(m.canApply()).toBe(false);
   });
 });

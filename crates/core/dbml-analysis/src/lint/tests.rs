@@ -6,6 +6,19 @@ fn msgs(src: &str) -> Vec<String> {
     lint(src).into_iter().map(|d| d.message).collect()
 }
 
+/// Linha (base 1) onde o diagnóstico começa.
+fn line_of(src: &str, d: &super::Diagnostic) -> usize {
+    src[..d.range.start].matches('\n').count() + 1
+}
+
+/// Único diagnóstico cuja mensagem contém `needle`.
+fn find_diag(src: &str, needle: &str) -> super::Diagnostic {
+    let all = lint(src);
+    let hits: Vec<_> = all.iter().filter(|d| d.message.contains(needle)).collect();
+    assert_eq!(hits.len(), 1, "esperava 1 diagnóstico `{needle}`: {all:?}");
+    hits[0].clone()
+}
+
 #[test]
 fn clean_schema_has_only_infos() {
     let src = "Table a {\n  id int [pk]\n}\nTable b {\n  id int [pk]\n  a_id int [ref: > a.id]\n}\nRef: b.a_id > a.id\n";
@@ -130,7 +143,7 @@ fn raw_default_and_check_with_statement_terminator_warn() {
 fn detects_ref_type_mismatch_and_self_ref() {
     let src = "Table a {\n  id int [pk]\n}\nTable b {\n  id int [pk]\n  a_id text\n}\nRef: b.a_id > a.id\nRef: a.id > a.id\n";
     let m = msgs(src);
-    assert!(m.iter().any(|s| s.contains("Incompatible types")), "{m:?}");
+    assert!(m.iter().any(|s| s.contains("types differ")), "{m:?}");
     assert!(m.iter().any(|s| s.contains("reference itself")), "{m:?}");
 }
 
@@ -274,6 +287,154 @@ Ref: billing.invoices.user_id > auth.users.id
 TableGroup core {
   auth.users
   billing.invoices
+}
+";
+    assert!(lint(src).is_empty(), "{:?}", lint(src));
+}
+
+#[test]
+fn enum_default_must_be_a_declared_value() {
+    let src = "Enum st {\n  a\n  b\n}\nTable t {\n  id int [pk]\n  s st [default: 'zz']\n}\n";
+    let d = find_diag(src, "is not a value of enum");
+    assert_eq!(
+        d.message,
+        "Default `zz` is not a value of enum `st` (expected: a, b)"
+    );
+    assert_eq!(d.severity, super::Severity::Error);
+    assert_eq!(line_of(src, &d), 7);
+    assert_eq!(&src[d.range.clone()], "'zz'");
+}
+
+#[test]
+fn enum_default_with_valid_value_or_non_enum_column_is_clean() {
+    let ok = "Enum st {\n  a\n  b\n}\nTable t {\n  id int [pk]\n  s st [default: 'a']\n  n varchar [default: 'zz']\n}\n";
+    assert!(lint(ok).is_empty(), "{:?}", lint(ok));
+}
+
+#[test]
+fn fk_between_type_families_warns_with_both_types() {
+    let src =
+        "Table a {\n  id uuid [pk]\n}\nTable b {\n  id int [pk]\n  a_id int [ref: > a.id]\n}\n";
+    let d = find_diag(src, "types differ");
+    assert_eq!(
+        d.message,
+        "FK `b.a_id` (int) references `a.id` (uuid): types differ"
+    );
+    assert_eq!(d.severity, super::Severity::Warning);
+    assert_eq!(line_of(src, &d), 6);
+
+    let text = "Table a {\n  id int [pk]\n}\nTable b {\n  id int [pk]\n  a_id varchar(10) [ref: > a.id]\n}\n";
+    assert_eq!(
+        find_diag(text, "types differ").message,
+        "FK `b.a_id` (varchar) references `a.id` (int): types differ"
+    );
+}
+
+#[test]
+fn fk_between_top_level_ref_warns_once_and_follows_direction() {
+    let src = "Table a {\n  id uuid [pk]\n}\nTable b {\n  id int [pk]\n  a_id int\n}\nRef: a.id < b.a_id\n";
+    let d = find_diag(src, "types differ");
+    assert_eq!(
+        d.message,
+        "FK `b.a_id` (int) references `a.id` (uuid): types differ"
+    );
+}
+
+#[test]
+fn fk_same_family_with_different_size_is_clean() {
+    let src = "Table a {\n  id bigint [pk]\n}\nTable b {\n  id int [pk]\n  a_id int [ref: > a.id]\n}\nTable c {\n  id varchar(10) [pk]\n}\nTable d {\n  id int [pk]\n  c_id text [ref: > c.id]\n}\n";
+    assert!(lint(src).is_empty(), "{:?}", lint(src));
+}
+
+#[test]
+fn unclosed_string_points_at_the_quote_not_the_bracket() {
+    let src = "Table a {\n  id int [pk, note: 'abc]\n  name varchar\n}\n";
+    let m = msgs(src);
+    assert!(!m.iter().any(|s| s.contains("Missing `]`")), "{m:?}");
+    let d = find_diag(src, "Unclosed string");
+    assert_eq!(d.message, "Unclosed string starting here");
+    assert_eq!(d.severity, super::Severity::Error);
+    assert_eq!(line_of(src, &d), 2);
+    assert_eq!(&src[d.range.clone()], "'");
+}
+
+#[test]
+fn closed_strings_with_brackets_inside_are_fine() {
+    let src = "Table a {\n  id int [pk, note: 'a]b']\n  n int [note: 'it\\'s']\n}\n";
+    let m = msgs(src);
+    assert!(!m.iter().any(|s| s.contains("Unclosed")), "{m:?}");
+}
+
+#[test]
+fn misspelled_top_level_keyword_gets_one_suggestion() {
+    let src = "Tabel users {\n  id int [pk]\n}\n";
+    let all = lint(src);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(
+        all[0].message,
+        "Unknown keyword `Tabel`. Did you mean `Table`?"
+    );
+    assert_eq!(all[0].severity, super::Severity::Warning);
+    assert_eq!(line_of(src, &all[0]), 1);
+    assert_eq!(&src[all[0].range.clone()], "Tabel");
+}
+
+#[test]
+fn misspelled_keyword_suggests_closest_and_resumes_after_block() {
+    let src = "Enm st {\n  a\n}\nTableGrop g {\n  t\n}\nblah\nTable t {\n  id int [pk]\n}\n";
+    let m = msgs(src);
+    assert!(
+        m.contains(&"Unknown keyword `Enm`. Did you mean `Enum`?".to_string()),
+        "{m:?}"
+    );
+    assert!(
+        m.contains(&"Unknown keyword `TableGrop`. Did you mean `TableGroup`?".to_string()),
+        "{m:?}"
+    );
+    assert!(
+        m.contains(&"Unrecognized construct: `blah`".to_string()),
+        "{m:?}"
+    );
+    assert_eq!(m.len(), 3, "{m:?}");
+}
+
+#[test]
+fn far_word_keeps_generic_unrecognized_warning() {
+    let m = msgs("Tablezzzzz users {\n}\n");
+    assert!(
+        m.iter().any(|s| s.starts_with("Unrecognized construct")),
+        "{m:?}"
+    );
+}
+
+#[test]
+fn max_is_a_valid_size_for_variable_length_types() {
+    let src =
+        "Table t {\n  id int [pk]\n  a varchar(MAX)\n  b nvarchar(max)\n  c varbinary(Max)\n}\n";
+    assert!(lint(src).is_empty(), "{:?}", lint(src));
+}
+
+#[test]
+fn max_is_rejected_for_other_types_and_other_words() {
+    let m = msgs("Table t {\n  id int [pk]\n  a int(max)\n  b varchar(big)\n}\n");
+    assert_eq!(
+        m.iter()
+            .filter(|s| s.contains("Invalid size/precision"))
+            .count(),
+        2,
+        "{m:?}"
+    );
+}
+
+#[test]
+fn uniqueidentifier_is_known_and_matches_uuid_fk_family() {
+    let src = "\
+Table users {
+  id uuid [pk]
+}
+Table orders {
+  id uniqueidentifier [pk]
+  user_id uniqueidentifier [ref: > users.id]
 }
 ";
     assert!(lint(src).is_empty(), "{:?}", lint(src));

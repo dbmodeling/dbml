@@ -96,6 +96,7 @@ import {
   withViewport,
 } from './layout-sidecar.js';
 import { nextNode, type NavNode } from './navigation.js';
+import { newTableSpotRequest } from './new-table-spot.js';
 import { buildDiagnostics, buildOutline, edgeSelectionName, findEdgeByName } from './outline.js';
 import { PatchQueue } from './patch-queue.js';
 import { CursorSmoother, PresenceOverlay, followViewport, presenceFrame } from './presence.js';
@@ -962,7 +963,8 @@ export class DiagramApp {
     return {
       [ACTION_ID.SELECT_TOOL]: () => this.setTool(false),
       [ACTION_ID.HAND_TOOL]: () => this.setTool(true),
-      [ACTION_ID.NEW_TABLE]: () => this.edit(addTable(), (created) => created.created_table, NODE_KIND.TABLE),
+      [ACTION_ID.NEW_TABLE]: () =>
+        this.edit(addTable(), (created) => created.created_table, NODE_KIND.TABLE, (patch) => this.placeNewTable(patch.created_table)),
       [ACTION_ID.NEW_ENUM]: () => this.edit(addEnum(), (created) => created.created_enum, NODE_KIND.ENUM),
       [ACTION_ID.GROUP_SELECTION]: () => this.groupSelection(),
       [ACTION_ID.DELETE_SELECTION]: () => this.deleteSelection(),
@@ -1160,6 +1162,19 @@ export class DiagramApp {
   private duplicateSelection(): void {
     const names = this.selectedIds(NODE_KIND.TABLE);
     if (names.length > 0) this.submitCreatingTables(duplicateTables(names));
+  }
+
+  /** Tabela nova numa área livre da parte visível (issue 251), e não onde o auto-layout a deixaria. */
+  private placeNewTable(name: string | undefined): void {
+    const scene = this.scene;
+    const view = this.view;
+    const parser = this.parser ?? this.win.DbModelingParser;
+    if (!name || !scene || !view || !parser?.find_free_spot) return;
+    const req = newTableSpotRequest(scene, view.viewport, view.viewSize, name);
+    const at = parser.find_free_spot(req.card, req.obstacles, req.visible);
+    this.layoutData = withPositions(this.layoutData, { [name]: { x: at.x, y: at.y } });
+    this.pendingMoved.add(name);
+    this.scheduleLayoutSave();
   }
 
   /** Comando que cria tabelas (colar/duplicar): ao confirmar, posiciona as novas e as seleciona. */

@@ -8,9 +8,10 @@ mod tables;
 #[cfg(test)]
 mod tests;
 
+pub use columns::{FkTarget, fk_target};
 pub(crate) use columns::{
-    add_column, add_column_preset, delete_column, delete_inherited_column, rename_column,
-    set_column_flag, set_column_type,
+    add_column, add_column_preset, add_fk_ref, delete_column, delete_inherited_column,
+    rename_column, set_column_flag, set_column_type,
 };
 pub(crate) use dependents::{
     block_range, effective_columns, header_tokens, records_header_columns, remove_list_item,

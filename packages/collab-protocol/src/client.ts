@@ -13,6 +13,7 @@ import {
   COLLAB_CLOSE_REASON,
   COLLAB_DEFAULT_DISPLAY_NAME,
   COLLAB_DEFAULT_PEER_COLOR,
+  COLLAB_DEFAULT_ROLE,
   COLLAB_DETAIL_ALIASES,
   COLLAB_DETAIL_LEVEL,
   COLLAB_DOC_KEYS,
@@ -375,6 +376,8 @@ export interface CollabClientCallbacks {
    * `applyLocalDbmlText` é recusado; o consumidor deve então adotar `dbmlText` como fonte.
    */
   onHydrated?: () => void;
+  /** Disparado sempre que um `SyncStep2` remoto termina de ser aplicado ao `Y.Doc`. */
+  onSyncStep2?: () => void;
   onPeersChange?: (peers: RemotePeerState[]) => void;
   onControlEvent?: (msg: ControlMessage) => void;
   onTransportState?: (state: TransportState) => void;
@@ -385,6 +388,12 @@ export interface CollabClientOptions {
   transport: CollabTransport;
   cipher?: CollabCipher | null;
   callbacks?: CollabClientCallbacks;
+  /**
+   * Papel assumido antes do `Welcome`. Quem abre a sala (já tem o `host_token`) passa `host` para
+   * poder editar enquanto o transporte conecta; o `Welcome` do servidor continua sendo a palavra final.
+   * Padrão: `viewer` (quem entra por link só ganha permissão quando o servidor a concede).
+   */
+  initialRole?: PeerRole;
 }
 
 /**
@@ -418,7 +427,7 @@ export class CollabClient {
   private readonly callbacks: CollabClientCallbacks;
 
   peerId: string | null = null;
-  role: PeerRole = 'viewer';
+  role: PeerRole = COLLAB_DEFAULT_ROLE;
   color: string = COLLAB_DEFAULT_PEER_COLOR;
   displayName: string = COLLAB_DEFAULT_DISPLAY_NAME;
   hostConnected = true;
@@ -442,6 +451,7 @@ export class CollabClient {
     this.transport = options.transport;
     this.cipher = options.cipher ?? null;
     this.callbacks = options.callbacks ?? {};
+    this.role = options.initialRole ?? COLLAB_DEFAULT_ROLE;
 
     this.doc = new Y.Doc({ gc: true });
     this.dbmlText = this.doc.getText(COLLAB_DOC_KEYS.TEXT_DBML);
@@ -477,6 +487,11 @@ export class CollabClient {
         void this.sendSyncStep1();
       }) ?? (() => {});
     this.pruneTimer = setInterval(() => this.pruneStalePeers(), COLLAB_LIMITS.PRUNE_INTERVAL_MS);
+  }
+
+  /** `true` após o primeiro `Welcome`: antes dele o papel é só o assumido (`initialRole`/viewer). */
+  hasWelcome(): boolean {
+    return this.peerId !== null;
   }
 
   canEdit(): boolean {
@@ -516,7 +531,6 @@ export class CollabClient {
    * (espelha `CollabDoc::from_initial`). Só o Host semeia; quem entra hidrata por `SyncStep1/2`.
    */
   seedInitial(text: string, layout?: Partial<CollabLayoutSnapshot>): void {
-    this.markHydrated();
     this.doc.transact(() => {
       if (text) this.dbmlText.insert(0, text);
       for (const [key, pos] of Object.entries(layout?.tables ?? {})) {
@@ -545,6 +559,8 @@ export class CollabClient {
         if (group.collapsed) this.layoutGroups.set(`${COLLAB_DOC_KEYS.PREFIX_COLLAPSED}${key}`, true);
       }
     }, COLLAB_ORIGIN.LOCAL);
+    // Só depois de semear: `onHydrated` lê `dbmlText` e não pode ver o documento vazio (#241).
+    this.markHydrated();
   }
 
   /**
@@ -908,7 +924,10 @@ export class CollabClient {
       if (msgType !== YJS_SYNC_STEP2 && msgType !== YJS_SYNC_UPDATE) return;
       const update = decoding.readVarUint8Array(dec);
       Y.applyUpdate(this.doc, update, COLLAB_ORIGIN.REMOTE);
-      if (msgType === YJS_SYNC_STEP2) this.markHydrated();
+      if (msgType === YJS_SYNC_STEP2) {
+        this.markHydrated();
+        this.callbacks.onSyncStep2?.();
+      }
     } catch {
       // ignore malformed update
     }

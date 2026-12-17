@@ -332,3 +332,131 @@ fn mysql_names_unique_constraints_at_table_level() {
         "{sql}"
     );
 }
+
+const NOTES_SAMPLE: &str = "\
+Enum order_status {
+  pending
+  shipped [note: 'saiu para entrega']
+}
+
+Table orders {
+  id int [pk, note: 'id do pedido']
+  status order_status [not null]
+  Note: 'pedidos da loja'
+}
+";
+
+#[test]
+fn enum_check_should_carry_the_enum_name_in_the_constraint() {
+    for (dialect, quoted) in [
+        (SqlDialect::Sqlite, "\"enum_order_status__orders_status\""),
+        (SqlDialect::SqlServer, "[enum_order_status__orders_status]"),
+        (SqlDialect::Oracle, "\"enum_order_status__orders_status\""),
+        (SqlDialect::Mysql, "`enum_order_status__orders_status`"),
+    ] {
+        let sql = export_sql_ddl(NOTES_SAMPLE, dialect);
+        assert!(
+            sql.contains(&format!("CONSTRAINT {quoted} CHECK (")),
+            "{dialect}\n{sql}"
+        );
+    }
+}
+
+#[test]
+fn postgres_should_not_emit_an_enum_check() {
+    let sql = export_sql_ddl(NOTES_SAMPLE, SqlDialect::Postgres);
+    assert!(!sql.contains("CHECK ("), "{sql}");
+}
+
+#[test]
+fn sqlserver_should_export_notes_as_extended_properties() {
+    let sql = export_sql_ddl(NOTES_SAMPLE, SqlDialect::SqlServer);
+    assert!(
+        sql.contains(
+            "EXEC sp_addextendedproperty @name = N'MS_Description', @value = N'pedidos da loja', @level0type = N'SCHEMA', @level0name = N'dbo', @level1type = N'TABLE', @level1name = N'orders';"
+        ),
+        "{sql}"
+    );
+    assert!(
+        sql.contains(
+            "@value = N'id do pedido', @level0type = N'SCHEMA', @level0name = N'dbo', @level1type = N'TABLE', @level1name = N'orders', @level2type = N'COLUMN', @level2name = N'id';"
+        ),
+        "{sql}"
+    );
+}
+
+#[test]
+fn sqlite_should_export_notes_as_comments_inside_create_table() {
+    let sql = export_sql_ddl(NOTES_SAMPLE, SqlDialect::Sqlite);
+    assert!(
+        sql.contains(
+            "CREATE TABLE \"orders\" (\n  -- table: pedidos da loja\n  -- column: id do pedido\n  \"id\" INTEGER PRIMARY KEY"
+        ),
+        "{sql}"
+    );
+}
+
+#[test]
+fn export_should_warn_about_enum_value_notes_in_every_dialect() {
+    for dialect in [
+        SqlDialect::Postgres,
+        SqlDialect::Mysql,
+        SqlDialect::Sqlite,
+        SqlDialect::SqlServer,
+        SqlDialect::Oracle,
+    ] {
+        let sql = export_sql_ddl(NOTES_SAMPLE, dialect);
+        assert!(
+            sql.contains("-- Warning: the note on enum value order_status.shipped"),
+            "{dialect}\n{sql}"
+        );
+    }
+}
+
+#[test]
+fn export_should_not_warn_when_no_enum_value_has_a_note() {
+    let sql = export_sql_ddl(SAMPLE, SqlDialect::Postgres);
+    assert!(!sql.contains("Warning"), "{sql}");
+}
+
+#[test]
+fn sql_server_keeps_max_size_on_varbinary_and_varchar() {
+    let src = "Table t {\n  id int [pk]\n  blob_col varbinary(max)\n  txt varchar(max)\n}\n";
+    let tsql = export_sql_ddl(src, SqlDialect::SqlServer);
+    assert!(tsql.contains("[blob_col] VARBINARY(max)"), "{tsql}");
+    assert!(tsql.contains("[txt] NVARCHAR(max)"), "{tsql}");
+}
+
+#[test]
+fn sqlite_empty_column_note_does_not_double_indent() {
+    let src = "Table items {\n  id int [pk]\n  label text [note: '']\n}\n";
+    let sql = export_sql_ddl(src, SqlDialect::Sqlite);
+    assert!(sql.contains(",\n  \"label\" TEXT\n"), "{sql}");
+    assert!(!sql.contains(",\n    \"label\""), "{sql}");
+}
+
+#[test]
+fn enum_note_warning_sanitizes_newlines_in_names() {
+    let mut s = schema::Schema::default();
+    s.enums.push(schema::EnumDef {
+        schema: Some("my\nschema".into()),
+        name: "bad\renum".into(),
+        values: vec![schema::EnumValue {
+            name: "val\r\ninjected".into(),
+            note: Some("note".into()),
+        }],
+    });
+    let sql = export_schema_sql_ddl("", SqlDialect::Postgres, &s, false);
+    let warning_section = sql
+        .split_once("-- Warning:")
+        .expect("should emit enum note warning")
+        .1;
+    assert_eq!(
+        warning_section.trim_end(),
+        " the note on enum value my schema.bad enum.val  injected has no SQL equivalent and was not exported",
+    );
+    assert!(
+        !warning_section.trim_end().contains(['\r', '\n']),
+        "warning comment must stay on a single line:\n{warning_section}"
+    );
+}

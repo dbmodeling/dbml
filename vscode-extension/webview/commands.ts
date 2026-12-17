@@ -59,6 +59,12 @@ export const setColumnFlag = (table: string, column: string, flag: string, value
   payload: { table, column, flag, value },
 });
 
+/** FK de `table.column` para a PK de `toTable`, escolhida pelo usuário (issue 239). */
+export const addFkRef = (table: string, column: string, toTable: string): EditCommand => ({
+  action: EDIT_ACTION.ADD_FK_REF,
+  payload: { table, column, to_table: toTable },
+});
+
 export const setColumnDefault = (table: string, column: string, defaultValue: string | null): EditCommand => ({
   action: EDIT_ACTION.SET_COLUMN_DEFAULT,
   payload: { table, column, default_value: defaultValue },

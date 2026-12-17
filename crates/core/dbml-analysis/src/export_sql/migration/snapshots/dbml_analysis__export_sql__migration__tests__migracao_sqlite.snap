@@ -30,7 +30,7 @@ ALTER TABLE "orders" RENAME TO "__old_orders";
 CREATE TABLE "orders" (
   "id" INTEGER PRIMARY KEY NOT NULL,
   "customer_id" INTEGER NOT NULL,
-  "status" TEXT DEFAULT 'new' NOT NULL CONSTRAINT "chk_orders_status" CHECK ("status" IN ('new', 'paid', 'refunded')),
+  "status" TEXT DEFAULT 'new' NOT NULL CONSTRAINT "enum_status__orders_status" CHECK ("status" IN ('new', 'paid', 'refunded')),
   "total" DECIMAL(10,2) DEFAULT 0 NOT NULL CONSTRAINT "chk_orders_total" CHECK (total >= 0),
   "note" TEXT,
   CONSTRAINT "fk_orders_customer_id_customers" FOREIGN KEY ("customer_id") REFERENCES "customers"("id") ON DELETE CASCADE
@@ -101,7 +101,7 @@ ALTER TABLE "orders" RENAME TO "__old_orders";
 CREATE TABLE "orders" (
   "id" INTEGER PRIMARY KEY NOT NULL,
   "customer_id" INTEGER,
-  "status" TEXT DEFAULT 'new' NOT NULL CONSTRAINT "chk_orders_status" CHECK ("status" IN ('new', 'paid')),
+  "status" TEXT DEFAULT 'new' NOT NULL CONSTRAINT "enum_status__orders_status" CHECK ("status" IN ('new', 'paid')),
   "total" INTEGER DEFAULT 0,
   "note" TEXT,
   CONSTRAINT "fk_orders_customer_id_customers" FOREIGN KEY ("customer_id") REFERENCES "customers"("id")

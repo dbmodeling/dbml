@@ -76,6 +76,8 @@ pub(crate) struct Column<'a> {
     pub(crate) enum_values: Option<Vec<String>>,
     pub(crate) comment: Option<String>,
     pub(crate) check: Option<String>,
+    /// Name of the `CHECK` constraint that turned into `enum_values` (it may carry the enum name).
+    pub(crate) enum_constraint: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +119,28 @@ pub(crate) struct Index<'a> {
     pub(crate) table: Name<'a>,
     pub(crate) cols: Vec<IndexCol<'a>>,
     pub(crate) unique: bool,
+    /// Condition DBML cannot express (partial index `WHERE`), kept as the index note.
+    pub(crate) note: Option<String>,
+    pub(crate) line: u32,
+    pub(crate) col: u32,
+}
+
+/// `CREATE SEQUENCE` / `ALTER SEQUENCE`, tracked only to learn which column owns it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Sequence<'a> {
+    pub(crate) name: Name<'a>,
+    /// Column named by `OWNED BY table.column`.
+    pub(crate) owned_by: Option<(Name<'a>, Text<'a>)>,
+}
+
+/// `ALTER TABLE ... ALTER COLUMN c SET DEFAULT nextval('seq')`, resolved against tables later.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SequenceDefault<'a> {
+    pub(crate) table: Name<'a>,
+    pub(crate) column: Text<'a>,
+    pub(crate) sequence: Name<'a>,
+    /// Sequence name as written in the `nextval` argument (cast removed).
+    pub(crate) sequence_text: String,
     pub(crate) line: u32,
     pub(crate) col: u32,
 }
@@ -155,6 +179,8 @@ pub(crate) struct Ir<'a> {
     pub(crate) tables: Vec<Table<'a>>,
     pub(crate) enums: Vec<EnumType<'a>>,
     pub(crate) indexes: Vec<Index<'a>>,
+    pub(crate) sequences: Vec<Sequence<'a>>,
+    pub(crate) sequence_defaults: Vec<SequenceDefault<'a>>,
     pub(crate) alter_constraints: Vec<AlterConstraint<'a>>,
     pub(crate) comments: Vec<Comment<'a>>,
     pub(crate) inserts: Vec<InsertStmt<'a>>,

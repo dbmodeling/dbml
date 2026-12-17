@@ -37,6 +37,9 @@ import type { MigrationState } from '../diff/migration';
 import { DIFF_OFF, type DiffState } from '../diff/state';
 import { loadPrefs, type Prefs } from './prefs-store';
 
+/** Preferências que o modo estreito fecha à força (#252). */
+export type NarrowPref = 'sidebar' | 'inspector' | 'legend' | 'minimapOpen';
+
 export type Pt = { x: number; y: number };
 export type Pane = 'files' | 'schema' | typeof CONNECTIONS_PANE_ID | 'problems' | typeof DIFF_PANE_ID;
 
@@ -139,6 +142,10 @@ export class WorkbenchState {
   viewport: Pt | null = null;
 
   prefs: Prefs = loadPrefs();
+  /** Modo estreito (#252): painéis por cima do diagrama, Legenda e Minimapa fechados. */
+  narrow = false;
+  /** Valores de antes do modo estreito: voltam ao sair dele e são os que `savePrefs` grava. */
+  narrowSaved: Pick<Prefs, NarrowPref> | null = null;
   pane: Pane = 'schema';
   editorOpen = false;
   paletteOpen = false;
@@ -184,6 +191,8 @@ export class WorkbenchState {
   pendingNew: string | null = null;
   pendingPos: Pt | null = null;
   junctionDraft: { left: string; right: string; name: string } | null = null;
+  /** Seletor de destino da FK aberto no inspetor (#239). */
+  fkPick: { table: string; col: string; candidates: string[] } | null = null;
   sessionTimer: number | null = null;
   collapsed = new Set<string>();
   /** Efeitos em curso sobre elementos que o render recria: reaplicados com atraso negativo (retomam do ponto). */

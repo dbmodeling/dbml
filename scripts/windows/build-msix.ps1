@@ -60,19 +60,17 @@ try {
     $manifestOut = Join-Path $stagingDir "AppxManifest.xml"
     [System.IO.File]::WriteAllText($manifestOut, $manifestContent, [System.Text.UTF8Encoding]::new($false))
 
-    $versionedMsix = Join-Path $OutputDir "db-modeling-v$cleanVersion-windows-x86_64.msix"
-    $canonicalMsix = Join-Path $OutputDir "db-modeling-windows-x86_64.msix"
+    # Um nome só por arquivo publicado (#249): o job `publish-msstore` e a página da release usam este.
+    $msixPath = Join-Path $OutputDir "db-modeling-windows-x86_64.msix"
 
     Write-Host "Empacotando MSIX ($msixVersion) com $($makeAppx.FullName)..."
-    & $makeAppx.FullName pack /v /o /d $stagingDir /p $versionedMsix
+    & $makeAppx.FullName pack /v /o /d $stagingDir /p $msixPath
     if ($LASTEXITCODE -ne 0) {
         throw "makeappx.exe falhou com código $LASTEXITCODE."
     }
 
-    Copy-Item -LiteralPath $versionedMsix -Destination $canonicalMsix -Force
     Write-Host "✓ MSIX gerado:"
-    Write-Host "  - $versionedMsix"
-    Write-Host "  - $canonicalMsix"
+    Write-Host "  - $msixPath"
 }
 finally {
     if (Test-Path -LiteralPath $stagingDir) {

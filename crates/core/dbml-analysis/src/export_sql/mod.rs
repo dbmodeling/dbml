@@ -1,5 +1,6 @@
 //! Multi-dialect SQL DDL exporter (`PostgreSQL`, `MySQL`, `SQLite`, `SQL Server`, `Oracle`).
 
+mod comments;
 mod dialect;
 mod emit;
 mod graph;
@@ -13,15 +14,15 @@ pub use dialect::{SqlDialect, SqlExportError};
 
 use crate::analyze;
 use crate::records::{base_type, is_bool_type, is_numeric_type, is_temporal_type, record_bool};
+use comments::{emit_enum_note_warnings, emit_table_comments};
 use emit::{
-    emit_schemas, emit_table_comments, write_alter_fk, write_create_enum, write_create_index,
-    write_create_table,
+    emit_schemas, write_alter_fk, write_create_enum, write_create_index, write_create_table,
 };
 use graph::topological_order;
 use schema::{Ref, RefKind, naming};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
-use types::{EnumLookup, write_qualified_ident, write_sql_string};
+use types::{EnumLookup, enum_check_names, write_qualified_ident, write_sql_string};
 
 /// Generates DDL only when the source passes DBML validation.
 ///
@@ -119,6 +120,7 @@ fn export_schema_sql_ddl(
     emit_schemas(&mut out, schema, dialect);
 
     let enums = EnumLookup::new(schema);
+    let check_names = enum_check_names(schema, dialect);
 
     if dialect == SqlDialect::Postgres && !schema.enums.is_empty() {
         out.push('\n');
@@ -126,6 +128,8 @@ fn export_schema_sql_ddl(
             write_create_enum(&mut out, e, dialect);
         }
     }
+
+    emit_enum_note_warnings(&mut out, schema);
 
     let (ordered_tables, deferred_refs) = topological_order(schema);
     let mut inline_refs_by_table: HashMap<(Option<&str>, &str), Vec<&Ref>> = HashMap::new();
@@ -175,6 +179,7 @@ fn export_schema_sql_ddl(
             &mut out,
             table,
             &enums,
+            &check_names,
             inline_refs_by_table
                 .get(&(table.schema.as_deref(), table.name.as_str()))
                 .map_or(&[][..], Vec::as_slice),

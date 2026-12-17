@@ -183,6 +183,9 @@ export const TRANSPORT_COMMAND = {
 /** Endpoints HTTP e caminho do WebSocket do servidor local (`dbml run`). */
 export const TRANSPORT_HTTP = {
   WS_SCHEME: 'ws://',
+  /** Página servida por HTTPS (proxy TLS): o navegador bloqueia `ws://` como conteúdo misto. */
+  WS_SCHEME_SECURE: 'wss://',
+  PAGE_PROTOCOL_SECURE: 'https:',
   WS_PATH: '/ws',
   /** Falhas seguidas antes da primeira conexão que fazem o cliente desistir do `/ws` (sem erro visível). */
   MAX_INITIAL_CONNECT_FAILURES: 3,
@@ -481,6 +484,20 @@ export const transportRequestFailed = (status: number): string => `Request faile
 
 export const JUNCTION_INPUT_ID = 'insp-junction-name';
 
+/** Seletor de destino da FK no inspetor (#239): filtro, escolher uma tabela e cancelar. */
+export const FK_PICK = {
+  INPUT_ID: 'insp-fk-pick-filter',
+  ACT_CHOOSE: 'fk-pick-choose',
+  ACT_CANCEL: 'fk-pick-cancel',
+} as const;
+
+/** `kind` devolvido por `fk_target` no Wasm. */
+export const FK_TARGET_KIND = {
+  INFERRED: 'inferred',
+  AMBIGUOUS: 'ambiguous',
+  UNAVAILABLE: 'unavailable',
+} as const;
+
 export const JUNCTION_ACTION = {
   START: 'start-junction',
   CONFIRM: 'confirm-junction',
@@ -567,6 +584,8 @@ export const COLLAB_LABEL = {
   HOST: 'Host',
   LIVE: 'Ao vivo',
   VIEW_ONLY: 'Somente leitura',
+  /** Estado entre abrir a sala e chegar o `welcome` (não é Viewer nem somente leitura). */
+  CONNECTING: 'Conectando à sala…',
   MODE_LOCAL: 'Rede local',
   MODE_RELAY: 'Relay E2EE',
   MODE_P2P_RELAY: 'Sala P2P (com relay de sinalização)',
@@ -609,6 +628,7 @@ export const COLLAB_MSG = {
   ROOM_CLOSED: 'A sala ao vivo foi encerrada pelo Host',
   ROOM_UNAUTHORIZED: 'Acesso negado à sala ao vivo (link inválido ou expirado)',
   CONNECTION_LOST: 'Conexão com a sala ao vivo perdida',
+  CONNECT_TIMEOUT: 'Não foi possível conectar à sala ao vivo. Voltando ao modo local.',
   /** Sala direta (spec `collab-p2p`, "Sala direta sem servidor"). */
   DIRECT_INVITE_USED: 'Convite já usado',
   DIRECT_INVITE_EXPIRED: 'Convite expirado — gere um novo',
@@ -688,6 +708,8 @@ export const COLLAB_UI = {
   NAME_MAX_CHARS: 18,
   /** Intervalo mínimo entre avisos de "somente leitura" (ms). */
   READ_ONLY_TOAST_INTERVAL_MS: 3000,
+  /** Prazo (ms) para o `welcome` da sala chegar; passado isso o Host volta ao modo local. */
+  CONNECT_TIMEOUT_MS: 15000,
 } as const;
 
 /** Cabeçalhos/valores HTTP usados pela API de sala do servidor local. */
@@ -705,6 +727,8 @@ export const COLLAB_HTTP = {
 export const COLLAB_SHELL_MODE = {
   META_NAME: 'dbml-mode',
   META_RELAY: 'relay',
+  /** O servidor foi iniciado com `--public-demo`: edições são descartáveis e o rascunho fica no navegador. */
+  META_DEMO: 'demo',
   /** Trecho do hash que identifica um link de convite. */
   ROOM_HASH_MARKER: 'room=',
 } as const;
@@ -758,6 +782,50 @@ export const CANVAS_EDIT = {
   MENU_EDGE_GAP: 8,
   /** Deslocamento (px) do menu aberto pelo teclado a partir do canto do cartão. */
   MENU_KEY_OFFSET: 12,
+} as const;
+
+/** Padrões de abertura do diagrama (#251/#252). */
+export const VIEW_DEFAULTS = {
+  /**
+   * A partir de quantas tabelas o minimapa abre sozinho, enquanto o usuário não escolheu
+   * (espelha `crates/app/src/constants.rs::MINIMAP_AUTO_MIN_TABLES`).
+   */
+  MINIMAP_AUTO_MIN_TABLES: 12,
+  /** Abaixo desta largura (px) o workbench entra no modo estreito (celular, janela estreita). */
+  NARROW_MAX_WIDTH_PX: 768,
+  /** Classe do `.wb` no modo estreito: painéis por cima do diagrama e rodapé enxuto. */
+  NARROW_CLASS: 'narrow',
+  /** Largura do rail (px) ao lado do qual o painel por cima do diagrama encosta. */
+  NARROW_RAIL_W_PX: 48,
+  /** Largura máxima (vw) do painel lateral/inspetor por cima do diagrama. */
+  NARROW_PANEL_MAX_VW: 86,
+  /** Camada dos painéis por cima do diagrama (acima das ilhas, abaixo de menus e diálogos). */
+  NARROW_PANEL_Z: 40,
+  /** Camada do banner de rascunho local (acima dos painéis e menus, abaixo do toast). */
+  DRAFT_BANNER_Z: 70,
+} as const;
+
+/**
+ * Busca de área livre para a tabela nova (#230/#251); espelha `layout::FREE_SPOT_GAP` e
+ * `layout::FREE_SPOT_MAX_RING`.
+ */
+export const FREE_SPOT = {
+  /** Folga (unidades do mundo) entre a tabela nova e os obstáculos. */
+  GAP: 32,
+  /** Anéis de candidatos testados em volta do ponto desejado. */
+  MAX_RING: 12,
+  /** Painéis flutuantes sobre o canvas que a tabela nova não pode ficar embaixo. */
+  OVERLAY_IDS: ['legend', 'minimap'] as const,
+} as const;
+
+/** Gestos de toque no canvas (#252): um dedo move, pinça dá zoom. */
+export const TOUCH_GESTURE = {
+  /** `PointerEvent.pointerType` dos dedos. */
+  POINTER_TYPE: 'touch',
+  /** Partes do canvas que tratam o toque sozinhas (botões, painéis flutuantes). */
+  IGNORE_SELECTOR: '.island, .legend, .minimap, .empty, button, input, textarea, select',
+  /** Deslocamento mínimo (px) antes de capturar o ponteiro e iniciar o pan (toque rápido continua clicando). */
+  DRAG_THRESHOLD_PX: 6,
 } as const;
 
 /** `data-act` do inspector para mover coluna. */
@@ -1117,4 +1185,19 @@ export const GROUP_COLLAPSE_UI = {
   /** Opacidade do preenchimento do bloco no minimapa. */
   MINIMAP_FILL_ALPHA_DARK: 0.4,
   MINIMAP_FILL_ALPHA_LIGHT: 0.45,
+} as const;
+
+/** Rascunho local (`localStorage`) do documento: demo pública e edições feitas sem conexão com o servidor. */
+export const DRAFT = {
+  KEY_PREFIX: 'dbml-draft:',
+  /** Nome usado na chave quando o host não informa `documentId` nem título. */
+  DEFAULT_DOC: 'default',
+  VERSION: 1,
+  DEBOUNCE_MS: 800,
+  /** Teto de caracteres do DBML guardado (o `localStorage` tem cota de ~5 MB por origem). */
+  MAX_CHARS: 1_000_000,
+  BANNER_ID: 'draft-banner',
+  ACT_ATTR: 'data-draft',
+  ACT_RESTORE: 'restore',
+  ACT_DISCARD: 'discard',
 } as const;

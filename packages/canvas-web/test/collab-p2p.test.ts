@@ -442,6 +442,7 @@ const fakeClient = (caps?: string[]) => ({
   ],
   destroy: () => undefined,
   canEdit: () => true,
+  hasWelcome: () => true,
   isHydrated: () => true,
   closeInfo: () => null,
   hostConnected: true,

@@ -5,7 +5,7 @@
 
 import { COLUMN_PRESET_ACTIONS } from '../actions';
 import { DETAIL_LEVEL } from '../card-detail';
-import { COLUMN_MOVE_ACT, DBML_2026_UI, DETAIL_UI_ACT } from '../constants';
+import { COLUMN_MOVE_ACT, DBML_2026_UI, DETAIL_UI_ACT, FK_PICK } from '../constants';
 import { TABLE_COLORS, hexWithAlpha } from '../glass';
 import { t as translate } from '../i18n';
 import { IconName } from '../icons';
@@ -92,6 +92,18 @@ export function enumHtml(ev: EnumVisual, accent: string): string {
           <div class="isec tight">${lab('REFERENCIADO POR', cnt(ev.referenced_by.length))}${refsHtml}</div>
           <div class="grow" style="border-top:1px solid var(--edge-soft)"></div>
           <div class="ifoot"><button class="btn danger" data-act="enum-del" data-enum="${esc(ev.name)}">${ICON('Trash', 13)}${translate('Excluir enum')}</button></div>`;
+}
+
+/** Seletor não modal de destino da FK (#239): filtro + uma tabela por botão + cancelar. */
+export function fkPickHtml(candidates: string[]): string {
+  const opts = candidates
+    .map((q) => `<button class="chip" data-act="${FK_PICK.ACT_CHOOSE}" data-to="${esc(q)}">${esc(q)}</button>`)
+    .join('');
+  return `<div class="fk-pick" role="group" aria-label="${translate('Tabela de destino')}" style="display:flex;flex-direction:column;gap:6px">
+          <input class="fld" id="${FK_PICK.INPUT_ID}" placeholder="${translate('Filtrar tabelas')}" aria-label="${translate('Filtrar tabelas')}">
+          <div class="btnrow" style="flex-wrap:wrap">${opts}</div>
+          <button class="chip" data-act="${FK_PICK.ACT_CANCEL}">${translate('Cancelar')}</button>
+        </div>`;
 }
 
 /** Relação selecionada; `junctionControl` só aparece em N:N. */
@@ -187,7 +199,7 @@ function recordsHtml(tq: string, page: RecordsPage): string {
   return more + rows.join('');
 }
 
-function columnBody(tq: string, c: Column, isFk: boolean): string {
+function columnBody(tq: string, c: Column, isFk: boolean, fkPick: string): string {
   const owner: PropertyOwner = { target_kind: 'column', target: tq, column: c.name };
   const dt = (kind: string, orig: string) => editAttrs(tq, kind, c.name, orig);
   return `<div class="col-body">
@@ -195,6 +207,7 @@ function columnBody(tq: string, c: Column, isFk: boolean): string {
               <div class="tywrap"><input class="fld tyf" aria-label="${translate('Tipo')}" ${dt('coltype', c.ty)}><span class="chev">${ICON('ChevronDown', 11)}</span></div>
               <span class="clbl">Flags</span>
               <div class="flags">${columnFlags(tq, c, isFk)}</div>
+              ${fkPick ? `<span class="clbl"></span>${fkPick}` : ''}
               <span class="clbl">${translate("Padrão")}</span>
               <input class="fld" placeholder="${translate("nenhum")}" ${dt('coldefault', c.default_value || '')}>
               <span class="clbl">Check</span>
@@ -229,14 +242,14 @@ function columnMoveHtml(tq: string, c: Column, canUp: boolean, canDown: boolean)
 }
 
 /** Cartão de coluna; aberto (`open`) mostra tipo, flags, padrão, check e nota editáveis. */
-export function columnCardHtml(tq: string, c: Column, isFk: boolean, open: boolean, canUp = false, canDown = false): string {
+export function columnCardHtml(tq: string, c: Column, isFk: boolean, open: boolean, canUp = false, canDown = false, fkPick = ''): string {
   const icName: IconName = c.pk ? 'KeyRound' : isFk ? 'Link' : 'Dot';
   const icCol = c.pk ? 'var(--accent)' : isFk ? 'var(--link)' : 'var(--faint)';
   const marks = [c.not_null && 'NN', c.unique && 'UQ'].filter(Boolean).join(' ');
   const nameCell = open
     ? `<input class="fld bare nmf" aria-label="${translate('Nome da coluna')}" ${editAttrs(tq, 'colname', c.name, c.name)}>`
     : `<span class="cnm">${esc(c.name)}</span>`;
-  const body = open ? columnBody(tq, c, isFk) : '';
+  const body = open ? columnBody(tq, c, isFk, fkPick) : '';
   return `<div class="colcard ${open ? 'open' : ''}">
           <div class="col-row"><div class="col-top" ${open ? 'role="group"' : 'role="button" aria-expanded="false"'} tabindex="0" data-act="toggle-col" data-col="${esc(c.name)}">
             <span style="color:var(--faint);display:flex">${ICON('GripVertical', 12)}</span>

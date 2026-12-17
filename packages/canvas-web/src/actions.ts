@@ -7,6 +7,8 @@ export type ActionId =
   | 'NewFile'
   | 'SaveFile'
   | 'ExportDbml'
+  | 'RestoreDraft'
+  | 'DiscardDraft'
   | 'Undo'
   | 'Redo'
   | 'ShowFiles'
@@ -220,6 +222,8 @@ export function catalog(): ActionEntry[] {
     e('ctrl-n', ['Ctrl', 'N'], 'NewFile', 'Arquivo', 'Novo arquivo'),
     e('ctrl-s', ['Ctrl', 'S'], 'SaveFile', 'Arquivo', 'Salvar'),
     e('', [], 'ExportDbml', 'Arquivo', 'Exportar DBML (.dbml)'),
+    e('', [], 'RestoreDraft', 'Arquivo', 'Restaurar rascunho local'),
+    e('', [], 'DiscardDraft', 'Arquivo', 'Descartar rascunho local'),
     e('', [], 'ImportSqlDdl', 'Arquivo', 'Importar SQL DDL…'),
     e('', [], 'ConnectDatabase', 'Arquivo', 'Conectar ao banco…'),
     e('', [], 'ConnectToConnection', 'Arquivo', 'Conectar a…'),

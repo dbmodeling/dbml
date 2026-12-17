@@ -38,6 +38,7 @@ impl Shell {
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.active = i;
+                        this.fk_pick = None;
                         this.save_session(cx);
                         cx.notify();
                     }))

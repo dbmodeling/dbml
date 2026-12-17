@@ -1,6 +1,7 @@
 //! Validação de referências: resolução de endpoints, semântica de FK e detecção de ciclos.
 
 use super::settings::ColumnFlags;
+use super::types::type_family;
 use super::{Diagnostic, Severity, TableIndex, diag, range};
 use dbml_syntax::{SyntaxKind, SyntaxNode, SyntaxToken, descendant_tokens as sig_tokens, unquote};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -95,19 +96,18 @@ fn lint_top_level_ref(
         ));
         return;
     }
-    for (&fc, &tc) in from_cols.iter().zip(to_cols.iter()) {
-        if let (Some(t1), Some(t2)) = (
-            idx.col_types.get(&(ft.to_string(), fc.to_string())),
-            idx.col_types.get(&(tt.to_string(), tc.to_string())),
-        ) && t1 != t2
-        {
-            out.push(diag(
-                range(&body[0]),
-                Severity::Warning,
-                format!(
-                    "Incompatible types in relation: `{ft}.{fc}` is `{t1}`, but `{tt}.{tc}` is `{t2}`"
-                ),
-            ));
+    if let Some(op) = RefOp::from_tokens(&body[op_start..op_idx]) {
+        for (&fc, &tc) in from_cols.iter().zip(to_cols.iter()) {
+            let rel = FkRelation {
+                ft,
+                fc,
+                tt,
+                tc,
+                op,
+                anchor_tok: &body[0],
+                target_tok: &body[0],
+            };
+            check_fk_types(&rel, &idx.col_types, out);
         }
     }
     if from_cols.len() == 1
@@ -199,21 +199,17 @@ fn lint_inline_ref(
         ));
     } else if let Some(op) = RefOp::from_token_refs(&body[..op_end]) {
         let target_tok = body.last().copied().unwrap_or(anchor);
-        check_fk_semantics(
-            &FkRelation {
-                ft,
-                fc,
-                tt,
-                tc,
-                op,
-                anchor_tok: &ts[i],
-                target_tok,
-            },
-            &idx.col_flags,
-            &mut fk.edges,
-            &mut fk.anchors,
-            out,
-        );
+        let rel = FkRelation {
+            ft,
+            fc,
+            tt,
+            tc,
+            op,
+            anchor_tok: &ts[i],
+            target_tok,
+        };
+        check_fk_types(&rel, &idx.col_types, out);
+        check_fk_semantics(&rel, &idx.col_flags, &mut fk.edges, &mut fk.anchors, out);
     }
 }
 
@@ -317,6 +313,41 @@ struct FkRelation<'a> {
     op: RefOp,
     anchor_tok: &'a SyntaxToken,
     target_tok: &'a SyntaxToken,
+}
+
+/// Avisa quando as pontas da FK são de famílias de tipo diferentes (inteiro x uuid x texto...).
+/// Tamanhos diferentes dentro da mesma família (`int` x `bigint`) não contam.
+fn check_fk_types(
+    rel: &FkRelation<'_>,
+    col_types: &HashMap<(String, String), String>,
+    out: &mut Vec<Diagnostic>,
+) {
+    if rel.op == RefOp::ManyToMany {
+        return;
+    }
+    let (child_t, child_c, parent_t, parent_c) = if rel.op == RefOp::OneToMany {
+        (rel.tt, rel.tc, rel.ft, rel.fc)
+    } else {
+        (rel.ft, rel.fc, rel.tt, rel.tc)
+    };
+    let (Some(child_ty), Some(parent_ty)) = (
+        col_types.get(&(child_t.to_string(), child_c.to_string())),
+        col_types.get(&(parent_t.to_string(), parent_c.to_string())),
+    ) else {
+        return;
+    };
+    if let (Some(child_family), Some(parent_family)) =
+        (type_family(child_ty), type_family(parent_ty))
+        && child_family != parent_family
+    {
+        out.push(diag(
+            range(rel.anchor_tok),
+            Severity::Warning,
+            format!(
+                "FK `{child_t}.{child_c}` ({child_ty}) references `{parent_t}.{parent_c}` ({parent_ty}): types differ"
+            ),
+        ));
+    }
 }
 
 fn check_fk_semantics(

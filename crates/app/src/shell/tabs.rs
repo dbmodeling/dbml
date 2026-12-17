@@ -85,6 +85,7 @@ impl Shell {
                 .position(|d| d.path.as_ref() == Some(active_path))
         {
             self.active = idx;
+            self.fk_pick = None;
         }
         self.restoring_session = false;
         if self.docs.is_empty() && self.project.is_none() && !self.onboarding_done {
@@ -178,6 +179,7 @@ impl Shell {
             ctrl.state_mut().set_document_origin(None);
         }
         self.publish_recovery(cx);
+        self.fk_pick = None;
         if self.active >= self.docs.len() {
             self.active = self.docs.len().saturating_sub(1);
         } else if i < self.active {
@@ -315,6 +317,7 @@ impl Shell {
     pub(super) fn next_tab(&mut self, _: &NextTab, _: &mut Window, cx: &mut Context<Self>) {
         if !self.docs.is_empty() {
             self.active = (self.active + 1) % self.docs.len();
+            self.fk_pick = None;
             self.save_session(cx);
             cx.notify();
         }
@@ -323,6 +326,7 @@ impl Shell {
     pub(super) fn prev_tab(&mut self, _: &PrevTab, _: &mut Window, cx: &mut Context<Self>) {
         if !self.docs.is_empty() {
             self.active = (self.active + self.docs.len() - 1) % self.docs.len();
+            self.fk_pick = None;
             self.save_session(cx);
             cx.notify();
         }

@@ -125,6 +125,9 @@ pub const SETTING_LAST_SEEN_VERSION: &str = "last_seen_version";
 pub const MAX_VERSION_LEN: usize = 32;
 /// Nome da aba virtual usada ao abrir o esquema de exemplo (`sample.dbml`, #227).
 pub const SAMPLE_DOC_NAME: &str = "example.dbml";
+/// A partir de quantas tabelas o minimapa abre sozinho enquanto o usuário não escolheu (#251;
+/// espelha `VIEW_DEFAULTS.MINIMAP_AUTO_MIN_TABLES` do canvas-web).
+pub const MINIMAP_AUTO_MIN_TABLES: usize = 12;
 
 /// Variáveis de harness que suprimem o disparo automático do tour/novidades.
 pub const ENV_NO_GUIDE: &str = "DBM_NO_GUIDE";
@@ -1080,3 +1083,7 @@ pub const ID_DB_MISSING_PW_NOTICE: &str = "db-conn-missing-pw";
 
 /// Prefixo de ação na área de transferência / contexto de teclado do painel Conexões.
 pub const CTX_CONNECTIONS_PANEL: &str = "ConnectionsPanel";
+
+/// Seletor de destino da FK no inspetor (#239): prefixos de ID dos botões e do cancelar.
+pub const ID_FK_PICK_OPT_PREFIX: &str = "fk-pick-opt-";
+pub const ID_FK_PICK_CANCEL_PREFIX: &str = "fk-pick-cancel-";

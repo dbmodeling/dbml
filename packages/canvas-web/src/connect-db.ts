@@ -128,6 +128,7 @@ export type ConnectStatus = 'idle' | 'connecting' | 'tested' | 'failed' | 'ready
 /** `Conectado a X · 12 schemas` (sem nomes: a lista completa fica no campo Schemas). */
 export function summarizeTest(server: string, schemas: readonly string[]): string {
   if (schemas.length === 0) return t('Conectado a {}.', server);
+  if (schemas.length === 1) return t('Conectado a {} · 1 schema', server);
   return t('Conectado a {} · {} schemas', server, schemas.length);
 }
 

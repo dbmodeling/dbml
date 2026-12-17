@@ -6,6 +6,7 @@ import { WHITE, WHITE_30, WHITE_20, WHITE_75, BLACK_20, BLACK_30, getGlass, UI_B
 import { DETAIL_LEVEL } from '../card-detail';
 import {
   COLLAB_LABEL,
+  COLLAB_SHELL_MODE,
   CONNECTIONS_LIMITS,
   CONNECTIONS_PANE_ID,
   CONNECTIONS_UI,
@@ -21,6 +22,7 @@ import {
   type ToolsDock,
 } from '../constants';
 import { IconName } from '../icons';
+import { isPublicDemo } from '../demo-mode';
 import { t, t as translate } from '../i18n';
 import { MOTION, noMotion } from '../motion';
 import { formatShortcutLabel } from '../platform';
@@ -218,7 +220,7 @@ export class ChromeView extends WorkbenchPart {
       <span class="zsep"></span>
       <button class="zbtn" data-act="FitView" title="${t("Ajustar à tela · Shift+1")}">${ICON('Scan', 13)}</button>
       <span class="zsep"></span>
-      <button class="zbtn ${this.s.prefs.minimap && this.s.schema.tables.length > 0 ? 'acc' : ''}" data-act="ToggleMinimap" title="${t("Minimapa · M")}">${ICON('Frame', 13)}</button>
+      <button class="zbtn ${this.ctx.world.minimapShown() ? 'acc' : ''}" data-act="ToggleMinimap" title="${t("Minimapa · M")}">${ICON('Frame', 13)}</button>
       <button class="zbtn ${this.s.prefs.legend ? 'acc' : ''}" data-act="ToggleLegend" title="${t("Legenda · Ctrl+Shift+L")}">${ICON('Info', 13)}</button>`;
     this.ctx.world.renderMinimap();
   }
@@ -247,9 +249,14 @@ export class ChromeView extends WorkbenchPart {
   /** Só aparece fora do estado `online`: edições feitas sem canal com o servidor não são gravadas. */
   private connectionHtml(): string {
     if (this.s.connection === 'online') return '';
+    if (isPublicDemo()) {
+      return `<span class="stat conn" role="status" data-conn="${COLLAB_SHELL_MODE.META_DEMO}">${ICON('Info', 12)}${esc(t('Demo: o que você fizer fica só neste navegador. Use Exportar DBML para guardar.'))}</span>`;
+    }
     const offline = this.s.connection === 'offline';
-    const label = offline ? t('Sem conexão com o servidor. Edições não serão salvas.') : t('Reconectando ao servidor…');
-    return `<span class="stat conn" role="status" data-conn="${this.s.connection}" style="color:var(--${offline ? 'danger' : 'warning'})">${ICON(offline ? 'CircleX' : 'TriangleAlert', 12)}${esc(label)}</span>`;
+    const label = esc(offline ? t('Sem conexão com o servidor. Edições não serão salvas.') : t('Reconectando ao servidor…'));
+    // modo estreito: só o ícone, o texto inteiro fica no título e no nome acessível (#252)
+    const text = this.s.narrow ? '' : label;
+    return `<span class="stat conn" role="status" data-conn="${this.s.connection}" title="${label}" aria-label="${label}" style="color:var(--${offline ? 'danger' : 'warning'})">${ICON(offline ? 'CircleX' : 'TriangleAlert', 12)}${text}</span>`;
   }
 
   /** Estado do transporte da Sala P2P (`Direto (P2P)` · `Conectando direto…` · `Via relay`); vazio nas demais salas. */
@@ -283,10 +290,16 @@ export class ChromeView extends WorkbenchPart {
     const nt = this.s.schema.tables.length;
     const nr = this.s.schema.refs.length;
     const countsText = `${nt === 1 ? t('{} tabela', nt) : t('{} tabelas', nt)} · ${nr === 1 ? t('{} relação', nr) : t('{} relações', nr)}`;
-    this.s.els['status'].innerHTML = `
+    const essentials = `
       <span class="stat" data-act="ShowProblems" title="${t("Problemas")}" style="color:${errs ? 'var(--danger)' : problems ? 'var(--warning)' : 'var(--ok)'}">${ICON(problems ? 'CircleX' : 'CircleCheck', 12)}${probTxt}</span>
       <span class="cnts">${ICON('Table2', 12)}${countsText}</span>
-      ${this.connectionHtml()}${this.transportHtml()}${this.engineHtml()}
+      ${this.connectionHtml()}${this.transportHtml()}${this.engineHtml()}`;
+    // modo estreito: só o essencial, sem dica, nível de detalhe, versão e tema (#252)
+    if (this.s.narrow) {
+      this.s.els['status'].innerHTML = `${essentials}<span class="grow"></span><span>${Math.round(this.s.zoom * 100)}%</span>`;
+      return;
+    }
+    this.s.els['status'].innerHTML = `${essentials}
       <span class="hint">${esc(this.hint())}</span>
       ${this.detailStatusHtml()}
       <span>${Math.round(this.s.zoom * 100)}%</span><span>DBML</span><button type="button" class="ver-btn" data-act="ShowWhatsNew" title="${esc(t('Ver novidades desta versão'))}">v${APP_VERSION}</button>

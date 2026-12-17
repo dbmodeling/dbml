@@ -10,6 +10,10 @@ const FK_PREFIX: &str = "fk";
 const INDEX_PREFIX: &str = "idx";
 const UNIQUE_PREFIX: &str = "uq";
 const CHECK_PREFIX: &str = "chk";
+/// Prefixo do check que restringe uma coluna aos valores de um enum (dialetos sem enum nativo).
+const ENUM_CHECK_PREFIX: &str = "enum";
+/// Separa o nome do enum do nome `<tabela>_<coluna>` no check de enum.
+const ENUM_CHECK_SEPARATOR: &str = "__";
 /// Largura do hash hexadecimal que substitui o trecho cortado de um nome longo demais.
 const HASH_HEX_LEN: usize = 8;
 
@@ -55,6 +59,11 @@ fn join(prefix: &str, parts: &[&str]) -> String {
         name.push('_');
         name.push_str(&slug(part));
     }
+    shorten(name)
+}
+
+/// Corta `name` em [`MAX_IDENT_BYTES`], com o hash do nome inteiro no fim, quando passa do limite.
+fn shorten(mut name: String) -> String {
     if name.len() <= MAX_IDENT_BYTES {
         return name;
     }
@@ -124,6 +133,21 @@ pub fn unique_name(table: &str, column: &str) -> String {
 #[must_use]
 pub fn check_name(table: &str, column: &str) -> String {
     join(CHECK_PREFIX, &[table, column])
+}
+
+/// Nome do `CHECK` que faz o papel do enum `enum_name` numa coluna: `enum_<enum>__<tabela>_<coluna>`.
+///
+/// Fora do Postgres o enum vira texto com check; levar o nome dele no da constraint é o que o
+/// importador de SQL lê de volta. O trecho da tabela e da coluna mantém o nome único, pois no SQL
+/// Server e no Oracle ele vale para o schema inteiro.
+#[must_use]
+pub fn enum_check_name(enum_name: &str, table: &str, column: &str) -> String {
+    shorten(format!(
+        "{ENUM_CHECK_PREFIX}_{}{ENUM_CHECK_SEPARATOR}{}_{}",
+        slug(enum_name),
+        slug(table),
+        slug(column)
+    ))
 }
 
 #[cfg(test)]
@@ -199,6 +223,19 @@ mod tests {
                 "idx_users_lower_email"
             ]
         );
+    }
+
+    #[test]
+    fn enum_check_name_carries_the_enum_and_stays_unique_per_column() {
+        assert_eq!(
+            enum_check_name("order_status", "orders", "status"),
+            "enum_order_status__orders_status"
+        );
+        assert_ne!(
+            enum_check_name("order_status", "orders", "status"),
+            enum_check_name("order_status", "returns", "status")
+        );
+        assert!(enum_check_name(&"e".repeat(80), "t", "c").len() <= MAX_IDENT_BYTES);
     }
 
     #[test]

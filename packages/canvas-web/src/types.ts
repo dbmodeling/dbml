@@ -369,6 +369,7 @@ export type Command =
   | { action: 'rename_column'; payload: { table: string; old_name: string; new_name: string } }
   | { action: 'set_column_type'; payload: { table: string; column: string; ty: string } }
   | { action: 'set_column_flag'; payload: { table: string; column: string; flag: string; value: boolean } }
+  | { action: 'add_fk_ref'; payload: { table: string; column: string; to_table: string } }
   | { action: 'add_ref'; payload: { from_table: string; from_col?: string; to_table: string; to_col?: string } }
   | { action: 'delete_ref'; payload: { from_table: string; from_col: string; to_table: string; to_col: string } }
   | { action: 'create_junction_table'; payload: { left_table: string; right_table: string; junction_name?: string } }
@@ -852,4 +853,12 @@ export interface WasmApi extends Partial<SavedConnectionsWasmApi> {
   bring_to_model?(model: string, changes: SchemaDiff): string;
   /** Sugere nome único de tabela associativa para um relacionamento N:N. */
   suggest_junction_name?(source: string, leftTable: string, rightTable: string): string;
+  /** Destino da FK de `table.column` sem chutar a primeira tabela (#239). */
+  fk_target?(source: string, table: string, column: string): FkTargetResult;
 }
+
+/** Resposta de `fk_target`: destino inferido pelo nome, escolha entre candidatas ou nada a oferecer. */
+export type FkTargetResult =
+  | { kind: 'inferred'; table: string; column: string }
+  | { kind: 'ambiguous'; candidates: string[] }
+  | { kind: 'unavailable' };

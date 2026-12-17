@@ -106,7 +106,7 @@ expect_err "Mac Intel (hw.optional.arm64=0) aborta"       install_macos
 [ -s "$MAC_CALLS" ] && fail "Mac Intel não chama curl (nem a API)" || ok "Mac Intel não chama curl (nem a API)"
 [ -s "$MAC_SUDO" ] && fail "Mac Intel não chama sudo/installer" || ok "Mac Intel não chama sudo/installer"
 MSG="$(install_macos 2>&1 >/dev/null)"
-case "$MSG" in *"Mac Intel ainda não tem build do"*"releases"*) ok "mensagem cita Mac Intel e a página de releases" ;; *) fail "mensagem cita Mac Intel e a página de releases" ;; esac
+case "$MSG" in *"Mac Intel não tem build do"*"releases"*) ok "mensagem cita Mac Intel e a página de releases" ;; *) fail "mensagem cita Mac Intel e a página de releases" ;; esac
 
 sysctl() { return 1; } # chave inexistente (Intel antigo): sysctl sai != 0
 reset_mac
@@ -191,6 +191,47 @@ expect_ok  "--uninstall remove a instalação de usuário sem sudo" run_install 
 [ -e "$LX/home/.local/bin/meu-script" ] && ok "--uninstall preserva arquivos do usuário" || fail "--uninstall preserva arquivos do usuário"
 [ -e "$LX/forbidden.log" ] && fail "--uninstall de usuário nunca chama sudo" || ok "--uninstall de usuário nunca chama sudo"
 expect_err "opção desconhecida aborta" run_install --nao-existe
+
+# --- glibc mínima (#247): o binário Linux exige glibc >= LINUX_MIN_GLIBC -----------------------
+ldd() { printf '%s\n' "$FAKE_LDD_LINE"; }
+FAKE_LDD_LINE="ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39"
+[ "$(host_glibc_version)" = "2.39" ] && ok "lê a glibc do 'ldd --version' (Ubuntu 24.04)" || fail "lê a glibc do 'ldd --version' (Ubuntu 24.04)"
+FAKE_LDD_LINE="ldd (GNU libc) 2.35"
+[ "$(host_glibc_version)" = "2.35" ] && ok "lê a glibc do 'ldd --version' (GNU libc)" || fail "lê a glibc do 'ldd --version' (GNU libc)"
+FAKE_LDD_LINE="musl libc (x86_64)"
+expect_err "musl: versão da glibc desconhecida" host_glibc_version
+
+glibc_at_least 2.35 2.35 && ok "2.35 atende o mínimo 2.35" || fail "2.35 atende o mínimo 2.35"
+glibc_at_least 2.39 2.35 && ok "2.39 atende o mínimo 2.35" || fail "2.39 atende o mínimo 2.35"
+glibc_at_least 2.9 2.35 && fail "2.9 não atende (comparação numérica, não de texto)" || ok "2.9 não atende (comparação numérica, não de texto)"
+glibc_at_least 2.31 2.35 && fail "2.31 não atende o mínimo 2.35" || ok "2.31 não atende o mínimo 2.35"
+
+FAKE_LDD_LINE="ldd (Ubuntu GLIBC 2.31-0ubuntu9.9) 2.31"
+expect_err "glibc 2.31 (Ubuntu 20.04) aborta antes de baixar" require_min_glibc
+MSG="$(require_min_glibc 2>&1 >/dev/null)"
+case "$MSG" in *"$LINUX_MIN_GLIBC"*"2.31"*) ok "mensagem cita a mínima e a glibc da máquina" ;; *) fail "mensagem cita a mínima e a glibc da máquina" ;; esac
+FAKE_LDD_LINE="ldd (Ubuntu GLIBC 2.35-0ubuntu3.8) 2.35"
+expect_ok  "glibc 2.35 (Ubuntu 22.04) segue" require_min_glibc
+FAKE_LDD_LINE="musl libc (x86_64)"
+expect_ok  "glibc desconhecida só avisa e segue" require_min_glibc
+FAKE_LDD_LINE="ldd (Ubuntu GLIBC 2.31-0ubuntu9.9) 2.31"
+DBML_IGNORE_GLIBC_CHECK=1 require_min_glibc 2>/dev/null && ok "DBML_IGNORE_GLIBC_CHECK=1 deixa seguir" || fail "DBML_IGNORE_GLIBC_CHECK=1 deixa seguir"
+unset -f ldd
+
+# o valor do install.sh (autônomo, vai por curl | bash) tem de ser o mesmo da fonte dos pacotes
+PKG_MIN="$(sed -n 's/^readonly LINUX_MIN_GLIBC="\(.*\)"$/\1/p' "$ROOT/scripts/lib/glibc-min.sh")"
+[ -n "$PKG_MIN" ] && [ "$PKG_MIN" = "$LINUX_MIN_GLIBC" ] && ok "install.sh e scripts/lib/glibc-min.sh têm a mesma glibc mínima" || fail "install.sh e scripts/lib/glibc-min.sh têm a mesma glibc mínima"
+
+# o script de verdade, com um ldd de máquina antiga: aborta antes de baixar ou instalar
+printf '#!/bin/sh\necho "ldd (Ubuntu GLIBC 2.31-0ubuntu9.9) 2.31"\n' > "$LX/fakebin/ldd"
+chmod +x "$LX/fakebin/ldd"
+rm -rf "$LX/home/.local"
+expect_err "install.sh em glibc antiga aborta" run_install "$LX/dist/$LINUX_TARBALL"
+grep -q "$LINUX_MIN_GLIBC" "$LX/out.log" && ok "install.sh explica a glibc mínima" || fail "install.sh explica a glibc mínima"
+[ -e "$LX/home/.local/db-modeling.app" ] && fail "glibc antiga não instala nada" || ok "glibc antiga não instala nada"
+expect_err "install.sh --system em glibc antiga aborta" run_install --system "$LX/dist/$LINUX_TARBALL"
+[ -e "$LX/forbidden.log" ] && fail "glibc antiga não chama sudo/apt/dnf" || ok "glibc antiga não chama sudo/apt/dnf"
+rm -f "$LX/fakebin/ldd"
 
 echo
 if [ "$FAILS" -ne 0 ]; then

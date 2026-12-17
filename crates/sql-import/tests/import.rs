@@ -58,7 +58,8 @@ fn errors(dbml: &str) -> Vec<String> {
 fn syntax_errors(dbml: &str) -> Vec<String> {
     errors(dbml)
         .into_iter()
-        .filter(|m| !m.starts_with("Unknown type"))
+        // Semânticos, não de sintaxe: o SQL truncado deixa enum e default incoerentes.
+        .filter(|m| !m.starts_with("Unknown type") && !m.contains("is not a value of enum"))
         .collect()
 }
 
@@ -438,5 +439,190 @@ CREATE TABLE `customers` (
         out.warnings.iter().any(|w| w.message.contains("FULLTEXT")),
         "expected FULLTEXT warning: {:?}",
         out.warnings
+    );
+}
+
+const PG_SEQUENCE_AND_PARTIAL_INDEX: &str = "\
+CREATE TABLE public.users (id integer NOT NULL, role text, created_at timestamp);
+CREATE SEQUENCE public.users_id_seq START WITH 1 INCREMENT BY 1;
+ALTER TABLE ONLY public.users ALTER COLUMN id SET DEFAULT nextval('public.users_id_seq'::regclass);
+ALTER TABLE ONLY public.users ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+CREATE INDEX users_admin_idx ON public.users USING btree (created_at) WHERE (role = 'admin'::text);
+";
+
+#[test]
+fn postgres_nextval_default_should_mark_column_as_increment() {
+    let out = import_sql_ddl(PG_SEQUENCE_AND_PARTIAL_INDEX, SqlDialect::Postgres);
+    assert!(
+        out.dbml.contains("id integer [pk, increment]"),
+        "{}",
+        out.dbml
+    );
+    assert_eq!(errors(&out.dbml), Vec::<String>::new(), "{}", out.dbml);
+}
+
+#[test]
+fn postgres_owned_sequence_should_mark_column_as_increment_even_when_shared() {
+    let sql = "\
+CREATE TABLE a (id integer NOT NULL, other integer);
+CREATE SEQUENCE a_id_seq;
+ALTER SEQUENCE a_id_seq OWNED BY a.id;
+ALTER TABLE ONLY a ALTER COLUMN id SET DEFAULT nextval('a_id_seq'::regclass);
+ALTER TABLE ONLY a ALTER COLUMN other SET DEFAULT nextval('a_id_seq'::regclass);
+";
+    let out = import_sql_ddl(sql, SqlDialect::Postgres);
+    assert!(
+        out.dbml.contains("id integer [increment, not null]"),
+        "{}",
+        out.dbml
+    );
+    assert!(
+        out.dbml
+            .contains("other integer [default: `nextval('a_id_seq')`]"),
+        "{}",
+        out.dbml
+    );
+}
+
+#[test]
+fn postgres_shared_unowned_sequence_should_stay_a_default_expression() {
+    let sql = "\
+CREATE TABLE a (x integer);
+CREATE TABLE b (y integer);
+ALTER TABLE ONLY a ALTER COLUMN x SET DEFAULT nextval('public.s'::regclass);
+ALTER TABLE ONLY b ALTER COLUMN y SET DEFAULT nextval('public.s'::regclass);
+";
+    let out = import_sql_ddl(sql, SqlDialect::Postgres);
+    assert!(
+        out.dbml
+            .contains("x integer [default: `nextval('public.s')`]"),
+        "{}",
+        out.dbml
+    );
+    assert!(!out.dbml.contains("increment"), "{}", out.dbml);
+}
+
+#[test]
+fn postgres_partial_index_should_warn_and_keep_condition_in_note() {
+    let out = import_sql_ddl(PG_SEQUENCE_AND_PARTIAL_INDEX, SqlDialect::Postgres);
+    assert!(
+        out.warnings
+            .iter()
+            .any(|w| w.message.contains("users_admin_idx") && w.message.contains("WHERE")),
+        "{:?}",
+        out.warnings
+    );
+    assert!(
+        out.dbml
+            .contains("created_at [name: 'users_admin_idx', note: \"WHERE (role='admin'::text)\"]"),
+        "{}",
+        out.dbml
+    );
+    assert_eq!(errors(&out.dbml), Vec::<String>::new(), "{}", out.dbml);
+}
+
+#[test]
+fn postgres_index_include_and_with_should_warn() {
+    let sql = "\
+CREATE TABLE t (a int, b int);
+CREATE INDEX t_idx ON t (a) INCLUDE (b) WITH (fillfactor = 70);
+";
+    let out = import_sql_ddl(sql, SqlDialect::Postgres);
+    assert!(
+        out.warnings
+            .iter()
+            .any(|w| w.message.contains("t_idx") && w.message.contains("INCLUDE")),
+        "{:?}",
+        out.warnings
+    );
+    assert!(
+        out.warnings
+            .iter()
+            .any(|w| w.message.contains("t_idx") && w.message.contains("WITH")),
+        "{:?}",
+        out.warnings
+    );
+    assert!(out.dbml.contains("a [name: 't_idx']"), "{}", out.dbml);
+}
+
+const MSSQL_OPTIONS: &str = "\
+CREATE TABLE [dbo].[Products] (
+ [ProductID] [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
+ [Name] [nvarchar](100) NOT NULL,
+ [Price] [money] NOT NULL,
+ [RowGuid] [uniqueidentifier] ROWGUIDCOL NOT NULL DEFAULT (newid()),
+ [Photo] [varbinary](max) SPARSE NULL
+);
+CREATE NONCLUSTERED INDEX [IX_Products_Name] ON [dbo].[Products] ([Name] ASC) INCLUDE ([Price]);
+";
+
+#[test]
+fn sqlserver_column_options_should_not_leak_into_the_type() {
+    let out = import_sql_ddl(MSSQL_OPTIONS, SqlDialect::SqlServer);
+    assert!(
+        out.dbml
+            .contains("RowGuid uuid [not null, default: `newid()`]"),
+        "{}",
+        out.dbml
+    );
+    assert!(out.dbml.contains("Photo varbinary(max)"), "{}", out.dbml);
+    // O linter ainda não aceita `(max)` como tamanho (limitação separada do import).
+    let unknown_type: Vec<String> = errors(&out.dbml)
+        .into_iter()
+        .filter(|e| e.contains("Unknown type"))
+        .collect();
+    assert_eq!(unknown_type, Vec::<String>::new(), "{}", out.dbml);
+    for option in ["ROWGUIDCOL", "SPARSE"] {
+        assert!(
+            out.warnings.iter().any(|w| w.message.contains(option)),
+            "{option}: {:?}",
+            out.warnings
+        );
+    }
+}
+
+#[test]
+fn sqlserver_filestream_and_persisted_should_end_the_type() {
+    let sql = "\
+CREATE TABLE t (
+ a int,
+ b varbinary(max) FILESTREAM,
+ c AS (a + 1) PERSISTED
+);
+";
+    let out = import_sql_ddl(sql, SqlDialect::SqlServer);
+    assert!(
+        !out.dbml.to_lowercase().contains("filestream"),
+        "{}",
+        out.dbml
+    );
+    assert!(
+        !out.dbml.to_lowercase().contains("persisted"),
+        "{}",
+        out.dbml
+    );
+    for option in ["FILESTREAM", "PERSISTED"] {
+        assert!(
+            out.warnings.iter().any(|w| w.message.contains(option)),
+            "{option}: {:?}",
+            out.warnings
+        );
+    }
+}
+
+#[test]
+fn sqlserver_index_include_should_warn_and_keep_key_columns() {
+    let out = import_sql_ddl(MSSQL_OPTIONS, SqlDialect::SqlServer);
+    assert!(
+        out.warnings
+            .iter()
+            .any(|w| w.message.contains("IX_Products_Name") && w.message.contains("INCLUDE")),
+        "{:?}",
+        out.warnings
+    );
+    assert!(
+        out.dbml.contains("Name [name: 'IX_Products_Name']"),
+        "{}",
+        out.dbml
     );
 }

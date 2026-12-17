@@ -320,7 +320,7 @@ impl Shell {
             }
             TourTarget::Minimap => {
                 self.with_diagram(cx, |d| {
-                    d.minimap_open = true;
+                    d.minimap_open = Some(true);
                 });
             }
             TourTarget::TopbarAdd | TourTarget::Canvas | TourTarget::ExportBtn => {}

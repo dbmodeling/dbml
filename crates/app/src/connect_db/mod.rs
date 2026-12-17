@@ -832,6 +832,9 @@ pub fn summarize_test(server: &str, schemas: &[String]) -> String {
     if schemas.is_empty() {
         return crate::i18n::t("Conectado a {}.").replace("{}", server);
     }
+    if let [_] = schemas {
+        return crate::i18n::t("Conectado a {} · 1 schema").replace("{}", server);
+    }
     crate::i18n::t("Conectado a {} · {} schemas")
         .replacen("{}", server, 1)
         .replacen("{}", &schemas.len().to_string(), 1)

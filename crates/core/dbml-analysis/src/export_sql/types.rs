@@ -1,8 +1,14 @@
 //! SQL identifier quoting, string escaping, column type mapping, and default literals.
 
 use super::dialect::SqlDialect;
-use schema::{Column, EnumDef, Schema};
+use schema::{Column, EnumDef, Schema, Table, naming};
 use std::collections::HashMap;
+
+/// Schema e nome de uma tabela.
+pub(super) type TableKey = (Option<String>, String);
+
+/// Nome do `CHECK` de cada `(tabela, coluna)` quando não é o `naming::check_name` padrão.
+pub(super) type CheckNames = HashMap<(TableKey, String), String>;
 
 /// Enums do schema, encontrados pelo nome que a coluna usa: simples ou `schema.nome`.
 pub(super) struct EnumLookup<'a>(HashMap<String, &'a EnumDef>);
@@ -102,12 +108,51 @@ fn enum_check_expr(col_name: &str, edef: &EnumDef, dialect: SqlDialect) -> Strin
     out
 }
 
-/// `true` quando o dialeto guarda enum como texto com check constraint.
+/// `true` quando o dialeto restringe a coluna aos valores do enum com um check constraint: os que
+/// guardam o enum como texto e o MySQL, cujo `ENUM(...)` não leva o nome do enum, só o check leva.
 const fn enum_is_check(dialect: SqlDialect) -> bool {
     matches!(
         dialect,
-        SqlDialect::Sqlite | SqlDialect::SqlServer | SqlDialect::Oracle
+        SqlDialect::Sqlite | SqlDialect::SqlServer | SqlDialect::Oracle | SqlDialect::Mysql
     )
+}
+
+/// Enum cujo check restringe a coluna, quando o dialeto usa check para isso.
+fn checked_enum(enum_def: Option<&EnumDef>, dialect: SqlDialect) -> Option<&EnumDef> {
+    enum_def.filter(|e| enum_is_check(dialect) && !e.values.is_empty())
+}
+
+/// Nomes de check de enum de todas as colunas de `schema` que têm um (ver
+/// [`naming::enum_check_name`]). Calculado antes de os enums virarem texto, pois depois o nome do
+/// enum se perde.
+pub(super) fn enum_check_names(schema: &Schema, dialect: SqlDialect) -> CheckNames {
+    let enums = EnumLookup::new(schema);
+    schema
+        .tables
+        .iter()
+        .flat_map(|t| {
+            let key = (t.schema.clone(), t.name.clone());
+            let enums = &enums;
+            t.columns.iter().filter_map(move |c| {
+                let edef = checked_enum(enums.get(&c.ty), dialect)?;
+                Some((
+                    (key.clone(), c.name.clone()),
+                    naming::enum_check_name(&edef.name, &t.name, &c.name),
+                ))
+            })
+        })
+        .collect()
+}
+
+/// Nome do `CHECK` da coluna `column`: o de enum em `names` ou o padrão.
+pub(super) fn column_check_name(names: &CheckNames, table: &Table, column: &str) -> String {
+    names
+        .get(&(
+            (table.schema.clone(), table.name.clone()),
+            column.to_owned(),
+        ))
+        .cloned()
+        .unwrap_or_else(|| naming::check_name(&table.name, column))
 }
 
 /// Escreve o tipo SQL da coluna, sem constraints (ver [`column_check_expr`]).
@@ -232,8 +277,7 @@ pub(super) fn column_check_expr(
     dialect: SqlDialect,
 ) -> Option<String> {
     let from_type = if let Some(edef) = enum_def {
-        (enum_is_check(dialect) && !edef.values.is_empty())
-            .then(|| enum_check_expr(&col.name, edef, dialect))
+        checked_enum(Some(edef), dialect).map(|e| enum_check_expr(&col.name, e, dialect))
     } else if dialect == SqlDialect::Oracle
         && matches!(
             col.ty.trim().to_ascii_lowercase().as_str(),

@@ -126,13 +126,42 @@ fn column_checks(masters: &[MasterRow], db: &mut Introspected) -> ColumnChecks {
     let mut checks = ColumnChecks::new();
     for table in &analyzed.tables {
         for column in &table.columns {
+            // SQLite has no enum type: every enum the importer finds came from a column CHECK, which
+            // the importer moves out of `check:`. Put it back so the catalog shows the real CHECK.
+            let enum_values = analyzed
+                .enums
+                .iter()
+                .find(|e| e.name == column.ty)
+                .map(|e| e.values.iter().map(|v| v.name.as_str()).collect::<Vec<_>>());
+            let check = match enum_values {
+                Some(values) => Some(enum_check(&column.name, &values, column.check.as_deref())),
+                None => column.check.clone(),
+            };
             // First match wins, as with `find` over tables and columns.
             checks
                 .entry((table.name.clone(), column.name.clone()))
-                .or_insert_with(|| column.check.clone());
+                .or_insert(check);
         }
     }
     checks
+}
+
+/// `"col" IN ('a', 'b')`, followed by the column's own check as `(..) AND (..)`: the CHECK the DB
+/// Modeling exporter writes for an enum column.
+fn enum_check(column: &str, values: &[&str], declared: Option<&str>) -> String {
+    let list: Vec<String> = values
+        .iter()
+        .map(|v| format!("'{}'", v.replace('\'', "''")))
+        .collect();
+    let in_list = format!(
+        "\"{}\" IN ({})",
+        column.replace('"', "\"\""),
+        list.join(", ")
+    );
+    match declared {
+        Some(declared) => format!("({in_list}) AND ({declared})"),
+        None => in_list,
+    }
 }
 
 /// `(pk position, column name)` pairs of a table's primary key.

@@ -7,7 +7,7 @@ mod ws;
 
 pub use auth::{allowed_hosts, allowed_hosts_with_extra, request_allowed};
 
-use crate::assets::static_handler;
+use crate::assets::{demo_static_handler, static_handler};
 use crate::constants::{
     CONTENT_TYPE_JSON, HEALTH_BODY_OK, HEALTH_ROUTE, ROUTE_API_CONNECTION,
     ROUTE_API_CONNECTION_GROUP, ROUTE_API_CONNECTION_GROUPS, ROUTE_API_CONNECTION_RESTORE,
@@ -199,8 +199,13 @@ fn build_router(state: AppState, allowed: Vec<String>, use_connect_info: bool) -
     let app = Router::new()
         .route(ROUTE_WS_CLASSIC, get(ws::ws_handler))
         .merge(protected)
-        .merge(room_ws_router)
-        .fallback(static_handler)
+        .merge(room_ws_router);
+    let app = if state.public_demo {
+        app.fallback(demo_static_handler)
+    } else {
+        app.fallback(static_handler)
+    };
+    let app = app
         .layer(middleware::from_fn_with_state(
             std::sync::Arc::new(allowed),
             auth::guard,

@@ -457,6 +457,7 @@ impl Shell {
             acp_prompt_input: None,
             acp_cmd_input: None,
             acp_args_input: None,
+            fk_pick: None,
             acp_open_picker: None,
             acp_picker_search: None,
             acp_agent_search: None,

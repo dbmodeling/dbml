@@ -13,7 +13,7 @@ use props::PropertyTarget;
 use schema::{IndexDef, Schema, SchemaDiff};
 
 eol_fn! {
-    /// Formats a DBML document with consistent indentation while preserving comments.
+    /// Formats a DBML document into the canonical style (aligned columns, `, ` in settings, spaced `Ref` operators) while preserving comments and strings; returns the input unchanged on syntax errors.
     format() -> String => formatting::format
 }
 
@@ -142,6 +142,10 @@ eol_fn! {
     /// Turns the setting `flag` (`pk`, `unique`, `not null`, ...) of `table.col` on or off.
     set_column_flag(table: &str, col: &str, flag: &str, on: bool) -> Option<String>
         => model::set_column_flag
+}
+eol_fn! {
+    /// Appends `Ref: table.col > to_table.<pk>` for an FK whose target the user picked (#239).
+    add_fk_ref(table: &str, col: &str, to_table: &str) -> Option<String> => model::add_fk_ref
 }
 eol_fn! {
     /// Appends a `Ref:` line from `from` to `to`.

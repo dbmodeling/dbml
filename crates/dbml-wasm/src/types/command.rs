@@ -137,6 +137,16 @@ pub enum Command {
         /// Desired boolean state.
         value: bool,
     },
+    /// Turn `table.column` into an FK pointing at `to_table`'s primary key, chosen by the user
+    /// when the column name does not reveal the target (#239).
+    AddFkRef {
+        /// Source table name.
+        table: String,
+        /// Source column name.
+        column: String,
+        /// Chosen target table name.
+        to_table: String,
+    },
     /// Create a foreign-key relationship between two tables/columns.
     AddRef {
         /// Source table name.
@@ -410,4 +420,34 @@ pub enum Command {
         #[serde(default)]
         value: Option<String>,
     },
+}
+
+/// Destino de uma FK ligada pelo botão do inspetor; espelha [`dbml_edit::FkTarget`] (#239).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FkTargetDto {
+    /// O nome da coluna indica o destino.
+    Inferred {
+        /// Tabela de destino.
+        table: String,
+        /// Coluna PK de destino.
+        column: String,
+    },
+    /// O usuário precisa escolher entre `candidates`.
+    Ambiguous {
+        /// Tabelas candidatas, na ordem do documento.
+        candidates: Vec<String>,
+    },
+    /// Nada a oferecer: a UI mostra a dica de arrastar.
+    Unavailable,
+}
+
+impl From<dbml_edit::FkTarget> for FkTargetDto {
+    fn from(t: dbml_edit::FkTarget) -> Self {
+        match t {
+            dbml_edit::FkTarget::Inferred { table, column } => Self::Inferred { table, column },
+            dbml_edit::FkTarget::Ambiguous(candidates) => Self::Ambiguous { candidates },
+            dbml_edit::FkTarget::Unavailable => Self::Unavailable,
+        }
+    }
 }
