@@ -23,6 +23,7 @@ export const format_dbml: (a: number, b: number) => [number, number];
 export const has_connection_name_clash: (a: any, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
 export const import_conflicts: (a: number, b: number, c: number, d: number) => [number, number];
 export const import_sql_ddl: (a: number, b: number, c: number, d: number) => [number, number, number];
+export const import_sql_ddl_into: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
 export const install_panic_hook: () => void;
 export const layout_metrics: () => [number, number, number];
 export const migrate_legacy_connection: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number];
