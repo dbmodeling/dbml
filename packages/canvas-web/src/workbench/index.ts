@@ -116,7 +116,12 @@ export class Workbench {
     transport.onAcpEvent?.((ev) => {
       if (!this.s.destroyed) this.s.acpPanel.handleEvent(ev);
     });
-    transport.onDocumentUpdated((src, layout, meta) => { if (!this.s.destroyed) this.ctx.doc.setDocument(src, layout, meta); });
+    transport.onDocumentUpdated((src, layout, meta) => {
+      if (this.s.destroyed) return;
+      this.ctx.doc.setDocument(src, layout, meta);
+      // `dbml run --share`: com o documento carregado, a aba do dono entra na sala já aberta (uma vez).
+      void this.ctx.collab.adoptSharedRoom();
+    });
     // edição fora do app (outro editor, git checkout): a CLI avisa via `external_change`
     transport.onFileChangedExternally?.((src, documentId) => {
       if (this.s.destroyed) return;

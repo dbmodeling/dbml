@@ -83,6 +83,12 @@ interface HostRoomResponse {
   host_key?: string;
 }
 
+/** Resposta de `GET /api/room/status` (só o que a aba do dono usa). */
+interface HostRoomStatusResponse {
+  active: boolean;
+  room?: HostRoomResponse & { p2p?: boolean };
+}
+
 /** Tipo de sala ativa: só `p2p` e `direct` mostram aviso/estado de transporte (D15). */
 const ROOM_KIND = { PLAIN: 'plain', P2P: 'p2p', DIRECT: 'direct' } as const;
 type RoomKind = (typeof ROOM_KIND)[keyof typeof ROOM_KIND];
@@ -131,6 +137,8 @@ export class CollabController extends WorkbenchPart {
   private roomSaveTimer: ReturnType<typeof setTimeout> | null = null;
   /** Última gravação disparada ao desconectar; `stopRoom` a aguarda para a base de conflito ficar em dia. */
   private roomSaveFlush: Promise<unknown> = Promise.resolve();
+  /** `dbml run --share`: a consulta da sala já aberta pelo terminal acontece uma única vez. */
+  private sharedRoomChecked = false;
   private readonly pendingHostPositions = new Map<string, { x: number; y: number }>();
 
   isActive(): boolean {
@@ -167,6 +175,33 @@ export class CollabController extends WorkbenchPart {
     const hash = window.location.hash;
     if (!hash || !hash.includes(COLLAB_SHELL_MODE.ROOM_HASH_MARKER)) return;
     void this.joinFromLink(window.location.href);
+  }
+
+  /**
+   * `dbml run --share`: a sala já foi aberta pelo terminal. A aba do dono (URL com token) consulta
+   * `GET /api/room/status` uma vez e entra nela como Host, como se tivesse aberto a sala pela
+   * paleta: mostra a barra "ao vivo", os participantes e passa a editar pelo documento da sala.
+   * Sem servidor de sala, sem sala ativa ou com erro de rede, não faz nada.
+   */
+  async adoptSharedRoom(): Promise<boolean> {
+    if (this.client || this.sharedRoomChecked) return false;
+    this.sharedRoomChecked = true;
+    try {
+      const res = await fetch(COLLAB_ROUTES.API_ROOM_STATUS, { headers: sessionAuthHeaders() });
+      if (!res.ok) return false;
+      const status = (await res.json()) as HostRoomStatusResponse;
+      const info = status.active ? status.room : undefined;
+      // A sala pode ter sido aberta pela paleta (ou por link de convite) enquanto a consulta ia.
+      if (!info || this.client) return false;
+      this.hostInfo = info;
+      this.connectClient(info.room_id, info.host_token, info.key, info.relay ?? undefined, undefined, undefined, true);
+      this.awaitingInitialSync = true;
+      this.roomKind = info.p2p ? ROOM_KIND.P2P : ROOM_KIND.PLAIN;
+      this.renderAllCollabUi();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Inicia uma sala local como Host (`POST /api/room/start`) e entra nela. */
