@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.4 — 2026-12-18
+
+### Added
+- **Open VSX**: the extension is published to Open VSX too, for Cursor, Windsurf and VSCodium.
+
 ## 0.9.3 — 2026-12-17
 
 ### Fixed

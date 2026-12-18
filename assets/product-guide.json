@@ -120,6 +120,46 @@
   ],
   "releases": [
     {
+      "version": "0.9.4",
+      "date": "2026-12-18",
+      "highlights": [
+        {
+          "kind": "improved",
+          "title": {
+            "pt": "Tour novo",
+            "en": "New tour"
+          },
+          "detail": {
+            "pt": "O tour de primeiro uso cobre a interface atual: tela dividida, ferramentas do canvas, painéis, busca Ctrl+K, exportação e zoom.",
+            "en": "The first-run tour covers the current interface: split view, canvas tools, panels, Ctrl+K search, export, and zoom."
+          },
+          "action": "ShowTour"
+        },
+        {
+          "kind": "fixed",
+          "title": {
+            "pt": "Botões das Novidades",
+            "en": "What's New buttons"
+          },
+          "detail": {
+            "pt": "O botão \"Experimentar\" só aparece quando a ação existe, e no Desktop abrir o tour e procurar atualizações voltaram a funcionar por ele.",
+            "en": "The \"Try it\" button only shows when the action exists, and on Desktop it opens the tour and checks for updates again."
+          }
+        },
+        {
+          "kind": "added",
+          "title": {
+            "pt": "CLI dbml na Microsoft Store",
+            "en": "dbml CLI in the Microsoft Store"
+          },
+          "detail": {
+            "pt": "A cópia da Microsoft Store passa a trazer a CLI dbml no terminal, como o instalador .exe, e aparece com o nome DB Modeling.",
+            "en": "The Microsoft Store copy now puts the dbml CLI in your terminal, like the .exe installer, and shows up as DB Modeling."
+          }
+        }
+      ]
+    },
+    {
       "version": "0.9.3",
       "date": "2026-12-17",
       "highlights": [

@@ -4,6 +4,21 @@ All notable changes to **DB Modeling** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.4] — 2026-12-18
+
+### Added
+- **Microsoft Store: `dbml` CLI (#271):** the MSIX now ships `dbml.exe` with an app execution alias, so `dbml` works in the terminal like with the `.exe` installer.
+- **Open VSX (#272):** stable tags publish the same `.vsix` to Open VSX (`publish-openvsx` job, skipped with a warning when `OVSX_PAT` is missing), for Cursor, Windsurf and VSCodium.
+
+### Changed
+- **First-run tour:** rewritten for the current interface in 9 steps (welcome, Diagram/Split, canvas tools, canvas, side bar, Inspector, Ctrl+K search, export and zoom) on Desktop and Web. Steps point at whole areas, so new buttons don't need tour changes.
+- **README and release notes (#269):** mention the Microsoft Store and Open VSX.
+
+### Fixed
+- **Microsoft Store name (#270):** the package shows "DB Modeling" instead of "Db modeling".
+- **What's New actions:** the "Try it" button only shows when the action exists in that app; on Desktop it opens the tour and checks for updates again.
+- **Tour guide file:** an invalid `product-guide.json` or an unknown tour target no longer empties the tour silently; tests check it on Desktop and Web.
+
 ## [0.9.3] — 2026-12-17
 
 ### Added
