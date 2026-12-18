@@ -136,6 +136,8 @@ pub const ENV_PRESELECT: &str = "DBM_SELECT";
 /// Nomes canônicos das ações rápidas referenciadas em `assets/product-guide.json`.
 pub const GUIDE_ACTION_TOGGLE_MINIMAP: &str = "ToggleMinimap";
 pub const GUIDE_ACTION_QUICK_SEARCH: &str = "QuickSearch";
+pub const GUIDE_ACTION_SHOW_TOUR: &str = "ShowTour";
+pub const GUIDE_ACTION_CHECK_FOR_UPDATES: &str = "check-for-updates";
 
 /// Dimensões da geometria do Spotlight Tour e do Modal de Novidades (em pixels).
 pub const TOUR_HOLE_PAD_PX: f32 = 6.0;

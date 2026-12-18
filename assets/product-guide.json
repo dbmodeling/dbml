@@ -1,29 +1,42 @@
 {
   "tour": [
     {
-      "id": "new-table",
-      "target": "topbar-add",
-      "placement": "right",
+      "id": "welcome",
+      "target": "canvas",
+      "placement": "center",
       "title": {
-        "pt": "Crie tabelas, enums e notas",
-        "en": "Create tables, enums, and notes"
+        "pt": "Bem-vindo ao DB Modeling",
+        "en": "Welcome to DB Modeling"
       },
       "body": {
-        "pt": "Use a barra de ferramentas à esquerda (ou pressione T para tabela e E para enum) para modelar rapidamente. Cada ação gera DBML limpo automaticamente.",
-        "en": "Use the floating toolbar on the left (or press T for table and E for enum) to model quickly. Every action generates clean DBML automatically."
+        "pt": "Seu schema é um arquivo DBML. Tudo o que você faz no diagrama vira texto DBML, e o que você digita no texto aparece no diagrama. Comentários e formatação são preservados.",
+        "en": "Your schema is a DBML file. Everything you do on the diagram becomes DBML text, and what you type in the text shows up on the diagram. Comments and formatting are kept."
       }
     },
     {
-      "id": "sidebar",
-      "target": "sidebar",
-      "placement": "right",
+      "id": "views",
+      "target": "view-switcher",
+      "placement": "bottom",
       "title": {
-        "pt": "Explore o esquema e problemas",
-        "en": "Explore your schema and diagnostics"
+        "pt": "Diagrama ou dividido",
+        "en": "Diagram or split"
       },
       "body": {
-        "pt": "Alterne entre arquivos, tabelas, grupos e diagnósticos em tempo real. Pressione Ctrl+F para busca rápida em tabelas, colunas e enums.",
-        "en": "Switch between project files, tables, groups, and real-time diagnostics. Press Ctrl+F for quick search across tables, columns, and enums."
+        "pt": "Alterne entre só o diagrama e a tela dividida com o editor DBML ao lado. Os dois ficam sempre sincronizados.",
+        "en": "Switch between the diagram alone and a split view with the DBML editor beside it. Both always stay in sync."
+      }
+    },
+    {
+      "id": "tools",
+      "target": "tools-island",
+      "placement": "bottom",
+      "title": {
+        "pt": "Ferramentas do canvas",
+        "en": "Canvas tools"
+      },
+      "body": {
+        "pt": "Selecionar e mover, criar tabelas e enums, agrupar a seleção, organizar com auto-layout, focar numa tabela, comparar com o git e abrir uma sala ao vivo. Pressione T para nova tabela e E para novo enum.",
+        "en": "Select and move, create tables and enums, group the selection, tidy up with auto-layout, focus on a table, compare with git, and open a live room. Press T for a new table and E for a new enum."
       }
     },
     {
@@ -31,25 +44,25 @@
       "target": "canvas",
       "placement": "center",
       "title": {
-        "pt": "Arraste, conecte e foque",
-        "en": "Drag, connect, and focus"
+        "pt": "Arraste, conecte e edite",
+        "en": "Drag, connect, and edit"
       },
       "body": {
-        "pt": "Arraste tabelas livremente, conecte colunas para criar chaves estrangeiras e pressione F com uma tabela selecionada para ativar o Modo Foco.",
-        "en": "Drag tables freely, connect columns to create foreign keys, and press F with a table selected to toggle Focus Mode."
+        "pt": "Arraste tabelas para posicioná-las e arraste de uma coluna até a tabela de destino para criar uma relação. Clique duas vezes para editar no lugar. Copiar, colar, duplicar e desfazer funcionam como de costume.",
+        "en": "Drag tables to place them, and drag from a column to the target table to create a relationship. Double-click to edit in place. Copy, paste, duplicate, and undo work as usual."
       }
     },
     {
-      "id": "minimap",
-      "target": "minimap",
-      "placement": "left",
+      "id": "rail",
+      "target": "rail",
+      "placement": "right",
       "title": {
-        "pt": "Navegue com o minimapa",
-        "en": "Navigate with the minimap"
+        "pt": "Painéis e ações",
+        "en": "Panels and actions"
       },
       "body": {
-        "pt": "Clique ou arraste diretamente no minimapa para se mover por diagramas grandes. Pressione M para mostrar ou ocultar quando quiser.",
-        "en": "Click or drag directly inside the minimap to pan across large diagrams. Press M to show or hide it anytime."
+        "pt": "Na barra lateral ficam os arquivos do projeto, as tabelas, os problemas do schema, as conexões salvas e o editor DBML, além de conectar a um banco e importar SQL DDL.",
+        "en": "The side bar holds the project files, the tables, schema problems, saved connections, and the DBML editor, plus connecting to a database and importing SQL DDL."
       }
     },
     {
@@ -57,25 +70,51 @@
       "target": "inspector",
       "placement": "left",
       "title": {
-        "pt": "Edite propriedades sem sair do visual",
-        "en": "Edit properties visually"
+        "pt": "Inspector",
+        "en": "Inspector"
       },
       "body": {
-        "pt": "Selecione qualquer tabela ou relação para editar colunas, tipos, índices, notas e cores. Tudo sincroniza bidirecionalmente com o arquivo .dbml.",
-        "en": "Select any table or relation to edit columns, types, indexes, notes, and colors. Everything stays bidirectionally synced with your .dbml file."
+        "pt": "Selecione uma tabela, coluna ou relação para editar nome, tipo, restrições, cor e nota sem sair do visual.",
+        "en": "Select a table, column, or relationship to edit its name, type, constraints, color, and note without leaving the diagram."
+      }
+    },
+    {
+      "id": "search",
+      "target": "search",
+      "placement": "bottom",
+      "title": {
+        "pt": "Busque tudo com Ctrl+K",
+        "en": "Search everything with Ctrl+K"
+      },
+      "body": {
+        "pt": "Encontre tabelas, colunas e comandos. Todas as ações do app estão aqui e podem ser usadas só pelo teclado.",
+        "en": "Find tables, columns, and commands. Every action in the app is here and can be used from the keyboard alone."
       }
     },
     {
       "id": "export",
       "target": "export-btn",
-      "placement": "bottom",
+      "placement": "right",
       "title": {
-        "pt": "Exporte SQL, imagens e documentação",
-        "en": "Export SQL, images, and docs"
+        "pt": "Exporte",
+        "en": "Export"
       },
       "body": {
-        "pt": "Gere DDL para 5 bancos, PNG/SVG, Mermaid ou documentação estática em HTML/Markdown — e use Ctrl+K para acessar qualquer comando.",
-        "en": "Generate DDL for 5 databases, PNG/SVG, Mermaid, or static HTML/Markdown docs — and press Ctrl+K to reach any command."
+        "pt": "Salve o DBML, gere SQL para cinco bancos ou Mermaid erDiagram, e exporte imagens em PNG, JPEG ou SVG.",
+        "en": "Save the DBML, generate SQL for five databases or a Mermaid erDiagram, and export PNG, JPEG, or SVG images."
+      }
+    },
+    {
+      "id": "zoom",
+      "target": "zoom",
+      "placement": "top",
+      "title": {
+        "pt": "Zoom e visão geral",
+        "en": "Zoom and overview"
+      },
+      "body": {
+        "pt": "Aproxime, afaste e ajuste o diagrama à tela. Aqui também ficam o minimapa e a legenda dos símbolos.",
+        "en": "Zoom in, zoom out, and fit the diagram to the screen. The minimap and the symbol legend are here too."
       }
     }
   ],

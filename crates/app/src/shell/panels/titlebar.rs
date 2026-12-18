@@ -158,6 +158,7 @@ impl Shell {
                     .id("palette-pill")
                     .role(Role::Button)
                     .aria_label(crate::i18n::t("Buscar tabelas, colunas, comandos (Ctrl+K)"))
+                    .relative()
                     .flex_none()
                     .flex()
                     .items_center()
@@ -209,10 +210,20 @@ impl Shell {
                                 .text_size(px(10.5))
                                 .child("Ctrl K"),
                         )
-                    }),
+                    })
+                    .child(crate::shell::guide_ui::track_tour_anchor(
+                        crate::guide::TourTarget::Search,
+                        self.tour_bounds.clone(),
+                    )),
             )
             .child(divider().mx(px(6.)))
-            .child(Self::render_view_switcher(g, diag_active, split_active, cx))
+            .child(Self::render_view_switcher(
+                g,
+                diag_active,
+                split_active,
+                self.tour_bounds.clone(),
+                cx,
+            ))
             .child(
                 div()
                     .id("title-inspector")

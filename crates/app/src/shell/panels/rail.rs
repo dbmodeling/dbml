@@ -309,6 +309,9 @@ impl Shell {
                 0,
             ));
         }
-        rail
+        rail.child(crate::shell::guide_ui::track_tour_anchor(
+            crate::guide::TourTarget::Rail,
+            self.tour_bounds.clone(),
+        ))
     }
 }

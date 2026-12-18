@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import axe from 'axe-core';
-import { APP_VERSION, PRODUCT_GUIDE, decideStartupGuide, pickText } from '../src/guide';
+import { APP_VERSION, PRODUCT_GUIDE, decideStartupGuide, isTourTarget, pickText, sanitizeProductGuide } from '../src/guide';
+import { catalog } from '../src/actions';
+import { TOUR_ATTR, TOUR_TARGET } from '../src/constants';
 import { computeTourCardPosition } from '../src/tour';
 import { Workbench } from '../src/workbench';
 import type { HostTransport, WasmApi } from '../src/types';
@@ -46,6 +48,28 @@ describe('product-guide & startup decision', () => {
     expect(PRODUCT_GUIDE.releases[0].version).toBe(APP_VERSION);
     expect(pickText(PRODUCT_GUIDE.tour[0].title, 'pt-BR')).toBeTruthy();
     expect(pickText(PRODUCT_GUIDE.tour[0].title, 'en')).toBeTruthy();
+  });
+
+  it('o tour tem 9 passos e todo alvo do JSON é um TourTarget conhecido', () => {
+    expect(PRODUCT_GUIDE.tour).toHaveLength(9);
+    expect(PRODUCT_GUIDE.tour.map((s) => s.target)).toEqual([
+      TOUR_TARGET.CANVAS,
+      TOUR_TARGET.VIEW_SWITCHER,
+      TOUR_TARGET.TOOLS_ISLAND,
+      TOUR_TARGET.CANVAS,
+      TOUR_TARGET.RAIL,
+      TOUR_TARGET.INSPECTOR,
+      TOUR_TARGET.SEARCH,
+      TOUR_TARGET.EXPORT_BTN,
+      TOUR_TARGET.ZOOM,
+    ]);
+    for (const step of PRODUCT_GUIDE.tour) expect(isTourTarget(step.target)).toBe(true);
+  });
+
+  it('sanitizeProductGuide descarta passos com alvo desconhecido (sem zerar o tour)', () => {
+    const step = (id: string, target: string) => ({ id, target, placement: 'center', title: { pt: 'a', en: 'a' }, body: { pt: 'b', en: 'b' } });
+    const guide = sanitizeProductGuide({ tour: [step('ok', 'canvas'), step('ruim', 'alvo-inexistente')], releases: [] });
+    expect(guide.tour.map((s) => s.id)).toEqual(['ok']);
   });
 
   it('starts with tour on first run (no previous version and onboarding not done)', () => {
@@ -131,6 +155,32 @@ describe('Workbench tour & whats-new integration', () => {
     verBtn.click();
     expect(root.querySelector('#wn-title')?.textContent).toContain(APP_VERSION);
 
+    wb.destroy();
+  });
+
+  it('todo alvo do tour existe no DOM do workbench (data-tour)', () => {
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    const { transport, emit } = makeTransport();
+    const wb = new Workbench(root, transport, minimalWasm, { autoGuide: false });
+    emit('', { title: 'a.dbml' });
+    for (const step of PRODUCT_GUIDE.tour) {
+      expect(root.querySelector(`[${TOUR_ATTR}~="${step.target}"]`), `alvo ${step.target}`).not.toBeNull();
+    }
+    wb.destroy();
+  });
+
+  it('whats-new esconde o botão de ações que a modalidade não conhece', () => {
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    const { transport, emit } = makeTransport();
+    const wb = new Workbench(root, transport, minimalWasm, { autoGuide: true });
+    emit('', { title: 'a.dbml', guideState: { onboardingDone: true, lastSeenVersion: '0.1.4' } });
+    const known = new Set<string>(catalog().map((e) => e.id));
+    const buttons = [...root.querySelectorAll<HTMLElement>('[data-wn-action]')];
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const b of buttons) expect(known.has(b.dataset.wnAction ?? ''), b.dataset.wnAction).toBe(true);
+    expect(root.querySelector('[data-wn-action="check-for-updates"]')).toBeNull();
     wb.destroy();
   });
 
