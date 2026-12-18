@@ -6,16 +6,17 @@
 import rawGuide from '../../../assets/product-guide.json';
 import type { ActionId } from './actions';
 import type { Language } from './i18n';
+import { TOUR_TARGET, TOUR_TARGET_ALIASES, TourTargetId } from './constants';
 
 export type StartupGuide = 'none' | 'tour' | 'whats-new';
 
-export type TourTarget =
-  | 'topbar-add'
-  | 'sidebar'
-  | 'canvas'
-  | 'minimap'
-  | 'inspector'
-  | 'export-btn';
+export type TourTarget = TourTargetId;
+
+const KNOWN_TOUR_TARGETS: ReadonlySet<string> = new Set(Object.values(TOUR_TARGET));
+
+export function isTourTarget(value: unknown): value is TourTarget {
+  return typeof value === 'string' && KNOWN_TOUR_TARGETS.has(value);
+}
 
 export type TourPlacement = 'top' | 'bottom' | 'left' | 'right' | 'center';
 
@@ -57,7 +58,24 @@ export interface GuideState {
   lastSeenVersion: string | null;
 }
 
-export const PRODUCT_GUIDE: ProductGuide = rawGuide as ProductGuide;
+/**
+ * Valida o JSON do guia em tempo de execução: passos com alvo desconhecido são descartados
+ * (com aviso no console) em vez de apontar para um elemento que não existe.
+ */
+export function sanitizeProductGuide(raw: unknown): ProductGuide {
+  const guide = raw as ProductGuide;
+  const tour = guide.tour.map((step) => {
+    const alias = TOUR_TARGET_ALIASES[step.target as string];
+    return alias ? { ...step, target: alias } : step;
+  }).filter((step) => {
+    const ok = isTourTarget(step.target);
+    if (!ok) console.warn(`[guide] passo "${step.id}" ignorado: alvo desconhecido "${String(step.target)}"`);
+    return ok;
+  });
+  return { ...guide, tour };
+}
+
+export const PRODUCT_GUIDE: ProductGuide = sanitizeProductGuide(rawGuide);
 
 export const APP_VERSION: string = PRODUCT_GUIDE.releases[0]?.version ?? '0.2.0';
 

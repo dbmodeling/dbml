@@ -65,9 +65,10 @@ describe('ações da titlebar no rail', () => {
 
   it('o alvo do tour é o botão Exportar DBML do rail (ou o rail inteiro se ele estiver oculto)', async () => {
     const m = await loaded();
-    expect(m.root.querySelector('[data-tour="export-btn"]')).toBe(rail(m.root).querySelector('[data-act="ExportDbml"]'));
+    expect(m.root.querySelector('[data-tour~="export-btn"]')).toBe(rail(m.root).querySelector('[data-act="ExportDbml"]'));
     await run(m, 'RailToggleExportDbml');
-    expect(m.root.querySelector('[data-tour="export-btn"]')).toBe(rail(m.root));
+    expect(m.root.querySelector('[data-tour~="export-btn"]')).toBe(rail(m.root));
+    expect(rail(m.root).getAttribute('data-tour')).toContain('rail');
   });
 
   it('a titlebar não tem mais o menu de overflow (ficaria vazio)', async () => {

@@ -7,7 +7,7 @@
  * (`WorkbenchParts`), que compartilham o `WorkbenchState` pelo `WorkbenchContext`.
  */
 
-import { ACP_PANEL_ID } from '../constants';
+import { ACP_PANEL_ID, TOUR_ATTR, TOUR_TARGET } from '../constants';
 import type { ActionId } from '../actions';
 import { AgentPanelController } from '../agent-panel';
 import { setLanguage, t } from '../i18n';
@@ -161,14 +161,14 @@ export class Workbench {
     this.s.wb.innerHTML = `
       <div class="titlebar ui" id="titlebar" role="toolbar" aria-label="${t('Barra de título')}"></div>
       <div class="main">
-        <div class="rail left ui" id="rail-left" role="toolbar" aria-orientation="vertical" aria-label="${t('Painéis')}"></div>
-        <div class="sidebar ui" id="sidebar" data-tour="sidebar" role="region" aria-label="${t('Painel lateral')}"></div>
+        <div class="rail left ui" id="rail-left" ${TOUR_ATTR}="${TOUR_TARGET.RAIL}" role="toolbar" aria-orientation="vertical" aria-label="${t('Painéis')}"></div>
+        <div class="sidebar ui" id="sidebar" ${TOUR_ATTR}="${TOUR_TARGET.SIDEBAR}" role="region" aria-label="${t('Painel lateral')}"></div>
         <div class="editor ui" id="editor" role="region" aria-label="${t('Editor DBML')}">
           <div class="eh" id="ed-head"></div>
           <div class="ebody"><div class="ebd" id="ebd"><div class="ebd-in" id="ebd-in"></div></div><textarea class="code" id="code" aria-label="DBML" spellcheck="false" wrap="off"></textarea></div>
         </div>
         <button type="button" class="panel-resize" data-resize="left"></button>
-        <div class="surface" id="surface" data-tour="canvas" tabindex="0" role="region" aria-label="${t('Diagrama')}">
+        <div class="surface" id="surface" ${TOUR_ATTR}="${TOUR_TARGET.CANVAS}" tabindex="0" role="region" aria-label="${t('Diagrama')}">
           <div class="world" id="world"></div>
           <div class="marquee" id="marquee"></div>
           <div class="empty" id="empty">
@@ -185,13 +185,13 @@ export class Workbench {
               </div>
             </div>
           </div>
-          <div class="island tools ui" id="tools" role="toolbar" aria-label="${t('Ferramentas')}"></div>
-          <div class="island zoomi ui" id="zoomi"></div>
-          <div class="minimap ui" id="minimap" data-tour="minimap" role="region" aria-label="${t('Minimapa')}"></div>
+          <div class="island tools ui" id="tools" ${TOUR_ATTR}="${TOUR_TARGET.TOOLS_ISLAND}" role="toolbar" aria-label="${t('Ferramentas')}"></div>
+          <div class="island zoomi ui" id="zoomi" ${TOUR_ATTR}="${TOUR_TARGET.ZOOM}"></div>
+          <div class="minimap ui" id="minimap" ${TOUR_ATTR}="${TOUR_TARGET.MINIMAP}" role="region" aria-label="${t('Minimapa')}"></div>
           <div class="legend ui" id="legend"></div>
         </div>
         <button type="button" class="panel-resize" data-resize="right"></button>
-        <div class="inspector ui" id="inspector" data-tour="inspector" role="region" aria-label="${t('Inspetor')}"></div>
+        <div class="inspector ui" id="inspector" ${TOUR_ATTR}="${TOUR_TARGET.INSPECTOR}" role="region" aria-label="${t('Inspetor')}"></div>
         <div class="ui" id="${ACP_PANEL_ID}" role="region" aria-label="ACP Agent" style="display:none"></div>
       </div>
       <div class="status ui" id="status"></div>

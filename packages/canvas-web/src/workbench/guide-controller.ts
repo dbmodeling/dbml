@@ -2,9 +2,9 @@
  * Tour guiado e "Novidades": estado persistido e disparo na inicialização.
  */
 
-import { GUIDE_STORAGE_KEY, RAIL_SIDE, TOUR_EXPORT_TARGET } from '../constants';
+import { GUIDE_STORAGE_KEY, RAIL_SIDE, TOUR_EXPORT_TARGET, TOUR_TARGET } from '../constants';
 import { qualifiedTableName } from '../types';
-import { ActionId } from '../actions';
+import { ActionId, catalog } from '../actions';
 import { t } from '../i18n';
 import { APP_VERSION, GuideState, PRODUCT_GUIDE, TourTarget, decideStartupGuide, pickText } from '../guide';
 import { TourController } from '../tour';
@@ -47,17 +47,17 @@ export class GuideController extends WorkbenchPart {
   }
 
   private ensureTourTarget(target: TourTarget): void {
-    if (target === 'sidebar' && !this.s.prefs.sidebar) {
+    if (target === TOUR_TARGET.SIDEBAR && !this.s.prefs.sidebar) {
       this.s.prefs.sidebar = true;
       this.s.pane = 'schema';
       this.ctx.render.renderChrome();
-    } else if (target === 'inspector') {
+    } else if (target === TOUR_TARGET.INSPECTOR) {
       if (this.s.selection.length === 0 && !this.s.selectedEnum && !this.s.selectedRef && this.s.schema.tables.length > 0) {
         this.s.selection = [qualifiedTableName(this.s.schema.tables[0])];
       }
       this.s.prefs.inspector = true;
       this.ctx.render.renderChrome();
-    } else if (target === 'minimap' && !this.ctx.world.minimapShown()) {
+    } else if (target === TOUR_TARGET.MINIMAP && !this.ctx.world.minimapShown()) {
       this.s.prefs.minimapOpen = true;
       this.ctx.chrome.renderIslands();
     }
@@ -84,6 +84,8 @@ export class GuideController extends WorkbenchPart {
     this.s.tour?.close();
     this.ctx.overlays.closeMenus();
     const lang = this.s.prefs.lang;
+    // ação do JSON que esta modalidade não conhece não ganha botão "Experimentar"
+    const knownActions: ReadonlySet<string> = new Set(catalog().map((e) => e.id));
     const badgeLabel = (kind: 'added' | 'improved' | 'fixed') =>
       kind === 'added' ? t('Novo') : kind === 'improved' ? t('Melhorado') : t('Corrigido');
     const releasesHtml = PRODUCT_GUIDE.releases
@@ -100,7 +102,7 @@ export class GuideController extends WorkbenchPart {
                 <strong>${esc(pickText(h.title, lang))}</strong>
                 <span>${esc(pickText(h.detail, lang))}</span>
               </div>
-              ${h.action ? `<button type="button" class="btn ghost" data-wn-action="${esc(h.action)}">${esc(t('Experimentar'))}</button>` : ''}
+              ${h.action && knownActions.has(h.action) ? `<button type="button" class="btn ghost" data-wn-action="${esc(h.action)}">${esc(t('Experimentar'))}</button>` : ''}
             </div>`
             )
             .join('')}
