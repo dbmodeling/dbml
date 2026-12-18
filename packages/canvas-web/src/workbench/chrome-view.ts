@@ -17,7 +17,9 @@ import {
   RAIL_EXPORT_BUTTONS,
   TOOLS_DOCK,
   TOOLS_ISLAND,
+  TOUR_ATTR,
   TOUR_EXPORT_TARGET,
+  TOUR_TARGET,
   type RailButtonId,
   type ToolsDock,
 } from '../constants';
@@ -33,7 +35,6 @@ import { WorkbenchPart } from './part';
 
 /** `data-act` do botão da ilha recolhida (expande) e atributo/valor do alvo do tour no rail. */
 const TOOLS_ACT_TOGGLE = 'ToolsToggleCollapsed';
-const TOUR_ATTR = 'data-tour';
 
 /** Chevron da ilha recolhida: aponta para dentro do canvas a partir da borda onde ela está. */
 const COLLAPSED_CHEVRON: Record<ToolsDock, IconName> = {
@@ -102,10 +103,10 @@ export class ChromeView extends WorkbenchPart {
       <div class="tab"><span style="color:var(--accent);display:flex">${ICON('FileCode', 14)}</span><span class="nm">${esc(this.s.title)}</span>${this.ctx.doc.isDirty() ? `<span class="dirty" title="${t('Alterações não salvas')}"></span>` : ''}</div>
       ${this.tbtn('NewFile', 'Plus', 'Novo arquivo · Ctrl+N', 'tab-new', 14)}
       <div class="grow"></div>
-      <button class="search wide" data-act="OpenPalette">${ICON('Search', 14)}<span>${t("Buscar tabelas, colunas, comandos…")}</span><span class="grow"></span><span class="kbd">Ctrl K</span></button>
-      <button class="search narrow" data-act="OpenPalette" title="${t("Buscar tabelas, colunas, comandos · Ctrl+K")}">${ICON('Search', 15)}</button>
+      <button class="search wide" data-act="OpenPalette" ${TOUR_ATTR}="${TOUR_TARGET.SEARCH}">${ICON('Search', 14)}<span>${t("Buscar tabelas, colunas, comandos…")}</span><span class="grow"></span><span class="kbd">Ctrl K</span></button>
+      <button class="search narrow" data-act="OpenPalette" ${TOUR_ATTR}="${TOUR_TARGET.SEARCH}" title="${t("Buscar tabelas, colunas, comandos · Ctrl+K")}">${ICON('Search', 15)}</button>
       <div class="tb-sep"></div>
-      <div class="tb-views">
+      <div class="tb-views" ${TOUR_ATTR}="${TOUR_TARGET.VIEW_SWITCHER}">
         <button class="${left !== 'dbml' ? 'on' : ''}" data-act="ShowDiagramView" title="${t("Diagrama · Ctrl+1")}">${ICON('Workflow', 14)}</button>
         <button class="${left === 'dbml' ? 'on' : ''}" data-act="ShowSplitView" title="${t("Dividido · DBML · Ctrl+2")}">${ICON('Columns2', 14)}</button>
       </div>
@@ -147,10 +148,12 @@ export class ChromeView extends WorkbenchPart {
       ${rb(RAIL_BUTTON.APPEARANCE, 'menu:appearance', 'Palette', 'Aparência', false, '', true)}
       ${rb(RAIL_BUTTON.SHORTCUTS, 'ShowShortcuts', 'Keyboard', 'Atalhos de teclado · Ctrl+/')}
       ${rb(RAIL_BUTTON.PALETTE, 'OpenPalette', 'Command', 'Paleta de comandos · Ctrl+K')}`;
-    // alvo do tour: o botão Exportar DBML; oculto, o rail inteiro
-    const exportBtn = this.s.els['rail-left'].querySelector('[data-act="ExportDbml"]');
-    this.s.els['rail-left'].removeAttribute(TOUR_ATTR);
-    (exportBtn ?? this.s.els['rail-left']).setAttribute(TOUR_ATTR, TOUR_EXPORT_TARGET);
+    // alvos do tour: o rail inteiro e, dentro dele, o botão Exportar DBML (oculto, o próprio rail
+    // responde pelos dois nomes)
+    const railEl = this.s.els['rail-left'];
+    const exportBtn = railEl.querySelector('[data-act="ExportDbml"]');
+    exportBtn?.setAttribute(TOUR_ATTR, TOUR_EXPORT_TARGET);
+    railEl.setAttribute(TOUR_ATTR, exportBtn ? TOUR_TARGET.RAIL : `${TOUR_TARGET.RAIL} ${TOUR_EXPORT_TARGET}`);
   }
 
   renderIslands(): void {
@@ -182,7 +185,7 @@ export class ChromeView extends WorkbenchPart {
       ${tb('ToolSelect', 'MousePointer2', 'Selecionar · V', this.s.tool === 'select' ? 'on' : '')}
       ${tb('ToolHand', 'Hand', 'Mão: mover a vista · H', this.s.tool === 'hand' ? 'on' : '')}
       <div class="sep"></div>
-      <button class="tb" data-act="NewTable" data-tour="topbar-add" title="${esc(t('Nova tabela · T'))}">${ICON('SquarePlus', 16)}</button>
+      <button class="tb" data-act="NewTable" title="${esc(t('Nova tabela · T'))}">${ICON('SquarePlus', 16)}</button>
       ${tb('NewEnum', 'ListPlus', 'Novo enum · E')}
       ${tb('GroupSelection', 'Group', 'Agrupar seleção · Ctrl+G')}
       <div class="sep"></div>

@@ -174,7 +174,7 @@ impl Diagram {
             .child(tools)
             .when_some(self.tour_bounds.clone(), |d, map| {
                 d.child(crate::shell::guide_ui::track_tour_anchor(
-                    crate::guide::TourTarget::TopbarAdd,
+                    crate::guide::TourTarget::ToolsIsland,
                     map,
                 ))
             })
@@ -191,6 +191,12 @@ impl Diagram {
                 .absolute()
                 .bottom(px(12.))
                 .right(px(12.))
+                .when_some(self.tour_bounds.clone(), |d, map| {
+                    d.child(crate::shell::guide_ui::track_tour_anchor(
+                        crate::guide::TourTarget::Zoom,
+                        map,
+                    ))
+                })
                 .child(
                     island("canvas-zoom", "Zoom", g)
                         .font_family(FONT_MONO)

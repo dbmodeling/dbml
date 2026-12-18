@@ -974,8 +974,31 @@ export type BarsSub = (typeof BARS_SUB)[keyof typeof BARS_SUB];
 /** Resumo exibido ao lado dos itens fixos da lista de botões. */
 export const RAIL_ALWAYS_VISIBLE_HINT = 'sempre visível';
 
+/** Atributo que marca as áreas ancoráveis do tour guiado. O valor é uma lista de alvos separados por espaço. */
+export const TOUR_ATTR = 'data-tour';
+
+/** Alvos do tour guiado (`target` em `assets/product-guide.json`, espelho de `TourTarget` em `crates/app/src/guide.rs`). */
+export const TOUR_TARGET = {
+  CANVAS: 'canvas',
+  VIEW_SWITCHER: 'view-switcher',
+  TOOLS_ISLAND: 'tools-island',
+  RAIL: 'rail',
+  INSPECTOR: 'inspector',
+  SEARCH: 'search',
+  EXPORT_BTN: 'export-btn',
+  ZOOM: 'zoom',
+  SIDEBAR: 'sidebar',
+  MINIMAP: 'minimap',
+} as const;
+export type TourTargetId = (typeof TOUR_TARGET)[keyof typeof TOUR_TARGET];
+
+/** Nomes antigos de alvo ainda aceitos no JSON (espelha o `#[serde(alias)]` do Desktop). */
+export const TOUR_TARGET_ALIASES: Readonly<Record<string, TourTargetId>> = {
+  'topbar-add': TOUR_TARGET.TOOLS_ISLAND,
+};
+
 /** Alvo do tour guiado do passo de exportação (`data-tour`); no Web mora no rail. */
-export const TOUR_EXPORT_TARGET = 'export-btn';
+export const TOUR_EXPORT_TARGET = TOUR_TARGET.EXPORT_BTN;
 
 // ---- Conexões salvas, TLS fraco, fila serial e atalhos por plataforma ----
 

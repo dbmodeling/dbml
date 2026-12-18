@@ -1,10 +1,10 @@
 //! Modal de Novidades (*What's New*) do Desktop GPUI.
 
 use super::super::{Shell, dialog_bare};
-use crate::actions::{QuickSearch, ShowTour, ToggleMinimap};
+use crate::actions::{CheckForUpdates, QuickSearch, ShowTour, ToggleMinimap};
 use crate::constants::{
-    GUIDE_ACTION_QUICK_SEARCH, GUIDE_ACTION_TOGGLE_MINIMAP, WHATS_NEW_DIALOG_MAX_H_PX,
-    WHATS_NEW_DIALOG_W_PX,
+    GUIDE_ACTION_CHECK_FOR_UPDATES, GUIDE_ACTION_QUICK_SEARCH, GUIDE_ACTION_SHOW_TOUR,
+    GUIDE_ACTION_TOGGLE_MINIMAP, WHATS_NEW_DIALOG_MAX_H_PX, WHATS_NEW_DIALOG_W_PX,
 };
 use crate::glass::Glass;
 use crate::guide::{HighlightKind, product_guide};
@@ -12,11 +12,15 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, WindowExt};
 use gpui_kit::*;
 
-fn dispatch_named_action(name: &str, window: &mut Window, cx: &mut App) {
+/// Resolve o nome de ação do JSON do guia para a ação do Desktop. `None` = ação desconhecida
+/// nesta modalidade: o botão "Experimentar" não é exibido.
+fn named_action(name: &str) -> Option<Box<dyn Action>> {
     match name {
-        GUIDE_ACTION_TOGGLE_MINIMAP => window.dispatch_action(Box::new(ToggleMinimap), cx),
-        GUIDE_ACTION_QUICK_SEARCH => window.dispatch_action(Box::new(QuickSearch), cx),
-        _ => {}
+        GUIDE_ACTION_TOGGLE_MINIMAP => Some(Box::new(ToggleMinimap)),
+        GUIDE_ACTION_QUICK_SEARCH => Some(Box::new(QuickSearch)),
+        GUIDE_ACTION_SHOW_TOUR => Some(Box::new(ShowTour)),
+        GUIDE_ACTION_CHECK_FOR_UPDATES => Some(Box::new(CheckForUpdates)),
+        _ => None,
     }
 }
 
@@ -110,7 +114,7 @@ impl Shell {
                                             .child(h.detail.pick(lang).to_string()),
                                     ),
                             );
-                        if let Some(action_name) = h.action.clone() {
+                        if let Some(action) = h.action.as_deref().and_then(named_action) {
                             row = row.child(
                                 div()
                                     .id(("wn-try", hi))
@@ -125,7 +129,7 @@ impl Shell {
                                     .hover(move |s| s.bg(g.hover))
                                     .on_click(move |_, window, cx| {
                                         window.close_dialog(cx);
-                                        dispatch_named_action(&action_name, window, cx);
+                                        window.dispatch_action(action.boxed_clone(), cx);
                                     })
                                     .child(crate::i18n::t("Experimentar")),
                             );
@@ -236,5 +240,25 @@ impl Shell {
                     )
             })
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{named_action, product_guide};
+
+    #[test]
+    fn acao_desconhecida_nao_resolve_e_todas_do_json_resolvem() {
+        assert!(named_action("acao-que-nao-existe").is_none());
+        for release in &product_guide().releases {
+            for h in &release.highlights {
+                if let Some(name) = &h.action {
+                    assert!(
+                        named_action(name).is_some(),
+                        "ação '{name}' do product-guide.json sem handler no Desktop"
+                    );
+                }
+            }
+        }
     }
 }

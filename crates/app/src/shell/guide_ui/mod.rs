@@ -323,7 +323,13 @@ impl Shell {
                     d.minimap_open = Some(true);
                 });
             }
-            TourTarget::TopbarAdd | TourTarget::Canvas | TourTarget::ExportBtn => {}
+            TourTarget::ViewSwitcher
+            | TourTarget::ToolsIsland
+            | TourTarget::Rail
+            | TourTarget::Search
+            | TourTarget::Zoom
+            | TourTarget::Canvas
+            | TourTarget::ExportBtn => {}
         }
     }
 

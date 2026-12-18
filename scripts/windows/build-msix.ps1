@@ -3,6 +3,7 @@
     [string]$Version,
 
     [string]$AppBinary = "target/release/app.exe",
+    [string]$CliBinary = "target/release/dbml.exe",
     [string]$OutputDir = "dist"
 )
 
@@ -38,6 +39,11 @@ New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 
 try {
     Copy-Item -LiteralPath $AppBinary -Destination (Join-Path $stagingDir "db-modeling.exe") -Force
+    # A CLI vai junto (alias `dbml` no manifesto), como no instalador .exe (#271).
+    if (-not (Test-Path -LiteralPath $CliBinary)) {
+        throw "Binário da CLI ausente: $CliBinary"
+    }
+    Copy-Item -LiteralPath $CliBinary -Destination (Join-Path $stagingDir "dbml.exe") -Force
 
     $manifestAssets = @(
         "StoreLogo.png",

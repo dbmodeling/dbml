@@ -7,6 +7,10 @@ use std::sync::OnceLock;
 
 const GUIDE_JSON: &str = include_str!("../../../assets/product-guide.json");
 
+/// Quantidade de passos do tour de primeiro uso (guarda contra JSON truncado).
+#[cfg(test)]
+const TOUR_STEP_COUNT: usize = 9;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartupGuide {
     None,
@@ -32,7 +36,13 @@ impl LocalizedText {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TourTarget {
-    TopbarAdd,
+    ViewSwitcher,
+    /// `topbar-add` é o nome antigo do alvo, lido como a ilha de ferramentas inteira.
+    #[serde(alias = "topbar-add")]
+    ToolsIsland,
+    Rail,
+    Search,
+    Zoom,
     Sidebar,
     Canvas,
     Minimap,
@@ -132,6 +142,39 @@ mod tests {
             env!("CARGO_PKG_VERSION"),
             "a primeira release em assets/product-guide.json deve acompanhar Cargo.toml"
         );
+    }
+
+    /// Parse estrito do arquivo real: `product_guide()` faria `unwrap_or_default()` e zeraria o
+    /// tour em silêncio se um alvo ou campo fosse inválido.
+    #[test]
+    fn json_real_faz_parse_estrito_com_nove_passos() {
+        let guide: ProductGuide =
+            serde_json::from_str(GUIDE_JSON).expect("product-guide.json deve ser válido");
+        assert_eq!(guide.tour.len(), TOUR_STEP_COUNT);
+        let alvos: Vec<TourTarget> = guide.tour.iter().map(|s| s.target).collect();
+        assert_eq!(
+            alvos,
+            vec![
+                TourTarget::Canvas,
+                TourTarget::ViewSwitcher,
+                TourTarget::ToolsIsland,
+                TourTarget::Canvas,
+                TourTarget::Rail,
+                TourTarget::Inspector,
+                TourTarget::Search,
+                TourTarget::ExportBtn,
+                TourTarget::Zoom,
+            ]
+        );
+    }
+
+    #[test]
+    fn topbar_add_antigo_le_como_tools_island() {
+        let alvo: TourTarget = serde_json::from_str("\"topbar-add\"").unwrap();
+        assert_eq!(alvo, TourTarget::ToolsIsland);
+        for antigo in ["sidebar", "minimap"] {
+            assert!(serde_json::from_str::<TourTarget>(&format!("\"{antigo}\"")).is_ok());
+        }
     }
 
     #[test]

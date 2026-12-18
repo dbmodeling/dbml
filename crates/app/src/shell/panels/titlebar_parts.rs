@@ -125,9 +125,11 @@ impl Shell {
         g: &Glass,
         diag_active: bool,
         split_active: bool,
+        tour_bounds: crate::shell::guide_ui::TourBoundsMap,
         cx: &mut Context<Self>,
     ) -> Div {
         div()
+            .relative()
             .flex()
             .items_center()
             .gap(px(2.))
@@ -186,6 +188,10 @@ impl Shell {
                     .on_click(cx.listener(|this, _, _, cx| this.set_view(View::Split, cx)))
                     .child(Icon::new(IconName::Columns2).size(px(14.))),
             )
+            .child(crate::shell::guide_ui::track_tour_anchor(
+                crate::guide::TourTarget::ViewSwitcher,
+                tour_bounds,
+            ))
     }
 
     /// Botões de janela (minimizar, maximizar/restaurar, fechar) no fim da barra.

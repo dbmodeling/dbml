@@ -7,7 +7,7 @@ import type { Language } from './i18n';
 import { t } from './i18n';
 import { iconSvg } from './icons';
 import { TourPlacement, TourStep, TourTarget, pickText } from './guide';
-import { TOUR_ACTION, TOUR_GEOM } from './constants';
+import { TOUR_ACTION, TOUR_ATTR, TOUR_GEOM } from './constants';
 
 const esc = (s: string): string =>
   String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -242,11 +242,12 @@ export class TourController {
     const vpW = wbRect.width || window.innerWidth || TOUR_GEOM.FALLBACK_VIEWPORT_W_PX;
     const vpH = wbRect.height || window.innerHeight || TOUR_GEOM.FALLBACK_VIEWPORT_H_PX;
 
-    const targetEl = this.wb.querySelector(`[data-tour="${step.target}"]`) as HTMLElement | null;
+    // o mesmo alvo pode ter versões larga e estreita (ex.: busca); vale a primeira visível
+    const candidates = [...this.wb.querySelectorAll<HTMLElement>(`[${TOUR_ATTR}~="${step.target}"]`)];
     let box: Box | null = null;
-    if (targetEl && step.placement !== 'center') {
-      const r = targetEl.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
+    if (step.placement !== 'center') {
+      const r = candidates.map((el) => el.getBoundingClientRect()).find((rect) => rect.width > 0 && rect.height > 0);
+      if (r) {
         box = {
           left: r.left - wbRect.left,
           top: r.top - wbRect.top,
