@@ -249,13 +249,22 @@ async function flushAsync(): Promise<void> {
   }
 }
 
+/** Prazo máximo para os sinais P2P (oferta/resposta) aparecerem no socket simulado. */
+const SIGNAL_WAIT_TIMEOUT_MS = 5_000;
+/** Trava de segurança caso um teste falsifique `performance` (o prazo não andaria). */
+const SIGNAL_WAIT_MAX_ROUNDS = 20_000;
+
 async function waitForSignals(
   sent: Uint8Array[],
   roomId: string,
   cipher: CollabCipher,
   minCount: number,
 ): Promise<Array<{ targetPeerId: string; msg: SignalMessage }>> {
-  for (let i = 0; i < 50; i += 1) {
+  // Prazo em tempo real, não em número de rodadas: num runner lento o WebCrypto (cifrar e
+  // assinar a oferta) leva mais que 50 rodadas de microtasks. Sem setTimeout, para valer
+  // também nos testes com timers falsos.
+  const deadline = performance.now() + SIGNAL_WAIT_TIMEOUT_MS;
+  for (let round = 0; round < SIGNAL_WAIT_MAX_ROUNDS && performance.now() < deadline; round += 1) {
     const signals = await findSentSignals(sent, roomId, cipher);
     if (signals.length >= minCount) return signals;
     await flushAsync();
