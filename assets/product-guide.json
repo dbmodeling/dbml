@@ -147,14 +147,14 @@
           }
         },
         {
-          "kind": "added",
+          "kind": "fixed",
           "title": {
-            "pt": "CLI dbml na Microsoft Store",
-            "en": "dbml CLI in the Microsoft Store"
+            "pt": "Nome na Microsoft Store",
+            "en": "Name in the Microsoft Store"
           },
           "detail": {
-            "pt": "A cópia da Microsoft Store passa a trazer a CLI dbml no terminal, como o instalador .exe, e aparece com o nome DB Modeling.",
-            "en": "The Microsoft Store copy now puts the dbml CLI in your terminal, like the .exe installer, and shows up as DB Modeling."
+            "pt": "A cópia da Microsoft Store aparece com o nome DB Modeling.",
+            "en": "The Microsoft Store copy shows up as DB Modeling."
           }
         }
       ]
