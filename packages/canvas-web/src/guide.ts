@@ -6,7 +6,7 @@
 import rawGuide from '../../../assets/product-guide.json';
 import type { ActionId } from './actions';
 import type { Language } from './i18n';
-import { TOUR_TARGET, TourTargetId } from './constants';
+import { TOUR_TARGET, TOUR_TARGET_ALIASES, TourTargetId } from './constants';
 
 export type StartupGuide = 'none' | 'tour' | 'whats-new';
 
@@ -64,7 +64,10 @@ export interface GuideState {
  */
 export function sanitizeProductGuide(raw: unknown): ProductGuide {
   const guide = raw as ProductGuide;
-  const tour = guide.tour.filter((step) => {
+  const tour = guide.tour.map((step) => {
+    const alias = TOUR_TARGET_ALIASES[step.target as string];
+    return alias ? { ...step, target: alias } : step;
+  }).filter((step) => {
     const ok = isTourTarget(step.target);
     if (!ok) console.warn(`[guide] passo "${step.id}" ignorado: alvo desconhecido "${String(step.target)}"`);
     return ok;

@@ -992,6 +992,11 @@ export const TOUR_TARGET = {
 } as const;
 export type TourTargetId = (typeof TOUR_TARGET)[keyof typeof TOUR_TARGET];
 
+/** Nomes antigos de alvo ainda aceitos no JSON (espelha o `#[serde(alias)]` do Desktop). */
+export const TOUR_TARGET_ALIASES: Readonly<Record<string, TourTargetId>> = {
+  'topbar-add': TOUR_TARGET.TOOLS_ISLAND,
+};
+
 /** Alvo do tour guiado do passo de exportação (`data-tour`); no Web mora no rail. */
 export const TOUR_EXPORT_TARGET = TOUR_TARGET.EXPORT_BTN;
 

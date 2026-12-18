@@ -72,6 +72,12 @@ describe('product-guide & startup decision', () => {
     expect(guide.tour.map((s) => s.id)).toEqual(['ok']);
   });
 
+  it('sanitizeProductGuide lê o alvo antigo topbar-add como tools-island (igual ao Desktop)', () => {
+    const step = { id: 'antigo', target: 'topbar-add', placement: 'right', title: { pt: 'a', en: 'a' }, body: { pt: 'b', en: 'b' } };
+    const guide = sanitizeProductGuide({ tour: [step], releases: [] });
+    expect(guide.tour.map((s) => s.target)).toEqual([TOUR_TARGET.TOOLS_ISLAND]);
+  });
+
   it('starts with tour on first run (no previous version and onboarding not done)', () => {
     expect(decideStartupGuide('0.2.0', false, null)).toBe('tour');
     expect(decideStartupGuide('0.2.0', false, undefined)).toBe('tour');
