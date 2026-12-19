@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SESSION_TOKEN, TRANSPORT_COMMAND, TRANSPORT_HTTP } from '../src/constants';
+import type { AgentEvent } from '../src/acp-protocol';
+import { SESSION_TOKEN, TRANSPORT_COMMAND, TRANSPORT_ERROR, TRANSPORT_HTTP } from '../src/constants';
 import { RECONNECT_MAX_MS, WebSocketTransport, reconnectDelay, resolveSessionToken } from '../src/transport';
 import type { DocumentMetadata, TextPatch } from '../src/types';
 
@@ -77,6 +78,32 @@ describe('WebSocketTransport reconexão', () => {
     FakeSocket.instances[2].close();
     vi.advanceTimersByTime(1000);
     expect(FakeSocket.instances).toHaveLength(4);
+  });
+
+  describe('agente ACP sem conexão', () => {
+    const listen = () => {
+      const events: AgentEvent[] = [];
+      const t = new WebSocketTransport('ws://x/ws');
+      t.onAcpEvent((e) => events.push(e));
+      const ws = FakeSocket.instances[0];
+      ws.open();
+      return { t, ws, events };
+    };
+
+    it('queda do socket mostra Disconnected no painel', () => {
+      const { ws, events } = listen();
+      ws.close();
+      expect(events).toEqual([{ type: 'stateChanged', state: 'disconnected' }]);
+    });
+
+    it('comando sem conexão vira erro local em vez de sumir', () => {
+      const { t, ws, events } = listen();
+      ws.close();
+      events.length = 0;
+      t.sendAcpCommand({ type: 'listAgents' });
+      expect(events).toEqual([{ type: 'error', message: TRANSPORT_ERROR.ACP_OFFLINE }]);
+      expect(ws.sent).toEqual([]);
+    });
   });
 
   describe('versão do documento (#51)', () => {

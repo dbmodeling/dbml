@@ -614,6 +614,14 @@ impl CollabBridge {
         self.active && self.role == Some(PeerRole::Viewer)
     }
 
+    /// Simula (ou desfaz) a entrada como Viewer, sem rede (usado pelos testes headless do Linux).
+    #[cfg(target_os = "linux")]
+    #[cfg(test)]
+    pub fn set_viewer_for_test(&mut self, on: bool) {
+        self.active = on;
+        self.role = on.then_some(PeerRole::Viewer);
+    }
+
     /// `true` quando este Desktop é o Host (único que grava em disco).
     #[must_use]
     pub fn is_host(&self) -> bool {

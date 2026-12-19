@@ -207,6 +207,17 @@ describe('AgentPanelController (caracterização)', () => {
     expect(sent.at(-1)).toMatchObject({ type: 'installAndConnect', agent: { id: 'pi-acp' } });
   });
 
+  it('conecta com o env do registry (agente que só fala ACP com variável de ambiente)', () => {
+    const { panel, el, sent } = setup();
+    panel.toggle();
+    panel.handleEvent({
+      type: 'agentsUpdated',
+      agents: [{ id: 'vt', label: 'VT Code', command: 'vtcode', args: ['acp'], installed: true, env: { VT_ACP_ENABLED: '1' } }],
+    });
+    click(el, '[data-acp-agent="vt"]');
+    expect(sent.at(-1)).toMatchObject({ type: 'connect', profile: { command: 'vtcode', env: { VT_ACP_ENABLED: '1' } } });
+  });
+
   it('erro de programa ausente oferece copiar o comando e tentar de novo', () => {
     const { panel, el, sent } = setup();
     panel.toggle();
@@ -217,8 +228,30 @@ describe('AgentPanelController (caracterização)', () => {
     expect(el.textContent).toContain('Installation required');
     expect(el.querySelector<HTMLElement>('[data-acp-copy]')!.dataset.acpCopy).toBe('npm install -g pi');
     click(el, '[data-acp-act="retry"]');
-    expect(sent.at(-1)).toMatchObject({ type: 'connect', profile: { command: 'pi-acp' } });
+    // repete a última ação (instalar e conectar): o servidor confere o PATH de novo
+    expect(sent.at(-1)).toMatchObject({ type: 'installAndConnect', agent: { id: 'pi-acp' } });
     expect(el.textContent).not.toContain('Installation required');
+  });
+
+  it('Try again depois de instalação que falhou instala de novo', () => {
+    const { panel, el, sent } = setup();
+    panel.toggle();
+    click(el, '[data-acp-agent="gemini"]');
+    expect(sent.at(-1)).toMatchObject({ type: 'installAndConnect', agent: { id: 'gemini' } });
+    panel.handleEvent({ type: 'error', message: 'download failed' });
+    expect(panel.state.installProgress).toBeUndefined();
+    click(el, '[data-acp-act="retry"]');
+    expect(sent.at(-1)).toMatchObject({ type: 'installAndConnect', agent: { id: 'gemini' } });
+    expect(panel.state.installProgress?.stage).toBe('Preparing download…');
+  });
+
+  it('Stop aparece durante a instalação e cancela o download', () => {
+    const { panel, el, sent } = setup();
+    panel.toggle();
+    expect(el.querySelector('[data-acp-act="disconnect"]')).toBeNull();
+    click(el, '[data-acp-agent="gemini"]');
+    click(el, '[data-acp-act="disconnect"]');
+    expect(sent.at(-1)).toEqual({ type: 'disconnect' });
   });
 
   it('carrega perfil e sessões persistidos', () => {
@@ -236,5 +269,136 @@ describe('AgentPanelController (caracterização)', () => {
     panel.toggle();
     click(el, '[data-acp-act="toggle-config"]');
     expect(el.innerHTML).toMatchSnapshot();
+  });
+});
+
+describe('AgentPanelController: um turno por vez', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    document.body.innerHTML = '';
+  });
+
+  function busyPanel() {
+    const ctx = setup();
+    ctx.panel.toggle();
+    ctx.panel.handleEvent({ type: 'stateChanged', state: 'ready' });
+    ctx.panel.handleEvent({ type: 'stateChanged', state: 'busy' });
+    ctx.sent.length = 0;
+    return ctx;
+  }
+
+  it('Enter em Busy não envia e mantém o texto digitado', () => {
+    const { el, sent, panel } = busyPanel();
+    const input = el.querySelector<HTMLInputElement>('[data-acp-prompt]')!;
+    input.value = 'segundo prompt';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(sent).toEqual([]);
+    expect(input.value).toBe('segundo prompt');
+    expect(panel.state.messages).toEqual([]);
+  });
+
+  it('sendPrompt e quick prompt em Busy são ignorados', () => {
+    const { panel, sent } = busyPanel();
+    panel.sendPrompt('outra coisa');
+    panel.quickPrompt(0);
+    expect(sent).toEqual([]);
+  });
+
+  it('volta a enviar quando o turno termina', () => {
+    const { panel, sent } = busyPanel();
+    panel.handleEvent({ type: 'turnCompleted', stopReason: 'end_turn' });
+    panel.handleEvent({ type: 'stateChanged', state: 'ready' });
+    panel.sendPrompt('agora sim');
+    expect(sent).toMatchObject([{ type: 'sendPrompt', text: 'agora sim' }]);
+  });
+
+  it('Cancel tira da tela os pedidos de permissão pendentes', () => {
+    const { panel, el } = busyPanel();
+    panel.handleEvent({ type: 'permissionRequested', requestId: 'perm-1', title: 'Write x', options: [] });
+    expect(el.querySelector('[data-acp-perm="perm-1"]')).not.toBeNull();
+    panel.cancel();
+    expect(el.querySelector('[data-acp-perm="perm-1"]')).toBeNull();
+  });
+
+  it('card de login: um botão por método, o clique autentica e some até a falha repetir', () => {
+    const { panel, el, sent } = setup();
+    panel.toggle();
+    sent.length = 0;
+    const methods = [
+      { id: 'oauth', name: 'Log in with Google' },
+      { id: 'key', name: 'Use API key' },
+    ];
+    panel.handleEvent({ type: 'authRequired', methods });
+    expect(el.querySelectorAll('[data-acp-auth]')).toHaveLength(2);
+
+    click(el, '[data-acp-auth="key"]');
+    expect(sent).toEqual([{ type: 'authenticate', methodId: 'key' }]);
+    expect(el.querySelector('[data-acp-auth]')).toBeNull();
+
+    // a ação da paleta usa o primeiro método
+    panel.handleEvent({ type: 'authRequired', methods });
+    panel.authenticate();
+    expect(sent[1]).toEqual({ type: 'authenticate', methodId: 'oauth' });
+    panel.authenticate();
+    expect(sent).toHaveLength(2);
+  });
+
+  function setScroll(node: HTMLElement, scrollHeight: number, clientHeight: number, scrollTop: number) {
+    Object.defineProperty(node, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+    Object.defineProperty(node, 'clientHeight', { configurable: true, get: () => clientHeight });
+    Object.defineProperty(node, 'scrollTop', { configurable: true, writable: true, value: scrollTop });
+  }
+
+  function stream(panel: AgentPanelController, parts = 10) {
+    for (let i = 0; i < parts; i += 1) panel.handleEvent({ type: 'textDelta', text: `parte ${i} ` });
+  }
+
+  it('streaming mantém o nó, o valor e o foco do composer', () => {
+    const { el, panel } = busyPanel();
+    const input = el.querySelector<HTMLInputElement>('[data-acp-prompt]')!;
+    input.value = 'rascunho';
+    input.focus();
+    input.setSelectionRange(3, 5);
+    stream(panel);
+    expect(el.querySelector('[data-acp-prompt]')).toBe(input);
+    expect(input.value).toBe('rascunho');
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([3, 5]);
+    expect(el.querySelector('[data-acp-transcript]')!.textContent).toContain('parte 9');
+  });
+
+  it('o fim do turno (redesenho completo) preserva o rascunho do composer', () => {
+    const { el, panel } = busyPanel();
+    const input = el.querySelector<HTMLInputElement>('[data-acp-prompt]')!;
+    input.value = 'rascunho';
+    input.focus();
+    panel.handleEvent({ type: 'turnCompleted', stopReason: 'end_turn' });
+    panel.handleEvent({ type: 'stateChanged', state: 'ready' });
+    const fresh = el.querySelector<HTMLInputElement>('[data-acp-prompt]')!;
+    expect(fresh.value).toBe('rascunho');
+    expect(document.activeElement).toBe(fresh);
+  });
+
+  it('transcript no fim continua no fim durante o streaming', () => {
+    const { el, panel } = busyPanel();
+    const transcript = el.querySelector<HTMLElement>('[data-acp-transcript]')!;
+    setScroll(transcript, 1000, 200, 800);
+    stream(panel, 1);
+    expect(transcript.scrollTop).toBe(1000);
+  });
+
+  it('transcript rolado para cima não muda durante o streaming', () => {
+    const { el, panel } = busyPanel();
+    const transcript = el.querySelector<HTMLElement>('[data-acp-transcript]')!;
+    setScroll(transcript, 1000, 200, 100);
+    stream(panel);
+    expect(transcript.scrollTop).toBe(100);
+  });
+
+  it('o fim do turno limpa pedidos de permissão que sobraram', () => {
+    const { panel, el } = busyPanel();
+    panel.handleEvent({ type: 'permissionRequested', requestId: 'perm-2', title: 'Write y', options: [] });
+    panel.handleEvent({ type: 'turnCompleted', stopReason: 'cancelled' });
+    expect(el.querySelector('[data-acp-perm="perm-2"]')).toBeNull();
   });
 });

@@ -9,6 +9,8 @@ export interface AgentProfile {
   label: string;
   command: string;
   args: string[];
+  /** Variáveis de ambiente que o agente exige para falar ACP (ausente em perfis antigos). */
+  env?: Record<string, string>;
 }
 
 export interface SchemaDiagnostic {
@@ -35,6 +37,13 @@ export interface PermissionOptionDto {
 export type PermissionDecision =
   | { outcome: 'selected'; optionId: string }
   | { outcome: 'cancelled' };
+
+/** Método de login oferecido pelo agente (`authMethods` do `initialize`). */
+export interface AuthMethodDto {
+  id: string;
+  name: string;
+  description?: string;
+}
 
 export interface SessionModeDto {
   id: string;
@@ -64,6 +73,8 @@ export interface DiscoveredAgent {
   source?: string;
   version?: string;
   downloadUrl?: string;
+  sha256?: string;
+  env?: Record<string, string>;
 }
 
 export interface InstallProgressDto {
@@ -94,6 +105,7 @@ export type AgentCommand =
   | { type: 'setConfigOption'; configId: string; value: string }
   | { type: 'listAgents' }
   | { type: 'installAndConnect'; agent: DiscoveredAgent }
+  | { type: 'authenticate'; methodId: string }
   | { type: 'resolvePermission'; requestId: string; decision: PermissionDecision };
 
 export type AgentEvent =
@@ -112,6 +124,7 @@ export type AgentEvent =
       title: string;
       options: PermissionOptionDto[];
     }
+  | { type: 'authRequired'; methods: AuthMethodDto[] }
   | { type: 'turnCompleted'; stopReason: string }
   | { type: 'modesUpdated'; currentModeId: string; modes: SessionModeDto[] }
   | { type: 'configOptionsUpdated'; options: ConfigOptionDto[] }
@@ -144,6 +157,8 @@ export interface AcpPanelState {
   configOptions: ConfigOptionDto[];
   messages: AcpChatEntry[];
   pendingPermissions: AcpPendingPermission[];
+  /** Métodos de login oferecidos; vazio quando nenhum login espera o usuário. */
+  pendingAuth: AuthMethodDto[];
   lastError?: string;
 }
 
@@ -155,6 +170,7 @@ export function createAcpPanelState(): AcpPanelState {
     configOptions: [],
     messages: [],
     pendingPermissions: [],
+    pendingAuth: [],
   };
 }
 
@@ -183,13 +199,16 @@ export function applyAcpEvent(panel: AcpPanelState, event: AgentEvent): void {
       panel.state = event.state;
       panel.sessionId = event.sessionId;
       panel.agentName = event.agentName;
-      if (event.state === 'disconnected') {
+      // conexão nova ou fim dela: nada do agente anterior sobrevive (os ids de permissão recomeçam em perm-1)
+      if (event.state === 'disconnected' || event.state === 'connecting') {
         panel.pendingPermissions = [];
+        panel.pendingAuth = [];
         panel.modes = [];
         panel.currentModeId = undefined;
         panel.configOptions = [];
-        panel.installProgress = undefined;
+        if (event.state === 'disconnected') panel.installProgress = undefined;
       } else if (event.state === 'ready') {
+        panel.pendingAuth = [];
         panel.installProgress = undefined;
       }
       break;
@@ -236,8 +255,12 @@ export function applyAcpEvent(panel: AcpPanelState, event: AgentEvent): void {
         resolved: false,
       });
       break;
+    case 'authRequired':
+      panel.pendingAuth = event.methods;
+      break;
     case 'turnCompleted':
-      panel.pendingPermissions = panel.pendingPermissions.filter((p) => !p.resolved);
+      // fim do turno: nenhum pedido continua pendente (inclusive os cancelados pelo núcleo)
+      panel.pendingPermissions = [];
       break;
     case 'modesUpdated':
       panel.currentModeId = event.currentModeId;

@@ -137,7 +137,7 @@ describe('manifesto da extensão', () => {
       for (const v of views) expect(v.icon, v.id).toMatch(/^\$\([a-z-]+\)$/);
     });
 
-    it('Schema tem welcome sem diagrama com os links de abrir e novo esquema', () => {
+    it('Schema tem welcome sem diagrama com os links de abrir, novo esquema e ver exemplo', () => {
       const welcome = manifest.contributes.viewsWelcome.find(
         (w: { view: string; when?: string }) => w.view === VIEW_ID.SCHEMA && w.when === `!${CONTEXT_KEY.DIAGRAM_ACTIVE}`
       );
@@ -145,15 +145,16 @@ describe('manifesto da extensão', () => {
       const en = nls('package.nls.json')[String(welcome.contents).replace(/%/g, '')];
       expect(en).toContain('command:dbmodeling.openWorkbench');
       expect(en).toContain('command:dbmodeling.newFile');
+      expect(en).toContain(`command:${COMMAND_ID.OPEN_SAMPLE}`);
     });
 
     it('as ações da view Schema existem como comandos e aparecem no título da view', () => {
       const ids = manifest.contributes.commands.map((c: { command: string }) => c.command);
-      expect(ids).toEqual(expect.arrayContaining([TREE_COMMAND.NEW_TABLE, TREE_COMMAND.FILTER_SCHEMA]));
+      expect(ids).toEqual(expect.arrayContaining([TREE_COMMAND.NEW_TABLE, TREE_COMMAND.FILTER_SCHEMA, COMMAND_ID.OPEN_SAMPLE]));
       const inTitle = manifest.contributes.menus['view/title']
         .filter((m: { when: string }) => m.when.includes(VIEW_ID.SCHEMA))
         .map((m: { command: string }) => m.command);
-      expect(inTitle).toEqual(expect.arrayContaining([TREE_COMMAND.NEW_TABLE, TREE_COMMAND.FILTER_SCHEMA]));
+      expect(inTitle).toEqual(expect.arrayContaining([TREE_COMMAND.NEW_TABLE, TREE_COMMAND.FILTER_SCHEMA, COMMAND_ID.OPEN_SAMPLE]));
     });
 
     it('todo %chave% do manifesto existe em package.nls.json e package.nls.pt-br.json', () => {

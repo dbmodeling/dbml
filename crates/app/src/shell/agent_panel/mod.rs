@@ -10,11 +10,14 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use acp_client::{AgentProfile, ConnectionState, DiscoveredAgent, SavedAcpSession};
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::acp_bridge::{AcpBridge, ChatRole, build_schema_context, profile_from_settings};
+use crate::acp_bridge::{
+    AcpBridge, ChatRole, OpenDoc, build_schema_context, profile_from_settings,
+};
 use crate::constants::{ACP_PANEL_W_PX, ACP_POLL_MS, ACP_TEXT_SEARCH_AGENTS, ID_ACP_PANEL};
 use crate::glass::Glass;
 
@@ -34,13 +37,37 @@ impl Shell {
             if !self.acp_bridge.is_active() && self.acp_bridge.messages.is_empty() {
                 self.reset_acp_agent_list(window, cx);
             }
-            self.sync_acp_active_doc(cx);
+            self.sync_acp_docs();
         } else {
             self.acp_menu_open = false;
             self.acp_sessions_open = false;
             self.acp_open_picker = None;
         }
         cx.notify();
+    }
+
+    /// Ação da paleta: o mesmo que o botão Stop do cabeçalho.
+    pub(super) fn stop_acp_agent(
+        &mut self,
+        _: &crate::actions::StopAcpAgent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.acp_disconnect(cx);
+    }
+
+    /// Ação da paleta: autentica com o primeiro método oferecido (o card tem um botão por método).
+    pub(super) fn authenticate_acp_agent(
+        &mut self,
+        _: &crate::actions::AuthenticateAcpAgent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(method) = self.acp_bridge.pending_auth.first() {
+            let id = method.id.clone();
+            self.acp_bridge.authenticate(id);
+            cx.notify();
+        }
     }
 
     /// Procura de novo os agentes: relê o `PATH` do shell e o catálogo, fora da thread da UI.
@@ -134,7 +161,7 @@ impl Shell {
             cx.notify();
             return;
         };
-        self.sync_acp_active_doc(cx);
+        self.sync_acp_docs();
         let root = self.acp_workspace_root();
         let thread = self.acp_bridge.active_thread_id.clone();
         let messages = self.acp_bridge.messages.clone();
@@ -218,13 +245,23 @@ impl Shell {
         }
     }
 
-    pub(super) fn sync_acp_active_doc(&self, cx: &App) {
-        if let Some(doc) = self.doc() {
-            let text = doc.editor.read(cx).value().to_string();
-            self.acp_bridge.sync_active_doc(doc.path.as_deref(), &text);
-        } else {
-            self.acp_bridge.sync_active_doc(None, "");
-        }
+    /// Todas as abas com arquivo, não só a ativa: a escrita do agente vale para a aba do
+    /// arquivo mesmo depois de o usuário trocar de aba durante o turno.
+    pub(super) fn sync_acp_docs(&self) {
+        let viewer = self.collab_bridge.is_viewer();
+        let docs = self
+            .docs
+            .iter()
+            .filter_map(|doc| {
+                Some(OpenDoc {
+                    path: doc.path.clone()?,
+                    // `last_text` acompanha cada `InputEvent::Change`; clonar o `Arc` é barato
+                    text: doc.last_text.clone(),
+                    read_only: viewer && self.collab_doc_id == Some(doc.id),
+                })
+            })
+            .collect();
+        self.acp_bridge.sync_open_docs(docs);
     }
 
     fn acp_workspace_root(&self) -> PathBuf {
@@ -256,7 +293,9 @@ impl Shell {
         self.acp_sessions_open = false;
         self.acp_config_open = false;
         self.acp_open_picker = None;
+        // `disconnect` cancela a instalação anterior; esta recebe uma geração nova.
         self.acp_bridge.disconnect();
+        let (install_generation, cancel) = self.acp_bridge.begin_install();
         self.acp_bridge.messages.clear();
         self.acp_bridge.state = ConnectionState::Connecting;
         self.acp_bridge.agent_name = Some(agent.label.clone());
@@ -279,7 +318,7 @@ impl Shell {
         let bg_done = std::sync::Arc::clone(&done_flag);
 
         let install_task = cx.background_executor().spawn(async move {
-            let res = acp_client::ensure_agent_installed_with_progress(&agent, |prog| {
+            let res = acp_client::ensure_agent_installed_cancellable(&agent, &cancel, |prog| {
                 if let Ok(mut guard) = bg_progress.lock() {
                     *guard = Some(prog);
                 }
@@ -296,29 +335,41 @@ impl Shell {
                 let snap = shared_progress.lock().ok().and_then(|g| g.clone());
                 let keep = this
                     .update(cx, |shell, cx| {
-                        shell.acp_bridge.install_progress = snap;
-                        cx.notify();
+                        let current = shell.acp_bridge.is_current_install(install_generation);
+                        if current {
+                            shell.acp_bridge.install_progress = snap;
+                            cx.notify();
+                        }
+                        current
                     })
-                    .is_ok();
+                    .unwrap_or(false);
+                // Parou ou trocou de agente: o download já foi mandado cancelar.
                 if !keep {
-                    break;
+                    return;
                 }
             }
 
             let result = install_task.await;
-            let _ = this.update_in(cx, |shell, window, cx| match result {
-                Ok(profile) => {
-                    shell.refresh_acp_agents(window, cx);
-                    shell.acp_connect_profile(&profile, window, cx);
+            let _ = this.update_in(cx, |shell, window, cx| {
+                // O usuário parou a instalação ou escolheu outro agente: este fim não vale mais.
+                if !shell.acp_bridge.is_current_install(install_generation) {
+                    return;
                 }
-                Err(err) => {
-                    shell.acp_bridge.state = ConnectionState::Disconnected;
-                    shell.acp_bridge.agent_name = None;
-                    shell.acp_bridge.install_progress = None;
-                    shell.acp_bridge.apply_event(acp_client::AgentEvent::Error {
-                        message: err.to_string(),
-                    });
-                    cx.notify();
+                shell.acp_bridge.finish_install();
+                match result {
+                    Ok(profile) => {
+                        shell.refresh_acp_agents(window, cx);
+                        shell.acp_connect_profile(&profile, window, cx);
+                    }
+                    Err(err) => {
+                        shell.acp_bridge.state = ConnectionState::Disconnected;
+                        shell.acp_bridge.agent_name = None;
+                        shell.acp_bridge.install_progress = None;
+                        shell.acp_bridge.apply_event(acp_client::AgentEvent::Error {
+                            message: err.to_string(),
+                        });
+                        cx.notify();
+                    }
                 }
             });
         })
@@ -336,7 +387,7 @@ impl Shell {
         self.acp_config_open = false;
         self.acp_open_picker = None;
         self.acp_bridge.active_agent_id = None;
-        self.sync_acp_active_doc(cx);
+        self.sync_acp_docs();
         let root = self.acp_workspace_root();
         let restored = AcpBridge::restore_messages(&saved.messages);
         match self.acp_bridge.connect_with_history(
@@ -370,7 +421,7 @@ impl Shell {
         profile.label.clone_into(&mut self.acp_label);
         self.save_prefs();
 
-        self.sync_acp_active_doc(cx);
+        self.sync_acp_docs();
         let root = self.acp_workspace_root();
         match self.acp_bridge.connect(profile, &root) {
             Ok(()) => {
@@ -406,6 +457,7 @@ impl Shell {
         self.acp_connect_profile(&profile, window, cx);
     }
 
+    /// Para a sessão ou, durante o download, cancela a instalação (os parciais são apagados).
     fn acp_disconnect(&mut self, cx: &mut Context<Self>) {
         self.acp_bridge.disconnect();
         self.acp_poll_task = None;
@@ -415,10 +467,11 @@ impl Shell {
 
     fn acp_send_text(&mut self, prompt: &str, window: &mut Window, cx: &mut Context<Self>) {
         let trimmed = prompt.trim().to_owned();
-        if trimmed.is_empty() {
+        // um turno por vez: Enter em Busy não envia e o texto fica no composer
+        if trimmed.is_empty() || self.acp_bridge.state == ConnectionState::Busy {
             return;
         }
-        self.sync_acp_active_doc(cx);
+        self.sync_acp_docs();
         let context = self.doc().map(|doc| {
             let diagram = doc.diagram.read(cx);
             let selected_table = diagram.selected().map(|t| t.name.clone());
@@ -438,7 +491,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn acp_send_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn acp_send_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(input) = self.acp_prompt_input.clone() else {
             return;
         };
@@ -455,11 +508,7 @@ impl Shell {
                 let keep_going = this
                     .update_in(cx, |shell, window, cx| {
                         let events_changed = shell.acp_bridge.drain_events();
-                        let writes = shell.acp_bridge.take_pending_writes();
-                        let wrote = !writes.is_empty();
-                        for (path, content) in writes {
-                            shell.apply_acp_dbml_write(&path, content, window, cx);
-                        }
+                        let wrote = shell.apply_acp_pending_writes(window, cx);
                         if events_changed || wrote {
                             cx.notify();
                         }
@@ -473,6 +522,20 @@ impl Shell {
         }));
     }
 
+    /// Aplica as escritas que o agente enfileirou; `true` se houve alguma.
+    pub(super) fn apply_acp_pending_writes(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let writes = self.acp_bridge.take_pending_writes();
+        let wrote = !writes.is_empty();
+        for (path, content) in writes {
+            self.apply_acp_dbml_write(&path, content, window, cx);
+        }
+        wrote
+    }
+
     fn apply_acp_dbml_write(
         &mut self,
         canonical_path: &std::path::Path,
@@ -480,23 +543,34 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Viewer de sala ao vivo não aplica escritas do agente no buffer
-        if self.edit_lock(cx) == super::edit_lock::EditLock::Viewer {
-            self.announce_lock(window, cx);
-            return;
-        }
-        if let Some(doc) = self.doc() {
-            let matches_active = doc
-                .path
+        // a aba do arquivo, ativa ou não (o usuário pode ter trocado de aba durante o turno)
+        let target = self.docs.iter_mut().find(|d| {
+            d.path
                 .as_deref()
                 .and_then(|p| std::fs::canonicalize(p).ok())
                 .as_deref()
-                == Some(canonical_path);
-            if matches_active {
-                doc.editor
-                    .update(cx, |e, cx| e.replace_all(content, window, cx));
+                == Some(canonical_path)
+        });
+        let Some(doc) = target else {
+            // aba fechada entre a escrita do agente e este poll: o texto vai para o disco
+            if let Err(err) = crate::acp_bridge::write_to_disk(canonical_path, &content) {
+                eprintln!("{err}");
             }
+            return;
+        };
+        // o hook já recusou o Viewer; aqui só a corrida de entrar na sala no meio do poll
+        if self.collab_bridge.is_viewer() && self.collab_doc_id == Some(doc.id) {
+            window.push_notification(
+                crate::i18n::t(super::edit_lock::VIEWER_READ_ONLY_NOTICE),
+                cx,
+            );
+            return;
         }
+        // passo próprio de desfazer: não se funde com a digitação do usuário logo antes
+        let before = Self::snapshot_of(doc, cx);
+        doc.history.push(before);
+        let editor = doc.editor.clone();
+        editor.update(cx, |e, cx| e.replace_all(content, window, cx));
     }
 
     pub(super) fn render_agent_panel(
@@ -509,8 +583,10 @@ impl Shell {
         let state = self.acp_bridge.state;
         let is_connected = matches!(state, ConnectionState::Ready | ConnectionState::Busy);
         let is_busy = state == ConnectionState::Busy;
+        // Stop também cancela o download (o estado é Connecting enquanto baixa)
+        let can_stop = is_connected || self.acp_bridge.is_installing();
 
-        let header = self.render_acp_header(g, state, is_connected, cx);
+        let header = self.render_acp_header(g, state, can_stop, cx);
         let sessions_drawer = self.render_acp_sessions_drawer(g, cx);
         let agent_menu = self.render_acp_agent_picker(g, state, cx);
         let custom_config = self.render_acp_custom_config(g, cx);

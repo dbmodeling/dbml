@@ -1,5 +1,7 @@
 //! Backend-agnostic command and event protocol shared between ACP hosts and UI panels.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Configuration for launching an external ACP-compatible agent binary.
@@ -15,6 +17,9 @@ pub struct AgentProfile {
     /// Command-line arguments passed to the executable.
     #[serde(default)]
     pub args: Vec<String>,
+    /// Environment variables the agent needs to speak ACP (for example, `VT_ACP_ENABLED=1`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
 }
 
 impl AgentProfile {
@@ -197,6 +202,19 @@ pub struct InstallProgressDto {
     pub total_bytes: Option<u64>,
 }
 
+/// One authentication method an agent offers (`authMethods` of the ACP `initialize` response).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthMethodDto {
+    /// Identifier passed to `authenticate`.
+    pub id: String,
+    /// Human-readable label shown on the button.
+    pub name: String,
+    /// Optional short description of the method.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
 /// Commands sent from a UI panel (Desktop, CLI Web, or VS Code) to the ACP session host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -238,6 +256,12 @@ pub enum AgentCommand {
     InstallAndConnect {
         /// Discovered agent metadata (including optional archive URL).
         agent: crate::registry::DiscoveredAgent,
+    },
+    /// Authenticate with one of the methods offered by `AgentEvent::AuthRequired`.
+    Authenticate {
+        /// Method identifier chosen by the user.
+        #[serde(rename = "methodId")]
+        method_id: String,
     },
     /// Resolve a pending ACP permission request.
     ResolvePermission {
@@ -293,6 +317,11 @@ pub enum AgentEvent {
         title: String,
         /// Available options to display as buttons.
         options: Vec<PermissionOptionDto>,
+    },
+    /// The agent refused the session until the user authenticates (ACP `auth_required`).
+    AuthRequired {
+        /// Methods to offer as buttons.
+        methods: Vec<AuthMethodDto>,
     },
     /// The active prompt turn finished.
     TurnCompleted {
@@ -371,6 +400,29 @@ mod tests {
     }
 
     #[test]
+    fn auth_messages_use_camel_case_on_the_wire() {
+        let event = AgentEvent::AuthRequired {
+            methods: vec![AuthMethodDto {
+                id: "oauth".to_owned(),
+                name: "Log in".to_owned(),
+                description: None,
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"type":"authRequired","methods":[{"id":"oauth","name":"Log in"}]}"#
+        );
+        let cmd: AgentCommand =
+            serde_json::from_str(r#"{"type":"authenticate","methodId":"oauth"}"#).unwrap();
+        assert_eq!(
+            cmd,
+            AgentCommand::Authenticate {
+                method_id: "oauth".to_owned()
+            }
+        );
+    }
+
+    #[test]
     fn schema_context_formats_prefix_when_non_empty() {
         let ctx = SchemaContext {
             dbml_path: Some("app.dbml".to_owned()),
@@ -388,6 +440,19 @@ mod tests {
         assert!(prefix.contains("Selected table: orders"));
         assert!(prefix.contains("Selected group: billing"));
         assert!(prefix.contains("[error] line 3: Unknown type"));
+    }
+
+    #[test]
+    fn profile_without_env_still_loads_and_empty_env_is_not_written() {
+        // Formato antigo de settings.txt / localStorage / histórico.
+        let old = r#"{"label":"Gemini","command":"gemini","args":["--acp"]}"#;
+        let profile: AgentProfile = serde_json::from_str(old).unwrap();
+        assert!(profile.env.is_empty());
+        assert!(!serde_json::to_string(&profile).unwrap().contains("env"));
+
+        let with_env = r#"{"command":"vtcode","env":{"VT_ACP_ENABLED":"1"}}"#;
+        let profile: AgentProfile = serde_json::from_str(with_env).unwrap();
+        assert_eq!(profile.env["VT_ACP_ENABLED"], "1");
     }
 
     #[test]

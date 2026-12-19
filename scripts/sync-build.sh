@@ -18,6 +18,15 @@ cd "$ROOT_DIR"
 
 MODE="${1:---dev}"
 
+# No Windows, garante linker MSVC, Windows SDK, Rust, Node e wasm-bindgen antes de compilar
+# (sem eles o cargo falha com "linker `link.exe` not found").
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*)
+    echo "==> [0/5] Checking Windows prerequisites..."
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/setup-windows.ps1
+    ;;
+esac
+
 echo "==> [1/5] Running Rust core tests..."
 cargo test -p schema -p dbml-syntax -p dbml-analysis -p dbml-edit -p layout -p dbml-wasm
 

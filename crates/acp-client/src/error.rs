@@ -60,6 +60,10 @@ pub enum AcpError {
     #[error("ACP handshake timed out")]
     HandshakeTimeout,
 
+    /// The user cancelled an agent installation in progress.
+    #[error("agent installation cancelled")]
+    Cancelled,
+
     /// Protocol or transport error from the ACP SDK.
     #[error("ACP protocol error: {0}")]
     Protocol(String),

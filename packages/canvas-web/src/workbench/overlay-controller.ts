@@ -18,8 +18,9 @@ import {
 } from '../constants';
 import { IconName } from '../icons';
 import {
-  ActionId, GROUP_EXPORT_CODE, GROUP_EXPORT_IMAGE, RAIL_SIDE_ACTION, RAIL_TOGGLE_ACTION, SHORTCUT_HINTS, TOOLS_DOCK_ACTION, catalog,
+  AGENT_ACTIONS, ActionId, GROUP_EXPORT_CODE, GROUP_EXPORT_IMAGE, RAIL_SIDE_ACTION, RAIL_TOGGLE_ACTION, SHORTCUT_HINTS, TOOLS_DOCK_ACTION, catalog,
 } from '../actions';
+import { isPublicDemo } from '../demo-mode';
 import { t, t as translate } from '../i18n';
 import { MOTION, noMotion } from '../motion';
 import { formatShortcutKeys } from '../platform';
@@ -97,6 +98,7 @@ export class OverlayController extends WorkbenchPart {
       ? `<button class="mi ${this.s.menuBars ? 'on' : ''}" data-act="${BARS_ACT.OPEN_MENU}" aria-haspopup="menu" aria-expanded="${this.s.menuBars}">${ICON('SlidersHorizontal', 14)}${t('Aparência')}<span class="k">${ICON('ChevronRight', 13)}</span></button><hr>`
       : '';
     const items = (MAIN_MENU.find((m) => m[0] === this.s.menuSub) || MAIN_MENU[0])[2]
+      .filter((id) => !(isPublicDemo() && AGENT_ACTIONS.includes(id)))
       .map((id) => this.miHtml(id, labels.get(id) || id))
       .join('');
     const bars = exibir && this.s.menuBars ? this.barsMenuHtml() : '';
@@ -392,6 +394,7 @@ export class OverlayController extends WorkbenchPart {
       (a) =>
         (this.s.selectedRef || (a.id !== 'ToggleEdgeStraight' && a.id !== 'ResetEdgeCurve')) &&
         a.id !== 'OpenPalette' &&
+        !(isPublicDemo() && AGENT_ACTIONS.includes(a.id)) &&
         (a.id !== 'ToggleConnectPassword' || !!this.ctx.connectDb.connectDialogOpen()) &&
         (a.id !== 'SaveCurrentConnection' || hasUnsavedOrigin) &&
         (a.id !== 'ReimportFromOrigin' || hasSavedOrigin) &&

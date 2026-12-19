@@ -33,7 +33,7 @@ impl Shell {
         &self,
         g: &Glass,
         state: ConnectionState,
-        is_connected: bool,
+        can_stop: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let saved_count = self.acp_bridge.saved_sessions.len();
@@ -145,7 +145,7 @@ impl Shell {
                                 cx.notify();
                             })),
                     )
-                    .when(is_connected, |d| {
+                    .when(can_stop, |d| {
                         d.child(
                             Button::new(ID_ACP_DISCONNECT)
                                 .ghost()

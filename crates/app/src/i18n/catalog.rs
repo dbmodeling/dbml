@@ -99,7 +99,7 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Paleta de comandos", "Command palette"),
     ("Atalhos de teclado", "Keyboard shortcuts"),
     ("Tour guiado", "Guided tour"),
-    ("Ver exemplo", "View example"),
+    ("Ver exemplo", "Show sample"),
     ("O que há de novo", "What's new"),
     (
         "Ver novidades desta versão",
@@ -1322,6 +1322,13 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         "In a live room, text-only undo/redo steps were discarded (others' edits would be lost)",
     ),
     ("Mostrar/ocultar linhagem", "Show/hide lineage"),
+    ("Autenticar agente ACP", "Authenticate ACP agent"),
+    ("Parar agente ACP", "Stop ACP agent"),
+    ("Login necessário", "Login required"),
+    (
+        "O agente pede que você faça login antes de continuar.",
+        "The agent needs you to log in before continuing.",
+    ),
     ("Remover do partial", "Remove from partial"),
     ("PROPRIEDADES", "PROPERTIES"),
     ("DADOS", "DATA"),

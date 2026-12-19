@@ -135,6 +135,8 @@ pub struct Shell {
     preselect: Option<String>,
     /// tour guiado já concluído ou pulado pelo usuário
     onboarding_done: bool,
+    /// primeira abertura do app já avaliada para o `sample.dbml`
+    sample_shown: bool,
     /// última versão vista no modal de novidades
     last_seen_version: Option<String>,
     /// passo ativo do tour guiado (`Some(idx)` quando aberto)
@@ -178,6 +180,8 @@ pub struct Shell {
     /// busca de agentes (PATH + registry) em andamento
     acp_agents_refreshing: bool,
     acp_poll_task: Option<Task<()>>,
+    /// rolagem do transcript ACP: acompanha a resposta enquanto o usuário está no fim
+    acp_scroll: ScrollHandle,
     /// Estado e ponte do Modo Ao Vivo (Live Collaborative Room).
     collab_popover_open: bool,
     collab_host_mode: crate::collab_bridge::CollabHostMode,
@@ -583,6 +587,8 @@ impl Render for Shell {
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(Self::toggle_inspector))
             .on_action(cx.listener(Self::toggle_agent_panel))
+            .on_action(cx.listener(Self::authenticate_acp_agent))
+            .on_action(cx.listener(Self::stop_acp_agent))
             .on_action(cx.listener(Self::toggle_collab_popover))
             .on_action(cx.listener(Self::toggle_legend))
             .on_action(cx.listener(Self::toggle_minimap))

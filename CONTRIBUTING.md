@@ -26,6 +26,12 @@ DB Modeling shares a single Rust core across three targets:
 * **Rust** (stable toolchain with `rustfmt` and `clippy`)
 * **Node.js & npm** (for `packages/canvas-web` and `vscode-extension/`)
 * **wasm-pack** or `wasm-bindgen-cli` + `wasm32-unknown-unknown` target (for WebAssembly builds)
+* **Windows:** Visual Studio Build Tools with the C++ workload (MSVC `link.exe` + Windows SDK).
+  `scripts/setup-windows.ps1` checks everything above and installs what is missing via `winget`
+  (`-CheckOnly` only reports); `./scripts/sync-build.sh` runs it automatically on Windows:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1
+  ```
 * **Linux system libraries** (Ubuntu / Debian):
   ```bash
   sudo apt update && sudo apt install -y \

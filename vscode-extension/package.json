@@ -271,6 +271,12 @@
         "category": "DB Modeling"
       },
       {
+        "command": "dbmodeling.openSample",
+        "title": "%command.openSample.title%",
+        "icon": "$(file-code)",
+        "category": "DB Modeling"
+      },
+      {
         "command": "dbmodeling.openCanvas",
         "title": "%command.openCanvas.title%",
         "icon": "$(graph)",
@@ -792,6 +798,11 @@
           "group": "navigation@2"
         },
         {
+          "command": "dbmodeling.openSample",
+          "when": "view == dbmodeling.schemaView",
+          "group": "navigation@3"
+        },
+        {
           "command": "dbmodeling.newConnection",
           "when": "view == dbmodeling.connectionsView",
           "group": "navigation@1"
@@ -954,6 +965,11 @@
           "command": "dbmodeling.showShortcuts",
           "when": "activeCustomEditorId == dbmodeling.editor",
           "group": "4_dbmodeling_help@1"
+        },
+        {
+          "command": "dbmodeling.openSample",
+          "when": "activeCustomEditorId == dbmodeling.editor",
+          "group": "4_dbmodeling_help@2"
         }
       ],
       "explorer/context": [
