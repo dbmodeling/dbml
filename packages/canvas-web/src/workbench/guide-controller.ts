@@ -22,6 +22,24 @@ export class GuideController extends WorkbenchPart {
     }
   }
 
+  /** `true` se o app web já passou pela avaliação de 1ª abertura do `sample.dbml`. */
+  hasSampleBeenShown(): boolean {
+    try {
+      return localStorage.getItem(GUIDE_STORAGE_KEY.SAMPLE_SHOWN) === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  /** Registra que a 1ª abertura do `sample.dbml` já foi avaliada neste navegador. */
+  markSampleShown(): void {
+    try {
+      localStorage.setItem(GUIDE_STORAGE_KEY.SAMPLE_SHOWN, 'true');
+    } catch {
+      /* fallback seguro em memória quando localStorage está indisponível */
+    }
+  }
+
   private saveGuideState(next: GuideState): void {
     this.s.guideState = { ...next };
     try {

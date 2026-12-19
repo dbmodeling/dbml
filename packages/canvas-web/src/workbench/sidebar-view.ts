@@ -61,10 +61,11 @@ export class SidebarView extends WorkbenchPart {
     const count = this.s.files.length || (hasOpenDoc ? 1 : 0);
     const list = this.s.files.length
       ? this.s.files
-          .map(
-            (f) => `<button type="button" aria-current="${f.active}" class="trow frow ${f.active ? 'on' : ''}" data-act="open-file" data-path="${esc(f.path)}">
-          <span style="color:${f.active ? 'var(--accent)' : 'var(--faint)'};display:flex">${ICON('FileCode', 14)}</span><span class="nm">${esc(f.name)}</span><span class="grow"></span><span class="cnt-mono">${f.active ? `${this.s.schema.tables.length} tab` : ''}</span></button>`
-          )
+          .map((f) => {
+            const active = f.active && !this.s.virtualSample;
+            return `<button type="button" aria-current="${active}" class="trow frow ${active ? 'on' : ''}" data-act="open-file" data-path="${esc(f.path)}">
+          <span style="color:${active ? 'var(--accent)' : 'var(--faint)'};display:flex">${ICON('FileCode', 14)}</span><span class="nm">${esc(f.name)}</span><span class="grow"></span><span class="cnt-mono">${active ? `${this.s.schema.tables.length} tab` : ''}</span></button>`;
+          })
           .join('')
       : hasOpenDoc
         ? `<div class="trow frow on" aria-current="true">
@@ -73,6 +74,7 @@ export class SidebarView extends WorkbenchPart {
         : `<div class="pempty">${t("Nenhum arquivo .dbml encontrado no workspace.")}</div>`;
     return `<div class="phead">${t("Projeto")}<span class="grow"></span>
         <button class="ib sm" data-act="NewFile" title="${t("Novo arquivo · Ctrl+N")}">${ICON('FilePlus', 14)}</button>
+        <button class="ib sm" data-act="OpenSample" title="${t("Ver exemplo")}">${ICON('FileCode', 14)}</button>
         <button class="ib sm" data-act="ToggleSidebar" title="${t("Fechar painel · Ctrl+B")}">${ICON('ChevronsLeft', 14)}</button></div>
         <div class="pbody">
           <div class="psec">

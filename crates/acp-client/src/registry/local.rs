@@ -1,10 +1,13 @@
 //! Local discovery: built-in catalog, `PATH` lookup and Zed's `agent_servers` settings.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::DiscoveredAgent;
 use super::install::load_installed_agent_ids;
+#[cfg(windows)]
+use crate::constants::WINDOWS_EXECUTABLE_EXTENSIONS;
 use crate::path_env::effective_path;
 
 struct BuiltinAgentSpec {
@@ -149,6 +152,8 @@ pub fn discover_agents() -> Vec<DiscoveredAgent> {
                 source: "path".to_owned(),
                 version: None,
                 download_url: None,
+                sha256: None,
+                env: BTreeMap::new(),
             });
         } else if let Some(pkg) = spec.npx_package
             && has_npx
@@ -165,6 +170,8 @@ pub fn discover_agents() -> Vec<DiscoveredAgent> {
                 source: "npx".to_owned(),
                 version: None,
                 download_url: None,
+                sha256: None,
+                env: BTreeMap::new(),
             });
         } else {
             results.push(DiscoveredAgent {
@@ -176,6 +183,8 @@ pub fn discover_agents() -> Vec<DiscoveredAgent> {
                 source: "catalog".to_owned(),
                 version: None,
                 download_url: None,
+                sha256: None,
+                env: BTreeMap::new(),
             });
         }
     }
@@ -188,31 +197,37 @@ pub fn discover_agents() -> Vec<DiscoveredAgent> {
 /// Checks whether `command` exists either as an explicit path or on `PATH`.
 #[must_use]
 pub fn is_executable_available(command: &str) -> bool {
+    resolve_executable(command).is_some()
+}
+
+/// Finds the file that `command` would start: an explicit path or the first match on `PATH`.
+/// On Windows `npx` resolves to `npx.cmd`, because `Command::new("npx")` only completes `.exe`.
+#[must_use]
+pub fn resolve_executable(command: &str) -> Option<PathBuf> {
+    resolve_in(command, effective_path().as_deref())
+}
+
+fn resolve_in(command: &str, path_var: Option<&OsStr>) -> Option<PathBuf> {
     let trimmed = command.trim();
     if trimmed.is_empty() {
-        return false;
+        return None;
     }
     let path = Path::new(trimmed);
     if path.components().count() > 1 {
-        return path.is_file();
+        return path.is_file().then(|| path.to_path_buf());
     }
-    let Some(path_var) = effective_path() else {
-        return false;
-    };
-    for dir in std::env::split_paths(&path_var) {
-        if dir.join(trimmed).is_file() {
-            return true;
-        }
+    std::env::split_paths(path_var?).find_map(|dir| {
+        // Extensions first: npm leaves an extensionless `npx` shell script beside `npx.cmd`.
         #[cfg(windows)]
-        {
-            for ext in ["exe", "cmd", "bat"] {
-                if dir.join(format!("{trimmed}.{ext}")).is_file() {
-                    return true;
-                }
+        for ext in WINDOWS_EXECUTABLE_EXTENSIONS {
+            let candidate = dir.join(format!("{trimmed}.{ext}"));
+            if candidate.is_file() {
+                return Some(candidate);
             }
         }
-    }
-    false
+        let candidate = dir.join(trimmed);
+        candidate.is_file().then_some(candidate)
+    })
 }
 
 fn zed_settings_path() -> Option<PathBuf> {
@@ -267,6 +282,8 @@ pub fn parse_zed_agent_servers(raw: &str) -> Vec<DiscoveredAgent> {
             source: "zed".to_owned(),
             version: None,
             download_url: None,
+            sha256: None,
+            env: BTreeMap::new(),
         });
     }
     out
@@ -314,6 +331,67 @@ mod tests {
         assert!(is_adapter_installed("codex-acp", true, none));
         assert!(!is_adapter_installed("codex-acp", false, none));
         assert!(is_adapter_installed("other", true, none));
+    }
+
+    #[test]
+    fn resolves_command_from_path_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = if cfg!(windows) { "foo.cmd" } else { "foo" };
+        let file = dir.path().join(name);
+        std::fs::write(&file, "").unwrap();
+        let path_var = std::env::join_paths([dir.path()]).unwrap();
+
+        assert_eq!(resolve_in("foo", Some(&path_var)), Some(file));
+        assert_eq!(resolve_in("missing", Some(&path_var)), None);
+        assert_eq!(resolve_in("foo", None), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_prefers_cmd_over_extensionless_shim() {
+        // npm installs `npx` (sh script, not runnable by CreateProcess) next to `npx.cmd`.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("npx"), "").unwrap();
+        let cmd = dir.path().join("npx.cmd");
+        std::fs::write(&cmd, "").unwrap();
+        let path_var = std::env::join_paths([dir.path()]).unwrap();
+
+        assert_eq!(resolve_in("npx", Some(&path_var)), Some(cmd));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_runs_resolved_cmd_with_literal_args() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("echoargs.cmd"),
+            "@echo off\r\necho %1\r\necho %2\r\n",
+        )
+        .unwrap();
+        let path_var = std::env::join_paths([dir.path()]).unwrap();
+        let resolved = resolve_in("echoargs", Some(&path_var)).unwrap();
+
+        let out = std::process::Command::new(resolved)
+            .args(["a b", "x&y"])
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(stdout.lines().collect::<Vec<_>>(), ["\"a b\"", "\"x&y\""]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_resolves_and_starts_real_npx() {
+        // Needs Node installed (npm ships `npx.cmd`); skipped otherwise.
+        let Some(npx) = resolve_executable("npx") else {
+            return;
+        };
+        assert_eq!(npx.extension().and_then(|e| e.to_str()), Some("cmd"));
+        let out = std::process::Command::new(&npx)
+            .arg("--version")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{npx:?}: {out:?}");
     }
 
     #[test]

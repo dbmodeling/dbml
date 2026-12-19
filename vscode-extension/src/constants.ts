@@ -37,6 +37,7 @@ export const DIAGNOSTIC_COLLECTION_NAME = 'dbmodeling';
 export const COMMAND_ID = {
   OPEN_WORKBENCH: 'dbmodeling.openWorkbench',
   NEW_FILE: 'dbmodeling.newFile',
+  OPEN_SAMPLE: 'dbmodeling.openSample',
   OPEN_CANVAS: 'dbmodeling.openCanvas',
   OPEN_TEXT_BESIDE: 'dbmodeling.openTextBeside',
   SET_ZOOM: 'dbmodeling.setZoom',
@@ -47,6 +48,15 @@ export const COMMAND_ID = {
   SHOW_PROBLEMS: 'workbench.actions.view.problems',
   OPEN_WITH: 'vscode.openWith',
 } as const;
+
+/** Chaves persistidas em `ExtensionContext.globalState`. */
+export const GLOBAL_STATE_KEY = {
+  /** `true` após a 1ª abertura da extensão avaliar a exibição automática do `sample.dbml`. */
+  SAMPLE_SHOWN: 'dbmodeling.sampleShown',
+} as const;
+
+/** Segmentos relativos à raiz da extensão para o esquema de exemplo (`media/sample.dbml`). */
+export const SAMPLE_MEDIA_PATH = ['media', 'sample.dbml'] as const;
 
 /** Editor de texto padrão do VS Code (`vscode.openWith` com este id abre o `.dbml` como texto). */
 export const DEFAULT_TEXT_EDITOR_ID = 'default';
@@ -427,6 +437,7 @@ export type CollabP2pVariant = (typeof COLLAB_P2P_VARIANT)[keyof typeof COLLAB_P
 export const MANIFEST_COMMAND_IDS: readonly string[] = [
   COMMAND_ID.OPEN_WORKBENCH,
   COMMAND_ID.NEW_FILE,
+  COMMAND_ID.OPEN_SAMPLE,
   COMMAND_ID.OPEN_CANVAS,
   COMMAND_ID.OPEN_TEXT_BESIDE,
   COMMAND_ID.SET_ZOOM,

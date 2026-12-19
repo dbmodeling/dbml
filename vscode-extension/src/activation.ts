@@ -2,7 +2,8 @@ import * as vscode from 'vscode';
 import { registerActiveDiagramTracking } from './activeDiagram.js';
 import { DbmlCustomEditorProvider } from './customEditor.js';
 import { registerDiagramCommands } from './commands.js';
-import { COMMAND_ID, DEFAULT_EDITOR_CONFIG, DIAGNOSTIC_COLLECTION_NAME, HOST_WASM_FILE, WEBVIEW_DIST_DIR, WORKBENCH_TEXT } from './constants.js';
+import { COMMAND_ID, DEFAULT_EDITOR_CONFIG, DIAGNOSTIC_COLLECTION_NAME, GLOBAL_STATE_KEY, HOST_WASM_FILE, WEBVIEW_DIST_DIR, WORKBENCH_TEXT } from './constants.js';
+import { maybeOpenFirstRunSample, openSampleDocument } from './sample.js';
 import { createDbmlCore, type DbmlCore } from './dbmlCore.js';
 import { DiagramEditorStore } from './diagramStore.js';
 import { registerNativeFlows } from './nativeFlows.js';
@@ -34,15 +35,16 @@ async function openWorkbench(context: vscode.ExtensionContext): Promise<void> {
     const picked = await pickDbmlFile(files);
     return picked ? openInCanvas(picked) : undefined;
   }
+  if (!context.globalState.get<boolean>(GLOBAL_STATE_KEY.SAMPLE_SHOWN, false)) {
+    await openSampleDocument(context, openInCanvas);
+    return;
+  }
   const choice = await vscode.window.showQuickPick([WORKBENCH_TEXT.CREATE_NEW, WORKBENCH_TEXT.OPEN_SAMPLE], {
     placeHolder: WORKBENCH_TEXT.NO_FILE_PLACEHOLDER,
   });
   if (choice === WORKBENCH_TEXT.CREATE_NEW) return newFile();
   if (choice !== WORKBENCH_TEXT.OPEN_SAMPLE) return;
-  const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(context.extensionUri, 'media', 'sample.dbml'));
-  const sample = new TextDecoder().decode(bytes);
-  const doc = await vscode.workspace.openTextDocument({ language: 'dbml', content: sample });
-  return openInCanvas(doc.uri);
+  await openSampleDocument(context, openInCanvas);
 }
 
 async function newFile(): Promise<void> {
@@ -109,10 +111,28 @@ export function activateExtension(
   // Modo "both": texto e diagrama em duas abas (o padrão "text" não muda nada)
   registerOpenTextAndDiagram(context);
 
+  let userActionStarted = false;
   context.subscriptions.push(
-    vscode.commands.registerCommand(COMMAND_ID.OPEN_WORKBENCH, () => openWorkbench(context)),
-    vscode.commands.registerCommand(COMMAND_ID.NEW_FILE, () => newFile()),
+    diagramStore.onDidChange(() => {
+      if (diagramStore.active) userActionStarted = true;
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand(COMMAND_ID.OPEN_WORKBENCH, () => {
+      userActionStarted = true;
+      return openWorkbench(context);
+    }),
+    vscode.commands.registerCommand(COMMAND_ID.NEW_FILE, () => {
+      userActionStarted = true;
+      return newFile();
+    }),
+    vscode.commands.registerCommand(COMMAND_ID.OPEN_SAMPLE, async () => {
+      userActionStarted = true;
+      await openSampleDocument(context, openInCanvas);
+    }),
     vscode.commands.registerCommand(COMMAND_ID.OPEN_CANVAS, async (uri?: vscode.Uri) => {
+      userActionStarted = true;
       const target = uri || vscode.window.activeTextEditor?.document.uri;
       if (target && target.path.toLowerCase().endsWith('.dbml')) {
         await openInCanvas(target);
@@ -121,6 +141,14 @@ export function activateExtension(
       }
     })
   );
+
+  // Primeira ativação da extensão: abre o `sample.dbml` automaticamente apenas se o workspace não tem `.dbml`.
+  void maybeOpenFirstRunSample(context, {
+    findDbmlFiles,
+    openInCanvas,
+    hasUserAction: () => userActionStarted,
+    hasActiveDiagram: () => Boolean(diagramStore.active),
+  });
 
   // Texto ao lado, Problems e status bar (atalho "DB Modeling" quando não há diagrama ativo)
   registerStatusAndDiagnostics(context, diagramStore, provider);

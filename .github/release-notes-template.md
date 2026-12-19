@@ -2,7 +2,7 @@
 
 | Seu sistema | Baixe | Observação |
 |---|---|---|
-| Windows 10/11 | `db-modeling-windows-setup.exe` | Instalador com assistente; o app se atualiza sozinho. Também está na [Microsoft Store](https://apps.microsoft.com/detail/9p65qrpt34f2), que atualiza o app pela loja e também traz a CLI `dbml`. O `db-modeling-windows-x86_64.msix` é o pacote enviado à loja. |
+| Windows 10/11 | `db-modeling-windows-setup.exe` | Instalador com assistente; o app se atualiza sozinho. Também está na [Microsoft Store](https://apps.microsoft.com/detail/9p65qrpt34f2), que atualiza o app pela loja, mas não traz a CLI `dbml` (para a CLI, use o `.exe`). O `db-modeling-windows-x86_64.msix` é o pacote enviado à loja. |
 | Ubuntu / Debian | `db-modeling-linux-amd64.deb` | Exige glibc {{MIN_GLIBC}} ou mais nova (Ubuntu 22.04+, Debian 12+). Ou rode o `db-modeling-install.sh` (instala sem `sudo` em `~/.local`). |
 | Fedora / RHEL | `db-modeling-linux-x86_64.rpm` | Exige glibc {{MIN_GLIBC}} ou mais nova. |
 | Outra distro Linux x86_64 | `db-modeling-linux-x86_64.tar.gz` | Instalado pelo `db-modeling-install.sh`; também é o que o app atualiza sozinho. |

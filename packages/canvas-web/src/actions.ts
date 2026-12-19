@@ -24,6 +24,8 @@ export type ActionId =
   | 'ToggleSidebar'
   | 'ToggleInspector'
   | 'ToggleAgentPanel'
+  | 'AuthenticateAcpAgent'
+  | 'StopAcpAgent'
   | 'ToggleCollabPopover'
   | 'CollabHostP2pRoom'
   | 'CollabToggleP2p'
@@ -205,6 +207,9 @@ export interface ActionEntry {
   context: KeyContext;
 }
 
+/** Ações do painel de agente: somem na demo pública (`--public-demo`), que não tem agente. */
+export const AGENT_ACTIONS: readonly ActionId[] = ['ToggleAgentPanel', 'AuthenticateAcpAgent', 'StopAcpAgent'];
+
 export function catalog(): ActionEntry[] {
   const e = (
     key: string,
@@ -252,6 +257,8 @@ export function catalog(): ActionEntry[] {
     e('ctrl-b', ['Ctrl', 'B'], 'ToggleSidebar', 'Exibir', 'Alternar barra lateral'),
     e('ctrl-i', ['Ctrl', 'I'], 'ToggleInspector', 'Exibir', 'Alternar inspetor'),
     e('ctrl-shift-a', ['Ctrl', 'Shift', 'A'], 'ToggleAgentPanel', 'Exibir', 'Alternar agente ACP'),
+    e('', [], 'AuthenticateAcpAgent', 'Exibir', 'Autenticar agente ACP'),
+    e('', [], 'StopAcpAgent', 'Exibir', 'Parar agente ACP'),
     e('', [], 'CollabHostP2pRoom', COLLAB_PALETTE.GROUP, COLLAB_PALETTE.HOST_P2P_ROOM),
     e('', [], 'CollabToggleP2p', COLLAB_PALETTE.GROUP, COLLAB_PALETTE.TOGGLE_P2P),
     e('', [], 'CollabForceRelay', COLLAB_PALETTE.GROUP, COLLAB_PALETTE.FORCE_RELAY),

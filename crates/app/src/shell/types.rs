@@ -300,6 +300,8 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         ToggleSidebar => toggle_sidebar,
         ToggleInspector => toggle_inspector,
         ToggleAgentPanel => toggle_agent_panel,
+        AuthenticateAcpAgent => authenticate_acp_agent,
+        StopAcpAgent => stop_acp_agent,
         ToggleLegend => toggle_legend,
         ToggleMinimap => toggle_minimap,
         ToggleLineage => toggle_lineage,
@@ -439,6 +441,7 @@ impl Shell {
             loose_files: (PathBuf::new(), Vec::new()),
             preselect: crate::harness::var("DBM_SELECT"),
             onboarding_done: prefs.onboarding_done,
+            sample_shown: prefs.sample_shown,
             last_seen_version: prefs.last_seen_version,
             tour_step: None,
             tour_bounds: guide_ui::TourBoundsMap::default(),
@@ -464,6 +467,7 @@ impl Shell {
             acp_show_all_agents: false,
             acp_agents_refreshing: false,
             acp_poll_task: None,
+            acp_scroll: ScrollHandle::new(),
             collab_popover_open: false,
             collab_host_mode: crate::collab_bridge::CollabHostMode::LocalLan,
             collab_display_name: prefs.collab_display_name,
@@ -506,10 +510,6 @@ impl Shell {
         window.defer(cx, move |window, cx| {
             let _ = entity.update(cx, |this, cx| {
                 this.maybe_start_guide(window, cx);
-                if !this.onboarding_done {
-                    this.onboarding_done = true;
-                    this.save_prefs();
-                }
                 Self::announce_update(window, cx);
             });
         });

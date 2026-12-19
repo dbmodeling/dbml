@@ -121,10 +121,13 @@ pub const LOG_TRUNCATED_SUFFIX: &str = "...[truncated]";
 
 /// Chaves de persistência e limites do tour guiado / modal de novidades em `settings.txt`.
 pub const SETTING_ONBOARDING_DONE: &str = "onboarding_done";
+pub const SETTING_SAMPLE_SHOWN: &str = "sample_shown";
 pub const SETTING_LAST_SEEN_VERSION: &str = "last_seen_version";
 pub const MAX_VERSION_LEN: usize = 32;
 /// Nome da aba virtual usada ao abrir o esquema de exemplo (`sample.dbml`, #227).
 pub const SAMPLE_DOC_NAME: &str = "example.dbml";
+/// ID do botão "Ver exemplo" no cabeçalho do painel de arquivos.
+pub const ID_PANE_OPEN_SAMPLE: &str = "pane-open-sample";
 /// A partir de quantas tabelas o minimapa abre sozinho enquanto o usuário não escolheu (#251;
 /// espelha `VIEW_DEFAULTS.MINIMAP_AUTO_MIN_TABLES` do canvas-web).
 pub const MINIMAP_AUTO_MIN_TABLES: usize = 12;
@@ -552,7 +555,11 @@ pub const ACP_MAX_SETTING_LEN: usize = 512;
 pub const ACP_RUNTIME_WORKER_THREADS: usize = 1;
 pub const ACP_POLL_MS: u64 = 50;
 pub const ACP_PANEL_W_PX: f32 = 340.0;
+/// Folga (px) para o transcript ainda contar como "no fim" e seguir a resposta.
+pub const ACP_SCROLL_BOTTOM_THRESHOLD_PX: f32 = 24.0;
 pub const ACP_MAX_MESSAGES: usize = 200;
+/// Erro devolvido ao agente (não é texto de UI) ao gravar num documento aberto só para leitura.
+pub const ACP_READ_ONLY_DOC_ERROR: &str = "document is open read-only";
 pub const ACP_HEADER_H_PX: f32 = 38.0;
 pub const ACP_PAD_PX: f32 = 10.0;
 pub const ACP_GAP_PX: f32 = 8.0;
@@ -589,6 +596,7 @@ pub const ID_ACP_SESSION_DEL_PREFIX: &str = "acp-session-del-";
 pub const ID_ACP_QUICK_PROMPT_PREFIX: &str = "acp-quick-prompt-";
 pub const ID_ACP_PERM_OPT_PREFIX: &str = "acp-perm-opt-";
 pub const ID_ACP_PERM_DENY_PREFIX: &str = "acp-perm-deny-";
+pub const ID_ACP_AUTH_PREFIX: &str = "acp-auth-";
 
 /// Textos da lista de agentes e do cartão de erro do painel ACP.
 pub const ACP_TEXT_AGENT: &str = "Agent";

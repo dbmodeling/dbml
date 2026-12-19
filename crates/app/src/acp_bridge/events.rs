@@ -1,5 +1,6 @@
 //! Aplicação de eventos do agente ao transcript e helpers puros (erros, instalação, contexto).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use acp_client::{AgentEvent, AgentProfile, ConnectionState, SchemaContext, SchemaDiagnostic};
@@ -58,8 +59,10 @@ impl AcpBridge {
                     resolved: false,
                 });
             }
+            AgentEvent::AuthRequired { methods } => self.pending_auth = methods,
             AgentEvent::TurnCompleted { .. } => {
-                self.pending_permissions.retain(|p| !p.resolved);
+                // O turno acabou: nenhuma permissão dele ainda espera resposta.
+                self.pending_permissions.clear();
                 self.persist_active_session();
             }
             AgentEvent::ModesUpdated {
@@ -95,8 +98,10 @@ impl AcpBridge {
         self.agent_name = agent_name;
         if state == ConnectionState::Disconnected {
             self.pending_permissions.clear();
+            self.pending_auth.clear();
             self.install_progress = None;
         } else if state == ConnectionState::Ready {
+            self.pending_auth.clear();
             self.install_progress = None;
             if let Some(id) = &self.active_agent_id {
                 acp_client::mark_agent_installed(id);
@@ -190,6 +195,7 @@ pub fn profile_from_settings(label: &str, command: &str, args: &str) -> AgentPro
         label: label.trim().to_owned(),
         command: command.trim().to_owned(),
         args: args.split_whitespace().map(ToOwned::to_owned).collect(),
+        env: BTreeMap::new(),
     }
 }
 
@@ -225,11 +231,49 @@ pub fn build_schema_context(
 
 #[cfg(test)]
 mod tests {
-    use super::super::HostBufferHooks;
+    use super::super::{HostBufferHooks, OpenDoc};
     use super::*;
     use acp_client::WorkspaceFileHooks;
     use std::sync::Arc;
     use tempfile::tempdir;
+
+    #[test]
+    fn disconnect_cancels_the_install_and_outdates_its_generation() {
+        use std::sync::atomic::Ordering;
+        let mut bridge = AcpBridge::default();
+        let (generation, cancel) = bridge.begin_install();
+        assert!(bridge.is_installing());
+        assert!(bridge.is_current_install(generation));
+
+        bridge.disconnect();
+
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(!bridge.is_installing());
+        assert!(!bridge.is_current_install(generation));
+        assert!(bridge.install_progress.is_none());
+    }
+
+    #[test]
+    fn a_newer_install_cancels_and_outdates_the_older_one() {
+        use std::sync::atomic::Ordering;
+        let mut bridge = AcpBridge::default();
+        let (old_gen, old_cancel) = bridge.begin_install();
+        let (new_gen, new_cancel) = bridge.begin_install();
+
+        assert!(old_cancel.load(Ordering::Relaxed));
+        assert!(!new_cancel.load(Ordering::Relaxed));
+        assert!(!bridge.is_current_install(old_gen));
+        assert!(bridge.is_current_install(new_gen));
+    }
+
+    #[test]
+    fn finishing_the_install_keeps_it_current_but_not_cancellable() {
+        let mut bridge = AcpBridge::default();
+        let (generation, _) = bridge.begin_install();
+        bridge.finish_install();
+        assert!(!bridge.is_installing());
+        assert!(bridge.is_current_install(generation));
+    }
 
     #[test]
     fn apply_event_merges_assistant_deltas_and_tracks_tools() {
@@ -270,6 +314,39 @@ mod tests {
     }
 
     #[test]
+    fn auth_card_lives_until_login_is_chosen_or_the_session_ends() {
+        let method = |id: &str| acp_client::AuthMethodDto {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            description: None,
+        };
+        let mut bridge = AcpBridge::default();
+        bridge.apply_event(AgentEvent::AuthRequired {
+            methods: vec![method("oauth"), method("key")],
+        });
+        assert_eq!(bridge.pending_auth.len(), 2);
+
+        // Escolher um método esconde o card; a falha o traz de volta.
+        bridge.authenticate("oauth".to_owned());
+        assert_eq!(bridge.pending_auth, Vec::new());
+        bridge.apply_event(AgentEvent::AuthRequired {
+            methods: vec![method("oauth")],
+        });
+        bridge.apply_event(AgentEvent::StateChanged {
+            state: ConnectionState::Ready,
+            session_id: Some("s1".to_owned()),
+            agent_name: None,
+        });
+        assert_eq!(bridge.pending_auth, Vec::new());
+
+        bridge.apply_event(AgentEvent::AuthRequired {
+            methods: vec![method("oauth")],
+        });
+        bridge.disconnect();
+        assert_eq!(bridge.pending_auth, Vec::new());
+    }
+
+    #[test]
     fn host_buffer_hooks_intercept_active_doc_read_and_write() {
         let dir = tempdir().unwrap();
         let file = dir.path().join("app.dbml");
@@ -277,7 +354,11 @@ mod tests {
         let canonical = std::fs::canonicalize(&file).unwrap();
 
         let bridge = AcpBridge::default();
-        bridge.sync_active_doc(Some(&file), "Table live { id int }");
+        bridge.sync_open_docs(vec![OpenDoc {
+            path: file.clone(),
+            text: Arc::from("Table live { id int }"),
+            read_only: false,
+        }]);
 
         let hooks = HostBufferHooks::new(Arc::clone(&bridge.shared_doc));
         let read = hooks.read_text_file(&canonical).unwrap();
@@ -291,6 +372,59 @@ mod tests {
         let writes = bridge.take_pending_writes();
         assert_eq!(writes.len(), 1);
         assert_eq!(writes[0].1, "Table updated { id int }");
+    }
+
+    #[test]
+    fn host_buffer_hooks_route_to_any_open_tab_and_refuse_read_only() {
+        let dir = tempdir().unwrap();
+        let (a, b, ro) = (
+            dir.path().join("a.dbml"),
+            dir.path().join("b.dbml"),
+            dir.path().join("ro.dbml"),
+        );
+        for f in [&a, &b, &ro] {
+            std::fs::write(f, "disk").unwrap();
+        }
+        let bridge = AcpBridge::default();
+        let doc = |path: &Path, text: &str, read_only| OpenDoc {
+            path: path.to_path_buf(),
+            text: Arc::from(text),
+            read_only,
+        };
+        bridge.sync_open_docs(vec![
+            doc(&a, "Table a {}", false),
+            doc(&b, "Table b {}", false),
+            doc(&ro, "Table ro {}", true),
+        ]);
+        let hooks = HostBufferHooks::new(Arc::clone(&bridge.shared_doc));
+        let canon = |p: &Path| std::fs::canonicalize(p).unwrap();
+
+        // aba que não é a primeira: lê o buffer e a escrita vai para ela, não para o disco
+        let read = hooks.read_text_file(&canon(&b)).unwrap();
+        assert_eq!(read.as_deref(), Some("Table b {}"));
+        assert!(hooks.write_text_file(&canon(&b), "Table b2 {}").unwrap());
+        let read = hooks.read_text_file(&canon(&b)).unwrap();
+        assert_eq!(read.as_deref(), Some("Table b2 {}"));
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "disk");
+
+        // só leitura: erro ao agente e nada muda
+        assert!(hooks.write_text_file(&canon(&ro), "x").is_err());
+        let writes = bridge.take_pending_writes();
+        assert_eq!(writes, vec![(canon(&b), "Table b2 {}".to_owned())]);
+        assert_eq!(std::fs::read_to_string(&ro).unwrap(), "disk");
+    }
+
+    #[test]
+    fn host_buffer_hooks_write_closed_file_to_disk() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("closed.dbml");
+        std::fs::write(&file, "old").unwrap();
+        let bridge = AcpBridge::default();
+        let hooks = HostBufferHooks::new(Arc::clone(&bridge.shared_doc));
+        let canonical = std::fs::canonicalize(&file).unwrap();
+        assert!(hooks.write_text_file(&canonical, "new").unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert_eq!(bridge.take_pending_writes(), Vec::new());
     }
 
     #[test]

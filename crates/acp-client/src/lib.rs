@@ -19,15 +19,15 @@ pub use history::{
 };
 pub use path_env::refresh_user_path;
 pub use protocol::{
-    AgentCommand, AgentEvent, AgentProfile, ConfigChoiceDto, ConfigOptionDto, ConnectionState,
-    InstallProgressDto, PermissionDecision, PermissionOptionDto, SchemaContext, SchemaDiagnostic,
-    SessionModeDto,
+    AgentCommand, AgentEvent, AgentProfile, AuthMethodDto, ConfigChoiceDto, ConfigOptionDto,
+    ConnectionState, InstallProgressDto, PermissionDecision, PermissionOptionDto, SchemaContext,
+    SchemaDiagnostic, SessionModeDto,
 };
 pub use registry::{
     DiscoveredAgent, discover_agents, discover_agents_with_registry, ensure_agent_installed,
-    ensure_agent_installed_with_progress, fetch_registry_agents, filter_agents,
-    is_executable_available, mark_agent_installed, merge_discovered_agents, parse_registry_json,
-    unmark_agent_installed,
+    ensure_agent_installed_cancellable, ensure_agent_installed_with_progress,
+    fetch_registry_agents, filter_agents, is_executable_available, mark_agent_installed,
+    merge_discovered_agents, parse_registry_json, unmark_agent_installed,
 };
 pub use session::{
     AcpSessionHandle, DiskFileHooks, WorkspaceFileHooks, spawn_acp_session,

@@ -8,9 +8,9 @@ use gpui_kit::*;
 
 use crate::acp_bridge::{ChatEntry, ChatRole, PendingPermission, extract_install_command};
 use crate::constants::{
-    ACP_CARD_RADIUS_PX, ACP_QUICK_PROMPTS, ACP_TEXT_INSTALL_REQUIRED, ACP_TEXT_RETRY,
-    ACP_TEXT_START_FAILED, ID_ACP_ERR_RETRY, ID_ACP_PERM_DENY_PREFIX, ID_ACP_PERM_OPT_PREFIX,
-    ID_ACP_QUICK_PROMPT_PREFIX,
+    ACP_CARD_RADIUS_PX, ACP_QUICK_PROMPTS, ACP_SCROLL_BOTTOM_THRESHOLD_PX,
+    ACP_TEXT_INSTALL_REQUIRED, ACP_TEXT_RETRY, ACP_TEXT_START_FAILED, ID_ACP_AUTH_PREFIX,
+    ID_ACP_ERR_RETRY, ID_ACP_PERM_DENY_PREFIX, ID_ACP_PERM_OPT_PREFIX, ID_ACP_QUICK_PROMPT_PREFIX,
 };
 use crate::glass::Glass;
 
@@ -25,8 +25,15 @@ impl Shell {
         is_connected: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        // No fim (ou sem rolagem ainda): segue a resposta. Rolou para cima: não mexe.
+        let max_y = f32::from(self.acp_scroll.max_offset().y);
+        let offset_y = f32::from(self.acp_scroll.offset().y);
+        if follows_stream(max_y, offset_y) {
+            self.acp_scroll.scroll_to_bottom();
+        }
         let mut transcript = div()
             .id("acp-transcript")
+            .track_scroll(&self.acp_scroll)
             .flex_1()
             .overflow_y_scroll()
             .p(px(12.))
@@ -59,6 +66,9 @@ impl Shell {
             .collect::<Vec<_>>()
         {
             transcript = transcript.child(Self::render_acp_permission_card(&perm, g, cx));
+        }
+        if !self.acp_bridge.pending_auth.is_empty() {
+            transcript = transcript.child(self.render_acp_auth_card(g, cx));
         }
         transcript
     }
@@ -301,6 +311,52 @@ impl Shell {
             .child(actions)
     }
 
+    /// Cartão de login: um botão por método que o agente ofereceu.
+    fn render_acp_auth_card(&self, g: &Glass, cx: &mut Context<Self>) -> Div {
+        let mut buttons = div().flex().flex_wrap().gap(px(6.));
+        for method in &self.acp_bridge.pending_auth {
+            let method_id = method.id.clone();
+            buttons = buttons.child(
+                Button::new(SharedString::from(format!(
+                    "{ID_ACP_AUTH_PREFIX}{}",
+                    method.id
+                )))
+                .primary()
+                .xsmall()
+                .label(method.name.clone())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.acp_bridge.authenticate(method_id.clone());
+                    cx.notify();
+                })),
+            );
+        }
+        div()
+            .p(px(9.))
+            .rounded(px(ACP_CARD_RADIUS_PX))
+            .border_1()
+            .border_color(g.accent)
+            .bg(g.sidebar)
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(g.text)
+                    .child(crate::i18n::t("Login necessário")),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(g.text_muted)
+                    .child(crate::i18n::t(
+                        "O agente pede que você faça login antes de continuar.",
+                    )),
+            )
+            .child(buttons)
+    }
+
     /// Cartão de aprovação de uma permissão pendente.
     fn render_acp_permission_card(
         perm: &PendingPermission,
@@ -363,5 +419,29 @@ impl Shell {
                     .child(format!("Permission required: {}", perm.title)),
             )
             .child(buttons)
+    }
+}
+
+/// O transcript segue a resposta quando a distância até o fim cabe na folga.
+/// `offset_y` é <= 0 (quanto mais abaixo, mais negativo); no fim, `max_y + offset_y` é ~0.
+fn follows_stream(max_y: f32, offset_y: f32) -> bool {
+    max_y + offset_y <= ACP_SCROLL_BOTTOM_THRESHOLD_PX
+}
+
+#[cfg(test)]
+mod tests {
+    use super::follows_stream;
+
+    #[test]
+    fn segue_a_resposta_quando_esta_no_fim() {
+        assert!(follows_stream(0.0, 0.0), "sem rolagem ainda");
+        assert!(follows_stream(800.0, -800.0), "no fim");
+        assert!(follows_stream(800.0, -790.0), "dentro da folga");
+    }
+
+    #[test]
+    fn nao_mexe_quando_o_usuario_rolou_para_cima() {
+        assert!(!follows_stream(800.0, -100.0));
+        assert!(!follows_stream(800.0, 0.0));
     }
 }

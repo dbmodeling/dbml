@@ -45,6 +45,8 @@ export interface AgentPanelHost {
   onClose?(): void;
 }
 
+type ConnectionAction = Extract<AgentCommand, { type: 'connect' | 'installAndConnect' }>;
+
 const copyProfile = (p: AgentProfile): AgentProfile => ({ ...p, args: [...p.args] });
 
 export class AgentPanelController implements AgentPanelActions {
@@ -61,6 +63,8 @@ export class AgentPanelController implements AgentPanelActions {
   private readonly store = new AgentSessionStore();
   private activeThreadId: string | null = null;
   private activeProfile: AgentProfile | null = null;
+  /** Última ação de conexão (conectar ou instalar e conectar): é o que "Try again" repete. */
+  private lastConnection: ConnectionAction | null = null;
   private container: HTMLElement | null = null;
   private host: AgentPanelHost;
   private readonly view = new AgentPanelView(this);
@@ -184,7 +188,7 @@ export class AgentPanelController implements AgentPanelActions {
     this.state.messages = saved.messages.map((m) => ({ ...m }));
     this.state.agentName = saved.profile.label || saved.profile.command;
     this.closeDrawers();
-    this.host.sendCommand({ type: 'connect', profile: this.activeProfile });
+    this.startConnection({ type: 'connect', profile: this.activeProfile });
     this.render();
   }
 
@@ -218,8 +222,22 @@ export class AgentPanelController implements AgentPanelActions {
     this.startThread(profile, profile.label || profile.command);
     this.closeDrawers();
     this.persistActiveSession();
-    this.host.sendCommand({ type: 'connect', profile });
+    this.startConnection({ type: 'connect', profile });
     this.render();
+  }
+
+  /** Envia a ação de conexão e a guarda para o "Try again"; instalar mostra o card de progresso já. */
+  private startConnection(command: ConnectionAction): void {
+    this.lastConnection = command;
+    if (command.type === 'installAndConnect') {
+      this.state.installProgress = {
+        agentId: command.agent.id,
+        label: command.agent.label,
+        stage: ACP_TEXT.PREPARING_DOWNLOAD,
+        downloadedBytes: 0,
+      };
+    }
+    this.host.sendCommand(command);
   }
 
   /** Ao abrir/fechar, a lista volta a mostrar só os instalados, com a busca limpa e focada. */
@@ -254,14 +272,14 @@ export class AgentPanelController implements AgentPanelActions {
     this.pickAgent(filterAgents(this.state.agents, this.agentQuery, this.showAllAgents)[0]?.id);
   }
 
-  /** Reconecta o último agente sem perder a conversa (o usuário pode ter instalado o que faltava). */
+  /** Repete a última ação de conexão (inclusive a instalação) sem perder a conversa. */
   public retry(): void {
-    if (!this.activeProfile) {
+    if (!this.lastConnection) {
       this.toggleMenu();
       return;
     }
     this.state.messages = this.state.messages.filter((m) => m.role !== 'error');
-    this.host.sendCommand({ type: 'connect', profile: this.activeProfile });
+    this.startConnection(this.lastConnection);
     this.render();
   }
 
@@ -269,7 +287,12 @@ export class AgentPanelController implements AgentPanelActions {
     const found =
       this.state.agents.find((a) => a.id === id) ?? BUILTIN_EXTERNAL_AGENTS.find((a) => a.id === id);
     if (!found) return;
-    const profile = { label: found.label, command: found.command, args: [...found.args] };
+    const profile: AgentProfile = {
+      label: found.label,
+      command: found.command,
+      args: [...found.args],
+      ...(found.env && { env: { ...found.env } }),
+    };
     if (found.installed) {
       this.connectProfile(profile);
     } else {
@@ -280,14 +303,8 @@ export class AgentPanelController implements AgentPanelActions {
   private installAndConnect(found: DiscoveredAgent, profile: AgentProfile): void {
     this.closeDrawers();
     this.startThread(profile, found.label);
-    this.state.installProgress = {
-      agentId: found.id,
-      label: found.label,
-      stage: ACP_TEXT.PREPARING_DOWNLOAD,
-      downloadedBytes: 0,
-    };
     this.persistActiveSession();
-    this.host.sendCommand({ type: 'installAndConnect', agent: found });
+    this.startConnection({ type: 'installAndConnect', agent: found });
     this.render();
   }
 
@@ -324,9 +341,13 @@ export class AgentPanelController implements AgentPanelActions {
 
   // ---- Prompt -------------------------------------------------------------------------------
 
+  public isBusy(): boolean {
+    return this.state.state === 'busy';
+  }
+
   public sendPrompt(rawText: string): void {
     const text = rawText.trim();
-    if (!text) return;
+    if (!text || this.isBusy()) return;
     pushAcpEntry(this.state, { role: 'user', text });
     this.persistActiveSession();
     const context = this.host.getSchemaContext();
@@ -341,6 +362,9 @@ export class AgentPanelController implements AgentPanelActions {
 
   public cancel(): void {
     this.host.sendCommand({ type: 'cancelTurn' });
+    // o núcleo responde `cancelled` aos pedidos pendentes; os cartões saem da tela já
+    this.state.pendingPermissions = [];
+    this.render();
   }
 
   // ---- Seletores (modo / config options) ----------------------------------------------------
@@ -375,6 +399,17 @@ export class AgentPanelController implements AgentPanelActions {
       this.host.sendCommand({ type: 'setConfigOption', configId: key, value });
     }
     this.closePicker();
+  }
+
+  // ---- Login --------------------------------------------------------------------------------
+
+  /** Autentica com `methodId`; sem argumento (paleta) usa o primeiro método oferecido. */
+  public authenticate(methodId?: string): void {
+    const id = methodId ?? this.state.pendingAuth[0]?.id;
+    if (!id) return;
+    this.state.pendingAuth = [];
+    this.host.sendCommand({ type: 'authenticate', methodId: id });
+    this.render();
   }
 
   // ---- Permissões ---------------------------------------------------------------------------

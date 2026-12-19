@@ -121,7 +121,7 @@ export class ChromeView extends WorkbenchPart {
     const errs = this.errorCount();
     const left = this.ctx.render.leftPane();
     const dark = this.s.prefs.mode === 'dark';
-    const visible = (id: RailButtonId) => this.ctx.bars.isRailVisible(id);
+    const visible = (id: RailButtonId) => this.ctx.bars.isRailVisible(id) && !(id === RAIL_BUTTON.AGENT && isPublicDemo());
     // `data-rail` guarda o ID estável do botão (o mesmo de `rail_hidden` e do Desktop)
     const rb = (id: RailButtonId, act: string, icon: IconName, tip: string, on = false, extra = '', popup = false) =>
       visible(id)

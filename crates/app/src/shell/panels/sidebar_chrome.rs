@@ -100,6 +100,13 @@ impl Shell {
             ))
             .child(Self::pane_icon_btn(
                 g,
+                crate::constants::ID_PANE_OPEN_SAMPLE,
+                IconName::FileCode,
+                crate::i18n::t("Ver exemplo"),
+                Box::new(OpenSample),
+            ))
+            .child(Self::pane_icon_btn(
+                g,
                 "pane-close-files",
                 IconName::ChevronsLeft,
                 crate::i18n::t("Fechar painel"),

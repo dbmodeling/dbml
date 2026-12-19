@@ -87,7 +87,8 @@ export class Workbench {
     this.s.acpPanel = new AgentPanelController({
       sendCommand: (cmd) => this.s.transport.sendAcpCommand?.(cmd),
       getSchemaContext: () => ({
-        dbmlPath: this.s.title || undefined,
+        // caminho absoluto (o `documentId` da CLI): o título é só o nome e o agente criaria `./schema.dbml`
+        dbmlPath: this.s.virtualSample ? undefined : this.s.documentId,
         selectedTable: this.s.selection[0] || undefined,
         diagnostics: this.s.diags.map((d) => ({
           severity: d.severity,
@@ -129,7 +130,10 @@ export class Workbench {
       // Em sala ao vivo o CRDT é a fonte: a edição externa já chega pela sala (via actor do Host) e
       // aplicar o texto do disco aqui sobrescreveria edições locais ainda não publicadas.
       if (this.ctx.collab.isActive()) return;
+      // a escrita do agente (ou de outro editor) entra no desfazer: a foto é a de antes da troca
+      const before = this.ctx.history.captureSnapshot();
       this.ctx.doc.setDocument(src, undefined, { saved: true, documentId });
+      if (this.s.source !== before.source) this.ctx.history.pushHistory(before);
     });
     transport.onConnectionChange?.((state) => {
       if (this.s.destroyed) return;
@@ -182,6 +186,7 @@ export class Workbench {
                 <button class="eact" data-act="NewTable"><span style="color:var(--accent);display:flex">${ICON('SquarePlus', 16)}</span><span data-i18n="Nova tabela">${t('Nova tabela')}</span><span class="k">T</span></button>
                 <button class="eact" data-act="ImportSqlDdl"><span style="color:var(--accent);display:flex">${ICON('FileInput', 16)}</span><span data-i18n="Importar SQL DDL">${t('Importar SQL DDL')}</span></button>
                 <button class="eact" data-act="ConnectDatabase"><span style="color:var(--accent);display:flex">${ICON('Database', 16)}</span><span data-i18n="Conectar ao banco">${t('Conectar ao banco')}</span></button>
+                <button class="eact" data-act="OpenSample"><span style="color:var(--accent);display:flex">${ICON('FileCode', 16)}</span><span data-i18n="Ver exemplo">${t('Ver exemplo')}</span></button>
               </div>
             </div>
           </div>

@@ -460,6 +460,7 @@ impl Shell {
                 }
                 self.touch_recent(path, cx);
                 self.save_session(cx);
+                self.sync_acp_docs();
                 true
             }
             Err(e) => {

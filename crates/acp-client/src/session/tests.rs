@@ -1,8 +1,9 @@
 use std::sync::Mutex as StdMutex;
 
 use agent_client_protocol::v1::schema::{
-    ContentChunk, InitializeResponse, NewSessionResponse, PermissionOption, PermissionOptionKind,
-    PromptResponse, SessionUpdate, StopReason, ToolCallId, ToolCallUpdate, ToolCallUpdateFields,
+    AuthMethodAgent, AuthenticateResponse, ContentChunk, InitializeResponse, NewSessionResponse,
+    PermissionOption, PermissionOptionKind, PromptResponse, SessionUpdate, StopReason, ToolCallId,
+    ToolCallUpdate, ToolCallUpdateFields,
 };
 use tempfile::tempdir;
 
@@ -191,4 +192,356 @@ async fn full_acp_handshake_prompt_permission_and_fs_hooks() {
     }
 
     handle.send(AgentCommand::Disconnect).await.unwrap();
+}
+
+#[test]
+fn profile_env_reaches_the_agent_process() {
+    let profile = AgentProfile {
+        command: "vtcode".to_owned(),
+        env: [("VT_ACP_ENABLED".to_owned(), "1".to_owned())].into(),
+        ..AgentProfile::default()
+    };
+    let config = agent_config(&profile);
+    assert_eq!(config.environment()["VT_ACP_ENABLED"], "1");
+}
+
+#[test]
+fn missing_file_maps_to_resource_not_found() {
+    use agent_client_protocol::v1::schema::ErrorCode;
+
+    let io = |kind| AcpError::Io {
+        path: PathBuf::from("nope.dbml"),
+        source: std::io::Error::from(kind),
+    };
+    let missing = fs_error(&io(std::io::ErrorKind::NotFound));
+    assert_eq!(missing.code, ErrorCode::ResourceNotFound);
+    let other = fs_error(&io(std::io::ErrorKind::PermissionDenied));
+    assert_eq!(other.code, ErrorCode::InvalidParams);
+}
+
+/// Agente simulado só com handshake; cada teste encadeia o handler de `session/prompt`.
+macro_rules! mock_agent {
+    ($prompt:expr) => {
+        Agent
+            .v1()
+            .name("mock-acp-agent")
+            .on_receive_request(
+                async move |_req: InitializeRequest, responder, _cx: ConnectionTo<Client>| {
+                    responder.respond(InitializeResponse::new(ProtocolVersion::V1))?;
+                    Ok(())
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |_req: NewSessionRequest, responder, _cx: ConnectionTo<Client>| {
+                    responder.respond(NewSessionResponse::new("sess-1"))?;
+                    Ok(())
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
+            .on_receive_request($prompt, agent_client_protocol::on_receive_request!())
+    };
+}
+
+/// Espera (com prazo) um evento que satisfaça `pred`, descartando os anteriores.
+async fn wait_event(
+    events: &mut mpsc::Receiver<AgentEvent>,
+    pred: impl Fn(&AgentEvent) -> bool,
+) -> AgentEvent {
+    let wait = async {
+        while let Some(ev) = events.recv().await {
+            if pred(&ev) {
+                return ev;
+            }
+        }
+        panic!("event channel closed before the expected event");
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), wait)
+        .await
+        .expect("timed out waiting for the expected event")
+}
+
+fn is_state(ev: &AgentEvent, wanted: ConnectionState) -> bool {
+    matches!(ev, AgentEvent::StateChanged { state, .. } if *state == wanted)
+}
+
+fn send_prompt(text: &str) -> AgentCommand {
+    AgentCommand::SendPrompt {
+        text: text.to_owned(),
+        context: None,
+    }
+}
+
+#[tokio::test]
+async fn cancel_resolves_pending_permissions_as_cancelled() {
+    let dir = tempdir().unwrap();
+    // Desfecho que o agente recebeu do pedido de permissão (`true` = cancelado).
+    let outcomes = Arc::new(StdMutex::new(Vec::<bool>::new()));
+    let seen = Arc::clone(&outcomes);
+    let agent = mock_agent!(async move |req: PromptRequest,
+                                        responder,
+                                        cx: ConnectionTo<Client>| {
+        let seen = Arc::clone(&seen);
+        tokio::spawn(async move {
+            let perm = RequestPermissionRequest::new(
+                req.session_id.clone(),
+                ToolCallUpdate::new(
+                    ToolCallId::new("tc-1"),
+                    ToolCallUpdateFields::new().title("Write schema.dbml"),
+                ),
+                vec![PermissionOption::new(
+                    PermissionOptionId::new("allow-once"),
+                    "Allow once",
+                    PermissionOptionKind::AllowOnce,
+                )],
+            );
+            let resp = cx.send_request(perm).block_task().await.unwrap();
+            let cancelled = matches!(resp.outcome, RequestPermissionOutcome::Cancelled);
+            seen.lock().unwrap().push(cancelled);
+            let reason = if cancelled {
+                StopReason::Cancelled
+            } else {
+                StopReason::EndTurn
+            };
+            responder.respond(PromptResponse::new(reason)).unwrap();
+        });
+        Ok(())
+    });
+    let (handle, mut events) =
+        spawn_acp_session_with_transport(agent, dir.path(), Arc::new(DiskFileHooks)).unwrap();
+    wait_event(&mut events, |e| is_state(e, ConnectionState::Ready)).await;
+
+    handle.send(send_prompt("go")).await.unwrap();
+    wait_event(&mut events, |e| {
+        matches!(e, AgentEvent::PermissionRequested { .. })
+    })
+    .await;
+    handle.send(AgentCommand::CancelTurn).await.unwrap();
+
+    // O turno termina sem ninguém clicar no card antigo.
+    wait_event(&mut events, |e| {
+        matches!(e, AgentEvent::TurnCompleted { .. })
+    })
+    .await;
+    wait_event(&mut events, |e| is_state(e, ConnectionState::Ready)).await;
+    assert_eq!(*outcomes.lock().unwrap(), vec![true]);
+    handle.send(AgentCommand::Disconnect).await.unwrap();
+}
+
+#[tokio::test]
+async fn second_prompt_during_active_turn_is_refused() {
+    let dir = tempdir().unwrap();
+    let prompts = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&prompts);
+    // O agente nunca responde: o turno fica ativo até o teste desconectar.
+    let agent = mock_agent!(async move |_req: PromptRequest,
+                                        responder,
+                                        _cx: ConnectionTo<Client>| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        std::mem::forget(responder);
+        Ok(())
+    });
+    let (handle, mut events) =
+        spawn_acp_session_with_transport(agent, dir.path(), Arc::new(DiskFileHooks)).unwrap();
+    wait_event(&mut events, |e| is_state(e, ConnectionState::Ready)).await;
+
+    handle.send(send_prompt("first")).await.unwrap();
+    wait_event(&mut events, |e| is_state(e, ConnectionState::Busy)).await;
+    handle.send(send_prompt("second")).await.unwrap();
+    wait_event(&mut events, |e| matches!(e, AgentEvent::Error { .. })).await;
+
+    // Dá tempo de um segundo `session/prompt` indevido chegar ao agente.
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(prompts.load(Ordering::SeqCst), 1);
+    handle.send(AgentCommand::Disconnect).await.unwrap();
+}
+
+#[tokio::test]
+async fn agent_dying_mid_turn_ends_in_disconnected() {
+    let dir = tempdir().unwrap();
+    let agent = mock_agent!(async move |_req: PromptRequest,
+                                        responder,
+                                        _cx: ConnectionTo<Client>| {
+        std::mem::forget(responder);
+        Ok(())
+    });
+    // O agente roda numa tarefa própria: abortá-la fecha o transporte, como o processo morrendo.
+    let (client_side, agent_side) = agent_client_protocol::Channel::duplex();
+    let agent_task = tokio::spawn(agent.connect_to(agent_side));
+    let (handle, mut events) =
+        spawn_acp_session_with_transport(client_side, dir.path(), Arc::new(DiskFileHooks)).unwrap();
+    wait_event(&mut events, |e| is_state(e, ConnectionState::Ready)).await;
+
+    handle.send(send_prompt("go")).await.unwrap();
+    wait_event(&mut events, |e| is_state(e, ConnectionState::Busy)).await;
+    agent_task.abort();
+
+    let mut last_state = None;
+    let drain = async {
+        while let Some(ev) = events.recv().await {
+            if let AgentEvent::StateChanged { state, .. } = ev {
+                last_state = Some(state);
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), drain)
+        .await
+        .expect("the session did not end after the agent died");
+    assert_eq!(last_state, Some(ConnectionState::Disconnected));
+}
+
+/// Agente que só aceita `session/new` depois de `authenticate`; `fail_login` faz o login falhar.
+fn auth_agent(
+    fail_login: bool,
+    logins: Arc<StdMutex<Vec<String>>>,
+) -> impl ConnectTo<Client> + 'static {
+    let authenticated = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let on_login = Arc::clone(&authenticated);
+    Agent
+        .v1()
+        .name("mock-acp-agent")
+        .on_receive_request(
+            async move |_req: InitializeRequest, responder, _cx: ConnectionTo<Client>| {
+                responder.respond(InitializeResponse::new(ProtocolVersion::V1).auth_methods(
+                    vec![AuthMethod::Agent(
+                        AuthMethodAgent::new("oauth", "Log in").description("Browser"),
+                    )],
+                ))?;
+                Ok(())
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |req: AuthenticateRequest, responder, _cx: ConnectionTo<Client>| {
+                logins.lock().unwrap().push(req.method_id.0.to_string());
+                if fail_login {
+                    responder.respond_with_error(agent_client_protocol::Error::internal_error())?;
+                } else {
+                    on_login.store(true, Ordering::SeqCst);
+                    responder.respond(AuthenticateResponse::new())?;
+                }
+                Ok(())
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |_req: NewSessionRequest, responder, _cx: ConnectionTo<Client>| {
+                if authenticated.load(Ordering::SeqCst) {
+                    responder.respond(NewSessionResponse::new("sess-auth"))?;
+                } else {
+                    responder.respond_with_error(agent_client_protocol::Error::auth_required())?;
+                }
+                Ok(())
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+}
+
+fn authenticate(method_id: &str) -> AgentCommand {
+    AgentCommand::Authenticate {
+        method_id: method_id.to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn auth_required_offers_methods_then_authenticates_and_reaches_ready() {
+    let dir = tempdir().unwrap();
+    let logins = Arc::new(StdMutex::new(Vec::new()));
+    let agent = auth_agent(false, Arc::clone(&logins));
+    let (handle, mut events) =
+        spawn_acp_session_with_transport(agent, dir.path(), Arc::new(DiskFileHooks)).unwrap();
+
+    let AgentEvent::AuthRequired { methods } = wait_event(&mut events, |e| {
+        matches!(e, AgentEvent::AuthRequired { .. })
+    })
+    .await
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        methods,
+        vec![AuthMethodDto {
+            id: "oauth".to_owned(),
+            name: "Log in".to_owned(),
+            description: Some("Browser".to_owned()),
+        }]
+    );
+
+    handle.send(authenticate("oauth")).await.unwrap();
+    wait_event(&mut events, |e| is_state(e, ConnectionState::Ready)).await;
+    assert_eq!(*logins.lock().unwrap(), vec!["oauth".to_owned()]);
+    handle.send(AgentCommand::Disconnect).await.unwrap();
+}
+
+#[tokio::test]
+async fn failed_authentication_shows_the_error_and_offers_the_methods_again() {
+    let dir = tempdir().unwrap();
+    let agent = auth_agent(true, Arc::default());
+    let (handle, mut events) =
+        spawn_acp_session_with_transport(agent, dir.path(), Arc::new(DiskFileHooks)).unwrap();
+
+    wait_event(&mut events, |e| {
+        matches!(e, AgentEvent::AuthRequired { .. })
+    })
+    .await;
+    handle.send(authenticate("oauth")).await.unwrap();
+    wait_event(&mut events, |e| matches!(e, AgentEvent::Error { .. })).await;
+    wait_event(&mut events, |e| {
+        matches!(e, AgentEvent::AuthRequired { .. })
+    })
+    .await;
+    handle.send(AgentCommand::Disconnect).await.unwrap();
+    wait_event(&mut events, |e| is_state(e, ConnectionState::Disconnected)).await;
+}
+
+#[tokio::test]
+async fn unknown_auth_method_is_refused_without_calling_the_agent() {
+    let dir = tempdir().unwrap();
+    let logins = Arc::new(StdMutex::new(Vec::new()));
+    let agent = auth_agent(false, Arc::clone(&logins));
+    let (handle, mut events) =
+        spawn_acp_session_with_transport(agent, dir.path(), Arc::new(DiskFileHooks)).unwrap();
+
+    wait_event(&mut events, |e| {
+        matches!(e, AgentEvent::AuthRequired { .. })
+    })
+    .await;
+    handle.send(authenticate("other")).await.unwrap();
+    wait_event(&mut events, |e| matches!(e, AgentEvent::Error { .. })).await;
+    assert!(logins.lock().unwrap().is_empty());
+    handle.send(AgentCommand::Disconnect).await.unwrap();
+    wait_event(&mut events, |e| is_state(e, ConnectionState::Disconnected)).await;
+}
+
+#[tokio::test]
+async fn set_mode_without_answer_does_not_block_disconnect() {
+    let dir = tempdir().unwrap();
+    let agent =
+        mock_agent!(
+            async move |_req: PromptRequest, _responder, _cx: ConnectionTo<Client>| { Ok(()) }
+        )
+        .on_receive_request(
+            async move |_req: SetSessionModeRequest, responder, _cx: ConnectionTo<Client>| {
+                // O agente nunca responde à troca de modo.
+                std::mem::forget(responder);
+                Ok(())
+            },
+            agent_client_protocol::on_receive_request!(),
+        );
+    let (handle, mut events) =
+        spawn_acp_session_with_transport(agent, dir.path(), Arc::new(DiskFileHooks)).unwrap();
+    wait_event(&mut events, |e| is_state(e, ConnectionState::Ready)).await;
+
+    handle
+        .send(AgentCommand::SetMode {
+            mode_id: "code".to_owned(),
+        })
+        .await
+        .unwrap();
+    handle.send(AgentCommand::Disconnect).await.unwrap();
+
+    let drain = async { while events.recv().await.is_some() {} };
+    tokio::time::timeout(crate::constants::SHUTDOWN_GRACE_TIMEOUT, drain)
+        .await
+        .expect("Disconnect was stuck behind the mode change");
 }

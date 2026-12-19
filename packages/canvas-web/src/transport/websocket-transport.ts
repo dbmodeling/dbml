@@ -311,6 +311,7 @@ export class WebSocketTransport extends BaseHostTransport {
         saved: msg.saved,
         documentId: msg.documentId,
         version: msg.version,
+        emptyWorkspace: msg.emptyWorkspace === true,
       });
     }
   }
@@ -340,6 +341,8 @@ export class WebSocketTransport extends BaseHostTransport {
     rejectAll(this.pending, () => new Error(TRANSPORT_ERROR.CONNECTION_LOST_SAVE));
     rejectAll(this.pendingGitBase, () => new Error(TRANSPORT_ERROR.CONNECTION_LOST_COMPARE));
     this.setConnectionState('offline');
+    // o servidor encerra a sessão do agente junto com o socket: o painel não pode seguir em Ready/Busy
+    this.emitAcpEvent({ type: 'stateChanged', state: 'disconnected' });
     if (event?.code === SESSION_TOKEN.WS_CLOSE_UNAUTHORIZED) return;
     // Nunca abriu e falhou de novo: o servidor não expõe `/ws` (ex.: shell do `dbml relay`, que responde
     // 404). Desiste em silêncio, sem laço de reconexão.
@@ -570,7 +573,10 @@ export class WebSocketTransport extends BaseHostTransport {
   }
 
   public sendAcpCommand(command: AgentCommand): void {
-    if (!this.isOpen()) return;
+    if (!this.isOpen()) {
+      this.emitAcpEvent({ type: 'error', message: TRANSPORT_ERROR.ACP_OFFLINE });
+      return;
+    }
     this.ws!.send(JSON.stringify({ type: TRANSPORT_COMMAND.ACP_COMMAND, payload: command }));
   }
 }

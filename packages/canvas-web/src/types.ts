@@ -509,6 +509,8 @@ export interface DocumentMetadata {
   autosave?: boolean;
   /** Versão do texto no host (contador monotônico); o transporte a devolve como `base_version` nos patches. */
   version?: number;
+  /** `true` quando o host abriu uma pasta sem nenhum arquivo `.dbml` (documento vazio em memória). */
+  emptyWorkspace?: boolean;
 }
 
 /** `connecting`: tentando (re)conectar; `online`: canal aberto; `offline`: caiu, aguardando nova tentativa. */

@@ -20,10 +20,12 @@ import {
   ACP_PANEL_WIDTH_PX,
   ACP_PROGRESS,
   ACP_QUICK_PROMPTS,
+  ACP_SCROLL_BOTTOM_THRESHOLD_PX,
   ACP_SELF_INSTALLING_COMMANDS,
   ACP_TEXT,
 } from '../constants';
 import { iconSvg as ICON } from '../icons';
+import { t } from '../i18n';
 import { AgentMarkdownRenderer } from './markdown-renderer';
 import type { SavedWebSession, StoredProfile } from './session-store';
 
@@ -50,6 +52,8 @@ export interface AgentPanelViewModel {
 
 /** Intenções do usuário que a view repassa ao controller. */
 export interface AgentPanelActions {
+  /** O agente está respondendo: o ACP só aceita um turno por vez. */
+  isBusy(): boolean;
   sendPrompt(text: string): void;
   quickPrompt(index: number): void;
   resumeSession(id: string | undefined): void;
@@ -73,12 +77,26 @@ export interface AgentPanelActions {
   setPickerQuery(query: string): void;
   pickValue(value: string | undefined): void;
   resolvePermission(requestId: string, optionId: string | undefined): void;
+  authenticate(methodId: string): void;
 }
 
 type PickerItem = { value: string; name: string; selected: boolean };
 
 export class AgentPanelView {
+  /** Último painel desenhado por inteiro: com o mesmo HTML fora do transcript, só o transcript é refeito. */
+  private lastEl: HTMLElement | null = null;
+  private lastShell = '';
+
   constructor(private readonly actions: AgentPanelActions) {}
+
+  private static isAtBottom(node: HTMLElement): boolean {
+    return node.scrollHeight - node.scrollTop - node.clientHeight <= ACP_SCROLL_BOTTOM_THRESHOLD_PX;
+  }
+
+  /** Quem estava no fim acompanha a resposta; quem rolou para cima fica onde estava. */
+  private static restoreScroll(node: HTMLElement, atBottom: boolean, oldTop: number): void {
+    node.scrollTop = atBottom ? node.scrollHeight : oldTop;
+  }
 
   /** Esconde o painel fechado. */
   public hide(el: HTMLElement): void {
@@ -90,22 +108,51 @@ export class AgentPanelView {
     const connected = m.state.state === 'ready' || m.state.state === 'busy';
     const busy = m.state.state === 'busy';
 
-    const searchFocus = this.agentSearchSelection(el);
-    el.innerHTML = `
-      ${this.headerHtml(m, connected)}
-      ${this.sessionsDrawerHtml(m)}
-      ${this.agentPickerHtml(m)}
-      ${this.configHtml(m)}
-      <div ${ACP_ATTR.TRANSCRIPT} style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">
+    const top = [this.headerHtml(m, connected), this.sessionsDrawerHtml(m), this.agentPickerHtml(m), this.configHtml(m)].join('\n      ');
+    const bottom = this.composerHtml(m, connected, busy);
+    const transcriptHtml = `
         ${this.progressHtml(m.state)}
         ${this.emptyConnectedHtml(m.state, connected)}
         ${m.state.messages.map((entry) => this.entryHtml(entry, m.state.state === 'disconnected')).join('')}
-        ${this.permissionsHtml(m.state)}
-      </div>
-      ${this.composerHtml(m, connected, busy)}
+        ${this.permissionsHtml(m.state)}${this.authHtml(m.state)}
+      `;
+
+    const old = el.querySelector<HTMLElement>(sel(ACP_ATTR.TRANSCRIPT));
+    const atBottom = !old || AgentPanelView.isAtBottom(old);
+    const oldTop = old?.scrollTop ?? 0;
+
+    // Só o transcript mudou (parte da resposta): o resto do painel, com o composer, fica intocado.
+    const shell = `${top}${bottom}`;
+    if (old && this.lastEl === el && this.lastShell === shell) {
+      old.innerHTML = transcriptHtml;
+      this.bindEvents(old);
+      AgentPanelView.restoreScroll(old, atBottom, oldTop);
+      return;
+    }
+
+    const searchFocus = this.agentSearchSelection(el);
+    const draft = this.promptDraft(el);
+    el.innerHTML = `
+      ${top}
+      <div ${ACP_ATTR.TRANSCRIPT} style="flex:1 1 auto;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;">${transcriptHtml}</div>
+      ${bottom}
     `;
+    this.lastEl = el;
+    this.lastShell = shell;
 
     this.bindEvents(el);
+    const fresh = el.querySelector<HTMLElement>(sel(ACP_ATTR.TRANSCRIPT));
+    if (fresh) AgentPanelView.restoreScroll(fresh, atBottom, oldTop);
+    if (draft) {
+      const prompt = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.PROMPT));
+      if (prompt) {
+        prompt.value = draft.value;
+        if (draft.selection) {
+          prompt.focus();
+          prompt.setSelectionRange(...draft.selection);
+        }
+      }
+    }
     if (searchFocus) {
       const search = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.AGENT_SEARCH));
       search?.focus();
@@ -123,6 +170,16 @@ export class AgentPanelView {
     if (!search || document.activeElement !== search) return null;
     const end = search.value.length;
     return [search.selectionStart ?? end, search.selectionEnd ?? end];
+  }
+
+  /** Texto do composer (e cursor, se ele tiver o foco) para sobreviver ao redesenho completo. */
+  private promptDraft(el: HTMLElement): { value: string; selection: [number, number] | null } | null {
+    const prompt = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.PROMPT));
+    if (!prompt || !prompt.value) return null;
+    const end = prompt.value.length;
+    const selection: [number, number] | null =
+      document.activeElement === prompt ? [prompt.selectionStart ?? end, prompt.selectionEnd ?? end] : null;
+    return { value: prompt.value, selection };
   }
 
   private applyContainerStyle(el: HTMLElement): void {
@@ -161,7 +218,7 @@ export class AgentPanelView {
         <div style="display:flex;align-items:center;gap:2px;flex:0 0 auto;">
           <button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_SESSIONS}" class="ib sm" title="${ACP_TEXT.SAVED_SESSIONS}" style="width:auto;padding:0 5px;gap:3px;">${ICON('List', ACP_ICON_PX.MD)}${count > 0 ? `<span style="font-size:10px;color:var(--text-faint);">${count}</span>` : ''}</button>
           <button ${ACP_ATTR.ACT}="${ACP_ACT.TOGGLE_MENU}" class="ib sm" title="${ACP_TEXT.NEW_AGENT_THREAD}">${ICON('Plus', ACP_ICON_PX.LG)}</button>
-          ${connected ? `<button ${ACP_ATTR.ACT}="${ACP_ACT.DISCONNECT}" class="btn" style="font-size:11px;padding:2px 6px;">${ACP_TEXT.STOP}</button>` : ''}
+          ${connected || m.state.installProgress ? `<button ${ACP_ATTR.ACT}="${ACP_ACT.DISCONNECT}" class="btn" style="font-size:11px;padding:2px 6px;">${ACP_TEXT.STOP}</button>` : ''}
           <button ${ACP_ATTR.ACT}="${ACP_ACT.CLOSE}" class="ib sm" title="${ACP_TEXT.CLOSE_PANEL}">${ICON('X', ACP_ICON_PX.LG)}</button>
         </div>
       </div>`;
@@ -352,6 +409,22 @@ export class AgentPanelView {
       .join('');
   }
 
+  /** Cartão de login: um botão por método que o agente ofereceu. */
+  private authHtml(state: AcpPanelState): string {
+    if (state.pendingAuth.length === 0) return '';
+    const buttons = state.pendingAuth
+      .map(
+        (method) =>
+          `<button ${ACP_ATTR.AUTH}="${esc(method.id)}" title="${esc(method.description ?? '')}" class="btn primary" style="font-size:11px;padding:3px 8px;">${esc(method.name)}</button>`
+      )
+      .join('');
+    return `<div style="padding:9px;border:1px solid var(--accent);border-radius:8px;background:var(--sidebar);display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:12px;font-weight:600;color:var(--text);">${t('Login necessário')}</div>
+          <div style="font-size:12px;color:var(--text-muted);">${t('O agente pede que você faça login antes de continuar.')}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">${buttons}</div>
+        </div>`;
+  }
+
   private modeSelectorHtml(state: AcpPanelState): string {
     if (state.modes.length === 0) return '';
     const cur = state.modes.find((md) => md.id === state.currentModeId) ?? state.modes[0];
@@ -448,6 +521,10 @@ export class AgentPanelView {
     this.bindActButtons(el);
     this.bindPicker(el);
     this.bindPermissions(el);
+    this.onAll(el, ACP_ATTR.AUTH, (btn) => {
+      const methodId = btn.dataset[ACP_DATASET.AUTH];
+      if (methodId) this.actions.authenticate(methodId);
+    });
     this.bindPrompt(el);
   }
 
@@ -459,6 +536,8 @@ export class AgentPanelView {
 
   /** Lê e limpa o composer, depois envia. */
   private submitPrompt(el: HTMLElement): void {
+    // Em Busy o Enter não envia nem apaga o que o usuário digitou.
+    if (this.actions.isBusy()) return;
     const promptEl = el.querySelector<HTMLInputElement>(sel(ACP_ATTR.PROMPT));
     const text = promptEl?.value ?? '';
     if (promptEl) promptEl.value = '';

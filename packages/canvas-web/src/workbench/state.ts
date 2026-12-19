@@ -154,6 +154,10 @@ export class WorkbenchState {
   whatsNewOpen = false;
   tour: TourController | null = null;
   guideChecked = false;
+  /** Primeira abertura já avaliada para o auto-open de `sample.dbml`. */
+  sampleChecked = false;
+  /** `true` enquanto o usuário visualiza o `example.dbml` virtual em memória (nunca grava no host). */
+  virtualSample = false;
   guideState: GuideState = { onboardingDone: false, lastSeenVersion: null };
   readonly autoGuide: boolean;
   paletteQuery = '';

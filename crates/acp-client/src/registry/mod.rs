@@ -1,7 +1,7 @@
 //! Discovery of external ACP-compatible agents from `PATH`, Zed's local config and the
 //! official ACP Registry, plus on-demand installation into the local cache.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -12,10 +12,12 @@ mod local;
 mod remote;
 
 pub use install::{
-    ensure_agent_installed, ensure_agent_installed_with_progress, mark_agent_installed,
-    unmark_agent_installed,
+    ensure_agent_installed, ensure_agent_installed_cancellable,
+    ensure_agent_installed_with_progress, mark_agent_installed, unmark_agent_installed,
 };
-pub use local::{discover_agents, is_executable_available, parse_zed_agent_servers};
+pub use local::{
+    discover_agents, is_executable_available, parse_zed_agent_servers, resolve_executable,
+};
 pub use remote::{
     BinaryDistribution, PackageDistribution, RegistryAgent, RegistryDistribution, RegistryIndex,
     current_platform_key, fetch_registry_agents, parse_registry_json,
@@ -43,6 +45,12 @@ pub struct DiscoveredAgent {
     /// Optional archive URL (`.tar.gz` / `.zip`) from the ACP Registry for 1-click install.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub download_url: Option<String>,
+    /// SHA-256 (hex) of the archive from the registry; checked after the download when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    /// Environment variables the agent needs to speak ACP, from the registry.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
 }
 
 impl DiscoveredAgent {
@@ -53,6 +61,7 @@ impl DiscoveredAgent {
             label: self.label.clone(),
             command: self.command.clone(),
             args: self.args.clone(),
+            env: self.env.clone(),
         }
     }
 }
@@ -158,6 +167,8 @@ mod tests {
             source: "registry".to_owned(),
             version: None,
             download_url: None,
+            sha256: None,
+            env: BTreeMap::new(),
         }
     }
 

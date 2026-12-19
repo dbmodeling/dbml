@@ -69,6 +69,7 @@ impl Shell {
             self.schedule_autosave(i, window, cx);
         }
         self.publish_recovery(cx);
+        self.sync_acp_docs();
         cx.notify();
     }
 
@@ -340,6 +341,7 @@ impl Shell {
             hl_key: (None, std::sync::Arc::from("")),
         });
         self.active = self.docs.len() - 1;
+        self.sync_acp_docs();
         self.fk_pick = None;
         // DBM_SELECT: tabela pré-selecionada (harness de screenshot)
         if let Some(t) = self.preselect.take() {
@@ -570,6 +572,10 @@ impl Shell {
                     Self::rescan(dir.to_path_buf(), window, cx);
                 }
                 self.touch_recent(path, cx);
+                if !self.sample_shown {
+                    self.sample_shown = true;
+                    self.save_prefs();
+                }
                 self.save_session(cx);
             }
             Err(e) => {
@@ -655,7 +661,13 @@ impl Shell {
                 }
                 this.files = files;
                 if let Some(first) = this.files.first().cloned() {
+                    if !this.sample_shown {
+                        this.sample_shown = true;
+                        this.save_prefs();
+                    }
                     this.open_path(first, window, cx);
+                } else {
+                    this.maybe_open_first_run_sample(window, cx);
                 }
                 cx.notify();
             })

@@ -25,6 +25,7 @@ impl Fixture {
         let prefs = crate::settings::Settings {
             auto_update: false,
             onboarding_done: true,
+            sample_shown: true,
             ..Default::default()
         };
         crate::settings::save(&prefs);
@@ -144,6 +145,95 @@ fn canvas_basic_editing() {
         viewer_is_read_only(f, cx);
         configurable_bars(f, cx);
         diff_panel_actions(f, cx);
+        // por último: abre uma segunda aba
+        acp_writes_follow_the_buffer(f, cx);
+    });
+}
+
+/// Agente ACP: lê a edição feita durante o turno, grava na aba do arquivo mesmo com outra aba
+/// ativa, a escrita é um passo próprio de desfazer, o Viewer recebe erro e Enter em Busy não
+/// envia.
+fn acp_writes_follow_the_buffer(f: &Fixture, cx: &mut App) {
+    use acp_client::{ConnectionState, WorkspaceFileHooks as _};
+    let canonical = std::fs::canonicalize(&f.dbml).unwrap();
+    let hooks = f.shell.read(cx).acp_bridge.file_hooks();
+    let tab = |cx: &App| {
+        let shell = f.shell.read(cx);
+        let doc = shell
+            .docs
+            .iter()
+            .find(|d| d.path.as_deref() == Some(f.dbml.as_path()))
+            .unwrap();
+        doc.editor.read(cx).value().to_string()
+    };
+
+    // o usuário digita durante o turno; o agente lê o buffer, não o disco
+    let typed = format!("{SRC}\nTable typed {{\n  id int\n}}\n");
+    f.update(cx, |shell, window, cx| {
+        let editor = shell.doc().unwrap().editor.clone();
+        editor.update(cx, |e, cx| e.replace_all(typed.clone(), window, cx));
+    });
+    let read = hooks.read_text_file(&canonical).unwrap().unwrap();
+    assert_eq!(read, typed);
+
+    // outra aba fica ativa antes de a escrita chegar
+    let other = f.dbml.with_file_name("other.dbml");
+    let other_src = "Table other {\n  id int\n}\n";
+    std::fs::write(&other, other_src).unwrap();
+    f.update(cx, |shell, window, cx| {
+        shell.add_doc(
+            other_src.into(),
+            Some(other.clone()),
+            "other.dbml".into(),
+            window,
+            cx,
+        );
+    });
+    let written = format!("{read}\nTable by_agent {{\n  id int\n}}\n");
+    assert!(hooks.write_text_file(&canonical, &written).unwrap());
+    f.update(cx, |shell, window, cx| {
+        assert!(shell.apply_acp_pending_writes(window, cx));
+    });
+    assert_eq!(tab(cx), written, "a aba do arquivo recebe a escrita");
+    assert_eq!(f.text(cx), other_src, "a aba ativa não muda");
+
+    // desfazer na aba do arquivo volta à edição do usuário, sem perdê-la
+    f.update(cx, |shell, window, cx| {
+        shell.active = shell
+            .docs
+            .iter()
+            .position(|d| d.path.as_deref() == Some(f.dbml.as_path()))
+            .unwrap();
+        shell.undo(&Undo, window, cx);
+    });
+    assert_eq!(tab(cx), typed);
+
+    // Viewer: erro ao agente e nada muda
+    f.update(cx, |shell, _, _| {
+        shell.collab_bridge.set_viewer_for_test(true);
+        shell.collab_doc_id = shell.doc().map(|d| d.id);
+        shell.sync_acp_docs();
+    });
+    assert!(hooks.write_text_file(&canonical, "Table x {}").is_err());
+    f.update(cx, |shell, window, cx| {
+        assert!(!shell.apply_acp_pending_writes(window, cx));
+        shell.collab_bridge.set_viewer_for_test(false);
+        shell.collab_doc_id = None;
+        shell.sync_acp_docs();
+    });
+    assert_eq!(tab(cx), typed);
+
+    // Busy: Enter não manda um segundo prompt e o texto fica no composer
+    f.update(cx, |shell, window, cx| {
+        shell.ensure_acp_inputs(window, cx);
+        let input = shell.acp_prompt_input.clone().unwrap();
+        input.update(cx, |s, cx| s.set_value("de novo", window, cx));
+        shell.acp_bridge.state = ConnectionState::Busy;
+        shell.acp_send_prompt(window, cx);
+        assert_eq!(shell.acp_bridge.messages.len(), 0);
+        assert!(shell.acp_bridge.last_error.is_none());
+        assert_eq!(input.read(cx).value().as_ref(), "de novo");
+        shell.acp_bridge.state = ConnectionState::Disconnected;
     });
 }
 

@@ -7,7 +7,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.9.4] — 2026-12-18
 
 ### Added
-- **Microsoft Store: `dbml` CLI (#271):** the MSIX now ships `dbml.exe` with an app execution alias, so `dbml` works in the terminal like with the `.exe` installer.
 - **Open VSX (#272):** stable tags publish the same `.vsix` to Open VSX (`publish-openvsx` job, skipped with a warning when `OVSX_PAT` is missing), for Cursor, Windsurf and VSCodium.
 
 ### Changed

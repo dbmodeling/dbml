@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ClientCapabilities, ContentBlock, FileSystemCapabilities, Implementation,
-    InitializeRequest, NewSessionRequest, NewSessionResponse, PermissionOptionId, PromptRequest,
+    AuthMethod, AuthenticateRequest, CancelNotification, ClientCapabilities, ContentBlock,
+    Error as ProtocolError, ErrorCode, FileSystemCapabilities, Implementation, InitializeRequest,
+    NewSessionRequest, NewSessionResponse, PermissionOptionId, PromptRequest, PromptResponse,
     ReadTextFileRequest, ReadTextFileResponse, RequestPermissionOutcome, RequestPermissionRequest,
     RequestPermissionResponse, SelectedPermissionOutcome, SessionId, SessionNotification,
     SetSessionConfigOptionRequest, SetSessionModeRequest, WriteTextFileRequest,
@@ -17,16 +18,20 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ConnectTo};
 use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::task::JoinSet;
 
 use crate::constants::{
-    CLIENT_NAME, COMMAND_CHANNEL_CAPACITY, EVENT_CHANNEL_CAPACITY, HANDSHAKE_TIMEOUT,
+    AUTHENTICATE_TIMEOUT, CLIENT_NAME, COMMAND_CHANNEL_CAPACITY, EVENT_CHANNEL_CAPACITY,
+    HANDSHAKE_TIMEOUT, SET_MODE_TIMEOUT, SET_MODE_TIMEOUT_MESSAGE, TURN_ALREADY_ACTIVE_MESSAGE,
+    UNKNOWN_AUTH_METHOD_MESSAGE,
 };
 use crate::error::AcpError;
 use crate::fs_guard::WorkspaceFsGuard;
 use crate::protocol::{
-    AgentCommand, AgentEvent, AgentProfile, ConnectionState, PermissionDecision,
+    AgentCommand, AgentEvent, AgentProfile, AuthMethodDto, ConnectionState, PermissionDecision,
     PermissionOptionDto, SchemaContext,
 };
+use crate::registry::resolve_executable;
 
 mod fs;
 mod mapping;
@@ -102,6 +107,10 @@ impl AcpSessionHandle {
 
 type PendingPermissions = Arc<Mutex<HashMap<String, oneshot::Sender<PermissionDecision>>>>;
 
+/// Resposta pendente do `session/prompt` do turno ativo.
+type TurnResponse =
+    agent_client_protocol::BoxFuture<'static, Result<PromptResponse, agent_client_protocol::Error>>;
+
 /// Spawns an ACP v1 client session against an external agent executable described by `profile`.
 ///
 /// # Errors
@@ -116,13 +125,22 @@ pub fn spawn_acp_session(
     if !profile.is_configured() {
         return Err(AcpError::MissingCommand);
     }
-    let mut config = AcpAgentConfig::new(profile.command.trim()).args(profile.args.iter().cloned());
+    let agent = AcpAgent::new(agent_config(profile));
+    spawn_acp_session_with_transport(agent, workspace_root, hooks)
+}
+
+/// Launch configuration of the agent process: resolved executable, arguments and environment.
+fn agent_config(profile: &AgentProfile) -> AcpAgentConfig {
+    let command = profile.command.trim();
+    // The full path (`npx.cmd`), because the OS only completes `.exe`; keep the name for a clear error.
+    let program = resolve_executable(command).unwrap_or_else(|| PathBuf::from(command));
+    let mut config = AcpAgentConfig::new(program).args(profile.args.iter().cloned());
     // Adapters such as `pi-acp` look for their own CLI on `PATH`.
     if let Some(path) = crate::path_env::user_path().and_then(|p| p.into_string().ok()) {
         config = config.env("PATH", path);
     }
-    let agent = AcpAgent::new(config);
-    spawn_acp_session_with_transport(agent, workspace_root, hooks)
+    // Last, so the registry can override: e.g. `VT_ACP_ENABLED=1` switches vtcode into ACP mode.
+    config.envs(profile.env.iter())
 }
 
 /// Spawns an ACP v1 client session against any `ConnectTo<Client>` transport (used for
@@ -149,6 +167,17 @@ where
     });
 
     Ok((AcpSessionHandle { cmd_tx }, event_rx))
+}
+
+/// Error answered to the agent for a failed `fs/*` callback; a missing file is `-32002`, so the
+/// agent can tell "create it" from a bad request.
+fn fs_error(err: &AcpError) -> agent_client_protocol::Error {
+    match err {
+        AcpError::Io { path, source } if source.kind() == std::io::ErrorKind::NotFound => {
+            ProtocolError::resource_not_found(Some(path.display().to_string())).into()
+        }
+        _ => agent_client_protocol::Error::invalid_params().data(err.to_string()),
+    }
 }
 
 async fn run_session_loop<T>(
@@ -227,11 +256,7 @@ async fn run_session_loop<T>(
                 let response = handle_read_text_file(&read_guard, &*read_hooks, &request).await;
                 match response {
                     Ok(content) => responder.respond(ReadTextFileResponse::new(content))?,
-                    Err(err) => {
-                        responder.respond_with_error(
-                            agent_client_protocol::Error::invalid_params().data(err.to_string()),
-                        )?;
-                    }
+                    Err(err) => responder.respond_with_error(fs_error(&err))?,
                 }
                 Ok(())
             },
@@ -242,18 +267,18 @@ async fn run_session_loop<T>(
                 let response = handle_write_text_file(&write_guard, &*write_hooks, &request).await;
                 match response {
                     Ok(()) => responder.respond(WriteTextFileResponse::new())?,
-                    Err(err) => {
-                        responder.respond_with_error(
-                            agent_client_protocol::Error::invalid_params().data(err.to_string()),
-                        )?;
-                    }
+                    Err(err) => responder.respond_with_error(fs_error(&err))?,
                 }
                 Ok(())
             },
             agent_client_protocol::on_receive_request!(),
         )
         .connect_with(transport, async |cx: ConnectionTo<Agent>| {
-            let (agent_name, session_res) = handshake(&cx, workspace_root.clone()).await?;
+            let Some((agent_name, session_res)) =
+                handshake(&cx, workspace_root.clone(), &mut cmd_rx, &event_tx).await?
+            else {
+                return Ok(());
+            };
             let session = ActiveSession {
                 cx: &cx,
                 session_id_str: session_res.session_id.0.to_string(),
@@ -308,11 +333,17 @@ fn permission_prompt(request: &RequestPermissionRequest) -> (String, Vec<Permiss
     (title, options)
 }
 
+/// Resultado do handshake: `None` quando o usuário desconectou antes de a sessão existir.
+type HandshakeOutcome = Option<(Option<String>, NewSessionResponse)>;
+
 /// `initialize` + `session/new` com [`HANDSHAKE_TIMEOUT`]; retorna o nome do agente e a sessão.
+/// Se o agente exige login, emite `AuthRequired` e espera `Authenticate` antes de repetir `session/new`.
 async fn handshake(
     cx: &ConnectionTo<Agent>,
     workspace_root: PathBuf,
-) -> Result<(Option<String>, NewSessionResponse), agent_client_protocol::Error> {
+    cmd_rx: &mut mpsc::Receiver<AgentCommand>,
+    event_tx: &mpsc::Sender<AgentEvent>,
+) -> Result<HandshakeOutcome, agent_client_protocol::Error> {
     let init_req = InitializeRequest::new(ProtocolVersion::V1)
         .client_capabilities(
             ClientCapabilities::new().fs(FileSystemCapabilities::new()
@@ -333,17 +364,112 @@ async fn handshake(
         .agent_info
         .as_ref()
         .map(|info| info.title.clone().unwrap_or_else(|| info.name.clone()));
+    // `terminal` methods run the agent in a console, not through `authenticate`: not offered here.
+    let methods: Vec<AuthMethodDto> = init_response
+        .auth_methods
+        .iter()
+        .filter(|m| matches!(m, AuthMethod::Agent(_)))
+        .map(|m| AuthMethodDto {
+            id: m.id().0.to_string(),
+            name: m.name().to_owned(),
+            description: m.description().map(str::to_owned),
+        })
+        .collect();
 
-    let session_res = tokio::time::timeout(
-        HANDSHAKE_TIMEOUT,
-        cx.send_request(NewSessionRequest::new(workspace_root))
-            .block_task(),
-    )
-    .await
-    .map_err(|_| {
-        agent_client_protocol::Error::internal_error().data(AcpError::HandshakeTimeout.to_string())
-    })??;
-    Ok((agent_name, session_res))
+    loop {
+        let session = tokio::time::timeout(
+            HANDSHAKE_TIMEOUT,
+            cx.send_request(NewSessionRequest::new(workspace_root.clone()))
+                .block_task(),
+        )
+        .await
+        .map_err(|_| {
+            agent_client_protocol::Error::internal_error()
+                .data(AcpError::HandshakeTimeout.to_string())
+        })?;
+        match session {
+            Ok(session_res) => return Ok(Some((agent_name, session_res))),
+            Err(err) if err.code == ErrorCode::AuthRequired && !methods.is_empty() => {
+                let _ = event_tx
+                    .send(AgentEvent::AuthRequired {
+                        methods: methods.clone(),
+                    })
+                    .await;
+                if !authenticate_with_user(cx, &methods, cmd_rx, event_tx).await {
+                    return Ok(None);
+                }
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+/// Espera o usuário escolher um método e chama `authenticate`. Falha vira `Error` e volta a
+/// oferecer os métodos. Devolve `false` se o usuário desconectou (ou o canal fechou).
+async fn authenticate_with_user(
+    cx: &ConnectionTo<Agent>,
+    methods: &[AuthMethodDto],
+    cmd_rx: &mut mpsc::Receiver<AgentCommand>,
+    event_tx: &mpsc::Sender<AgentEvent>,
+) -> bool {
+    loop {
+        let method_id = loop {
+            match cmd_rx.recv().await {
+                None | Some(AgentCommand::Disconnect) => return false,
+                Some(AgentCommand::Authenticate { method_id }) => {
+                    if methods.iter().any(|m| m.id == method_id) {
+                        break method_id;
+                    }
+                    let _ = event_tx
+                        .send(AgentEvent::Error {
+                            message: UNKNOWN_AUTH_METHOD_MESSAGE.to_owned(),
+                        })
+                        .await;
+                }
+                Some(_) => {}
+            }
+        };
+
+        let request = tokio::time::timeout(
+            AUTHENTICATE_TIMEOUT,
+            cx.send_request(AuthenticateRequest::new(method_id))
+                .block_task(),
+        );
+        tokio::pin!(request);
+        let outcome = loop {
+            tokio::select! {
+                result = &mut request => break result,
+                cmd = cmd_rx.recv() => {
+                    if matches!(cmd, None | Some(AgentCommand::Disconnect)) {
+                        return false;
+                    }
+                }
+            }
+        };
+        match outcome {
+            Ok(Ok(_)) => return true,
+            Ok(Err(err)) => {
+                let _ = event_tx
+                    .send(AgentEvent::Error {
+                        message: err.to_string(),
+                    })
+                    .await;
+            }
+            Err(_) => {
+                let _ = event_tx
+                    .send(AgentEvent::Error {
+                        message: AcpError::HandshakeTimeout.to_string(),
+                    })
+                    .await;
+            }
+        }
+        // Volta a oferecer os métodos depois da falha.
+        let _ = event_tx
+            .send(AgentEvent::AuthRequired {
+                methods: methods.to_vec(),
+            })
+            .await;
+    }
 }
 
 /// Sessão ACP estabelecida: despacha comandos da UI e publica eventos.
@@ -385,88 +511,123 @@ impl ActiveSession<'_> {
         }
     }
 
-    /// Laço de comandos até `Disconnect`/canal fechado; cancela permissões pendentes ao sair.
+    /// Laço de comandos até `Disconnect`, canal fechado ou o agente fechar a conexão; responde
+    /// como canceladas as permissões pendentes ao sair. O fim do turno também passa por aqui,
+    /// então `Ready` nunca é emitido por uma tarefa solta depois de `Disconnected`.
     async fn run_commands(
         &self,
         cmd_rx: &mut mpsc::Receiver<AgentCommand>,
         pending_permissions: &PendingPermissions,
     ) {
-        let mut active_turn: Option<tokio::task::JoinHandle<()>> = None;
+        let mut active_turn: Option<TurnResponse> = None;
+        // Troca de modo/opção corre fora do laço: um agente mudo não pode travar Cancel nem Disconnect.
+        let mut changes: JoinSet<AgentEvent> = JoinSet::new();
 
-        while let Some(cmd) = cmd_rx.recv().await {
-            match cmd {
-                AgentCommand::Connect { .. }
-                | AgentCommand::ListAgents
-                | AgentCommand::InstallAndConnect { .. } => {}
-                AgentCommand::Disconnect => {
-                    if let Some(handle) = active_turn.take() {
-                        handle.abort();
+        loop {
+            tokio::select! {
+                cmd = cmd_rx.recv() => {
+                    let Some(cmd) = cmd else { break };
+                    match cmd {
+                        AgentCommand::Connect { .. }
+                        | AgentCommand::ListAgents
+                        | AgentCommand::InstallAndConnect { .. }
+                        | AgentCommand::Authenticate { .. } => {}
+                        AgentCommand::Disconnect => break,
+                        AgentCommand::ResolvePermission {
+                            request_id,
+                            decision,
+                        } => {
+                            if let Some(tx) = pending_permissions.lock().await.remove(&request_id) {
+                                let _ = tx.send(decision);
+                            }
+                        }
+                        AgentCommand::CancelTurn => {
+                            let _ = self
+                                .cx
+                                .send_notification(CancelNotification::new(self.session_id.clone()));
+                            // Sem resposta às permissões o agente não encerra o turno (ACP).
+                            cancel_pending_permissions(pending_permissions).await;
+                        }
+                        AgentCommand::SetMode { mode_id } => {
+                            changes.spawn(set_mode(self.cx.clone(), self.session_id.clone(), mode_id));
+                        }
+                        AgentCommand::SetConfigOption { config_id, value } => {
+                            changes.spawn(set_config_option(
+                                self.cx.clone(),
+                                self.session_id.clone(),
+                                config_id,
+                                value,
+                            ));
+                        }
+                        AgentCommand::SendPrompt { text, context } => {
+                            if active_turn.is_some() {
+                                self.emit_error(TURN_ALREADY_ACTIVE_MESSAGE.to_owned()).await;
+                            } else {
+                                active_turn = Some(self.start_prompt_turn(text, context).await);
+                            }
+                        }
                     }
-                    break;
                 }
-                AgentCommand::ResolvePermission {
-                    request_id,
-                    decision,
+                result = async {
+                    match active_turn.as_mut() {
+                        Some(turn) => turn.await,
+                        None => std::future::pending().await,
+                    }
                 } => {
-                    if let Some(tx) = pending_permissions.lock().await.remove(&request_id) {
-                        let _ = tx.send(decision);
+                    active_turn = None;
+                    if !self.finish_turn(result).await {
+                        break;
                     }
                 }
-                AgentCommand::CancelTurn => {
-                    let _ = self
-                        .cx
-                        .send_notification(CancelNotification::new(self.session_id.clone()));
+                Some(done) = changes.join_next(), if !changes.is_empty() => {
+                    if let Ok(event) = done {
+                        self.emit(event).await;
+                    }
                 }
-                AgentCommand::SetMode { mode_id } => self.set_mode(mode_id).await,
-                AgentCommand::SetConfigOption { config_id, value } => {
-                    self.set_config_option(config_id, value).await;
-                }
-                AgentCommand::SendPrompt { text, context } => {
-                    active_turn = Some(self.start_prompt_turn(text, context).await);
-                }
+                () = self.cx.incoming_closed() => break,
             }
         }
 
-        // Cancel any pending permissions on disconnect.
-        let mut pending = pending_permissions.lock().await;
-        for (_, tx) in pending.drain() {
-            let _ = tx.send(PermissionDecision::Cancelled);
-        }
+        cancel_pending_permissions(pending_permissions).await;
     }
 
-    async fn set_mode(&self, mode_id: String) {
-        let req = SetSessionModeRequest::new(self.session_id.clone(), mode_id.clone());
-        match self.cx.send_request(req).block_task().await {
-            Ok(_) => {
-                self.emit(AgentEvent::ModesUpdated {
-                    current_mode_id: mode_id,
-                    modes: Vec::new(),
+    /// Anuncia o fim do turno e volta a `Ready`. Devolve `false` se o agente caiu no meio do turno:
+    /// aí o laço encerra e `Disconnected` é o último estado emitido.
+    async fn finish_turn(
+        &self,
+        result: Result<PromptResponse, agent_client_protocol::Error>,
+    ) -> bool {
+        match result {
+            Ok(resp) => {
+                self.emit(AgentEvent::TurnCompleted {
+                    stop_reason: format!("{:?}", resp.stop_reason),
                 })
                 .await;
             }
-            Err(err) => self.emit_error(err.to_string()).await,
-        }
-    }
-
-    async fn set_config_option(&self, config_id: String, value: String) {
-        let req =
-            SetSessionConfigOptionRequest::new(self.session_id.clone(), config_id, value.as_str());
-        match self.cx.send_request(req).block_task().await {
-            Ok(resp) => {
-                let options = map_config_options(&resp.config_options);
-                self.emit(AgentEvent::ConfigOptionsUpdated { options })
-                    .await;
+            Err(err)
+                if agent_client_protocol::is_incoming_transport_closed(&err)
+                    || agent_client_protocol::is_connection_terminated(&err) =>
+            {
+                self.emit_error(AcpError::Disconnected.to_string()).await;
+                return false;
             }
             Err(err) => self.emit_error(err.to_string()).await,
         }
+        self.emit(AgentEvent::StateChanged {
+            state: ConnectionState::Ready,
+            session_id: Some(self.session_id_str.clone()),
+            agent_name: self.agent_name.clone(),
+        })
+        .await;
+        true
     }
 
-    /// Marca `Busy`, envia o prompt e devolve a tarefa que aguarda o fim do turno.
+    /// Marca `Busy`, envia o prompt e devolve a resposta do agente, aguardada pelo laço de comandos.
     async fn start_prompt_turn(
         &self,
         text: String,
         context: Option<SchemaContext>,
-    ) -> tokio::task::JoinHandle<()> {
+    ) -> TurnResponse {
         let full_prompt = match context.and_then(|c| c.format_prompt_prefix()) {
             Some(prefix) => format!("{prefix}{text}"),
             None => text,
@@ -483,36 +644,52 @@ impl ActiveSession<'_> {
             self.session_id.clone(),
             vec![ContentBlock::from(full_prompt)],
         );
-        let sent = self.cx.send_request(prompt_req);
-        let tx_done = self.event_tx.clone();
-        let sid_done = self.session_id_str.clone();
-        let name_done = self.agent_name.clone();
+        Box::pin(self.cx.send_request(prompt_req).block_task())
+    }
+}
 
-        tokio::spawn(async move {
-            match sent.block_task().await {
-                Ok(resp) => {
-                    let _ = tx_done
-                        .send(AgentEvent::TurnCompleted {
-                            stop_reason: format!("{:?}", resp.stop_reason),
-                        })
-                        .await;
-                }
-                Err(err) => {
-                    let _ = tx_done
-                        .send(AgentEvent::Error {
-                            message: err.to_string(),
-                        })
-                        .await;
-                }
-            }
-            let _ = tx_done
-                .send(AgentEvent::StateChanged {
-                    state: ConnectionState::Ready,
-                    session_id: Some(sid_done),
-                    agent_name: name_done,
-                })
-                .await;
-        })
+/// `session/set_mode` com [`SET_MODE_TIMEOUT`]; devolve o evento a publicar.
+async fn set_mode(cx: ConnectionTo<Agent>, session_id: SessionId, mode_id: String) -> AgentEvent {
+    let req = SetSessionModeRequest::new(session_id, mode_id.clone());
+    match tokio::time::timeout(SET_MODE_TIMEOUT, cx.send_request(req).block_task()).await {
+        Ok(Ok(_)) => AgentEvent::ModesUpdated {
+            current_mode_id: mode_id,
+            modes: Vec::new(),
+        },
+        Ok(Err(err)) => AgentEvent::Error {
+            message: err.to_string(),
+        },
+        Err(_) => AgentEvent::Error {
+            message: SET_MODE_TIMEOUT_MESSAGE.to_owned(),
+        },
+    }
+}
+
+/// `session/set_config_option` com [`SET_MODE_TIMEOUT`]; devolve o evento a publicar.
+async fn set_config_option(
+    cx: ConnectionTo<Agent>,
+    session_id: SessionId,
+    config_id: String,
+    value: String,
+) -> AgentEvent {
+    let req = SetSessionConfigOptionRequest::new(session_id, config_id, value.as_str());
+    match tokio::time::timeout(SET_MODE_TIMEOUT, cx.send_request(req).block_task()).await {
+        Ok(Ok(resp)) => AgentEvent::ConfigOptionsUpdated {
+            options: map_config_options(&resp.config_options),
+        },
+        Ok(Err(err)) => AgentEvent::Error {
+            message: err.to_string(),
+        },
+        Err(_) => AgentEvent::Error {
+            message: SET_MODE_TIMEOUT_MESSAGE.to_owned(),
+        },
+    }
+}
+
+/// Responde como canceladas todas as permissões pendentes (cancelar o turno ou encerrar a sessão).
+async fn cancel_pending_permissions(pending_permissions: &PendingPermissions) {
+    for (_, tx) in pending_permissions.lock().await.drain() {
+        let _ = tx.send(PermissionDecision::Cancelled);
     }
 }
 

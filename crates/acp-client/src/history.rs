@@ -1,10 +1,10 @@
 //! Persistence for ACP Agent Panel sessions (separate from `.dbml` and `.layout.json`, ADR-0002).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::constants::{ACP_SESSIONS_FILE, MAX_SAVED_SESSIONS};
+use crate::constants::{ACP_SESSIONS_CORRUPT_INFIX, ACP_SESSIONS_FILE, MAX_SAVED_SESSIONS};
 use crate::protocol::AgentProfile;
 
 /// Persisted message inside a saved ACP session transcript.
@@ -21,6 +21,8 @@ pub struct SavedChatMessage {
 }
 
 /// Persisted ACP conversation thread that can be resumed or deleted by the user.
+///
+/// New fields MUST carry `#[serde(default)]`: an older file that lacks them must still load.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedAcpSession {
@@ -48,22 +50,41 @@ fn sessions_file_path() -> Option<PathBuf> {
 /// Loads all saved ACP sessions ordered most-recently-updated first.
 #[must_use]
 pub fn load_saved_sessions() -> Vec<SavedAcpSession> {
-    let Some(path) = sessions_file_path() else {
+    sessions_file_path().map_or_else(Vec::new, |path| load_sessions_from(&path))
+}
+
+/// An unreadable file is renamed aside before returning an empty list: the next save would
+/// otherwise overwrite the user's whole history.
+fn load_sessions_from(path: &Path) -> Vec<SavedAcpSession> {
+    let Ok(raw) = std::fs::read(path) else {
         return Vec::new();
     };
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return Vec::new();
+    let mut sessions: Vec<SavedAcpSession> = match serde_json::from_slice(&raw) {
+        Ok(sessions) => sessions,
+        Err(err) => {
+            let mut name = path.as_os_str().to_owned();
+            name.push(format!("{ACP_SESSIONS_CORRUPT_INFIX}{}", now_unix_secs()));
+            let kept = PathBuf::from(name);
+            tracing::warn!(
+                "ACP history unreadable ({err}); keeping it as {}",
+                kept.display()
+            );
+            let _ = std::fs::rename(path, kept);
+            Vec::new()
+        }
     };
-    let mut sessions: Vec<SavedAcpSession> = serde_json::from_str(&raw).unwrap_or_default();
     sessions.sort_by_key(|a| std::cmp::Reverse(a.updated_at_secs));
     sessions
 }
 
 /// Persists the list of saved ACP sessions to the OS config directory.
 pub fn persist_saved_sessions(sessions: &[SavedAcpSession]) {
-    let Some(path) = sessions_file_path() else {
-        return;
-    };
+    if let Some(path) = sessions_file_path() {
+        persist_sessions_to(&path, sessions);
+    }
+}
+
+fn persist_sessions_to(path: &Path, sessions: &[SavedAcpSession]) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -71,7 +92,7 @@ pub fn persist_saved_sessions(sessions: &[SavedAcpSession]) {
     if let Ok(json) = serde_json::to_string_pretty(&truncated) {
         let tmp = path.with_extension("json.tmp");
         if std::fs::write(&tmp, &json).is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
+            let _ = std::fs::rename(&tmp, path);
         }
     }
 }
@@ -102,7 +123,55 @@ pub fn now_unix_secs() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
+
+    fn session(id: &str) -> SavedAcpSession {
+        SavedAcpSession {
+            id: id.to_owned(),
+            title: id.to_owned(),
+            profile: AgentProfile {
+                label: "Agent".to_owned(),
+                command: "agent".to_owned(),
+                args: Vec::new(),
+                env: BTreeMap::new(),
+            },
+            updated_at_secs: 1,
+            messages: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn unreadable_history_is_kept_and_next_save_does_not_erase_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ACP_SESSIONS_FILE);
+        // Truncated mid-character: not even valid UTF-8.
+        let damaged = b"[{\"id\":\"a\",\"title\":\"\xE2\x82".to_vec();
+        std::fs::write(&path, &damaged).unwrap();
+
+        assert_eq!(load_sessions_from(&path).len(), 0);
+        persist_sessions_to(&path, &[session("new")]);
+
+        let kept: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.to_string_lossy().contains(ACP_SESSIONS_CORRUPT_INFIX))
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), damaged);
+        assert_eq!(load_sessions_from(&path), [session("new")]);
+    }
+
+    #[test]
+    fn missing_history_is_empty_and_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            load_sessions_from(&dir.path().join(ACP_SESSIONS_FILE)).len(),
+            0
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 
     #[test]
     fn saved_session_round_trips_json() {
@@ -113,6 +182,7 @@ mod tests {
                 label: "Google Antigravity".to_owned(),
                 command: "agy".to_owned(),
                 args: vec!["acp".to_owned()],
+                env: BTreeMap::new(),
             },
             updated_at_secs: 1_700_000_000,
             messages: vec![SavedChatMessage {

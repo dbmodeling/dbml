@@ -258,7 +258,7 @@ async fn deliver_owner_write(room: &crate::room::RoomHandle, source: &str, hash:
 }
 
 /// Avisa os clientes do `/ws` clássico de que o documento ativo mudou no disco.
-fn broadcast_external_change(state: &AppState, doc: &DocState, source: &str) {
+pub(crate) fn broadcast_external_change(state: &AppState, doc: &DocState, source: &str) {
     let message = serde_json::json!({
         "type": WS_MSG_EXTERNAL_CHANGE,
         "source": source,
