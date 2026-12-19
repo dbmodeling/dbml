@@ -230,7 +230,7 @@ fn acp_writes_follow_the_buffer(f: &Fixture, cx: &mut App) {
         input.update(cx, |s, cx| s.set_value("de novo", window, cx));
         shell.acp_bridge.state = ConnectionState::Busy;
         shell.acp_send_prompt(window, cx);
-        assert!(shell.acp_bridge.messages.is_empty());
+        assert_eq!(shell.acp_bridge.messages.len(), 0);
         assert!(shell.acp_bridge.last_error.is_none());
         assert_eq!(input.read(cx).value().as_ref(), "de novo");
         shell.acp_bridge.state = ConnectionState::Disconnected;
