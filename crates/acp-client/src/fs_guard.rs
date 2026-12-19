@@ -99,14 +99,12 @@ pub fn is_layout_sidecar(path: &Path) -> bool {
 }
 
 fn canonicalize_with_nonexistent_tail(path: &Path) -> std::io::Result<PathBuf> {
-    if path.exists() {
-        return std::fs::canonicalize(path);
-    }
-
     let mut existing = path.to_path_buf();
     let mut tail = Vec::new();
 
-    while !existing.exists() {
+    // `symlink_metadata` does not follow links: `exists()` would call a dangling link "new"
+    // and a later write would create its target, possibly outside the workspace.
+    while std::fs::symlink_metadata(&existing).is_err() {
         let Some(file_name) = existing.file_name() else {
             break;
         };
@@ -116,7 +114,14 @@ fn canonicalize_with_nonexistent_tail(path: &Path) -> std::io::Result<PathBuf> {
         }
     }
 
-    let mut resolved = std::fs::canonicalize(&existing)?;
+    let mut resolved = std::fs::canonicalize(&existing).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            // `existing` is on disk, so only a dangling symlink gets here: refuse it.
+            std::io::Error::new(std::io::ErrorKind::PermissionDenied, "dangling symlink")
+        } else {
+            err
+        }
+    })?;
     for segment in tail.into_iter().rev() {
         let seg_path = Path::new(&segment);
         for comp in seg_path.components() {
@@ -202,6 +207,28 @@ mod tests {
         let guard = WorkspaceFsGuard::new(workspace.path()).unwrap();
         let err = guard.resolve_path(&link).unwrap_err();
         assert!(matches!(err, AcpError::PathOutsideWorkspace { .. }));
+    }
+
+    #[test]
+    fn rejects_dangling_symlink_to_outside_workspace() {
+        let workspace = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        let link = workspace.path().join("x.dbml");
+        // Target does not exist: `exists()` would follow the link and call it a new file.
+        if !try_symlink(&outside.path().join("novo.dbml"), &link) {
+            return; // Windows without symlink privilege.
+        }
+
+        let guard = WorkspaceFsGuard::new(workspace.path()).unwrap();
+        assert!(guard.resolve_path(Path::new("x.dbml")).is_err());
+    }
+
+    fn try_symlink(target: &Path, link: &Path) -> bool {
+        #[cfg(unix)]
+        let res = std::os::unix::fs::symlink(target, link);
+        #[cfg(windows)]
+        let res = std::os::windows::fs::symlink_file(target, link);
+        res.is_ok()
     }
 
     #[test]

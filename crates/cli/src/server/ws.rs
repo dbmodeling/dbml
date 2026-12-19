@@ -1,7 +1,10 @@
 //! WebSocket `/ws`: mensagens do cliente, upgrade com limite de conexões e laços de
 //! envio/recepção de cada socket.
 
-use super::{MAX_WS_PAYLOAD_BYTES, acp_ws::handle_acp_ws_command};
+use super::{
+    MAX_WS_PAYLOAD_BYTES,
+    acp_ws::{AcpSlot, handle_acp_ws_command},
+};
 use crate::constants::{
     WS_AUTH_TIMEOUT_MS, WS_CLOSE_UNAUTHORIZED, WS_MSG_AUTH, WS_REASON_UNAUTHORIZED,
 };
@@ -192,7 +195,7 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
 
     // Recebe mensagens enviadas pelo navegador (patches e layout). As gravações rodam em tasks
     // próprias (ver `AppState::apply_patch`), então abandonar este loop não as interrompe.
-    let mut acp_session: Option<(acp_client::AcpSessionHandle, tokio::task::JoinHandle<()>)> = None;
+    let acp_session = AcpSlot::default();
     let recv_loop = async {
         while let Some(Ok(frame)) = receiver.next().await {
             let text = match frame {
@@ -232,7 +235,7 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
                 continue;
             }
             if let ClientMessage::AcpCommand(cmd) = client_msg {
-                handle_acp_ws_command(&state, cmd, &mut acp_session, &reply_tx).await;
+                handle_acp_ws_command(&state, cmd, &acp_session, &reply_tx).await;
                 continue;
             }
             let result = handle_client_message(&state, client_msg).await;
@@ -261,10 +264,7 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
         () = recv_loop => false,
         _ = shutdown.changed() => true,
     };
-    if let Some((handle, task)) = acp_session.take() {
-        let _ = handle.try_send(acp_client::AgentCommand::Disconnect);
-        task.abort();
-    }
+    acp_session.shutdown();
     if closing_gracefully {
         let _ = sender.send(Message::Close(None)).await;
     }

@@ -2,7 +2,14 @@
  * Documento DBML: análise/cena via Wasm, patches textuais, autosave e layout (`DocumentController`) e histórico de desfazer/refazer (`HistoryStack`).
  */
 
-import { CONNECTIONS_PANE_ID, FREE_SPOT, MAX_WASM_RECOVERY_ATTEMPTS } from '../constants';
+import {
+  CONNECTIONS_PANE_ID,
+  FREE_SPOT,
+  MAX_WASM_RECOVERY_ATTEMPTS,
+  SAMPLE_DOC_NAME,
+  VIRTUAL_SAMPLE_DOC_ID,
+} from '../constants';
+import { SAMPLE_DBML } from '../sample-dbml';
 import { findFreeSpot, type Box } from '../view-defaults';
 import {
   Command,
@@ -35,10 +42,11 @@ export class DocumentController extends WorkbenchPart {
     layout?: SidecarLayout,
     meta?: DocumentMetadata
   ): void {
+    const incomingVirtual = meta?.documentId === VIRTUAL_SAMPLE_DOC_ID;
     const documentChanged = meta?.documentId
       ? meta.documentId !== this.s.documentId
       : !!(meta?.title && meta.title !== this.s.title);
-    const pending = this.s.source !== this.s.hostSource || this.s.patchError !== null;
+    const pending = !this.s.virtualSample && (this.s.source !== this.s.hostSource || this.s.patchError !== null);
     if (pending && (documentChanged || source !== this.s.source)) {
       if (!documentChanged && source === this.s.hostSource && meta?.saved && this.s.patchError) {
         this.scheduleAutosave();
@@ -48,8 +56,10 @@ export class DocumentController extends WorkbenchPart {
       }
       return;
     }
+    this.s.virtualSample = incomingVirtual;
     if (!documentChanged && source === this.s.source && meta?.saved) this.s.patchError = null;
     if (meta?.documentId) this.s.documentId = meta.documentId;
+    else if (!incomingVirtual && this.s.documentId === VIRTUAL_SAMPLE_DOC_ID) this.s.documentId = undefined;
     if (meta?.autosave !== undefined) this.s.autosave = meta.autosave;
     if (meta?.saved) {
       this.s.savedSource = source;
@@ -138,8 +148,42 @@ export class DocumentController extends WorkbenchPart {
     // outro arquivo: a base do git é a do arquivo novo
     if (documentChanged && this.s.diff.status !== 'off') this.ctx.diffs.startDiff();
     this.ctx.render.renderAll();
+    if (!incomingVirtual && !this.s.sampleChecked) {
+      this.s.sampleChecked = true;
+      const alreadyShown = this.ctx.guide.hasSampleBeenShown();
+      if (!alreadyShown) {
+        this.ctx.guide.markSampleShown();
+        if (meta?.emptyWorkspace && source.trim() === '' && !isPublicDemo() && !this.ctx.collab.isActive()) {
+          this.openSample();
+          return;
+        }
+      }
+    }
     this.ctx.guide.maybeStartGuide(meta?.guideState);
-    if (first) this.ctx.drafts.offerRestore();
+    if (first && !incomingVirtual) this.ctx.drafts.offerRestore();
+  }
+
+  /**
+   * Abre o `sample.dbml` em modo virtual (somente memória): nunca envia patches nem sidecar ao host,
+   * permitindo visualizar o exemplo mesmo com um projeto aberto e voltar para qualquer arquivo dele.
+   */
+  openSample(): void {
+    if (this.ctx.collab.isActive()) {
+      this.ctx.chrome.toast(t('Saia da sala ao vivo para ver o exemplo.'));
+      return;
+    }
+    this.ctx.guide.markSampleShown();
+    this.s.sampleChecked = true;
+    this.s.patchError = null;
+    this.s.virtualSample = true;
+    this.setDocument(
+      SAMPLE_DBML,
+      { tables: {} },
+      { saved: true, title: SAMPLE_DOC_NAME, documentId: VIRTUAL_SAMPLE_DOC_ID },
+    );
+    // o exemplo sempre abre inteiro na tela, mesmo com a câmera de uma visita anterior (#251)
+    this.s.needsFit = true;
+    this.ctx.render.scheduleRender();
   }
 
   /** Registra a falha de uma chamada ao Wasm; se for fatal, tenta reinstanciar o módulo ou avisa o usuário (#76). */
@@ -405,6 +449,7 @@ export class DocumentController extends WorkbenchPart {
   // ───────────────────────── comandos / patches ─────────────────────────
 
   isDirty(): boolean {
+    if (this.s.virtualSample) return false;
     return !this.s.canDiscard || this.s.source !== this.s.savedSource || this.s.source !== this.s.hostSource || this.s.patchError !== null;
   }
 
@@ -436,6 +481,10 @@ export class DocumentController extends WorkbenchPart {
   sendPatch(patch: TextPatch, previous: string): void {
     const updated = patch.updated_source ?? this.s.source;
     const documentId = this.s.documentId;
+    if (this.s.virtualSample) {
+      this.s.hostSource = updated;
+      return;
+    }
     if (this.ctx.collab.isActive()) {
       this.ctx.collab.notifyLocalSourceChange(updated);
       // Sala direta: o documento vive neste navegador; `hostSource` segue o que o servidor local tem em disco.
@@ -469,6 +518,7 @@ export class DocumentController extends WorkbenchPart {
 
   saveDocument(): Promise<boolean> {
     window.clearTimeout(this.s.autosaveTimer);
+    if (this.s.virtualSample) return Promise.resolve(true);
     const source = this.s.source;
     const documentId = this.s.documentId;
     const result = this.s.patchQueue.then(async () => {
@@ -682,7 +732,7 @@ export class DocumentController extends WorkbenchPart {
   }
 
   async saveLayout(): Promise<void> {
-    if (this.s.destroyed) return;
+    if (this.s.destroyed || this.s.virtualSample) return;
     if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
     this.s.saveTimer = null;
     const layout = this.currentLayout();
@@ -691,7 +741,7 @@ export class DocumentController extends WorkbenchPart {
   }
 
   queueSaveLayout(): void {
-    if (this.s.destroyed) return;
+    if (this.s.destroyed || this.s.virtualSample) return;
     this.ctx.drafts.schedule({ layoutOnly: true });
     if (this.s.saveTimer) window.clearTimeout(this.s.saveTimer);
     this.s.saveTimer = window.setTimeout(() => {

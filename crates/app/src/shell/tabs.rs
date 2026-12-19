@@ -88,26 +88,47 @@ impl Shell {
             self.fk_pick = None;
         }
         self.restoring_session = false;
-        if self.docs.is_empty() && self.project.is_none() && !self.onboarding_done {
-            let text = include_str!("../../assets/sample.dbml").to_string();
-            self.add_doc(
-                text,
-                None,
-                crate::constants::SAMPLE_DOC_NAME.into(),
-                window,
-                cx,
-            );
-        }
+        self.maybe_open_first_run_sample(window, cx);
         cx.notify();
     }
 
-    /// Abre o `sample.dbml` numa aba virtual sem tocar nos arquivos do usuário (#227).
-    pub(super) fn open_sample(
+    /// Avalia uma única vez (na primeira abertura do app) se o `sample.dbml` deve abrir
+    /// automaticamente. Só abre quando não há nenhum `.dbml` aberto nem encontrado no projeto;
+    /// em qualquer caso marca `sample_shown = true` para nunca reabrir sozinho nas próximas vezes.
+    pub(super) fn maybe_open_first_run_sample(
         &mut self,
-        _: &crate::actions::OpenSample,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.sample_shown {
+            return;
+        }
+        let suppress = crate::harness::var(crate::constants::ENV_NO_GUIDE).is_some();
+        if should_auto_open_sample(FirstRunSampleCheck {
+            sample_shown: self.sample_shown,
+            has_open_docs: !self.docs.is_empty(),
+            has_project_files: !self.files.is_empty(),
+            suppress_guide: suppress,
+        }) {
+            self.open_sample_doc(window, cx);
+        }
+        self.sample_shown = true;
+        self.save_prefs();
+    }
+
+    /// Abre o `sample.dbml` numa aba virtual sem tocar nos arquivos do usuário (#227).
+    /// Se a aba virtual do exemplo já estiver aberta, apenas foca nela.
+    pub(super) fn open_sample_doc(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(idx) = self
+            .docs
+            .iter()
+            .position(|d| d.path.is_none() && d.title == crate::constants::SAMPLE_DOC_NAME)
+        {
+            self.active = idx;
+            self.fk_pick = None;
+            cx.notify();
+            return;
+        }
         let text = include_str!("../../assets/sample.dbml").to_string();
         self.add_doc(
             text,
@@ -116,7 +137,21 @@ impl Shell {
             window,
             cx,
         );
+        if !self.sample_shown {
+            self.sample_shown = true;
+            self.save_prefs();
+        }
         cx.notify();
+    }
+
+    /// Ação `OpenSample` ("Ver exemplo" / "Show sample").
+    pub(super) fn open_sample(
+        &mut self,
+        _: &crate::actions::OpenSample,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_sample_doc(window, cx);
     }
 
     pub(super) fn save_session(&self, cx: &App) {
@@ -172,6 +207,7 @@ impl Shell {
             self.stop_or_leave_collab_room(cx);
         }
         self.docs.remove(i);
+        self.sync_acp_docs();
         if self.docs.is_empty()
             && let Some(ctrl) = self.connections.controller.as_mut()
         {
@@ -382,4 +418,51 @@ pub(super) fn git_branch(start: &Path) -> Option<String> {
 pub(super) fn file_title(p: &Path) -> String {
     p.file_name()
         .map_or_else(|| "?".to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// Entradas avaliadas para decidir se o `sample.dbml` abre automaticamente na 1ª execução.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct FirstRunSampleCheck {
+    pub(super) sample_shown: bool,
+    pub(super) has_open_docs: bool,
+    pub(super) has_project_files: bool,
+    pub(super) suppress_guide: bool,
+}
+
+/// Decide se o `sample.dbml` deve abrir automaticamente na inicialização do app Desktop.
+#[must_use]
+pub(super) fn should_auto_open_sample(check: FirstRunSampleCheck) -> bool {
+    !check.sample_shown && !check.has_open_docs && !check.has_project_files && !check.suppress_guide
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FirstRunSampleCheck, should_auto_open_sample};
+
+    #[test]
+    fn auto_opens_sample_only_on_empty_first_run() {
+        let base = FirstRunSampleCheck {
+            sample_shown: false,
+            has_open_docs: false,
+            has_project_files: false,
+            suppress_guide: false,
+        };
+        assert!(should_auto_open_sample(base));
+        assert!(!should_auto_open_sample(FirstRunSampleCheck {
+            sample_shown: true,
+            ..base
+        }));
+        assert!(!should_auto_open_sample(FirstRunSampleCheck {
+            has_open_docs: true,
+            ..base
+        }));
+        assert!(!should_auto_open_sample(FirstRunSampleCheck {
+            has_project_files: true,
+            ..base
+        }));
+        assert!(!should_auto_open_sample(FirstRunSampleCheck {
+            suppress_guide: true,
+            ..base
+        }));
+    }
 }

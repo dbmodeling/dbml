@@ -230,6 +230,8 @@ export const ACP_SESSIONS_STORAGE_KEY = 'dbmodeling.acp.sessions';
 export const ACP_MAX_SAVED_SESSIONS = 50;
 export const ACP_MAX_MESSAGES = 200;
 export const ACP_PANEL_WIDTH_PX = 340;
+/** Folga (px) para o transcript ainda contar como "no fim" e seguir a resposta. */
+export const ACP_SCROLL_BOTTOM_THRESHOLD_PX = 24;
 export const ACP_QUICK_PROMPTS = [
   'Review this schema for missing indexes and foreign keys',
   'Add created_at and updated_at timestamps to all tables',
@@ -255,6 +257,7 @@ export const ACP_ATTR = {
   COPY: 'data-acp-copy',
   PICK_VAL: 'data-acp-pick-val',
   PROMPT: 'data-acp-prompt',
+  AUTH: 'data-acp-auth',
 } as const;
 export const ACP_DATASET = {
   RESUME: 'acpResume',
@@ -267,6 +270,7 @@ export const ACP_DATASET = {
   OPEN_PICKER: 'acpOpenPicker',
   PICK_VAL: 'acpPickVal',
   COPY: 'acpCopy',
+  AUTH: 'acpAuth',
 } as const;
 /** Valores de `data-acp-act`. */
 export const ACP_ACT = {
@@ -444,10 +448,13 @@ export const DIFF_FOCUS_PAD = 40;
 
 export const GUIDE_STORAGE_KEY = {
   ONBOARDING_DONE: 'dbmodeling.onboardingDone',
+  SAMPLE_SHOWN: 'dbmodeling.sampleShown',
   LAST_SEEN_VERSION: 'dbmodeling.lastSeenVersion',
 } as const;
 
 export const SAMPLE_DOC_NAME = 'example.dbml';
+/** ID virtual do documento de exemplo em memória: nunca é gravado em disco nem enviado ao host. */
+export const VIRTUAL_SAMPLE_DOC_ID = '__virtual__:example.dbml';
 export const UNTITLED_DOC_NAME = 'untitled.dbml';
 
 export const TOUR_GEOM = {
@@ -477,6 +484,8 @@ export const TRANSPORT_ERROR = {
   DISCONNECTED_COMPARE: 'Disconnected; reconnect and compare again',
   CONNECTION_LOST_SAVE: 'Connection lost; reconnect and save again',
   CONNECTION_LOST_COMPARE: 'Connection lost; reconnect and compare again',
+  /** Comando do painel de agente com o socket fechado (o painel é em inglês, como o resto dele). */
+  ACP_OFFLINE: 'Not connected to the server; wait for it to reconnect and try again',
 } as const;
 
 /** Mensagem de erro de uma chamada HTTP ao servidor local sem corpo `error`. */

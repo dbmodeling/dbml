@@ -1,18 +1,19 @@
 //! Bridge between the Desktop GPUI shell and `acp_client` runtime.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use acp_client::{
-    AcpError, AcpSessionHandle, AgentCommand, AgentEvent, AgentProfile, ConfigOptionDto,
-    ConnectionState, DiscoveredAgent, InstallProgressDto, PermissionDecision, PermissionOptionDto,
-    SavedAcpSession, SavedChatMessage, SchemaContext, SessionModeDto, WorkspaceFileHooks,
-    delete_saved_session, discover_agents, load_saved_sessions, now_unix_secs, spawn_acp_session,
-    upsert_saved_session,
+    AcpError, AcpSessionHandle, AgentCommand, AgentEvent, AgentProfile, AuthMethodDto,
+    ConfigOptionDto, ConnectionState, DiscoveredAgent, InstallProgressDto, PermissionDecision,
+    PermissionOptionDto, SavedAcpSession, SavedChatMessage, SchemaContext, SessionModeDto,
+    WorkspaceFileHooks, delete_saved_session, discover_agents, load_saved_sessions, now_unix_secs,
+    spawn_acp_session, upsert_saved_session,
 };
 use tokio::sync::mpsc;
 
-use crate::constants::ACP_RUNTIME_WORKER_THREADS;
+use crate::constants::{ACP_READ_ONLY_DOC_ERROR, ACP_RUNTIME_WORKER_THREADS};
 
 static ACP_RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 
@@ -54,15 +55,31 @@ pub struct PendingPermission {
     pub resolved: bool,
 }
 
-/// Shared buffer state allowing ACP `fs/*` callbacks to read/write the active `.dbml` buffer.
+/// Aba aberta com arquivo em disco, vista pelos callbacks `fs/*` do agente.
+#[derive(Debug, Clone)]
+pub struct OpenDoc {
+    pub path: PathBuf,
+    pub text: Arc<str>,
+    /// Viewer de sala ao vivo: o agente recebe erro ao gravar.
+    pub read_only: bool,
+}
+
+/// Shared buffer state allowing ACP `fs/*` callbacks to read/write the open `.dbml` tabs.
 #[derive(Debug, Default)]
 pub struct ActiveDocBuffer {
-    pub canonical_path: Option<PathBuf>,
-    pub text: String,
+    pub docs: Vec<OpenDoc>,
     pub pending_writes: Vec<(PathBuf, String)>,
 }
 
-/// [`WorkspaceFileHooks`] implementation routing active `.dbml` file I/O to [`ActiveDocBuffer`].
+impl ActiveDocBuffer {
+    fn find(&mut self, canonical_path: &Path) -> Option<&mut OpenDoc> {
+        self.docs
+            .iter_mut()
+            .find(|d| std::fs::canonicalize(&d.path).ok().as_deref() == Some(canonical_path))
+    }
+}
+
+/// [`WorkspaceFileHooks`] implementation routing open-tab file I/O to [`ActiveDocBuffer`].
 pub struct HostBufferHooks {
     shared: Arc<Mutex<ActiveDocBuffer>>,
 }
@@ -71,34 +88,50 @@ impl HostBufferHooks {
     pub fn new(shared: Arc<Mutex<ActiveDocBuffer>>) -> Self {
         Self { shared }
     }
+
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, ActiveDocBuffer>, AcpError> {
+        self.shared
+            .lock()
+            .map_err(|_| AcpError::Protocol("active buffer lock poisoned".to_owned()))
+    }
 }
 
 impl WorkspaceFileHooks for HostBufferHooks {
     fn read_text_file(&self, canonical_path: &Path) -> Result<Option<String>, AcpError> {
-        let guard = self
-            .shared
-            .lock()
-            .map_err(|_| AcpError::Protocol("active buffer lock poisoned".to_owned()))?;
-        if guard.canonical_path.as_deref() == Some(canonical_path) {
-            return Ok(Some(guard.text.clone()));
-        }
-        Ok(None)
+        Ok(self
+            .lock()?
+            .find(canonical_path)
+            .map(|d| d.text.to_string()))
     }
 
     fn write_text_file(&self, canonical_path: &Path, content: &str) -> Result<bool, AcpError> {
-        let mut guard = self
-            .shared
-            .lock()
-            .map_err(|_| AcpError::Protocol("active buffer lock poisoned".to_owned()))?;
-        if guard.canonical_path.as_deref() == Some(canonical_path) {
-            content.clone_into(&mut guard.text);
+        let mut guard = self.lock()?;
+        if let Some(doc) = guard.find(canonical_path) {
+            if doc.read_only {
+                return Err(AcpError::Protocol(ACP_READ_ONLY_DOC_ERROR.to_owned()));
+            }
+            doc.text = Arc::from(content);
             guard
                 .pending_writes
                 .push((canonical_path.to_path_buf(), content.to_owned()));
             return Ok(true);
         }
-        Ok(false)
+        drop(guard);
+        write_to_disk(canonical_path, content)?;
+        Ok(true)
     }
+}
+
+/// Arquivo sem aba aberta: gravação atômica (nunca deixa o arquivo pela metade).
+pub(crate) fn write_to_disk(path: &Path, content: &str) -> Result<(), AcpError> {
+    let io_err = |source| AcpError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(io_err)?;
+    }
+    atomic_write::atomic_write(path, content.as_bytes()).map_err(io_err)
 }
 
 /// Desktop ACP session controller and transcript state.
@@ -117,10 +150,16 @@ pub struct AcpBridge {
     pub config_options: Vec<ConfigOptionDto>,
     pub messages: Vec<ChatEntry>,
     pub pending_permissions: Vec<PendingPermission>,
+    /// Authentication methods the agent offered; empty when no login is pending.
+    pub pending_auth: Vec<AuthMethodDto>,
     pub last_error: Option<String>,
     handle: Option<AcpSessionHandle>,
     events_rx: Option<mpsc::Receiver<AgentEvent>>,
     shared_doc: Arc<Mutex<ActiveDocBuffer>>,
+    /// Geração da instalação mais recente: só o fim dela pode mexer na sessão.
+    install_generation: u64,
+    /// Cancelamento da instalação em andamento (`None` quando não há download).
+    install_cancel: Option<Arc<AtomicBool>>,
 }
 
 impl Default for AcpBridge {
@@ -140,26 +179,32 @@ impl Default for AcpBridge {
             config_options: Vec::new(),
             messages: Vec::new(),
             pending_permissions: Vec::new(),
+            pending_auth: Vec::new(),
             last_error: None,
             handle: None,
             events_rx: None,
             shared_doc: Arc::new(Mutex::new(ActiveDocBuffer::default())),
+            install_generation: 0,
+            install_cancel: None,
         }
     }
 }
 
 impl AcpBridge {
-    /// Updates the active document snapshot exposed to ACP `fs/read_text_file` callbacks.
-    pub fn sync_active_doc(&self, path: Option<&Path>, text: &str) {
-        let canonical = path.and_then(|p| std::fs::canonicalize(p).ok());
+    /// Replaces the open-tab snapshot exposed to ACP `fs/*` callbacks.
+    pub fn sync_open_docs(&self, docs: Vec<OpenDoc>) {
         if let Ok(mut guard) = self.shared_doc.lock() {
-            guard.canonical_path = canonical;
-            guard.text.clear();
-            guard.text.push_str(text);
+            guard.docs = docs;
         }
     }
 
-    /// Drains any `.dbml` writes queued by the ACP agent for the active document.
+    /// `fs/*` callbacks bound to the open-tab snapshot.
+    #[must_use]
+    pub fn file_hooks(&self) -> HostBufferHooks {
+        HostBufferHooks::new(Arc::clone(&self.shared_doc))
+    }
+
+    /// Drains any `.dbml` writes queued by the ACP agent for the open tabs.
     pub fn take_pending_writes(&self) -> Vec<(PathBuf, String)> {
         self.shared_doc
             .lock()
@@ -188,7 +233,7 @@ impl AcpBridge {
         self.messages = existing_messages;
         let rt = runtime()?;
         let _guard = rt.enter();
-        let hooks = Arc::new(HostBufferHooks::new(Arc::clone(&self.shared_doc)));
+        let hooks = Arc::new(self.file_hooks());
         let (handle, rx) = spawn_acp_session(profile, workspace_root, hooks)?;
         self.handle = Some(handle);
         self.events_rx = Some(rx);
@@ -313,8 +358,46 @@ impl AcpBridge {
             .collect()
     }
 
+    /// Starts tracking a new agent install, cancelling the previous one. The returned generation
+    /// identifies this install; the flag stops its download (see [`Self::cancel_install`]).
+    pub fn begin_install(&mut self) -> (u64, Arc<AtomicBool>) {
+        self.cancel_install();
+        self.install_generation += 1;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.install_cancel = Some(Arc::clone(&cancel));
+        (self.install_generation, cancel)
+    }
+
+    /// `true` while a download can still be cancelled (Stop is shown during Connecting).
+    #[must_use]
+    pub const fn is_installing(&self) -> bool {
+        self.install_cancel.is_some()
+    }
+
+    /// `true` when `generation` is the latest install and nothing cancelled or replaced it.
+    #[must_use]
+    pub const fn is_current_install(&self, generation: u64) -> bool {
+        self.install_generation == generation
+    }
+
+    /// The install ended on its own (success or failure): nothing left to cancel.
+    pub fn finish_install(&mut self) {
+        self.install_cancel = None;
+    }
+
+    /// Stops the running install, if any: the download ends at its next block and its
+    /// generation stops being current, so its completion callback is ignored.
+    pub fn cancel_install(&mut self) {
+        if let Some(cancel) = self.install_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+            self.install_generation += 1;
+            self.install_progress = None;
+        }
+    }
+
     /// Disconnects any active ACP session and clears pending permission prompts.
     pub fn disconnect(&mut self) {
+        self.cancel_install();
         if let Some(handle) = self.handle.take() {
             let _ = handle.try_send(AgentCommand::Disconnect);
         }
@@ -326,6 +409,7 @@ impl AcpBridge {
         self.current_mode_id = None;
         self.config_options.clear();
         self.pending_permissions.clear();
+        self.pending_auth.clear();
     }
 
     /// Switches the active ACP session mode (`session/set_mode`).
@@ -364,9 +448,19 @@ impl AcpBridge {
     }
 
     /// Cancels the in-flight prompt turn.
-    pub fn cancel_turn(&self) {
+    pub fn cancel_turn(&mut self) {
         if let Some(handle) = &self.handle {
             let _ = handle.try_send(AgentCommand::CancelTurn);
+        }
+        // O núcleo responde `cancelled` às permissões pendentes; os cards somem já.
+        self.pending_permissions.clear();
+    }
+
+    /// Sends the chosen authentication method; the card hides until a failure offers the methods again.
+    pub fn authenticate(&mut self, method_id: String) {
+        self.pending_auth.clear();
+        if let Some(handle) = &self.handle {
+            let _ = handle.try_send(AgentCommand::Authenticate { method_id });
         }
     }
 

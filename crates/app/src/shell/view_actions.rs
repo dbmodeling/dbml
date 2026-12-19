@@ -381,6 +381,7 @@ impl Shell {
             sidebar_open: self.sidebar_open,
             inspector_open: self.inspector_open,
             onboarding_done: self.onboarding_done,
+            sample_shown: self.sample_shown,
             last_seen_version: self.last_seen_version.clone(),
             auto_update: self.auto_update,
             acp_command: self.acp_command.clone(),

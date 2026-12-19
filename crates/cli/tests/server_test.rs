@@ -813,3 +813,100 @@ async fn direct_room_http_flow_issues_invite_and_rejects_bad_answers() {
     assert!(status == 204 || status == 200, "{status}");
     assert!(h.state.rooms.direct_runtime().is_none());
 }
+
+// ───────────────────────── agente ACP: instalação e estado ─────────────────────────
+
+/// Servidor HTTP que aceita a conexão e nunca responde, até `release` ser solto: um download
+/// travado. Devolve a URL.
+fn stalled_download_server() -> (String, std::sync::mpsc::Sender<()>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (release, hold) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let Ok((stream, _)) = listener.accept() else {
+            return;
+        };
+        let _ = hold.recv(); // devolve `Err` quando o teste solta o `Sender`
+        drop(stream);
+    });
+    (format!("http://{addr}/agent.bin"), release)
+}
+
+fn acp_command(payload: &serde_json::Value) -> Message {
+    let msg = serde_json::json!({"type": "acp_command", "payload": payload});
+    Message::Text(msg.to_string().into())
+}
+
+/// Próximo `acp_event` do tipo `kind` dentro do payload.
+async fn next_acp_event(ws: &mut Ws, kind: &str) -> serde_json::Value {
+    loop {
+        let msg = next_of(ws, "acp_event").await;
+        if msg["payload"]["type"] == kind {
+            return msg["payload"].clone();
+        }
+    }
+}
+
+#[tokio::test]
+async fn install_runs_in_background_and_stop_cancels_it() {
+    let h = spawn("acp_install").await;
+    let mut ws = connect(&h).await;
+    let init = next_of(&mut ws, "init").await;
+    let (url, release) = stalled_download_server();
+
+    ws.send(acp_command(&serde_json::json!({
+        "type": "installAndConnect",
+        "agent": {
+            "id": format!("stalled-agent-{}", std::process::id()),
+            "label": "Stalled",
+            "command": "dbml-stalled-agent-cmd",
+            "args": [],
+            "installed": false,
+            "source": "registry",
+            "version": "1.0",
+            "downloadUrl": url,
+        }
+    })))
+    .await
+    .unwrap();
+    // O download travou; a edição no mesmo socket tem de ser respondida mesmo assim.
+    let patch = serde_json::json!({
+        "type": "apply_patch", "id": 7,
+        "payload": {
+            "base_version": init["version"], "byte_start": 0, "byte_end": 0,
+            "new_text": "// edit\n", "expected_source": init["source"],
+            "expected_file": init["documentId"],
+        }
+    });
+    ws.send(Message::Text(patch.to_string().into()))
+        .await
+        .unwrap();
+    let result = next_of(&mut ws, "result").await;
+    assert_eq!(result["id"], 7);
+    assert!(result["error"].is_null(), "{result}");
+
+    // Stop durante o download: o painel volta a Disconnected, sem esperar o fim do download.
+    ws.send(acp_command(&serde_json::json!({"type": "disconnect"})))
+        .await
+        .unwrap();
+    let event = next_acp_event(&mut ws, "stateChanged").await;
+    assert_eq!(event["state"], "disconnected");
+    drop(release);
+}
+
+#[tokio::test]
+async fn switching_agent_emits_disconnected_before_the_new_one_starts() {
+    let h = spawn("acp_switch").await;
+    let mut ws = connect(&h).await;
+    next_of(&mut ws, "init").await;
+
+    ws.send(acp_command(&serde_json::json!({
+        "type": "connect",
+        "profile": {"label": "Missing", "command": "dbml-missing-agent-cmd", "args": []}
+    })))
+    .await
+    .unwrap();
+    let first = next_of(&mut ws, "acp_event").await;
+    assert_eq!(first["payload"]["type"], "stateChanged", "{first}");
+    assert_eq!(first["payload"]["state"], "disconnected", "{first}");
+}

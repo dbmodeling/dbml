@@ -20,6 +20,8 @@ pub struct Settings {
     pub sidebar_open: bool,
     pub inspector_open: bool,
     pub onboarding_done: bool,
+    /// `sample.dbml` já foi avaliado/exibido na primeira abertura do app.
+    pub sample_shown: bool,
     pub last_seen_version: Option<String>,
     /// Atualização automática do app (`auto_update`); padrão ligada.
     pub auto_update: bool,
@@ -65,6 +67,7 @@ impl Default for Settings {
             sidebar_open: false,
             inspector_open: true,
             onboarding_done: false,
+            sample_shown: false,
             last_seen_version: None,
             auto_update: true,
             acp_command: String::new(),
@@ -189,6 +192,9 @@ fn parse(text: &str) -> Settings {
             }
             Some((crate::constants::SETTING_ONBOARDING_DONE, v)) => {
                 s.onboarding_done = v.trim() == "true";
+            }
+            Some((crate::constants::SETTING_SAMPLE_SHOWN, v)) => {
+                s.sample_shown = v.trim() == "true";
             }
             Some((crate::constants::SETTING_LAST_SEEN_VERSION, v)) => {
                 let v = v.trim();
@@ -352,7 +358,7 @@ fn serialize(s: &Settings) -> String {
         crate::bars::serialize_rail_hidden(&s.rail_hidden),
     );
     format!(
-        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}{collab_name}{collab_relay}{collab_secret}{collab_p2p}{bars}",
+        "{lang}mode={mode}\ntranslucent={translucent}\nsidebar_w={}\neditor_w={}\ninspector_w={}\ncol_type_w={}\nui_scale={:.2}\ninspector_auto_hide={}\nsidebar_open={}\ninspector_open={}\n{}={}\n{}={}\n{}={}\n{}={}\n{last_seen}{acp_cmd}{acp_args}{acp_label}{collab_name}{collab_relay}{collab_secret}{collab_p2p}{bars}",
         s.sidebar_w.round(),
         s.editor_w.round(),
         s.inspector_w.round(),
@@ -363,6 +369,8 @@ fn serialize(s: &Settings) -> String {
         s.inspector_open,
         crate::constants::SETTING_ONBOARDING_DONE,
         s.onboarding_done,
+        crate::constants::SETTING_SAMPLE_SHOWN,
+        s.sample_shown,
         crate::constants::SETTING_AUTO_UPDATE,
         s.auto_update,
         crate::constants::SETTING_EXPORT_SQL_RECORDS,
@@ -489,15 +497,18 @@ mod tests {
     fn onboarding_and_last_seen_version_roundtrip() {
         let def = parse("");
         assert!(!def.onboarding_done);
+        assert!(!def.sample_shown);
         assert_eq!(def.last_seen_version, None);
 
         let saved = serialize(&Settings {
             onboarding_done: true,
+            sample_shown: true,
             last_seen_version: Some("0.2.0".to_string()),
             ..Settings::default()
         });
         let again = parse(&saved);
         assert!(again.onboarding_done);
+        assert!(again.sample_shown);
         assert_eq!(again.last_seen_version.as_deref(), Some("0.2.0"));
     }
 

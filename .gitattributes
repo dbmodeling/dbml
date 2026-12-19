@@ -1,3 +1,6 @@
 # Signed updater fixtures must preserve exact LF bytes across platforms (Windows checkout CRLF breaks Ed25519 signatures).
 crates/updater/tests/fixtures/* text eol=lf
 crates/diagram-export/src/svg/testdata/*.svg text eol=lf
+# HTML de entrada do Vite e o bundle gerado: LF em todo SO, senão o build no Windows (CRLF) diverge do CI.
+packages/canvas-web/index.html text eol=lf
+crates/cli/web/index.html text eol=lf

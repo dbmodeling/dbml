@@ -5,8 +5,8 @@
 import { CONNECTIONS_PANE_ID } from '../constants';
 import { edgeKey } from '../types';
 import { ARRANGE_ACTIONS, ActionId, railButtonOfAction } from '../actions';
-import { RAIL_SIDE, SAMPLE_DOC_NAME, TOOLS_DOCK } from '../constants';
-import { SAMPLE_DBML } from '../sample-dbml';
+import { RAIL_SIDE, TOOLS_DOCK } from '../constants';
+import { isPublicDemo } from '../demo-mode';
 import { diagnosticMessage, setLanguage, t, t as translate } from '../i18n';
 import { exportToMermaid, exportToSvg, exportSvgStringToRasterBlob } from '../export';
 import { WorkbenchPart } from './part';
@@ -195,9 +195,12 @@ export class ActionController extends WorkbenchPart {
         return 'persist';
       case 'ToggleInspector': this.s.prefs.inspector = !this.s.prefs.inspector; return 'persist';
       case 'ToggleAgentPanel':
+        if (isPublicDemo()) return 'done';
         this.s.acpPanel.toggle();
         this.ctx.chrome.renderRails();
         return 'done';
+      case 'AuthenticateAcpAgent': this.s.acpPanel.authenticate(); return 'done';
+      case 'StopAcpAgent': this.s.acpPanel.disconnect(); return 'done';
       case 'ToggleCollabPopover':
         this.ctx.collab.togglePopover();
         return 'done';
@@ -254,16 +257,9 @@ export class ActionController extends WorkbenchPart {
       case 'ShowShortcuts': this.ctx.overlays.openShortcuts(); return 'done';
       case 'ShowTour': this.ctx.guide.openTour(); return 'done';
       case 'ShowWhatsNew': this.ctx.guide.openWhatsNew(); return 'done';
-      case 'OpenSample': this.openSample(); return 'done';
+      case 'OpenSample': this.ctx.doc.openSample(); return 'done';
       default: return null;
     }
-  }
-
-  private openSample(): void {
-    this.ctx.doc.setDocument(SAMPLE_DBML, { tables: {} }, { saved: true, title: SAMPLE_DOC_NAME });
-    // o exemplo sempre abre inteiro na tela, mesmo com a câmera de uma visita anterior (#251)
-    this.s.needsFit = true;
-    this.ctx.render.scheduleRender();
   }
 
   private toggleSchemaFilter(): void {

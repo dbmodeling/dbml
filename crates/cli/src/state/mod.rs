@@ -33,6 +33,11 @@ where
         .map_err(|e| anyhow::anyhow!("write task failed: {e}"))?
 }
 
+/// `path` (já resolvido pelo agente) é o arquivo ativo; tolera o ativo guardado sem canonicalizar.
+fn is_active_file(active: &Path, path: &Path) -> bool {
+    active == path || std::fs::canonicalize(active).is_ok_and(|c| c == path)
+}
+
 /// Capacidade do canal de difusão; ao estourar, o cliente atrasado recebe o estado atual.
 pub const BROADCAST_CAPACITY: usize = 16;
 
@@ -55,6 +60,9 @@ struct DocumentMessage<'a> {
     version: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<&'a str>,
+    /// `true` quando a pasta aberta não tem nenhum `.dbml` ainda (documento vazio em memória).
+    #[serde(rename = "emptyWorkspace", skip_serializing_if = "std::ops::Not::not")]
+    empty_workspace: bool,
 }
 
 #[derive(Clone)]
@@ -340,6 +348,8 @@ impl AppState {
         doc: &DocState,
         reason: Option<&str>,
     ) -> String {
+        let files = self.workspace_files(&doc.file_path).await;
+        let empty_workspace = files.is_empty() && doc.content.is_empty();
         let msg = DocumentMessage {
             kind,
             source: &doc.content,
@@ -350,9 +360,10 @@ impl AppState {
             title: doc.title(),
             document_id: doc.file_path.to_string_lossy(),
             saved: true,
-            files: self.workspace_files(&doc.file_path).await,
+            files,
             version: doc.version,
             reason,
+            empty_workspace,
         };
         #[expect(
             clippy::expect_used,
@@ -536,6 +547,32 @@ impl AppState {
             Ok(doc.version)
         })
         .await
+    }
+
+    /// Texto atual do documento ativo (inclusive edições ainda não gravadas) se `path` é o arquivo
+    /// ativo; `None` para qualquer outro arquivo.
+    pub async fn read_active(&self, path: &Path) -> Option<String> {
+        let doc = self.doc.read().await;
+        is_active_file(&doc.file_path, path).then(|| doc.content.clone())
+    }
+
+    /// Escrita do agente no arquivo ativo: troca o texto sob o lock do documento, agenda a gravação
+    /// e difunde o texto novo como alteração externa (vale também com `--no-watch`). Devolve
+    /// `false`, sem tocar em nada, se `path` não é o arquivo ativo.
+    pub async fn write_active(&self, path: &Path, content: &str) -> bool {
+        let mut doc = self.write_doc().await;
+        if !is_active_file(&doc.file_path, path) {
+            return false;
+        }
+        content.clone_into(&mut doc.content);
+        doc.dirty = true;
+        doc.version += 1;
+        if !doc.flush_scheduled {
+            doc.flush_scheduled = true;
+            self.schedule_flush();
+        }
+        crate::watcher::broadcast_external_change(self, &doc, content);
+        true
     }
 
     /// Grava as edições pendentes e confere que o arquivo em disco é `expected_source` (o botão

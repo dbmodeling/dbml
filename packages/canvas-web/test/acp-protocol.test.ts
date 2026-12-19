@@ -51,6 +51,35 @@ describe('acp-protocol state reducer', () => {
     expect(panel.pendingPermissions).toHaveLength(0);
   });
 
+  it('a new connection drops the permissions, modes and options of the previous agent', () => {
+    const panel = createAcpPanelState();
+    applyAcpEvent(panel, { type: 'permissionRequested', requestId: 'perm-1', title: 'Write', options: [] });
+    applyAcpEvent(panel, { type: 'modesUpdated', currentModeId: 'ask', modes: [{ id: 'ask', name: 'Ask' }] });
+    applyAcpEvent(panel, { type: 'configOptionsUpdated', options: [{ id: 'model', name: 'Model', currentValue: 'a', choices: [] }] });
+
+    applyAcpEvent(panel, { type: 'stateChanged', state: 'connecting', agentName: 'B' });
+
+    expect(panel.pendingPermissions).toEqual([]);
+    expect(panel.modes).toEqual([]);
+    expect(panel.currentModeId).toBeUndefined();
+    expect(panel.configOptions).toEqual([]);
+    expect(panel.agentName).toBe('B');
+  });
+
+  it('keeps the login methods until the session is ready or ends', () => {
+    const panel = createAcpPanelState();
+    const methods = [{ id: 'oauth', name: 'Log in with Google' }];
+    applyAcpEvent(panel, { type: 'authRequired', methods });
+    expect(panel.pendingAuth).toEqual(methods);
+
+    applyAcpEvent(panel, { type: 'stateChanged', state: 'ready' });
+    expect(panel.pendingAuth).toEqual([]);
+
+    applyAcpEvent(panel, { type: 'authRequired', methods });
+    applyAcpEvent(panel, { type: 'stateChanged', state: 'disconnected' });
+    expect(panel.pendingAuth).toEqual([]);
+  });
+
   it('parses whitespace-separated arguments in agent profile', () => {
     const profile = parseAgentProfile(' gemini ', ' --experimental-acp   --verbose ', 'Gemini');
     expect(profile).toEqual({
