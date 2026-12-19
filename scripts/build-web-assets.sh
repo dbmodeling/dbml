@@ -101,6 +101,25 @@ while i < len(data):
     i = end
 open(path, "wb").write(out)
 PY
+# No Windows o .wasm nunca sai igual ao do Linux (o CI é a referência): o rustc grava os
+# caminhos com `\` e o hash de metadados de cada crate depende do caminho local. Se o Rust
+# que entra no Wasm não mudou desde o último .wasm commitado, reusa esse binário.
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*)
+    WASM_INPUTS=(crates/dbml-wasm crates/core)
+    COMMITTED_WASM="$(git ls-tree --name-only HEAD crates/cli/web/assets/ | grep -E '/dbml_wasm_bg-[^/]+\.wasm$' | head -n1 || true)"
+    INPUTS_REV="$(git rev-list -1 HEAD -- "${WASM_INPUTS[@]}")"
+    WASM_REV="$(git rev-list -1 HEAD -- "$COMMITTED_WASM")"
+    if [[ -n "$COMMITTED_WASM" ]] && git diff --quiet HEAD -- "${WASM_INPUTS[@]}" \
+      && git merge-base --is-ancestor "$INPUTS_REV" "$WASM_REV"; then
+      echo "==> Windows: Rust do Wasm sem mudança; reusando ${COMMITTED_WASM} (gerado no Linux)"
+      git show "HEAD:${COMMITTED_WASM}" > "$WASM_OUT"
+    else
+      echo "Aviso: Rust do Wasm mudou; o .wasm gerado no Windows não bate com o do CI (Linux)." >&2
+      echo "       O job Web vai recusar crates/cli/web: gere o bundle no Linux/macOS ou no WSL." >&2
+    fi
+    ;;
+esac
 BEFORE="$(wc -c < "$WASM_OUT")"
 if [[ "$OPT" == 1 ]]; then
   if command -v wasm-opt >/dev/null 2>&1; then
