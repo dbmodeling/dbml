@@ -341,7 +341,9 @@ mod common_tests {
     }
 }
 
-#[cfg(all(test, unix))]
+// `cfg(test)` separado: o clippy só aplica `allow-unwrap-in-tests` quando o atributo é só `test`.
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use crate::constants::{SHELL_PATH_END, SHELL_PATH_START};
