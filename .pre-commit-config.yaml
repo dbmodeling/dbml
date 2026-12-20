@@ -1,0 +1,82 @@
+# Hooks do git: as falhas que o CI pegaria, barradas antes do commit/push.
+# Instalar uma vez por clone: `prek install` (ou `pre-commit install`; o arquivo serve aos dois).
+# pre-commit: checagens rápidas. pre-push: clippy, testes e web, só nas áreas que o push muda.
+# Pular em emergência: `git commit --no-verify` / `git push --no-verify` (o CI ainda roda).
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      # No Windows (`core.fileMode=false`) .sh novo entra como 100644 e o CI falha com exit 126.
+      # `#![...]` do Rust parece shebang; scripts/lib/ só é carregado com `source`.
+      - id: check-shebang-scripts-are-executable
+        exclude: \.rs$|^scripts/lib/
+      - id: check-executables-have-shebangs
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: no-commit-to-branch
+        args: [--branch, main, --branch, develop]
+
+  - repo: local
+    hooks:
+      - id: nome-da-branch
+        name: nome da branch aceito pelo CI
+        language: script
+        entry: scripts/hooks/branch-name.sh
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit, pre-push]
+
+      - id: bundle-web-fora-do-git
+        name: bundle web (crates/cli/web) não é versionado
+        language: fail
+        entry: "O bundle de crates/cli/web é gerado pelo CI e pela release; tire-o do commit."
+        files: ^crates/cli/web/(index\.html|assets/)
+
+      - id: senha-crua
+        name: senha só via db_introspect::Secret
+        language: pygrep
+        entry: '\bpassword\s*:\s*String\b'
+        files: ^crates/.*\.rs$
+
+      - id: cargo-fmt
+        name: cargo fmt
+        language: system
+        entry: cargo fmt --all -- --check
+        types: [rust]
+        pass_filenames: false
+        stages: [pre-commit, pre-push]
+
+      - id: cargo-clippy
+        name: cargo clippy
+        language: system
+        entry: cargo clippy --locked --workspace --all-targets -- -D warnings
+        files: ^(crates/|\.cargo/|Cargo\.(toml|lock)$|rust-toolchain\.toml$)
+        pass_filenames: false
+        stages: [pre-push]
+
+      - id: cargo-test
+        name: cargo test
+        language: system
+        entry: cargo test --locked --workspace
+        files: ^(crates/|\.cargo/|Cargo\.(toml|lock)$|rust-toolchain\.toml$)
+        pass_filenames: false
+        stages: [pre-push]
+
+      - id: web
+        name: web (collab-protocol, canvas-web, extensão VS Code)
+        language: script
+        entry: scripts/hooks/web-checks.sh
+        files: ^(crates/|packages/|vscode-extension/|Cargo\.lock$|scripts/(build|check)-web-assets\.sh$)
+        pass_filenames: false
+        stages: [pre-push]
+
+      - id: pins
+        name: versões fixas (actions por SHA, npm exato)
+        language: system
+        entry: bash -c './scripts/check-workflow-pins.sh && ./scripts/check-npm-pins.sh'
+        files: ^\.github/|(^|/)package(-lock)?\.json$
+        pass_filenames: false
+        stages: [pre-push]
