@@ -158,6 +158,8 @@ jobs:
         with:
           name: web-bundle
           path: crates/cli/web
+          retention-days: 1
+          if-no-files-found: error
 
       # O job `package-vscode` refaz o JS da extensão (o `vsce package` roda `npm run build`) com este Wasm.
       - name: Upload do Wasm do núcleo
@@ -165,8 +167,6 @@ jobs:
         with:
           name: wasm-core
           path: packages/canvas-web/src/wasm
-          retention-days: 1
-          if-no-files-found: error
           retention-days: 1
           if-no-files-found: error
 
