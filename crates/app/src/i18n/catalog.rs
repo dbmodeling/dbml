@@ -1325,6 +1325,11 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Autenticar agente ACP", "Authenticate ACP agent"),
     ("Parar agente ACP", "Stop ACP agent"),
     ("Login necessário", "Login required"),
+    (crate::constants::ACP_TEXT_PLAN, "Plan"),
+    (
+        crate::constants::ACP_TEXT_CONTEXT_NOT_RESTORED,
+        "This agent did not restore the context: the conversation above is only the saved history and it does not remember it.",
+    ),
     (
         "O agente pede que você faça login antes de continuar.",
         "The agent needs you to log in before continuing.",

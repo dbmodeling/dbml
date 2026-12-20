@@ -24,7 +24,7 @@ Agent settings are always stored locally per target and are **never** written in
 
 - **Desktop (`crates/app`)**: `settings.txt` under your OS config directory (`acp_command`, `acp_args`, `acp_label`).
 - **CLI Web (`dbml run`)**: Browser `localStorage` (`dbmodeling.acp.profile`), bridged to `crates/acp-client` over the authenticated WebSocket.
-- **VS Code Extension**: Machine-scoped settings `dbmodeling.acpCommand` and `dbmodeling.acpArgs` (restricted in untrusted workspaces).
+- **VS Code Extension**: sem configuração própria. O comando de cada agente vem da lista que o núcleo Rust descobre (registry ACP e agentes instalados); a extensão só envia o `id` escolhido na view. As configurações antigas `dbmodeling.acpCommand` e `dbmodeling.acpArgs` foram removidas (ver a seção "VS Code").
 
 ## Formatos de distribuição suportados (instalação pelo registry)
 
@@ -60,6 +60,23 @@ Métodos do tipo `terminal` (o agente precisa rodar num console interativo) não
 - **Stop** (ou a ação "Parar agente ACP" da paleta) cancela o download em andamento: o arquivo parcial (`<versão>.partial`) é apagado e o painel volta a Disconnected.
 - **Try again** repete a última ação de conexão, inclusive a instalação. Se a conexão com a CLI Web cair, o painel mostra Disconnected e os comandos feitos sem conexão mostram um erro em vez de ficarem parados.
 - Com `dbml run --public-demo` o painel de agente não aparece.
+
+## VS Code
+
+A extensão não tem cliente ACP próprio em TypeScript (ADR 0015). O mesmo núcleo Rust (`crates/acp-client`) roda num processo filho, `dbml acp-bridge --root <pasta>`, e a extensão só desenha a view nativa **Agente** (barra lateral DB Modeling) e traduz as mensagens.
+
+- **Comandos** (paleta, só com o host Node): `Agente: mostrar a view do agente`, `Agente: conectar agente`, `Agente: cancelar a resposta do agente`, `Agente: desconectar agente` e `Agente: autenticar agente`.
+- **Binário `dbml`**: o `.vsix` de cada plataforma (`win32-x64`, `linux-x64`, `darwin-arm64`) leva o executável em `bin/<plataforma>-<arquitetura>/dbml[.exe]`. Sem ele (pacote universal, build de desenvolvimento), a extensão usa o `dbml` do `PATH`; se não achar nenhum, a view avisa e nenhum processo é iniciado. A configuração `dbmodeling.cliPath` **não** é usada aqui, de propósito (é um executável escolhido pelo usuário).
+- **Desenvolvimento**: `cargo build -p dbml-cli` e coloque `target/debug` no `PATH` antes de abrir o VS Code (ou `./scripts/sync-build.sh --package` para gerar o `.vsix` da sua máquina em `target/vsix/`).
+- **Escritas do agente**: a ponte pede o conteúdo ao host (`fsRead`) e entrega a escrita (`fsWrite`); a extensão aplica num `WorkspaceEdit` do buffer aberto, então `Ctrl+Z` desfaz. Arquivo fechado: a extensão responde `handled: false` e a ponte grava no disco com a mesma proteção de caminho do Desktop.
+- **Segurança**: só em workspace confiável e fora de hosts web (`vscode.dev`). O processo é iniciado sem shell (`shell: false`); o comando do agente vem da lista do núcleo, nunca da view; a stderr da ponte vai para o canal de log "DB Modeling: Agente"; o processo termina quando o último editor fecha.
+- **Ainda não há na view do VS Code**: seletores de modo/configuração do agente, histórico de sessões salvas e renderização Markdown das respostas (texto simples).
+
+### Protocolo da ponte (stdio, uma linha JSON por mensagem)
+
+- **stdin (extensão para a ponte):** os mesmos `AgentCommand` do WebSocket da CLI (`listAgents`, `connect`, `installAndConnect`, `sendPrompt`, `resolvePermission`, `authenticate`, `cancelTurn`, `disconnect`) e as respostas `{"type":"fsReadResult","id":N,"content":"..."|null}` e `{"type":"fsWriteResult","id":N,"handled":true|false}` (com `error` opcional).
+- **stdout (ponte para a extensão):** os mesmos `AgentEvent` do WebSocket, mais os pedidos `{"type":"fsRead","id":N,"path":"..."}` e `{"type":"fsWrite","id":N,"path":"...","content":"..."}`.
+- **stderr:** só diagnóstico. **EOF no stdin** encerra o agente e o processo.
 
 ## Active Schema Context & Live Canvas Sync
 

@@ -78,13 +78,14 @@ impl Shell {
         self.acp_agents_refreshing = true;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let agents = cx
+            let found = cx
                 .background_executor()
-                .spawn(async { acp_client::discover_agents_with_registry() })
+                .spawn(async { acp_client::discover_agents_with_registry_report() })
                 .await;
             let _ = this.update(cx, |shell, cx| {
                 shell.acp_agents_refreshing = false;
-                shell.acp_bridge.discovered_agents = agents;
+                shell.acp_bridge.discovered_agents = found.agents;
+                shell.acp_bridge.agent_warnings = found.warnings;
                 cx.notify();
             });
         })
@@ -124,7 +125,7 @@ impl Shell {
         let agent_id = self.acp_bridge.active_agent_id.clone();
         self.acp_bridge
             .messages
-            .retain(|m| m.role != ChatRole::Error);
+            .retain(|m| !matches!(m.role, ChatRole::Error | ChatRole::Notice(_)));
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor()
@@ -165,9 +166,10 @@ impl Shell {
         let root = self.acp_workspace_root();
         let thread = self.acp_bridge.active_thread_id.clone();
         let messages = self.acp_bridge.messages.clone();
+        let resume = self.acp_bridge.agent_session_id.clone();
         match self
             .acp_bridge
-            .connect_with_history(&profile, &root, thread, messages)
+            .connect_with_history(&profile, &root, thread, messages, resume)
         {
             Ok(()) => self.spawn_acp_poll(window, cx),
             Err(err) => self.acp_bridge.apply_event(acp_client::AgentEvent::Error {
@@ -186,8 +188,11 @@ impl Shell {
                 &prompt,
                 window,
                 |this: &mut Shell, _, ev: &InputEvent, window, cx| {
-                    if matches!(ev, InputEvent::PressEnter { .. }) {
-                        this.acp_send_prompt(window, cx);
+                    match ev {
+                        InputEvent::PressEnter { .. } => this.acp_send_prompt(window, cx),
+                        // repinta para as sugestões de `/` acompanharem o que é digitado
+                        InputEvent::Change => cx.notify(),
+                        _ => {}
                     }
                 },
             );
@@ -395,6 +400,7 @@ impl Shell {
             &root,
             Some(saved.id.clone()),
             restored,
+            saved.agent_session_id.clone(),
         ) {
             Ok(()) => self.spawn_acp_poll(window, cx),
             Err(err) => {

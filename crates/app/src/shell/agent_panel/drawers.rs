@@ -348,6 +348,15 @@ impl Shell {
                         .as_ref()
                         .map(|s| div().flex_none().child(Input::new(s).xsmall())),
                 )
+                .children(self.acp_bridge.agent_warnings.iter().map(|warning| {
+                    div()
+                        .flex_none()
+                        .px(px(8.))
+                        .py(px(4.))
+                        .text_xs()
+                        .text_color(g.warning)
+                        .child(warning.clone())
+                }))
                 .child(list)
                 .child(self.render_acp_agent_picker_footer(g, cx)),
         )

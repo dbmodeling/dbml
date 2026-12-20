@@ -139,6 +139,73 @@ export const INSPECTOR_ATTR = {
   DISABLED: 'disabled',
 } as const;
 
+/** Valores de `data-action` dos botões do inspector (seletores dos testes e da delegação). */
+export const INSPECTOR_ACTION = {
+  NEW_TABLE: 'new-table',
+  IMPORT_SQL: 'import-sql',
+  DELETE_TABLE: 'delete-table',
+  SELECT_COLUMN: 'select-column',
+  DELETE_COLUMN: 'delete-column',
+  ADD_COLUMN: 'add-column',
+  ADD_PRESET: 'add-preset',
+  DELETE_FROM_PARTIAL: 'delete-from-partial',
+  HIDE_INHERITED: 'hide-inherited',
+  ADD_RECORD: 'add-record',
+  DELETE_RECORD: 'delete-record',
+  ADD_INDEX: 'add-index',
+  DELETE_INDEX: 'delete-index',
+  INDEX_TOGGLE_COLUMN: 'index-toggle-column',
+  ADD_ENUM_VALUE: 'add-enum-value',
+  REORDER_ENUM_UP: 'reorder-enum-up',
+  REORDER_ENUM_DOWN: 'reorder-enum-down',
+  DELETE_ENUM_VALUE: 'delete-enum-value',
+  DELETE_ENUM: 'delete-enum',
+  DELETE_REF: 'delete-ref',
+  DELETE_RELATION: 'delete-relation',
+  JUNCTION_START: 'junction-start',
+  JUNCTION_CONFIRM: 'junction-confirm',
+  JUNCTION_CANCEL: 'junction-cancel',
+  TOGGLE_INSPECTOR: 'toggle-inspector',
+} as const;
+
+/** Valores de `data-field` (e `fieldKey`) dos campos do inspector. */
+export const INSPECTOR_FIELD = {
+  TABLE_NAME: 'table-name',
+  TABLE_GROUP: 'table-group',
+  TABLE_NOTE: 'table-note',
+  TABLE_COLOR: 'table-color',
+  TABLE_COLOR_RESET: 'table-color-reset',
+  TABLE_ADD_REF: 'table-add-ref',
+  COLUMN_NAME: 'column-name',
+  COLUMN_TYPE: 'column-type',
+  COLUMN_REFERENCES: 'column-references',
+  COLUMN_DEFAULT: 'column-default',
+  COLUMN_CHECK: 'column-check',
+  COLUMN_NOTE: 'column-note',
+  COLUMN_ORIGIN: 'column-origin',
+  ENUM_NAME: 'enum-name',
+  REF_KIND: 'ref-kind',
+  REF_ON_DELETE: 'ref-on-delete',
+  REF_ON_UPDATE: 'ref-on-update',
+  JUNCTION_NAME: 'junction-name',
+} as const;
+
+/** Chaves com sufixo variável (id da flag, índice da linha ou tipo do alvo). */
+export const INSPECTOR_KEY_OF = {
+  columnFlag: (flagId: string): string => `column-flag-${flagId}`,
+  indexColumns: (i: number): string => `index-columns-${i}`,
+  indexName: (i: number): string => `index-name-${i}`,
+  indexType: (i: number): string => `index-type-${i}`,
+  indexUnique: (i: number): string => `index-unique-${i}`,
+  indexPk: (i: number): string => `index-pk-${i}`,
+  enumValue: (i: number): string => `enum-value-${i}`,
+  record: (row: number, col: number): string => `record-${row}-${col}`,
+  propertyKey: (targetKind: string): string => `property-key-${targetKind}`,
+  propertyValue: (targetKind: string): string => `property-value-${targetKind}`,
+  addProperty: (targetKind: string): string => `add-property-${targetKind}`,
+  deleteProperty: (targetKind: string): string => `delete-property-${targetKind}`,
+} as const;
+
 /** Ações de reordenação de coluna no inspector (`data-action` e delta de `move_column`). */
 export const COLUMN_MOVE = {
   ACT_UP: 'move-column-up',

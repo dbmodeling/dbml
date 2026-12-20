@@ -5,6 +5,16 @@ use std::time::Duration;
 /// Maximum time to wait for an external ACP agent to complete `initialize` + `session/new`.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Handshake deadline for the first run of an `npx`/`uvx` agent: the runner still downloads
+/// the package before the agent answers `initialize`.
+pub const HANDSHAKE_TIMEOUT_FIRST_RUN: Duration = Duration::from_secs(180);
+
+/// Commands that download the agent package on first use (see [`HANDSHAKE_TIMEOUT_FIRST_RUN`]).
+pub const PACKAGE_RUNNER_COMMANDS: [&str; 2] = ["npx", "uvx"];
+
+/// Prefix Windows puts on canonicalized paths (`\\?\C:\...`).
+pub const VERBATIM_PREFIX: &str = r"\\?\";
+
 /// Maximum time an agent may take to finish `authenticate`: the user logs in on a browser page,
 /// so it is much longer than [`HANDSHAKE_TIMEOUT`].
 pub const AUTHENTICATE_TIMEOUT: Duration = Duration::from_secs(300);
@@ -14,6 +24,25 @@ pub const SET_MODE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Error shown when `Authenticate` names a method the agent did not offer.
 pub const UNKNOWN_AUTH_METHOD_MESSAGE: &str = "The agent did not offer that authentication method.";
+
+/// Error shown when a permission answer names a request that is not pending (already answered,
+/// cancelled, or never asked).
+pub const UNKNOWN_PERMISSION_MESSAGE: &str = "Esse pedido de permissão não está mais pendente.";
+
+/// Error shown when a permission answer picks an option the agent did not offer.
+pub const UNOFFERED_PERMISSION_OPTION_MESSAGE: &str =
+    "A opção escolhida não estava entre as oferecidas pelo agente.";
+
+/// `kind` of a permission option that allows the action once.
+pub const PERMISSION_KIND_ALLOW_ONCE: &str = "allow_once";
+/// `kind` of a permission option that allows the action from now on.
+pub const PERMISSION_KIND_ALLOW_ALWAYS: &str = "allow_always";
+/// `kind` of a permission option that refuses the action once.
+pub const PERMISSION_KIND_REJECT_ONCE: &str = "reject_once";
+/// `kind` of a permission option that refuses the action from now on.
+pub const PERMISSION_KIND_REJECT_ALWAYS: &str = "reject_always";
+/// `kind` of a permission option the client does not recognize.
+pub const PERMISSION_KIND_OTHER: &str = "other";
 
 /// Error shown when a mode or option change gets no answer within [`SET_MODE_TIMEOUT`].
 pub const SET_MODE_TIMEOUT_MESSAGE: &str = "The agent did not answer the change in time.";
@@ -105,6 +134,27 @@ pub const SHELL_PATH_TIMEOUT: Duration = Duration::from_secs(5);
 /// Shell used to read `PATH` when `$SHELL` is not set.
 pub const SHELL_FALLBACK: &str = "/bin/sh";
 
+/// Registry keys holding the machine and user `PATH`, read again so a Node installed while the
+/// app was open is found without restarting it (Windows).
+pub const WINDOWS_PATH_REGISTRY_KEYS: [&str; 2] = [
+    r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+    r"HKCU\Environment",
+];
+
+/// Registry value that holds the `PATH` list.
+pub const WINDOWS_PATH_VALUE: &str = "Path";
+
+/// Separator between the entries of a Windows `PATH`.
+pub const WINDOWS_PATH_SEPARATOR: char = ';';
+
+/// Bytes of the agent's stderr kept to explain why it died before the handshake (Windows).
+#[cfg(windows)]
+pub const STDERR_TAIL_BYTES: usize = 4096;
+
+/// Size of each read while collecting the agent's stderr (Windows).
+#[cfg(windows)]
+pub const STDERR_READ_CHUNK_BYTES: usize = 1024;
+
 /// Markers around the `PATH` printed by the user's shell (rc files may print other text).
 pub const SHELL_PATH_START: &str = "__DBM_PATH_START__";
 /// End marker matching [`SHELL_PATH_START`].
@@ -113,3 +163,18 @@ pub const SHELL_PATH_END: &str = "__DBM_PATH_END__";
 /// Extensions `CreateProcess` can start, in lookup order (`.cmd` is how npm installs shims).
 #[cfg(windows)]
 pub const WINDOWS_EXECUTABLE_EXTENSIONS: [&str; 3] = ["exe", "cmd", "bat"];
+
+/// Marker shown in the transcript for an image block the panel cannot render.
+pub const IMAGE_BLOCK_PLACEHOLDER: &str = "[imagem]";
+
+/// Marker shown in the transcript for an audio block the panel cannot play.
+pub const AUDIO_BLOCK_PLACEHOLDER: &str = "[áudio]";
+
+/// Plan entry status: the task has not started.
+pub const STATUS_PENDING: &str = "pending";
+
+/// Plan entry and tool call status: the task is running.
+pub const STATUS_IN_PROGRESS: &str = "in_progress";
+
+/// Plan entry and tool call status: the task finished.
+pub const STATUS_COMPLETED: &str = "completed";

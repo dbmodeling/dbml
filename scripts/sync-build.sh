@@ -9,6 +9,11 @@
 #   2. CLI Web Bundle (`crates/cli/web/`)
 #   3. VS Code Extension Bundle (`vscode-extension/dist/`)
 #   4. Rust Verification (`cargo test` + `cargo check` for `cli` and `app`)
+#
+# Uso: ./scripts/sync-build.sh [--dev | --release | --package]
+#   --release  compila os binários release (dbml-cli e app)
+#   --package  também gera o .vsix da plataforma desta máquina, com o `dbml` release dentro de
+#              bin/<plataforma>/ (target/vsix/); o CI gera os outros alvos (release.yml)
 # ==============================================================================
 
 set -euo pipefail
@@ -56,6 +61,23 @@ echo "==> [4/5] Checking that no embedded/packaged output is unreferenced..."
 echo "==> [5/5] Verifying Rust binaries (dbml-cli & app)..."
 if [[ "$MODE" == "--release" ]]; then
   cargo build -p dbml-cli -p app --release
+elif [[ "$MODE" == "--package" ]]; then
+  cargo check -p app
+  cargo build -p dbml-cli --release
+
+  # Alvo do `vsce package --target` desta máquina (os binários de outras plataformas vêm do CI).
+  case "$(uname -m)" in
+    arm64 | aarch64) ARCH="arm64" ;;
+    *) ARCH="x64" ;;
+  esac
+  case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*) PLATFORM="win32"; EXE="dbml.exe" ;;
+    Darwin) PLATFORM="darwin"; EXE="dbml" ;;
+    *) PLATFORM="linux"; EXE="dbml" ;;
+  esac
+  VERSION="$(node -p "require('./vscode-extension/package.json').version")"
+  ./scripts/package-vsix.sh "${PLATFORM}-${ARCH}" "target/release/${EXE}" \
+    "target/vsix/dbmodeling-vscode-${VERSION}-${PLATFORM}-${ARCH}.vsix"
 else
   cargo check -p dbml-cli -p app
 fi

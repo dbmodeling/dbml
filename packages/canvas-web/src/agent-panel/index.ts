@@ -17,6 +17,7 @@ import {
   SchemaContext,
   applyAcpEvent,
   createAcpPanelState,
+  denyDecision,
   filterAgents,
   parseAgentProfile,
   pushAcpEntry,
@@ -63,6 +64,8 @@ export class AgentPanelController implements AgentPanelActions {
   private readonly store = new AgentSessionStore();
   private activeThreadId: string | null = null;
   private activeProfile: AgentProfile | null = null;
+  /** Id da sessão viva no agente; é salvo com a conversa para o `session/load` ao retomar. */
+  private activeAgentSessionId: string | undefined;
   /** Última ação de conexão (conectar ou instalar e conectar): é o que "Try again" repete. */
   private lastConnection: ConnectionAction | null = null;
   private container: HTMLElement | null = null;
@@ -115,6 +118,11 @@ export class AgentPanelController implements AgentPanelActions {
     if (event.type === 'turnCompleted') {
       this.persistActiveSession();
     }
+    // O agente pode ter aberto outra sessão no lugar da salva: o histórico guarda o id vivo.
+    if (event.type === 'stateChanged' && event.state === 'ready' && event.sessionId && event.sessionId !== this.activeAgentSessionId) {
+      this.activeAgentSessionId = event.sessionId;
+      this.persistActiveSession();
+    }
     this.render();
   }
 
@@ -165,7 +173,9 @@ export class AgentPanelController implements AgentPanelActions {
       title,
       profile: copyProfile(this.activeProfile),
       updatedAt: Date.now(),
-      messages: this.state.messages.map((m) => ({ ...m })),
+      messages: this.state.messages.filter((m) => m.role !== 'notice').map((m) => ({ ...m })),
+      ...(this.activeAgentSessionId && { agentSessionId: this.activeAgentSessionId }),
+      ...(this.activeProfile.id && { agentId: this.activeProfile.id }),
     });
   }
 
@@ -176,6 +186,7 @@ export class AgentPanelController implements AgentPanelActions {
       this.state.messages = [];
       this.activeThreadId = null;
       this.activeProfile = null;
+      this.activeAgentSessionId = undefined;
     }
     this.render();
   }
@@ -185,10 +196,15 @@ export class AgentPanelController implements AgentPanelActions {
     if (!saved) return;
     this.activeThreadId = saved.id;
     this.activeProfile = copyProfile(saved.profile);
+    this.activeAgentSessionId = saved.agentSessionId;
     this.state.messages = saved.messages.map((m) => ({ ...m }));
     this.state.agentName = saved.profile.label || saved.profile.command;
     this.closeDrawers();
-    this.startConnection({ type: 'connect', profile: this.activeProfile });
+    this.startConnection({
+      type: 'connect',
+      profile: this.activeProfile,
+      ...(saved.agentSessionId && { resumeSessionId: saved.agentSessionId }),
+    });
     this.render();
   }
 
@@ -202,6 +218,7 @@ export class AgentPanelController implements AgentPanelActions {
   private startThread(profile: AgentProfile, agentName: string): void {
     this.activeThreadId = `${ACP_THREAD_ID_PREFIX}${Date.now()}`;
     this.activeProfile = copyProfile(profile);
+    this.activeAgentSessionId = undefined;
     this.state.messages = [];
     this.state.agentName = agentName;
   }
@@ -288,6 +305,7 @@ export class AgentPanelController implements AgentPanelActions {
       this.state.agents.find((a) => a.id === id) ?? BUILTIN_EXTERNAL_AGENTS.find((a) => a.id === id);
     if (!found) return;
     const profile: AgentProfile = {
+      id: found.id,
       label: found.label,
       command: found.command,
       args: [...found.args],
@@ -419,7 +437,7 @@ export class AgentPanelController implements AgentPanelActions {
     if (perm) perm.resolved = true;
     const decision = optionId
       ? ({ outcome: 'selected', optionId } as const)
-      : ({ outcome: 'cancelled' } as const);
+      : denyDecision(perm?.options ?? []);
     this.host.sendCommand({ type: 'resolvePermission', requestId, decision });
     this.render();
   }

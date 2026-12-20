@@ -14,7 +14,7 @@
 
 use crate::line_index::LineIndex;
 use crate::scene::{
-    auto_layout_schema_collapsed, compute_scene_collapsed, resolve_table_positions,
+    auto_layout_schema_collapsed, compute_scene_collapsed, positions_with_fallback,
     route_edges_collapsed, route_grouped_links_internal, route_lineage_edges_collapsed,
     translate_collapsed_group_positions,
 };
@@ -191,17 +191,7 @@ impl AnalyzedDocument {
         &self,
         positions: &'a HashMap<String, NodeCoordinate>,
     ) -> Cow<'a, HashMap<String, NodeCoordinate>> {
-        let complete = self
-            .schema
-            .tables
-            .iter()
-            .all(|t| positions.contains_key(&t.qualified_name()));
-        if complete {
-            return Cow::Borrowed(positions);
-        }
-        // mesmo caminho da cena: as posições informadas guiam o auto-layout dos blocos
-        let (resolved, _) = resolve_table_positions(self.view(), Some(positions), &self.collapsed);
-        Cow::Owned(resolved)
+        positions_with_fallback(self.view(), positions, &self.collapsed)
     }
 }
 
@@ -262,13 +252,20 @@ impl SessionCore {
     }
 }
 
-/// Lê posições vindas do JS; `undefined`/`null`/inválido viram `None`.
-fn positions_from_js(value: &JsValue) -> Option<HashMap<String, NodeCoordinate>> {
+/// Lê posições vindas do JS: `undefined`/`null` viram `Ok(None)` e formato inválido vira erro.
+pub(crate) fn try_positions_from_js(
+    value: &JsValue,
+) -> Result<Option<HashMap<String, NodeCoordinate>>, serde_wasm_bindgen::Error> {
     if value.is_undefined() || value.is_null() {
-        None
+        Ok(None)
     } else {
-        serde_wasm_bindgen::from_value(value.clone()).ok()
+        serde_wasm_bindgen::from_value(value.clone()).map(Some)
     }
+}
+
+/// Como [`try_positions_from_js`], mas `undefined`/`null`/inválido viram `None`.
+pub(crate) fn positions_from_js(value: &JsValue) -> Option<HashMap<String, NodeCoordinate>> {
+    try_positions_from_js(value).ok().flatten()
 }
 
 /// Sessão Wasm: analisa o DBML uma vez por versão de texto e roteia arestas sem reparse.

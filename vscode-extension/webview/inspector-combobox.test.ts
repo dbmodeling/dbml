@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createTypeCombobox } from './inspector-combobox.js';
-import { COMBOBOX_ATTR, INSPECTOR_ATTR as A, INSPECTOR_CLS as C, INSPECTOR_KEY as K, INSPECTOR_ROLE as R, INSPECTOR_TEXT } from './inspector-constants.js';
+import { COMBOBOX_ATTR, INSPECTOR_ATTR as A, INSPECTOR_CLS as C, INSPECTOR_KEY as K, INSPECTOR_ROLE as R, INSPECTOR_TEXT,
+  INSPECTOR_FIELD,
+} from './inspector-constants.js';
 import { FakeDocument, FakeElement } from './test/fakeDom.js';
 
 type Input = FakeElement & { value: string };
@@ -11,14 +13,14 @@ function setup(value = 'int', enums: string[] = ['order_status'], used: string[]
   const root = createTypeCombobox({
     doc: doc as unknown as Document,
     inputId: 'ty',
-    fieldKey: 'column-type',
+    fieldKey: INSPECTOR_FIELD.COLUMN_TYPE,
     value,
     text: INSPECTOR_TEXT,
     enums,
     used,
     onCommit: (v) => commits.push(v),
   }) as unknown as FakeElement;
-  const input = root.findAll((e) => e.getAttribute(A.DATA_FIELD) === 'column-type')[0] as Input;
+  const input = root.findAll((e) => e.getAttribute(A.DATA_FIELD) === INSPECTOR_FIELD.COLUMN_TYPE)[0] as Input;
   const listbox = root.findAll((e) => e.getAttribute(A.ROLE) === R.LISTBOX)[0];
   const options = () => listbox.findAll((e) => e.getAttribute(A.ROLE) === R.OPTION);
   const values = () => options().map((o) => o.getAttribute(A.DATA_VALUE));

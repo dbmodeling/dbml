@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DIAGRAM_COMMAND, DIAGRAM_EVENT, ELEMENT_KIND, type DiagramToHost } from '../shared/protocol.js';
-import { INSPECTOR_ATTR, INSPECTOR_TEXT } from './inspector-constants.js';
+import { INSPECTOR_ATTR, INSPECTOR_TEXT,
+  INSPECTOR_ACTION,
+  INSPECTOR_FIELD,
+} from './inspector-constants.js';
 import { INSPECTOR_TEXT_EN } from './inspector-i18n.js';
 import { PropertiesApp, type PropertiesWindow } from './properties.js';
 import { FakeDocument, FakeElement } from './test/fakeDom.js';
@@ -38,13 +41,13 @@ describe('PropertiesApp', () => {
     const app = start('en');
     expect(app.posted).toContainEqual({ command: DIAGRAM_COMMAND.READY });
     expect(app.root.textContent).toContain(INSPECTOR_TEXT_EN.EMPTY_HELP);
-    expect(byAction(app.root, 'new-table')).toHaveLength(1);
+    expect(byAction(app.root, INSPECTOR_ACTION.NEW_TABLE)).toHaveLength(1);
   });
 
   it('properties_state com uma tabela selecionada mostra o formulário da tabela', () => {
     const app = start('en');
     app.send(state({ kind: ELEMENT_KIND.TABLE, name: 'users' }));
-    const name = app.root.findAll((e) => e.getAttribute(INSPECTOR_ATTR.DATA_FIELD) === 'table-name')[0] as unknown as { value: string };
+    const name = app.root.findAll((e) => e.getAttribute(INSPECTOR_ATTR.DATA_FIELD) === INSPECTOR_FIELD.TABLE_NAME)[0] as unknown as { value: string };
     expect(name.value).toBe('users');
   });
 
@@ -63,7 +66,7 @@ describe('PropertiesApp', () => {
   it('o botão Add column vira apply_patch para o host', () => {
     const app = start('en');
     app.send(state({ kind: ELEMENT_KIND.TABLE, name: 'users' }));
-    byAction(app.root, 'add-column')[0].dispatch('click');
+    byAction(app.root, INSPECTOR_ACTION.ADD_COLUMN)[0].dispatch('click');
     expect(app.posted.find((m) => m.command === DIAGRAM_COMMAND.APPLY_PATCH)).toBeDefined();
   });
 });

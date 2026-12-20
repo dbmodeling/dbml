@@ -103,5 +103,11 @@
   "command.toggleGroupCollapse.title": "Group: Collapse/Expand",
   "command.collapseAllGroups.title": "Groups: Collapse All",
   "command.expandAllGroups.title": "Groups: Expand All",
-  "submenu.arrange.label": "Align and Distribute"
+  "submenu.arrange.label": "Align and Distribute",
+  "view.agent.name": "Agent",
+  "command.agent.show.title": "Agent: Show Agent View",
+  "command.agent.connect.title": "Agent: Connect Agent",
+  "command.agent.cancel.title": "Agent: Cancel Agent Turn",
+  "command.agent.disconnect.title": "Agent: Disconnect Agent",
+  "command.agent.authenticate.title": "Agent: Authenticate Agent"
 }

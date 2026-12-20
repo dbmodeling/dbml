@@ -14,11 +14,10 @@ import { syncDefaultEditor } from './editorAssociation.js';
 import { registerOpenTextAndDiagram } from './openTextAndDiagram.js';
 import { registerTreeViews } from './treeViews.js';
 import { findDbmlFiles, pickDbmlFile } from './workspaceFiles.js';
-import type { AcpHost } from './acpHost.js';
-import { webAcpHost } from './acpHost.web.js';
 import type { CliHost } from './cliHost.js';
 import { getTrustedCliPath } from './cliPath.js';
 import { CollabManager } from './collab/manager.js';
+import { registerAgent, type AgentLauncher } from './agentView.js';
 
 async function openInCanvas(uri: vscode.Uri, column?: vscode.ViewColumn): Promise<void> {
   await vscode.commands.executeCommand('vscode.openWith', uri, DbmlCustomEditorProvider.viewType, column);
@@ -69,11 +68,11 @@ async function newFile(): Promise<void> {
   await openInCanvas(target);
 }
 
-/** Ativação comum aos hosts Node e web; só `CliHost` e `AcpHost` mudam. */
+/** Ativação comum aos hosts Node e web; só o `CliHost` e o lançador do agente mudam. */
 export function activateExtension(
   context: vscode.ExtensionContext,
   cli: CliHost,
-  acp: AcpHost = webAcpHost
+  agent?: AgentLauncher
 ): void {
   const diagnostics = vscode.languages.createDiagnosticCollection(DIAGNOSTIC_COLLECTION_NAME);
   context.subscriptions.push(diagnostics);
@@ -95,7 +94,7 @@ export function activateExtension(
     return corePromise;
   };
   const savedConnections = new SavedConnectionsService(context.globalState, context.secrets, loadCore);
-  const { provider, disposable } = DbmlCustomEditorProvider.registerWithProvider(context, diagnostics, cli, acp, diagramStore);
+  const { provider, disposable } = DbmlCustomEditorProvider.registerWithProvider(context, diagnostics, cli, diagramStore);
   context.subscriptions.push(disposable);
   // O diagrama continua ativo quando o foco vai para o Properties; só outro editor ativo o limpa.
   registerActiveDiagramTracking(context, diagramStore);
@@ -161,6 +160,9 @@ export function activateExtension(
 
   // View Properties (WebviewViewProvider, ticket 13)
   registerPropertiesView(context, diagramStore);
+
+  // Agente ACP pelo `dbml acp-bridge` (ADR 0015); sem lançador (host web) não há view nem comandos
+  if (agent) registerAgent(context, diagramStore, () => provider.diagnostics, agent);
 
   // Sala colaborativa ao vivo (ADR 0013): comandos, status bar e view Participantes; presença no webview
   const launchRelay = cli.launchLocalRelay?.bind(cli);

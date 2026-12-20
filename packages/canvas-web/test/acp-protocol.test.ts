@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyAcpEvent, createAcpPanelState, parseAgentProfile } from '../src/acp-protocol';
+import { ACP_TEXT } from '../src/constants';
+import { applyAcpEvent, createAcpPanelState, diffLineCounts, parseAgentProfile } from '../src/acp-protocol';
 
 describe('acp-protocol state reducer', () => {
   it('merges streamed assistant text deltas and updates tool calls', () => {
@@ -66,6 +67,12 @@ describe('acp-protocol state reducer', () => {
     expect(panel.agentName).toBe('B');
   });
 
+  it('adds a notice (not a saved message role) when the agent cannot restore the context', () => {
+    const panel = createAcpPanelState();
+    applyAcpEvent(panel, { type: 'contextNotRestored' });
+    expect(panel.messages).toEqual([{ role: 'notice', text: ACP_TEXT.CONTEXT_NOT_RESTORED }]);
+  });
+
   it('keeps the login methods until the session is ready or ends', () => {
     const panel = createAcpPanelState();
     const methods = [{ id: 'oauth', name: 'Log in with Google' }];
@@ -78,6 +85,50 @@ describe('acp-protocol state reducer', () => {
     applyAcpEvent(panel, { type: 'authRequired', methods });
     applyAcpEvent(panel, { type: 'stateChanged', state: 'disconnected' });
     expect(panel.pendingAuth).toEqual([]);
+  });
+
+  it('replaces the plan on every update and a new connection drops it', () => {
+    const panel = createAcpPanelState();
+    applyAcpEvent(panel, {
+      type: 'plan',
+      entries: [
+        { content: 'A', status: 'pending' },
+        { content: 'B', status: 'pending' },
+      ],
+    });
+    applyAcpEvent(panel, {
+      type: 'plan',
+      entries: [
+        { content: 'A', status: 'completed' },
+        { content: 'B', status: 'in_progress' },
+        { content: 'C', status: 'pending' },
+      ],
+    });
+    expect(panel.plan.map((e) => e.status)).toEqual(['completed', 'in_progress', 'pending']);
+
+    applyAcpEvent(panel, { type: 'stateChanged', state: 'connecting' });
+    expect(panel.plan).toEqual([]);
+  });
+
+  it('keeps the announced commands and drops them with the agent', () => {
+    const panel = createAcpPanelState();
+    applyAcpEvent(panel, { type: 'commands', list: [{ name: 'review', description: 'Revisa' }] });
+    expect(panel.commands).toEqual([{ name: 'review', description: 'Revisa' }]);
+
+    applyAcpEvent(panel, { type: 'stateChanged', state: 'disconnected' });
+    expect(panel.commands).toEqual([]);
+  });
+
+  it('keeps the tool diff when a later update brings no content', () => {
+    const panel = createAcpPanelState();
+    const diffs = [{ path: '/w/a.dbml', oldText: 'a\nb', newText: 'a\nc\nd' }];
+    applyAcpEvent(panel, { type: 'toolCallUpdated', toolCallId: 't1', title: 'Edit', status: 'in_progress', diffs });
+    applyAcpEvent(panel, { type: 'toolCallUpdated', toolCallId: 't1', title: '', status: 'completed' });
+
+    expect(panel.toolDiffs.t1).toEqual(diffs);
+    expect(panel.messages[0].toolStatus).toBe('completed');
+    expect(diffLineCounts(diffs[0])).toEqual({ added: 2, removed: 1 });
+    expect(diffLineCounts({ path: 'n', newText: 'x\ny' })).toEqual({ added: 2, removed: 0 });
   });
 
   it('parses whitespace-separated arguments in agent profile', () => {

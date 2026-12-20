@@ -339,6 +339,11 @@ jobs:
       - name: Check for unreferenced build outputs
         run: ./scripts/check-web-assets.sh
 
+      # ADR 0015: o .vsix por plataforma leva o `dbml` em bin/<alvo>/ (aqui com um arquivo qualquer;
+      # os binários reais entram no release.yml, job `package-vscode`).
+      - name: Check the per-platform .vsix layout
+        run: ./scripts/check-vsix-layout.sh
+
   # ------------------------------------------------------------------ gate and aggregator
   # PR develop -> main: the PR head is the same SHA already tested on develop. A PR into main
   # cannot restore the develop cache, so re-testing would be a cold ~19 min build. Instead,

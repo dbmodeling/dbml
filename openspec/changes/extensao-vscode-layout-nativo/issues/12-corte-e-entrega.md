@@ -24,7 +24,7 @@ OpenSpec: `openspec/changes/extensao-vscode-layout-nativo/` (requirement "Remoç
 
 ## Aceite
 - O `.vsix` gerado não contém `canvas-web.js` nem as strings `mountWorkbench`/`DbModelingCanvasLib`. Teste automatizado inspeciona o pacote.
-- `rg VsCodeTransport vscode-extension/src packages/canvas-web/src` não encontra nada.
+- `rg VsCodeTransport vscode-extension/src packages/canvas-web/src` não encontra nada **fora dos testes de guarda** (`vscode-extension/src/diagramHtml.test.ts` e `legacyRemoval.test.ts`), que citam o nome de propósito para barrá-lo.
 - Os testes do `canvas-web` passam sem alterar snapshots, e `dbml run` abre o mesmo workbench.
 - Não existe setting, constante ou flag que reative o layout antigo.
 

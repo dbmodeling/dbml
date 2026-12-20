@@ -2,7 +2,7 @@
   "name": "dbmodeling-vscode",
   "displayName": "DB Modeling",
   "description": "Visual and bidirectional relational database modeling with DBML in VS Code",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "type": "module",
   "publisher": "dbmodeling",
   "license": "Apache-2.0",
@@ -48,15 +48,13 @@
   "capabilities": {
     "virtualWorkspaces": {
       "supported": "limited",
-      "description": "Em workspaces virtuais (vscode.dev, repositórios remotos) o canvas e a edição DBML funcionam; a conexão com banco (CLI dbml) não está disponível."
+      "description": "Em workspaces virtuais (vscode.dev, repositórios remotos) o canvas e a edição DBML funcionam; a conexão com banco (CLI dbml) e os agentes ACP não estão disponíveis."
     },
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Em workspaces não confiáveis a conexão com o banco (execução da CLI dbml) fica desativada; o canvas e o editor DBML continuam disponíveis.",
+      "description": "Em workspaces não confiáveis a conexão com o banco (execução da CLI dbml) e os agentes ACP ficam desativados; o canvas e o editor DBML continuam disponíveis.",
       "restrictedConfigurations": [
-        "dbmodeling.cliPath",
-        "dbmodeling.acpCommand",
-        "dbmodeling.acpArgs"
+        "dbmodeling.cliPath"
       ]
     }
   },
@@ -85,21 +83,6 @@
           "default": "dbml",
           "scope": "machine",
           "markdownDescription": "Caminho da CLI `dbml` usada por \"Conectar ao banco\" (importação somente leitura do esquema). Só vale nas configurações do usuário; um workspace não pode defini-lo. Um caminho diferente de `dbml` pede confirmação antes do primeiro uso."
-        },
-        "dbmodeling.acpCommand": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "markdownDescription": "Executável do agente ACP (Agent Client Protocol), ex.: `claude-code-acp` ou `gemini`. Só vale nas configurações do usuário."
-        },
-        "dbmodeling.acpArgs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "scope": "machine",
-          "markdownDescription": "Argumentos de linha de comando passados ao agente ACP configurado em `dbmodeling.acpCommand`."
         },
         "dbmodeling.collabDisplayName": {
           "type": "string",
@@ -192,6 +175,14 @@
           "name": "%view.participants.name%",
           "icon": "$(organization)",
           "contextualTitle": "DB Modeling"
+        },
+        {
+          "id": "dbmodeling.agentView",
+          "name": "%view.agent.name%",
+          "type": "webview",
+          "icon": "$(sparkle)",
+          "contextualTitle": "DB Modeling",
+          "when": "dbmodeling.agentAvailable"
         }
       ],
       "dbmodeling-properties": [
@@ -715,13 +706,43 @@
         "title": "%command.collab.acceptAnswer.title%",
         "icon": "$(check)",
         "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.agent.show",
+        "title": "%command.agent.show.title%",
+        "icon": "$(sparkle)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.agent.connect",
+        "title": "%command.agent.connect.title%",
+        "icon": "$(plug)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.agent.cancel",
+        "title": "%command.agent.cancel.title%",
+        "icon": "$(stop-circle)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.agent.disconnect",
+        "title": "%command.agent.disconnect.title%",
+        "icon": "$(debug-disconnect)",
+        "category": "DB Modeling"
+      },
+      {
+        "command": "dbmodeling.agent.authenticate",
+        "title": "%command.agent.authenticate.title%",
+        "icon": "$(key)",
+        "category": "DB Modeling"
       }
     ],
     "keybindings": [
       {
         "command": "dbmodeling.goToTable",
-        "key": "ctrl+shift+o",
-        "mac": "cmd+shift+o",
+        "key": "ctrl+alt+g",
+        "mac": "cmd+alt+g",
         "when": "activeCustomEditorId == dbmodeling.editor"
       },
       {
@@ -1179,6 +1200,26 @@
         {
           "command": "dbmodeling.collab.acceptAnswer",
           "when": "dbmodeling.collabDirectHost"
+        },
+        {
+          "command": "dbmodeling.agent.show",
+          "when": "dbmodeling.agentAvailable"
+        },
+        {
+          "command": "dbmodeling.agent.connect",
+          "when": "dbmodeling.agentAvailable"
+        },
+        {
+          "command": "dbmodeling.agent.cancel",
+          "when": "dbmodeling.agentAvailable"
+        },
+        {
+          "command": "dbmodeling.agent.disconnect",
+          "when": "dbmodeling.agentAvailable"
+        },
+        {
+          "command": "dbmodeling.agent.authenticate",
+          "when": "dbmodeling.agentAvailable"
         }
       ],
       "webview/context": [
@@ -1413,7 +1454,6 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@agentclientprotocol/sdk": "2.12.1",
     "@types/node": "22.20.5",
     "@types/vscode": "1.85.0",
     "@vscode/codicons": "0.0.46-24",

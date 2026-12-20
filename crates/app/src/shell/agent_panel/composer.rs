@@ -1,6 +1,7 @@
 //! Compositor do painel ACP: seletores de modo/configuração, popup de busca
 //! e cartão de prompt.
 
+use acp_client::CommandDto;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
@@ -9,8 +10,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::constants::{
-    ACP_CARD_RADIUS_PX, ACP_GAP_PX, ACP_PAD_PX, ACP_PICKER_LIST_MAX_H_PX, ACP_PICKER_MODE_KEY,
-    ID_ACP_CANCEL, ID_ACP_CFG_PREFIX, ID_ACP_MODE_BTN, ID_ACP_PICKER_CLOSE, ID_ACP_PICKER_LIST,
+    ACP_CARD_RADIUS_PX, ACP_COMMAND_PREFIX, ACP_GAP_PX, ACP_PAD_PX, ACP_PICKER_LIST_MAX_H_PX,
+    ACP_PICKER_MODE_KEY, ID_ACP_CANCEL, ID_ACP_CFG_PREFIX, ID_ACP_COMMAND_LIST,
+    ID_ACP_COMMAND_PREFIX, ID_ACP_MODE_BTN, ID_ACP_PICKER_CLOSE, ID_ACP_PICKER_LIST,
     ID_ACP_PICKER_OPT_PREFIX, ID_ACP_SEND,
 };
 use crate::glass::Glass;
@@ -113,7 +115,75 @@ impl Shell {
             .flex()
             .flex_col()
             .children(picker_popup)
+            .children(self.render_acp_command_suggestions(g, cx))
             .child(composer_card)
+    }
+
+    /// Sugestões dos comandos que o agente anunciou, enquanto o texto é só `/` e o começo do nome.
+    fn render_acp_command_suggestions(&self, g: &Glass, cx: &mut Context<Self>) -> Option<Div> {
+        let typed = self.acp_prompt_input.as_ref()?.read(cx).value().to_string();
+        let matches = matching_commands(&self.acp_bridge.commands, &typed);
+        if matches.is_empty() {
+            return None;
+        }
+        let mut list = div()
+            .id(ID_ACP_COMMAND_LIST)
+            .max_h(px(ACP_PICKER_LIST_MAX_H_PX))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(2.));
+        for cmd in matches {
+            let completion = format!("{ACP_COMMAND_PREFIX}{} ", cmd.name);
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!(
+                        "{ID_ACP_COMMAND_PREFIX}{}",
+                        cmd.name
+                    )))
+                    .px(px(8.))
+                    .py(px(5.))
+                    .rounded(px(5.))
+                    .cursor_pointer()
+                    .flex()
+                    .gap(px(8.))
+                    .hover(|s| s.bg(g.hover))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(input) = this.acp_prompt_input.clone() {
+                            input.update(cx, |s, cx| {
+                                s.set_value(completion.clone(), window, cx);
+                                s.focus(window, cx);
+                            });
+                        }
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(g.text)
+                            .flex_none()
+                            .child(format!("{ACP_COMMAND_PREFIX}{}", cmd.name)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(g.text_muted)
+                            .truncate()
+                            .child(cmd.description.clone()),
+                    ),
+            );
+        }
+        Some(
+            div()
+                .mb(px(6.))
+                .p(px(6.))
+                .rounded(px(ACP_CARD_RADIUS_PX))
+                .bg(g.sidebar)
+                .border_1()
+                .border_color(g.edge)
+                .child(list),
+        )
     }
 
     /// Botões de modo e de opções de configuração do agente.
@@ -352,5 +422,50 @@ impl Shell {
                 .child(search_el)
                 .child(list),
         )
+    }
+}
+
+/// Comandos cujo nome começa com o que foi digitado após `/`; vazio se o texto não é só o nome.
+fn matching_commands<'a>(commands: &'a [CommandDto], typed: &str) -> Vec<&'a CommandDto> {
+    let Some(query) = typed.strip_prefix(ACP_COMMAND_PREFIX) else {
+        return Vec::new();
+    };
+    if query.contains(char::is_whitespace) {
+        return Vec::new();
+    }
+    let query = query.to_lowercase();
+    commands
+        .iter()
+        .filter(|cmd| cmd.name.to_lowercase().starts_with(&query))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use acp_client::CommandDto;
+
+    use super::matching_commands;
+
+    fn cmd(name: &str) -> CommandDto {
+        CommandDto {
+            name: name.to_owned(),
+            description: String::new(),
+        }
+    }
+
+    #[test]
+    fn sugere_comandos_so_enquanto_digita_o_nome_apos_a_barra() {
+        let cmds = [cmd("review"), cmd("research"), cmd("plan")];
+        let names = |typed: &str| -> Vec<&str> {
+            matching_commands(&cmds, typed)
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect()
+        };
+        assert_eq!(names("/"), ["review", "research", "plan"]);
+        assert_eq!(names("/re"), ["review", "research"]);
+        assert_eq!(names("/REV"), ["review"]);
+        assert!(names("review").is_empty(), "sem barra não sugere");
+        assert!(names("/review a").is_empty(), "depois do nome não sugere");
     }
 }

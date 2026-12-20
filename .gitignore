@@ -16,6 +16,8 @@ pnpm-debug.log*
 packages/*/dist/
 packages/*/dist-app/
 vscode-extension/dist/
+# dbml empacotado por plataforma no .vsix (scripts/package-vsix.sh); temporário
+vscode-extension/bin/
 *.vsix
 *.tsbuildinfo
 .vite/

@@ -17,8 +17,23 @@ tracing.workspace = true
 ureq.workspace = true
 sha2.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+# `killpg` do shell que lê o PATH (já fixada no workspace; o `std` não expõe grupo de processos).
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+tokio-util.workspace = true
+# Job Object que encerra a árvore de processos do agente (ver `session/job.rs`).
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 tempfile.workspace = true
+futures-util.workspace = true
 
 [lints]
 workspace = true

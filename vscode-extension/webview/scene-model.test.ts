@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSceneModel, columnsLabel, enumLabel, hiddenColumnsLabel, tableLabel } from './scene-model.js';
+import { buildSceneModel, columnAnchorY, columnsLabel, enumLabel, hiddenColumnsLabel, tableLabel } from './scene-model.js';
 import type { LayoutMetrics, SceneAnalysis, SceneGeometry } from './scene-types.js';
 
 const METRICS: LayoutMetrics = {
@@ -146,6 +146,11 @@ describe('buildSceneModel', () => {
     const m = model();
     expect(m.rowTop).toBe(METRICS.header_h + METRICS.row_top_offset);
     expect(m.metrics).toBe(METRICS);
+  });
+
+  it('âncora da coluna fica no meio da linha, abaixo do cabeçalho', () => {
+    expect(columnAnchorY(METRICS, 0)).toBe(METRICS.header_h + METRICS.row_top_offset + METRICS.row_h / 2);
+    expect(columnAnchorY(METRICS, 2)).toBe(columnAnchorY(METRICS, 0) + 2 * METRICS.row_h);
   });
 });
 

@@ -120,7 +120,7 @@ export async function openEditor(
   };
   const store = opts.store ?? new DiagramEditorStore();
   const logLines: string[] = [];
-  const provider = new (Provider as any)(context, opts.cli ?? nodeCliHost, undefined, store, {
+  const provider = new (Provider as any)(context, opts.cli ?? nodeCliHost, store, {
     appendLine: (line: string) => logLines.push(line),
   });
   const diagnosticSets: Array<{ uri: Uri; list: unknown[] }> = [];

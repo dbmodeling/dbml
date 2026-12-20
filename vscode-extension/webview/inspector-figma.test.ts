@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ELEMENT_KIND, type DiagramSelection } from '../shared/protocol.js';
 import { InspectorView } from './inspector.js';
-import { INSPECTOR_ATTR, INSPECTOR_CLS, INSPECTOR_TEXT, type InspectorText } from './inspector-constants.js';
+import { INSPECTOR_ATTR, INSPECTOR_CLS, INSPECTOR_TEXT, type InspectorText,
+  INSPECTOR_ACTION,
+  INSPECTOR_FIELD,
+} from './inspector-constants.js';
 import { INSPECTOR_TEXT_EN, inspectorTextFor } from './inspector-i18n.js';
 import { FakeDocument, FakeElement } from './test/fakeDom.js';
 import { loadRealParser } from './test/loadParser.js';
@@ -25,7 +28,7 @@ function render(selection: DiagramSelection | null, text: InspectorText = INSPEC
   const calls: string[] = [];
   const view = new InspectorView(
     doc as unknown as Document,
-    { onCommand: (c) => calls.push(JSON.stringify(c)), onNewTable: () => calls.push('new-table'), onImportSql: () => calls.push('import-sql') },
+    { onCommand: (c) => calls.push(JSON.stringify(c)), onNewTable: () => calls.push(INSPECTOR_ACTION.NEW_TABLE), onImportSql: () => calls.push(INSPECTOR_ACTION.IMPORT_SQL) },
     text
   );
   const session = new parser!.Session();
@@ -45,7 +48,7 @@ describe('Properties de tabela, como a tela 1 do Figma', () => {
     const header = el.byClass(INSPECTOR_CLS.ENTITY_HEADER)[0];
     expect(header).toBeDefined();
     expect(header.byClass(INSPECTOR_CLS.ENTITY_ICON)).toHaveLength(1);
-    const name = byAttr(header, INSPECTOR_ATTR.DATA_FIELD, 'table-name')[0] as unknown as FakeElement & { value: string };
+    const name = byAttr(header, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.TABLE_NAME)[0] as unknown as FakeElement & { value: string };
     expect(name.value).toBe('users');
     expect(header.byClass(INSPECTOR_CLS.ENTITY_KIND)[0].textContent).toBe('table');
   });
@@ -54,20 +57,20 @@ describe('Properties de tabela, como a tela 1 do Figma', () => {
     const { el } = render(selection, INSPECTOR_TEXT_EN);
     expect(el.textContent).toContain('Group');
     expect(el.textContent).toContain('TableGroup this table belongs to.');
-    const select = byAttr(el, INSPECTOR_ATTR.DATA_FIELD, 'table-group')[0] as unknown as FakeElement & { value: string };
+    const select = byAttr(el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.TABLE_GROUP)[0] as unknown as FakeElement & { value: string };
     expect(select.value).toBe('core');
   });
 
   it('Header color mostra uma amostra por cor de TABLE_COLORS', () => {
     const { el, palette } = render(selection, INSPECTOR_TEXT_EN);
     expect(el.textContent).toContain('Header color');
-    const swatches = byAttr(el, INSPECTOR_ATTR.DATA_FIELD, 'table-color');
+    const swatches = byAttr(el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.TABLE_COLOR);
     expect(swatches.map((s) => s.getAttribute(INSPECTOR_ATTR.DATA_COLOR))).toEqual([...palette]);
   });
 
   it('Note é um campo próprio', () => {
     const { el } = render(selection, INSPECTOR_TEXT_EN);
-    expect(byAttr(el, INSPECTOR_ATTR.DATA_FIELD, 'table-note')).toHaveLength(1);
+    expect(byAttr(el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.TABLE_NOTE)).toHaveLength(1);
     expect(el.textContent).toContain('Note');
   });
 
@@ -87,14 +90,14 @@ describe('Properties de tabela, como a tela 1 do Figma', () => {
     const { el } = render(selection, INSPECTOR_TEXT_EN);
     const rows = () => el.byClass(INSPECTOR_CLS.COLUMN_ROW);
     expect(classes(rows()[0])).toContain(INSPECTOR_CLS.LIST_ITEM_ACTIVE);
-    byAttr(rows()[1], INSPECTOR_ATTR.DATA_ACTION, 'select-column')[0].dispatch('click');
+    byAttr(rows()[1], INSPECTOR_ATTR.DATA_ACTION, INSPECTOR_ACTION.SELECT_COLUMN)[0].dispatch('click');
     expect(classes(rows()[1])).toContain(INSPECTOR_CLS.LIST_ITEM_ACTIVE);
     expect(classes(rows()[0])).not.toContain(INSPECTOR_CLS.LIST_ITEM_ACTIVE);
   });
 
   it('Add column é o botão primário', () => {
     const { el, calls } = render(selection, INSPECTOR_TEXT_EN);
-    const add = byAttr(el, INSPECTOR_ATTR.DATA_ACTION, 'add-column')[0];
+    const add = byAttr(el, INSPECTOR_ATTR.DATA_ACTION, INSPECTOR_ACTION.ADD_COLUMN)[0];
     expect(add.textContent).toBe('Add column');
     expect(classes(add)).toContain(INSPECTOR_CLS.BUTTON_PRIMARY);
     add.dispatch('click');
@@ -106,15 +109,15 @@ describe('estado vazio, como a tela 3 do Figma', () => {
   it('texto, botão primário New table e link Import SQL DDL', () => {
     const { el, calls } = render(null, INSPECTOR_TEXT_EN);
     expect(el.textContent).toContain(INSPECTOR_TEXT_EN.EMPTY_HELP);
-    const newTable = byAttr(el, INSPECTOR_ATTR.DATA_ACTION, 'new-table')[0];
-    const importSql = byAttr(el, INSPECTOR_ATTR.DATA_ACTION, 'import-sql')[0];
+    const newTable = byAttr(el, INSPECTOR_ATTR.DATA_ACTION, INSPECTOR_ACTION.NEW_TABLE)[0];
+    const importSql = byAttr(el, INSPECTOR_ATTR.DATA_ACTION, INSPECTOR_ACTION.IMPORT_SQL)[0];
     expect(newTable.textContent).toBe('New table');
     expect(importSql.textContent).toBe('Import SQL DDL');
     expect(classes(newTable)).toContain(INSPECTOR_CLS.BUTTON_PRIMARY);
     expect(classes(importSql)).toContain(INSPECTOR_CLS.BUTTON_LINK);
     newTable.dispatch('click');
     importSql.dispatch('click');
-    expect(calls).toEqual(['new-table', 'import-sql']);
+    expect(calls).toEqual([INSPECTOR_ACTION.NEW_TABLE, INSPECTOR_ACTION.IMPORT_SQL]);
   });
 });
 

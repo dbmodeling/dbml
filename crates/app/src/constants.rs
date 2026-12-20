@@ -1097,3 +1097,14 @@ pub const CTX_CONNECTIONS_PANEL: &str = "ConnectionsPanel";
 /// Seletor de destino da FK no inspetor (#239): prefixos de ID dos botões e do cancelar.
 pub const ID_FK_PICK_OPT_PREFIX: &str = "fk-pick-opt-";
 pub const ID_FK_PICK_CANCEL_PREFIX: &str = "fk-pick-cancel-";
+
+/// Plano do agente e comandos `/` do painel ACP.
+pub const ACP_TEXT_PLAN: &str = "Plano";
+/// Aviso quando o agente não retoma a conversa salva (histórico só visual).
+pub const ACP_TEXT_CONTEXT_NOT_RESTORED: &str = "Este agente não retomou o contexto: a conversa acima é só o histórico salvo e ele não se lembra dela.";
+pub const ACP_PLAN_MARK_PENDING: &str = "○";
+pub const ACP_PLAN_MARK_IN_PROGRESS: &str = "◐";
+pub const ACP_PLAN_MARK_COMPLETED: &str = "●";
+pub const ACP_COMMAND_PREFIX: char = '/';
+pub const ID_ACP_COMMAND_LIST: &str = "acp-command-list";
+pub const ID_ACP_COMMAND_PREFIX: &str = "acp-command-";

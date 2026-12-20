@@ -76,6 +76,21 @@ pub const WS_MSG_ACP_EVENT: &str = "acp_event";
 pub const ACP_PUBLIC_DEMO_DISABLED: &str =
     "ACP agents are disabled in --public-demo mode for security.";
 
+// ---- `dbml acp-bridge` (agente ACP da extensão VS Code, ADR-0015) ----
+
+/// Nome do subcomando que a extensão inicia para falar com o agente por JSON de uma linha no stdio.
+pub const ACP_BRIDGE_SUBCOMMAND: &str = "acp-bridge";
+/// Teto, em bytes, de uma linha JSON lida do stdin (cobre um arquivo de `MAX_FS_FILE_BYTES` escapado).
+pub const ACP_BRIDGE_LINE_MAX_BYTES: usize = 32 * 1024 * 1024;
+/// Tempo máximo, em ms, que o agente espera a extensão ler ou gravar um arquivo.
+pub const ACP_BRIDGE_FS_TIMEOUT_MS: u64 = 30_000;
+/// Tempo máximo, em ms, para o agente encerrar depois do fim do stdin.
+pub const ACP_BRIDGE_SHUTDOWN_MS: u64 = 5_000;
+/// Mensagem do evento `error` quando uma linha do stdin não é um comando nem uma resposta de arquivo.
+pub const ACP_BRIDGE_BAD_LINE: &str = "linha inválida no canal do agente";
+/// Mensagem quando a extensão não responde a um pedido de arquivo a tempo ou o canal fechou.
+pub const ACP_BRIDGE_FS_UNANSWERED: &str = "a extensão não respondeu ao pedido de arquivo";
+
 // ---- Live Collaborative Room & Stateless Relay ----
 
 /// WebSocket route for joining a live collaborative room (first-message `ClientHello` auth).
