@@ -59,7 +59,7 @@ DB Modeling shares a single Rust core across three targets:
 
 ## Parity & Synchronization
 
-Whenever you change a Rust core crate, `crates/dbml-wasm`, or `packages/canvas-web`, run the unified sync script before committing so the embedded Web CLI bundle (`crates/cli/web/`) and VS Code extension (`vscode-extension/dist/`) stay up to date:
+Whenever you change a Rust core crate, `crates/dbml-wasm`, or `packages/canvas-web`, run the unified sync script so your local Web CLI bundle (`crates/cli/web/`) and VS Code extension (`vscode-extension/dist/`) stay up to date. The Web CLI bundle is not committed (`index.html` and `assets/` are git-ignored): CI and the release build it from the commit, and a CLI built without it serves a page that tells you to run the script:
 
 ```bash
 ./scripts/sync-build.sh

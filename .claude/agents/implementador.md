@@ -13,4 +13,4 @@ Se travar duas vezes no mesmo ponto, pare e devolva o bloqueio com o que já ten
 
 ## Armadilhas do Windows (CI)
 
-Antes de entregar, siga a seção "No Windows" de `.claude/skills/check/SKILL.md`: `.sh` novo precisa de `git update-index --chmod=+x`, e o bundle `crates/cli/web/` gerado pelo `sync-build.sh` no Windows não passa no CI (avise no relatório que ele precisa ser trocado pelo artifact `web-bundle-ci`).
+Antes de entregar, siga a seção "No Windows" de `.claude/skills/check/SKILL.md`: `.sh` novo precisa de `git update-index --chmod=+x`, e o bundle `crates/cli/web/` não é versionado (nunca o commite; o CI gera o seu).

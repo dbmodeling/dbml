@@ -54,7 +54,7 @@ env:
 jobs:
   # ============================================================
   # 0. ATIVOS WEB (Wasm + canvas-web) RECONSTRUÍDOS A PARTIR DA TAG
-  #    A CLI embute crates/cli/web; não confiamos no bundle commitado.
+  #    A CLI embute crates/cli/web, que não é versionado: este job o gera a partir da tag.
   # ============================================================
   # ============================================================
   # CACHE DE RELEASE AQUECIDO NA MAIN
