@@ -2,7 +2,7 @@
   "name": "dbmodeling-vscode",
   "displayName": "DB Modeling",
   "description": "Visual and bidirectional relational database modeling with DBML in VS Code",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "type": "module",
   "publisher": "dbmodeling",
   "license": "Apache-2.0",
