@@ -9,7 +9,7 @@ Hoje os diálogos são HTML dentro do workbench (`connect-dialog.ts`, `import-di
 
 ## Escopo
 - **Importar SQL DDL:** QuickPick de origem (arquivo via `showOpenDialog` ou clipboard), depois QuickPick de dialeto (5 dialetos). O DDL convertido entra como patch, sem sobreposição (regra atual de append).
-- **Conectar ao banco:** passos de QuickPick/InputBox (driver, host, porta, banco, usuário, senha) e teste de conexão. A senha vai em `SecretStorage` e o resto em `globalState`. Em workspace não confiável, a mensagem explica o motivo e oferece "Gerenciar confiança".
+- **Conectar ao banco:** QuickPick do dialeto e **uma única string de conexão** num InputBox com `password: true` (validada ao digitar; SQLite usa `showOpenDialog`). **Decisão tomada na implementação:** os campos em etapas (driver, host, porta, banco, usuário, senha) ficaram de fora; uma string só é mais curta e é o que o núcleo introspecta. O segredo vai em `SecretStorage` e os metadados sem segredo em `globalState` (view Connections). Em workspace não confiável, a mensagem explica o motivo e oferece "Gerenciar confiança".
 - **Exportar:**
   - DBML, SQL (dialeto) e Mermaid `erDiagram` pelo núcleo.
   - Imagem PNG, JPEG ou SVG a partir do SVG do renderer (rasterização no webview e bytes para o host).

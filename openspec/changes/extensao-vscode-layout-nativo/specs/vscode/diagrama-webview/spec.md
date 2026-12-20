@@ -23,7 +23,7 @@ Ao fim da change, a extensão SHALL remover o workbench antigo: `dist/canvas-web
 #### Scenario: Pacote sem o workbench antigo
 - **WHEN** `./scripts/sync-build.sh --package` gera o `.vsix`
 - **THEN** o pacote não contém `canvas-web.js` nem as strings `mountWorkbench` ou `DbModelingCanvasLib`
-- **AND** nenhum arquivo em `vscode-extension/src` referencia `VsCodeTransport`
+- **AND** nenhum código de produção em `vscode-extension/src` referencia `VsCodeTransport` (só os testes de guarda `diagramHtml.test.ts` e `legacyRemoval.test.ts` citam o nome, de propósito, para barrá-lo)
 
 #### Scenario: Tratadores órfãos removidos
 - **WHEN** o host da extensão é inspecionado após a remoção

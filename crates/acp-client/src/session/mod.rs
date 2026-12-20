@@ -1,39 +1,47 @@
 //! ACP v1 client session runner, permission mediation, and workspace file callbacks.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 
+#[cfg(not(windows))]
+use agent_client_protocol::AcpAgent;
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
     AuthMethod, AuthenticateRequest, CancelNotification, ClientCapabilities, ContentBlock,
     Error as ProtocolError, ErrorCode, FileSystemCapabilities, Implementation, InitializeRequest,
-    NewSessionRequest, NewSessionResponse, PermissionOptionId, PromptRequest, PromptResponse,
-    ReadTextFileRequest, ReadTextFileResponse, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, SelectedPermissionOutcome, SessionId, SessionNotification,
+    LoadSessionRequest, NewSessionRequest, NewSessionResponse, PermissionOptionId, PromptRequest,
+    PromptResponse, ReadTextFileRequest, ReadTextFileResponse, RequestPermissionOutcome,
+    RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
+    SessionConfigOption, SessionId, SessionModeState, SessionNotification,
     SetSessionConfigOptionRequest, SetSessionModeRequest, WriteTextFileRequest,
     WriteTextFileResponse,
 };
-use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ConnectTo};
+use agent_client_protocol::{AcpAgentConfig, Agent, Client, ConnectTo};
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::task::JoinSet;
 
 use crate::constants::{
     AUTHENTICATE_TIMEOUT, CLIENT_NAME, COMMAND_CHANNEL_CAPACITY, EVENT_CHANNEL_CAPACITY,
-    HANDSHAKE_TIMEOUT, SET_MODE_TIMEOUT, SET_MODE_TIMEOUT_MESSAGE, TURN_ALREADY_ACTIVE_MESSAGE,
-    UNKNOWN_AUTH_METHOD_MESSAGE,
+    HANDSHAKE_TIMEOUT, HANDSHAKE_TIMEOUT_FIRST_RUN, PACKAGE_RUNNER_COMMANDS, SET_MODE_TIMEOUT,
+    SET_MODE_TIMEOUT_MESSAGE, SHELL_PATH_TIMEOUT, TURN_ALREADY_ACTIVE_MESSAGE,
+    UNKNOWN_AUTH_METHOD_MESSAGE, UNKNOWN_PERMISSION_MESSAGE, UNOFFERED_PERMISSION_OPTION_MESSAGE,
 };
 use crate::error::AcpError;
-use crate::fs_guard::WorkspaceFsGuard;
+use crate::fs_guard::{WorkspaceFsGuard, display_path};
 use crate::protocol::{
     AgentCommand, AgentEvent, AgentProfile, AuthMethodDto, ConnectionState, PermissionDecision,
     PermissionOptionDto, SchemaContext,
 };
-use crate::registry::resolve_executable;
+use crate::registry::{load_installed_agent_ids, resolve_executable};
 
 mod fs;
+#[cfg(windows)]
+mod job;
 mod mapping;
 #[cfg(test)]
 mod tests;
@@ -105,13 +113,24 @@ impl AcpSessionHandle {
     }
 }
 
-type PendingPermissions = Arc<Mutex<HashMap<String, oneshot::Sender<PermissionDecision>>>>;
+/// Pedido de permissão esperando a UI: as opções que o agente ofereceu e o canal da resposta.
+struct PendingPermission {
+    option_ids: Vec<String>,
+    reply: oneshot::Sender<PermissionDecision>,
+}
+
+type PendingPermissions = Arc<Mutex<HashMap<String, PendingPermission>>>;
 
 /// Resposta pendente do `session/prompt` do turno ativo.
 type TurnResponse =
     agent_client_protocol::BoxFuture<'static, Result<PromptResponse, agent_client_protocol::Error>>;
 
 /// Spawns an ACP v1 client session against an external agent executable described by `profile`.
+///
+/// `resume_session_id` is the agent session id saved with a conversation being resumed: when the
+/// agent announces `loadSession` the session is loaded and the history the agent replays is not
+/// forwarded; otherwise (or if the load fails) a new session opens and
+/// [`AgentEvent::ContextNotRestored`] is emitted.
 ///
 /// # Errors
 ///
@@ -121,12 +140,70 @@ pub fn spawn_acp_session(
     profile: &AgentProfile,
     workspace_root: &Path,
     hooks: Arc<dyn WorkspaceFileHooks>,
+    resume_session_id: Option<String>,
 ) -> Result<(AcpSessionHandle, mpsc::Receiver<AgentEvent>), AcpError> {
     if !profile.is_configured() {
         return Err(AcpError::MissingCommand);
     }
-    let agent = AcpAgent::new(agent_config(profile));
-    spawn_acp_session_with_transport(agent, workspace_root, hooks)
+    let deadline = handshake_timeout(profile, &load_installed_agent_ids());
+    let profile = profile.clone();
+    // O PATH só é lido dentro da tarefa da sessão: ela espera a leitura em andamento (macOS) e relê
+    // o registro (Windows) sem travar quem chamou.
+    let transport = async move {
+        let _ = tokio::task::spawn_blocking(prepare_path).await;
+        agent_transport(&profile)
+    };
+    start_session(
+        transport,
+        workspace_root,
+        hooks,
+        deadline,
+        resume_session_id,
+    )
+}
+
+/// Deixa o PATH do usuário em dia antes de iniciar o agente.
+fn prepare_path() {
+    #[cfg(windows)]
+    crate::path_env::refresh_user_path();
+    crate::path_env::wait_for_refresh(SHELL_PATH_TIMEOUT);
+}
+
+/// No Windows o agente roda num Job Object (ver `job.rs`); nos demais, o SDK já mata o grupo de
+/// processos.
+#[cfg(windows)]
+type AgentTransport = job::JobAgent;
+#[cfg(not(windows))]
+type AgentTransport = AcpAgent;
+
+fn agent_transport(profile: &AgentProfile) -> AgentTransport {
+    #[cfg(windows)]
+    return job::JobAgent::new(agent_config(profile));
+    #[cfg(not(windows))]
+    AcpAgent::new(agent_config(profile))
+}
+
+/// Prazo de cada etapa do handshake: a primeira execução de um agente `npx`/`uvx` ainda baixa o
+/// pacote antes de responder, então ganha [`HANDSHAKE_TIMEOUT_FIRST_RUN`]; `connected_before` são
+/// os ids que já conectaram nesta máquina.
+fn handshake_timeout(profile: &AgentProfile, connected_before: &HashSet<String>) -> Duration {
+    let runner = Path::new(profile.command.trim())
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| {
+            PACKAGE_RUNNER_COMMANDS
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(stem))
+        });
+    let used = profile
+        .id
+        .as_ref()
+        .is_some_and(|id| connected_before.contains(id));
+    if runner && !used {
+        HANDSHAKE_TIMEOUT_FIRST_RUN
+    } else {
+        HANDSHAKE_TIMEOUT
+    }
 }
 
 /// Launch configuration of the agent process: resolved executable, arguments and environment.
@@ -157,13 +234,57 @@ pub fn spawn_acp_session_with_transport<T>(
 where
     T: ConnectTo<Client> + Send + 'static,
 {
+    spawn_acp_session_with_transport_resuming(transport, workspace_root, hooks, None)
+}
+
+/// Like [`spawn_acp_session_with_transport`], resuming `resume_session_id` (see [`spawn_acp_session`]).
+///
+/// # Errors
+///
+/// Returns [`AcpError::InvalidWorkspaceRoot`] if `workspace_root` cannot be canonicalized.
+pub fn spawn_acp_session_with_transport_resuming<T>(
+    transport: T,
+    workspace_root: &Path,
+    hooks: Arc<dyn WorkspaceFileHooks>,
+    resume_session_id: Option<String>,
+) -> Result<(AcpSessionHandle, mpsc::Receiver<AgentEvent>), AcpError>
+where
+    T: ConnectTo<Client> + Send + 'static,
+{
+    start_session(
+        std::future::ready(transport),
+        workspace_root,
+        hooks,
+        HANDSHAKE_TIMEOUT,
+        resume_session_id,
+    )
+}
+
+/// `transport` resolve só dentro da tarefa da sessão (depois de `Connecting`).
+fn start_session<T>(
+    transport: impl Future<Output = T> + Send + 'static,
+    workspace_root: &Path,
+    hooks: Arc<dyn WorkspaceFileHooks>,
+    handshake_timeout: Duration,
+    resume_session_id: Option<String>,
+) -> Result<(AcpSessionHandle, mpsc::Receiver<AgentEvent>), AcpError>
+where
+    T: ConnectTo<Client> + Send + 'static,
+{
     let fs_guard = Arc::new(WorkspaceFsGuard::new(workspace_root)?);
     let canonical_root = fs_guard.root().to_path_buf();
     let (cmd_tx, cmd_rx) = mpsc::channel(COMMAND_CHANNEL_CAPACITY);
     let (event_tx, event_rx) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
 
     tokio::spawn(async move {
-        run_session_loop(transport, canonical_root, fs_guard, hooks, cmd_rx, event_tx).await;
+        let setup = SessionSetup {
+            workspace_root: canonical_root,
+            fs_guard,
+            hooks,
+            handshake_timeout,
+            resume_session_id,
+        };
+        run_session_loop(transport, setup, cmd_rx, event_tx).await;
     });
 
     Ok((AcpSessionHandle { cmd_tx }, event_rx))
@@ -180,16 +301,30 @@ fn fs_error(err: &AcpError) -> agent_client_protocol::Error {
     }
 }
 
-async fn run_session_loop<T>(
-    transport: T,
+/// O que a tarefa da sessão recebe de [`start_session`].
+struct SessionSetup {
     workspace_root: PathBuf,
     fs_guard: Arc<WorkspaceFsGuard>,
     hooks: Arc<dyn WorkspaceFileHooks>,
+    handshake_timeout: Duration,
+    resume_session_id: Option<String>,
+}
+
+async fn run_session_loop<T>(
+    transport: impl Future<Output = T>,
+    setup: SessionSetup,
     mut cmd_rx: mpsc::Receiver<AgentCommand>,
     event_tx: mpsc::Sender<AgentEvent>,
 ) where
     T: ConnectTo<Client> + Send + 'static,
 {
+    let SessionSetup {
+        workspace_root,
+        fs_guard,
+        hooks,
+        handshake_timeout,
+        resume_session_id,
+    } = setup;
     let _ = event_tx
         .send(AgentEvent::StateChanged {
             state: ConnectionState::Connecting,
@@ -198,9 +333,13 @@ async fn run_session_loop<T>(
         })
         .await;
 
+    let transport = transport.await;
     let pending_permissions: PendingPermissions = Arc::new(Mutex::new(HashMap::new()));
     let next_perm_id = Arc::new(AtomicU64::new(1));
 
+    // Ligado durante `session/load`: o agente reenvia a conversa antiga e o transcript já a tem.
+    let replaying = Arc::new(AtomicBool::new(false));
+    let notif_replaying = Arc::clone(&replaying);
     let notif_tx = event_tx.clone();
     let perm_tx = event_tx.clone();
     let perm_map = Arc::clone(&pending_permissions);
@@ -216,7 +355,9 @@ async fn run_session_loop<T>(
         .name(CLIENT_NAME)
         .on_receive_notification(
             async move |notification: SessionNotification, _cx: ConnectionTo<Agent>| {
-                if let Some(ev) = map_session_update(&notification.update) {
+                if !notif_replaying.load(Ordering::Acquire)
+                    && let Some(ev) = map_session_update(&notification.update)
+                {
                     let _ = notif_tx.send(ev).await;
                 }
                 Ok(())
@@ -227,18 +368,7 @@ async fn run_session_loop<T>(
             async move |request: RequestPermissionRequest, responder, _cx: ConnectionTo<Agent>| {
                 let id_num = perm_counter.fetch_add(1, Ordering::Relaxed);
                 let request_id = format!("perm-{id_num}");
-                let (title, options) = permission_prompt(&request);
-
-                let (tx, rx) = oneshot::channel();
-                perm_map.lock().await.insert(request_id.clone(), tx);
-
-                let _ = perm_tx
-                    .send(AgentEvent::PermissionRequested {
-                        request_id: request_id.clone(),
-                        title,
-                        options,
-                    })
-                    .await;
+                let rx = queue_permission(&request, &request_id, &perm_map, &perm_tx).await;
 
                 let perm_map_cleanup = Arc::clone(&perm_map);
                 tokio::spawn(async move {
@@ -274,19 +404,27 @@ async fn run_session_loop<T>(
             agent_client_protocol::on_receive_request!(),
         )
         .connect_with(transport, async |cx: ConnectionTo<Agent>| {
-            let Some((agent_name, session_res)) =
-                handshake(&cx, workspace_root.clone(), &mut cmd_rx, &event_tx).await?
+            let Some((agent_name, started)) = handshake(
+                &cx,
+                &workspace_root,
+                handshake_timeout,
+                resume_session_id,
+                &replaying,
+                &mut cmd_rx,
+                &event_tx,
+            )
+            .await?
             else {
                 return Ok(());
             };
             let session = ActiveSession {
                 cx: &cx,
-                session_id_str: session_res.session_id.0.to_string(),
-                session_id: session_res.session_id.clone(),
+                session_id_str: started.session_id.0.to_string(),
+                session_id: started.session_id.clone(),
                 agent_name,
                 event_tx: &event_tx,
             };
-            session.publish_ready(session_res).await;
+            session.publish_ready(started).await;
             session
                 .run_commands(&mut cmd_rx, &pending_permissions)
                 .await;
@@ -295,6 +433,14 @@ async fn run_session_loop<T>(
         })
         .await;
 
+    announce_end(result, &event_tx).await;
+}
+
+/// Reporta o erro que encerrou a sessão (se houve) e termina sempre em `Disconnected`.
+async fn announce_end(
+    result: Result<(), agent_client_protocol::Error>,
+    event_tx: &mpsc::Sender<AgentEvent>,
+) {
     if let Err(err) = result {
         tracing::warn!(error = %err, "ACP session terminated with error");
         let _ = event_tx
@@ -311,6 +457,33 @@ async fn run_session_loop<T>(
             agent_name: None,
         })
         .await;
+}
+
+/// Guarda o pedido como pendente (com as opções oferecidas) e o anuncia à UI; a resposta chega
+/// pelo canal devolvido.
+async fn queue_permission(
+    request: &RequestPermissionRequest,
+    request_id: &str,
+    pending_permissions: &PendingPermissions,
+    event_tx: &mpsc::Sender<AgentEvent>,
+) -> oneshot::Receiver<PermissionDecision> {
+    let (title, options) = permission_prompt(request);
+    let (tx, rx) = oneshot::channel();
+    pending_permissions.lock().await.insert(
+        request_id.to_owned(),
+        PendingPermission {
+            option_ids: options.iter().map(|opt| opt.option_id.clone()).collect(),
+            reply: tx,
+        },
+    );
+    let _ = event_tx
+        .send(AgentEvent::PermissionRequested {
+            request_id: request_id.to_owned(),
+            title,
+            options,
+        })
+        .await;
+    rx
 }
 
 /// Extrai título e opções exibíveis de um pedido de permissão do agente.
@@ -333,14 +506,39 @@ fn permission_prompt(request: &RequestPermissionRequest) -> (String, Vec<Permiss
     (title, options)
 }
 
-/// Resultado do handshake: `None` quando o usuário desconectou antes de a sessão existir.
-type HandshakeOutcome = Option<(Option<String>, NewSessionResponse)>;
+/// Sessão aberta pelo handshake, por `session/new` ou `session/load`.
+struct StartedSession {
+    session_id: SessionId,
+    modes: Option<SessionModeState>,
+    config_options: Option<Vec<SessionConfigOption>>,
+}
 
-/// `initialize` + `session/new` com [`HANDSHAKE_TIMEOUT`]; retorna o nome do agente e a sessão.
-/// Se o agente exige login, emite `AuthRequired` e espera `Authenticate` antes de repetir `session/new`.
+impl From<NewSessionResponse> for StartedSession {
+    fn from(res: NewSessionResponse) -> Self {
+        Self {
+            session_id: res.session_id,
+            modes: res.modes,
+            config_options: res.config_options,
+        }
+    }
+}
+
+/// Resultado do handshake: `None` quando o usuário desconectou antes de a sessão existir.
+type HandshakeOutcome = Option<(Option<String>, StartedSession)>;
+
+/// `initialize` + `session/new` (ou `session/load`) com `deadline` por etapa; retorna o nome do
+/// agente e a sessão. Se o agente exige login, emite `AuthRequired` e espera `Authenticate` antes
+/// de repetir o pedido.
+///
+/// Com `resume_session_id` e `loadSession` nas capacidades do agente, o pedido é `session/load` e
+/// `replaying` fica ligado até a resposta, para a UI não receber o histórico reenviado. Sem o
+/// suporte, ou se o load falha, abre `session/new` e emite [`AgentEvent::ContextNotRestored`].
 async fn handshake(
     cx: &ConnectionTo<Agent>,
-    workspace_root: PathBuf,
+    workspace_root: &Path,
+    deadline: Duration,
+    mut resume_session_id: Option<String>,
+    replaying: &AtomicBool,
     cmd_rx: &mut mpsc::Receiver<AgentCommand>,
     event_tx: &mpsc::Sender<AgentEvent>,
 ) -> Result<HandshakeOutcome, agent_client_protocol::Error> {
@@ -352,13 +550,12 @@ async fn handshake(
         )
         .client_info(Implementation::new(CLIENT_NAME, env!("CARGO_PKG_VERSION")));
 
-    let init_response =
-        tokio::time::timeout(HANDSHAKE_TIMEOUT, cx.send_request(init_req).block_task())
-            .await
-            .map_err(|_| {
-                agent_client_protocol::Error::internal_error()
-                    .data(AcpError::HandshakeTimeout.to_string())
-            })??;
+    let Some(init_response) =
+        handshake_step(deadline, cx.send_request(init_req).block_task(), cmd_rx).await
+    else {
+        return Ok(None);
+    };
+    let init_response = init_response?;
 
     let agent_name = init_response
         .agent_info
@@ -376,19 +573,43 @@ async fn handshake(
         })
         .collect();
 
+    // O `cmd.exe` recusa `\\?\C:\...` como diretório atual: o agente recebe o caminho comum.
+    let cwd = display_path(workspace_root);
+    if resume_session_id.is_some() && !init_response.agent_capabilities.load_session {
+        resume_session_id = None;
+        let _ = event_tx.send(AgentEvent::ContextNotRestored).await;
+    }
     loop {
-        let session = tokio::time::timeout(
-            HANDSHAKE_TIMEOUT,
-            cx.send_request(NewSessionRequest::new(workspace_root.clone()))
-                .block_task(),
-        )
-        .await
-        .map_err(|_| {
-            agent_client_protocol::Error::internal_error()
-                .data(AcpError::HandshakeTimeout.to_string())
-        })?;
+        let session = if let Some(saved) = &resume_session_id {
+            let load = cx
+                .send_request(LoadSessionRequest::new(
+                    SessionId::new(saved.as_str()),
+                    cwd.clone(),
+                ))
+                .block_task();
+            replaying.store(true, Ordering::Release);
+            let outcome = handshake_step(deadline, load, cmd_rx).await;
+            replaying.store(false, Ordering::Release);
+            outcome.map(|res| {
+                res.map(|loaded| StartedSession {
+                    session_id: SessionId::new(saved.as_str()),
+                    modes: loaded.modes,
+                    config_options: loaded.config_options,
+                })
+            })
+        } else {
+            let new_session = cx
+                .send_request(NewSessionRequest::new(cwd.clone()))
+                .block_task();
+            handshake_step(deadline, new_session, cmd_rx)
+                .await
+                .map(|res| res.map(StartedSession::from))
+        };
+        let Some(session) = session else {
+            return Ok(None);
+        };
         match session {
-            Ok(session_res) => return Ok(Some((agent_name, session_res))),
+            Ok(started) => return Ok(Some((agent_name, started))),
             Err(err) if err.code == ErrorCode::AuthRequired && !methods.is_empty() => {
                 let _ = event_tx
                     .send(AgentEvent::AuthRequired {
@@ -399,7 +620,39 @@ async fn handshake(
                     return Ok(None);
                 }
             }
+            // O load falhou (sessão apagada pelo agente, prazo...): a conversa segue numa sessão nova.
+            Err(err) if resume_session_id.is_some() => {
+                tracing::warn!(error = %err, "session/load failed; opening a new session");
+                resume_session_id = None;
+                let _ = event_tx.send(AgentEvent::ContextNotRestored).await;
+            }
             Err(err) => return Err(err),
+        }
+    }
+}
+
+/// Espera a resposta de uma etapa do handshake por até `deadline`. Devolve `None` se o usuário
+/// desconectar antes (o agente pode levar minutos no primeiro `npx`); estourar o prazo vira erro.
+async fn handshake_step<T>(
+    deadline: Duration,
+    request: impl Future<Output = Result<T, agent_client_protocol::Error>>,
+    cmd_rx: &mut mpsc::Receiver<AgentCommand>,
+) -> Option<Result<T, agent_client_protocol::Error>> {
+    let request = tokio::time::timeout(deadline, request);
+    tokio::pin!(request);
+    loop {
+        tokio::select! {
+            outcome = &mut request => {
+                return Some(outcome.unwrap_or_else(|_| {
+                    Err(agent_client_protocol::Error::internal_error()
+                        .data(AcpError::HandshakeTimeout.to_string()))
+                }));
+            }
+            cmd = cmd_rx.recv() => {
+                if matches!(cmd, None | Some(AgentCommand::Disconnect)) {
+                    return None;
+                }
+            }
         }
     }
 }
@@ -491,7 +744,7 @@ impl ActiveSession<'_> {
     }
 
     /// Anuncia `Ready` e os modos/opções iniciais devolvidos por `session/new`.
-    async fn publish_ready(&self, session_res: NewSessionResponse) {
+    async fn publish_ready(&self, session_res: StartedSession) {
         self.emit(AgentEvent::StateChanged {
             state: ConnectionState::Ready,
             session_id: Some(self.session_id_str.clone()),
@@ -537,8 +790,11 @@ impl ActiveSession<'_> {
                             request_id,
                             decision,
                         } => {
-                            if let Some(tx) = pending_permissions.lock().await.remove(&request_id) {
-                                let _ = tx.send(decision);
+                            if let Err(message) =
+                                resolve_permission(pending_permissions, &request_id, decision).await
+                            {
+                                tracing::warn!(%request_id, "{message}");
+                                self.emit_error(message.to_owned()).await;
                             }
                         }
                         AgentCommand::CancelTurn => {
@@ -600,7 +856,7 @@ impl ActiveSession<'_> {
         match result {
             Ok(resp) => {
                 self.emit(AgentEvent::TurnCompleted {
-                    stop_reason: format!("{:?}", resp.stop_reason),
+                    stop_reason: mapping::stop_reason_name(resp.stop_reason),
                 })
                 .await;
             }
@@ -688,9 +944,31 @@ async fn set_config_option(
 
 /// Responde como canceladas todas as permissões pendentes (cancelar o turno ou encerrar a sessão).
 async fn cancel_pending_permissions(pending_permissions: &PendingPermissions) {
-    for (_, tx) in pending_permissions.lock().await.drain() {
-        let _ = tx.send(PermissionDecision::Cancelled);
+    for (_, pending) in pending_permissions.lock().await.drain() {
+        let _ = pending.reply.send(PermissionDecision::Cancelled);
     }
+}
+
+/// Entrega a decisão da UI ao agente, se o pedido existe e a opção estava entre as oferecidas.
+/// Uma recusa deixa o pedido pendente, para o usuário ainda poder responder.
+async fn resolve_permission(
+    pending_permissions: &PendingPermissions,
+    request_id: &str,
+    decision: PermissionDecision,
+) -> Result<(), &'static str> {
+    let mut pending_map = pending_permissions.lock().await;
+    let Some(pending) = pending_map.get(request_id) else {
+        return Err(UNKNOWN_PERMISSION_MESSAGE);
+    };
+    if let PermissionDecision::Selected { option_id } = &decision
+        && !pending.option_ids.contains(option_id)
+    {
+        return Err(UNOFFERED_PERMISSION_OPTION_MESSAGE);
+    }
+    if let Some(pending) = pending_map.remove(request_id) {
+        let _ = pending.reply.send(decision);
+    }
+    Ok(())
 }
 
 /// Converte a decisão da UI (ou o canal fechado) no desfecho ACP do pedido de permissão.

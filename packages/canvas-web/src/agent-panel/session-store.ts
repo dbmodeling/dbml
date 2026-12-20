@@ -18,6 +18,10 @@ export interface SavedWebSession {
   profile: AgentProfile;
   updatedAt: number;
   messages: AcpChatEntry[];
+  /** Id que o agente deu à conversa (`session/new`), para retomá-la com `session/load`. */
+  agentSessionId?: string;
+  /** Id do agente no catálogo (`AgentProfile.id`); ausente em histórico antigo. */
+  agentId?: string;
 }
 
 const EMPTY_PROFILE = (): StoredProfile => ({ command: '', args: '' });

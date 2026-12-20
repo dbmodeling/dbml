@@ -404,32 +404,32 @@ pub struct SceneGeometry {
     pub grouped_links: Vec<GroupedLink>,
 }
 
-/// Canonical geometry metrics (world pixels) shared by every renderer.
+/// Métricas canônicas de geometria (px de mundo) compartilhadas por todo renderer.
 ///
-/// A card with `n` columns is `header_h + row_h * n + card_footer_h` tall; the anchor of the
-/// `i`-th column on an edge is `y + header_h + row_top_offset + row_h * (i + 0.5)`.
+/// Um cartão com `n` colunas tem altura `header_h + row_h * n + card_footer_h`; a âncora da
+/// `i`-ésima coluna numa aresta fica em `y + header_h + row_top_offset + row_h * (i + 0.5)`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct LayoutMetrics {
-    /// Table/enum card width.
+    /// Largura do cartão de tabela ou enum.
     pub card_w: f32,
-    /// Card header height.
+    /// Altura do cabeçalho do cartão.
     pub header_h: f32,
-    /// Height of one column (or enum value) row.
+    /// Altura de uma linha de coluna (ou de valor de enum).
     pub row_h: f32,
-    /// Inner padding around grouped cards.
+    /// Margem interna ao redor dos cartões de um grupo.
     pub group_pad: f32,
-    /// Space below the last row of a card.
+    /// Espaço abaixo da última linha do cartão.
     pub card_footer_h: f32,
-    /// Gap between the header and the first row, used to anchor edges to a column.
+    /// Vão entre o cabeçalho e a primeira linha, usado para ancorar as arestas numa coluna.
     pub row_top_offset: f32,
-    /// Number of columns of the grid holding `Enum` cards.
+    /// Quantidade de colunas da grade que abriga os cartões de `Enum`.
     pub enum_columns: usize,
-    /// Horizontal gap between neighbouring `Enum` cards.
+    /// Espaço horizontal entre cartões de `Enum` vizinhos.
     pub enum_gap_x: f32,
-    /// Vertical gap between the last table and the first row of `Enum` cards.
+    /// Espaço vertical entre a última tabela e a primeira linha de cartões de `Enum`.
     pub enum_base_gap: f32,
-    /// Clearance kept between a routed edge and the cards it avoids.
+    /// Folga mantida entre uma aresta roteada e os cartões que ela contorna.
     pub route_gap: f32,
-    /// Maximum radius of the rounded corners of an edge path.
+    /// Raio máximo dos cantos arredondados do caminho de uma aresta.
     pub corner_radius: f32,
 }

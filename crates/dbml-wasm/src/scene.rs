@@ -10,6 +10,7 @@ use layout::{
     VisibleGraph, VisibleNode, card_h,
 };
 use schema::{ColumnSlot, Schema};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -49,16 +50,26 @@ pub fn route_edges_for_source(
     positions: &HashMap<String, NodeCoordinate>,
 ) -> Vec<RoutedEdge> {
     let schema = dbml_analysis::analyze(source);
+    let resolved = positions_with_fallback(&schema, positions, &HashSet::<String>::new());
+    route_edges_internal(&schema, &resolved)
+}
+
+/// Posições que o roteamento usa: as informadas quando cobrem todas as tabelas; senão, o mesmo
+/// caminho da cena (`resolve_table_positions`), em que as informadas guiam o auto-layout das
+/// ausentes. Fonte única do fallback de `route_edges_for_source` e de `AnalyzedDocument`.
+pub(crate) fn positions_with_fallback<'a, S: std::hash::BuildHasher>(
+    schema: &Schema,
+    positions: &'a HashMap<String, NodeCoordinate>,
+    collapsed: &HashSet<String, S>,
+) -> Cow<'a, HashMap<String, NodeCoordinate>> {
     let complete = schema
         .tables
         .iter()
         .all(|t| positions.contains_key(&t.qualified_name()));
     if complete {
-        return route_edges_internal(&schema, positions);
+        return Cow::Borrowed(positions);
     }
-    let mut merged = auto_layout_schema(&schema);
-    merged.extend(positions.iter().map(|(k, v)| (k.clone(), *v)));
-    route_edges_internal(&schema, &merged)
+    Cow::Owned(resolve_table_positions(schema, Some(positions), collapsed).0)
 }
 
 /// Cor padrão de um grupo sem `color`: paleta fixa pela posição do grupo (idêntico a `canvas.rs`).

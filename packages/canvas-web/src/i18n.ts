@@ -748,6 +748,11 @@ export const translations: ReadonlyArray<readonly [string, string]> = [
   ["Autenticar agente ACP", "Authenticate ACP agent"],
   ["Parar agente ACP", "Stop ACP agent"],
   ["Login necessário", "Login required"],
+  ["Plano", "Plan"],
+  [
+    "Este agente não retomou o contexto: a conversa acima é só o histórico salvo e ele não se lembra dela.",
+    "This agent did not restore the context: the conversation above is only the saved history and it does not remember it.",
+  ],
   ["O agente pede que você faça login antes de continuar.", "The agent needs you to log in before continuing."],
   ["Alternar minimapa", "Toggle minimap"],
   ["Busca rápida (tabelas, colunas, enums)", "Quick search (tables, columns, enums)"],

@@ -21,7 +21,7 @@ exclude = ["fuzz"]
 [workspace.package]
 edition = "2024"
 rust-version = "1.99"
-version = "0.9.4"
+version = "0.9.5"
 license = "Apache-2.0"
 publish = false
 
@@ -71,6 +71,8 @@ tokio = { version = "1", features = ["full"] }
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
 axum = { version = "0.8", features = ["ws"] }
 futures-util = "0.3"
+# Adapta stdio do tokio ao `futures::io` do SDK ACP (Windows: spawn do agente em Job Object)
+tokio-util = { version = "0.7", features = ["compat"] }
 notify = "8"
 rust-embed = "=8.13.0"
 mime_guess = "2.0"

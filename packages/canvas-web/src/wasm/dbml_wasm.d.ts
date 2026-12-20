@@ -328,7 +328,7 @@ export function install_panic_hook(): void;
  *
  * # Errors
  *
- * Returns a [`JsValue`] error if JSON serialization fails.
+ * Devolve um erro [`JsValue`] se a serialização JSON falhar.
  */
 export function layout_metrics(): any;
 
@@ -405,8 +405,8 @@ export function query_records(source: string, table: string, offset: number, lim
  *
  * # Errors
  *
- * Returns a [`JsValue`] error if `positions_js` is not a `{name: {x, y}}` object or
- * serialization fails.
+ * Devolve um erro [`JsValue`] se `positions_js` não for um objeto `{nome: {x, y}}` ou se a
+ * serialização falhar.
  */
 export function route_edges(source: string, positions_js: any): any;
 

@@ -446,14 +446,9 @@ pub fn compute_layout(source: &str, _params_js: JsValue) -> Result<JsValue, JsVa
 ///
 /// Returns a [`JsValue`] error if JSON serialization fails.
 #[wasm_bindgen]
-pub fn compute_scene(source: &str, positions_js: JsValue) -> Result<JsValue, JsValue> {
+pub fn compute_scene(source: &str, positions_js: &JsValue) -> Result<JsValue, JsValue> {
     let schema = dbml_analysis::analyze(source);
-    let provided: Option<HashMap<String, NodeCoordinate>> =
-        if positions_js.is_undefined() || positions_js.is_null() {
-            None
-        } else {
-            serde_wasm_bindgen::from_value(positions_js).ok()
-        };
+    let provided = session::positions_from_js(positions_js);
 
     let scene = compute_scene_internal(&schema, provided.as_ref());
     to_js_json(&scene)
@@ -464,7 +459,7 @@ pub fn compute_scene(source: &str, positions_js: JsValue) -> Result<JsValue, JsV
 ///
 /// # Errors
 ///
-/// Returns a [`JsValue`] error if JSON serialization fails.
+/// Devolve um erro [`JsValue`] se a serialização JSON falhar.
 #[wasm_bindgen]
 pub fn layout_metrics() -> Result<JsValue, JsValue> {
     to_js_json(&layout_metrics_data())
@@ -482,17 +477,13 @@ pub fn table_colors_js() -> Vec<String> {
 ///
 /// # Errors
 ///
-/// Returns a [`JsValue`] error if `positions_js` is not a `{name: {x, y}}` object or
-/// serialization fails.
+/// Devolve um erro [`JsValue`] se `positions_js` não for um objeto `{nome: {x, y}}` ou se a
+/// serialização falhar.
 #[wasm_bindgen]
-pub fn route_edges(source: &str, positions_js: JsValue) -> Result<JsValue, JsValue> {
-    let positions: HashMap<String, NodeCoordinate> =
-        if positions_js.is_undefined() || positions_js.is_null() {
-            HashMap::new()
-        } else {
-            serde_wasm_bindgen::from_value(positions_js)
-                .map_err(|e| WasmError::Deserialize(e.to_string()))?
-        };
+pub fn route_edges(source: &str, positions_js: &JsValue) -> Result<JsValue, JsValue> {
+    let positions = session::try_positions_from_js(positions_js)
+        .map_err(|e| WasmError::Deserialize(e.to_string()))?
+        .unwrap_or_default();
     to_js_json(&route_edges_for_source(source, &positions))
 }
 

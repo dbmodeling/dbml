@@ -19,7 +19,7 @@ Design relational databases visually with **DBML (Database Markup Language)**, r
 
 1. Open a `.dbml` file. The text and the diagram open as two tabs.
 2. Click a table in the diagram to edit it in **Properties**. If you closed it, use the Properties button in the editor title bar or run **DB Modeling: Open Properties**.
-3. Use **DB Modeling: Go to Table…** (`Ctrl+Shift+O` / `Cmd+Shift+O`) to jump to any table, and the `…` menu in the editor title bar to export, auto-layout, import SQL or connect to a database.
+3. Use **DB Modeling: Go to Table…** (`Ctrl+Alt+G` / `Cmd+Alt+G`) to jump to any table, and the `…` menu in the editor title bar to export, auto-layout, import SQL or connect to a database.
 
 New to DBML? Run **Help: Get Started** and pick **Get Started with DB Modeling**.
 

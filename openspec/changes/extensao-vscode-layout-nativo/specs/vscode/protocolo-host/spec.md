@@ -9,8 +9,15 @@ Contrato tipado de mensagens entre o extension host do DB Modeling e os webviews
 Todo tipo de mensagem entre host e webviews SHALL ser declarado uma única vez em `vscode-extension/shared/protocol.ts`, com tipos TypeScript compartilhados pelo host e pelo webview, e SHALL NOT aparecer como string literal fora desse módulo.
 
 #### Scenario: Tipo desconhecido
-- **WHEN** o host recebe uma mensagem com `type` fora do protocolo
+- **WHEN** o host recebe uma mensagem com `command` fora do protocolo
 - **THEN** a mensagem é ignorada e registrada no canal de saída "DB Modeling", sem lançar exceção
+
+### Requirement: Discriminante por direção
+O discriminante da mensagem SHALL depender da direção: o webview (diagrama e Properties) SHALL enviar ao host o campo `command`, e o host SHALL enviar ao webview o campo `type`. Os dois nomes SHALL ser constantes em `vscode-extension/shared/protocol.ts` (`DIAGRAM_COMMAND` para `command` e `DIAGRAM_EVENT` para `type`). Onde esta spec diz que o host "recebe uma mensagem com `type`", leia-se o campo `command` das mensagens vindas do webview.
+
+#### Scenario: Direção e discriminante
+- **WHEN** o diagrama envia `selection_changed` ao host e o host envia `reveal` ao diagrama
+- **THEN** a primeira mensagem traz `command: 'selection_changed'` e a segunda traz `type: 'reveal'`
 
 ### Requirement: Mensagens do host para o diagrama
 O host SHALL poder enviar ao webview do diagrama: `init` e `update` (texto e sidecar), `run_action { id }`, `reveal { kind, name }` e `set_zoom { value | 'fit' }`. O webview SHALL executar `run_action` com o mesmo código usado pela barra e pelos atalhos.

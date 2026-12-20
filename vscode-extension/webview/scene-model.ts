@@ -371,9 +371,15 @@ export function buildSceneModel({ analysis, scene, metrics, palette }: BuildScen
     lineage: buildLineageModels(scene.lineage_edges ?? []),
     bounds: unionRects([...groups, ...tables, ...enums, ...blocks]),
     metrics,
-    rowTop: metrics.header_h + metrics.row_top_offset,
+    rowTop: rowTopOf(metrics),
   };
 }
+
+/** Y (local ao cartão) onde começa a primeira linha de colunas. */
+export const rowTopOf = (metrics: LayoutMetrics): number => metrics.header_h + metrics.row_top_offset;
+
+/** Y (local ao cartão) do centro da linha da coluna `index`: âncora das arestas e da alça de ligação. */
+export const columnAnchorY = (metrics: LayoutMetrics, index: number): number => rowTopOf(metrics) + metrics.row_h * index + metrics.row_h / 2;
 
 /** Chave de posição de um enum no sidecar e em `SceneGeometry.positions`. */
 export const enumPositionKey = (name: string): string => `${ENUM_KEY_PREFIX}${name}`;

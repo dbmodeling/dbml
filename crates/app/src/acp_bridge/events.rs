@@ -7,7 +7,7 @@ use acp_client::{AgentEvent, AgentProfile, ConnectionState, SchemaContext, Schem
 use dbml_analysis::{Diagnostic, Severity};
 
 use super::{AcpBridge, ChatEntry, ChatRole, PendingPermission};
-use crate::constants::ACP_MAX_MESSAGES;
+use crate::constants::{ACP_MAX_MESSAGES, ACP_TEXT_CONTEXT_NOT_RESTORED};
 
 impl AcpBridge {
     /// Applies a single [`AgentEvent`] to the local transcript and connection state.
@@ -24,7 +24,11 @@ impl AcpBridge {
                 tool_call_id,
                 title,
                 status,
+                diffs,
             } => {
+                if !diffs.is_empty() {
+                    self.tool_diffs.insert(tool_call_id.clone(), diffs);
+                }
                 if let Some(existing) = self.messages.iter_mut().rev().find(
                     |entry| matches!(&entry.role, ChatRole::Tool { id, .. } if id == &tool_call_id),
                 ) {
@@ -47,6 +51,8 @@ impl AcpBridge {
                     });
                 }
             }
+            AgentEvent::Plan { entries } => self.plan = entries,
+            AgentEvent::Commands { list } => self.commands = list,
             AgentEvent::PermissionRequested {
                 request_id,
                 title,
@@ -60,6 +66,10 @@ impl AcpBridge {
                 });
             }
             AgentEvent::AuthRequired { methods } => self.pending_auth = methods,
+            AgentEvent::ContextNotRestored => self.push_entry(ChatEntry {
+                role: ChatRole::Notice(ACP_TEXT_CONTEXT_NOT_RESTORED),
+                text: String::new(),
+            }),
             AgentEvent::TurnCompleted { .. } => {
                 // O turno acabou: nenhuma permissão dele ainda espera resposta.
                 self.pending_permissions.clear();
@@ -77,8 +87,9 @@ impl AcpBridge {
             AgentEvent::ConfigOptionsUpdated { options } => {
                 self.config_options = options;
             }
-            AgentEvent::AgentsUpdated { agents } => {
+            AgentEvent::AgentsUpdated { agents, warnings } => {
                 self.discovered_agents = agents;
+                self.agent_warnings = warnings;
             }
             AgentEvent::InstallProgress(progress) => {
                 self.install_progress = Some(progress);
@@ -94,9 +105,10 @@ impl AcpBridge {
         agent_name: Option<String>,
     ) {
         self.state = state;
-        self.session_id = session_id;
+        self.session_id.clone_from(&session_id);
         self.agent_name = agent_name;
         if state == ConnectionState::Disconnected {
+            self.clear_live_content();
             self.pending_permissions.clear();
             self.pending_auth.clear();
             self.install_progress = None;
@@ -105,6 +117,11 @@ impl AcpBridge {
             self.install_progress = None;
             if let Some(id) = &self.active_agent_id {
                 acp_client::mark_agent_installed(id);
+            }
+            // A sessão pode ser outra que a salva (o agente não carregou): o histórico guarda o id vivo.
+            if session_id.is_some() && session_id != self.agent_session_id {
+                self.agent_session_id = session_id;
+                self.persist_active_session();
             }
         }
     }
@@ -192,6 +209,7 @@ pub fn extract_install_command(error_text: &str) -> Option<String> {
 #[must_use]
 pub fn profile_from_settings(label: &str, command: &str, args: &str) -> AgentProfile {
     AgentProfile {
+        id: None,
         label: label.trim().to_owned(),
         command: command.trim().to_owned(),
         args: args.split_whitespace().map(ToOwned::to_owned).collect(),
@@ -293,11 +311,13 @@ mod tests {
             tool_call_id: "t1".to_owned(),
             title: "Write schema.dbml".to_owned(),
             status: "in_progress".to_owned(),
+            diffs: Vec::new(),
         });
         bridge.apply_event(AgentEvent::ToolCallUpdated {
             tool_call_id: "t1".to_owned(),
             title: String::new(),
             status: "completed".to_owned(),
+            diffs: Vec::new(),
         });
 
         assert_eq!(bridge.state, ConnectionState::Ready);
@@ -311,6 +331,94 @@ mod tests {
                 status: "completed".to_owned(),
             }
         );
+    }
+
+    #[test]
+    fn plan_commands_and_tool_diffs_follow_the_live_session() {
+        let mut bridge = AcpBridge::default();
+        let entry = |content: &str, status: &str| acp_client::PlanEntryDto {
+            content: content.to_owned(),
+            status: status.to_owned(),
+        };
+        bridge.apply_event(AgentEvent::Plan {
+            entries: vec![entry("A", "pending"), entry("B", "pending")],
+        });
+        // cada plano substitui o anterior
+        bridge.apply_event(AgentEvent::Plan {
+            entries: vec![entry("A", "completed"), entry("B", "in_progress")],
+        });
+        assert_eq!(bridge.plan.len(), 2);
+        assert_eq!(bridge.plan[1].status, "in_progress");
+
+        bridge.apply_event(AgentEvent::Commands {
+            list: vec![acp_client::CommandDto {
+                name: "review".to_owned(),
+                description: String::new(),
+            }],
+        });
+        assert_eq!(bridge.commands[0].name, "review");
+
+        let diff = acp_client::ToolDiffDto {
+            path: "a.dbml".to_owned(),
+            old_text: None,
+            new_text: "x".to_owned(),
+        };
+        bridge.apply_event(AgentEvent::ToolCallUpdated {
+            tool_call_id: "t1".to_owned(),
+            title: "Edit".to_owned(),
+            status: "in_progress".to_owned(),
+            diffs: vec![diff.clone()],
+        });
+        // update sem conteúdo não apaga o diff
+        bridge.apply_event(AgentEvent::ToolCallUpdated {
+            tool_call_id: "t1".to_owned(),
+            title: String::new(),
+            status: "completed".to_owned(),
+            diffs: Vec::new(),
+        });
+        assert_eq!(bridge.tool_diffs["t1"], vec![diff]);
+
+        bridge.disconnect();
+        assert!(
+            bridge.plan.is_empty() && bridge.commands.is_empty() && bridge.tool_diffs.is_empty()
+        );
+    }
+
+    #[test]
+    fn context_not_restored_adds_a_notice_that_is_never_saved() {
+        let mut bridge = AcpBridge::default();
+        bridge.apply_event(AgentEvent::TextDelta {
+            text: "antes".to_owned(),
+        });
+        bridge.apply_event(AgentEvent::ContextNotRestored);
+
+        assert_eq!(
+            bridge.messages.last().map(|m| m.role.clone()),
+            Some(ChatRole::Notice(ACP_TEXT_CONTEXT_NOT_RESTORED))
+        );
+        let saved = super::super::saved_messages(&bridge.messages);
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].text, "antes");
+    }
+
+    #[test]
+    fn the_live_session_id_replaces_the_saved_one_when_the_agent_opened_a_new_session() {
+        let mut bridge = AcpBridge {
+            agent_session_id: Some("saved".to_owned()),
+            ..AcpBridge::default()
+        };
+        let ready = |id: &str| AgentEvent::StateChanged {
+            state: ConnectionState::Ready,
+            session_id: Some(id.to_owned()),
+            agent_name: None,
+        };
+        bridge.apply_event(ready("saved"));
+        assert_eq!(bridge.agent_session_id.as_deref(), Some("saved"));
+        bridge.apply_event(ready("fresh"));
+        assert_eq!(bridge.agent_session_id.as_deref(), Some("fresh"));
+        // Desconectar não apaga: é o que "tentar de novo" ainda precisa para retomar.
+        bridge.disconnect();
+        assert_eq!(bridge.agent_session_id.as_deref(), Some("fresh"));
     }
 
     #[test]

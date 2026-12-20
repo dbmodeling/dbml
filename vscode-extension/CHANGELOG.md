@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.5 — 2026-12-19
+
+### Added
+- **ACP agent in VS Code (ADR 0015)**: native **Agent** view in the side bar with plan, `/` commands, diff summary, sign-in and permission prompts, plus the palette commands `Agent: connect agent`, `Agent: cancel the agent reply`, `Agent: disconnect agent` and `Agent: authenticate agent`. It uses the same Rust core as Desktop and the Web CLI through `dbml acp-bridge`.
+- **Agent writes can be undone**: they are applied to the open buffer through a `WorkspaceEdit`, so `Ctrl+Z` undoes them.
+- **Per-platform `.vsix`**: `win32-x64`, `linux-x64` and `darwin-arm64` bundle `dbml` in `bin/<platform>/`; other platforms use `dbml` from the `PATH`.
+
+### Fixed
+- **Shortcut for Go to Table**: it is now `Ctrl+Alt+G` / `Cmd+Alt+G` (was `Ctrl+Shift+O`, which collided with VS Code's **Go to Symbol in Editor**).
+- **Edits from the Properties panel**: they now follow the same rules as edits from the diagram. A stale edit (the text changed meanwhile) is rejected and the panel is refreshed, and a rejected edit (for example, a read-only file) shows a warning instead of failing silently.
+
+### Removed
+- **Settings `dbmodeling.acpCommand` and `dbmodeling.acpArgs`** and the TypeScript ACP client (`@agentclientprotocol/sdk` dependency). The command of each agent now comes from the list discovered by the core; you can delete the old settings from `settings.json`.
+- **Agent disabled** in untrusted workspaces and web hosts (`vscode.dev`).
+
 ## 0.9.4 — 2026-12-18
 
 ### Added

@@ -11,7 +11,7 @@ import {
   HEX_PAD_CHAR,
   HEX_PAD_LEN,
   HEX_RADIX,
-  NATIVE_FLOW_COMMAND,
+  PATCH_TEXT,
   TREE_COMMAND,
   VIEW_ID,
   WEBVIEW_CODICON_STYLE,
@@ -22,6 +22,7 @@ import {
 } from './constants.js';
 import { buildDiagramHtml } from './diagramHtml.js';
 import { STORE_CHANGE, type DiagramEditorStore, type StoreChange } from './diagramStore.js';
+import { ackFor, runSharedCommand, type SharedCommandContext } from './hostCommands.js';
 import { parseDiagramMessage } from './messages.js';
 
 function generateNonce(): string {
@@ -41,6 +42,7 @@ export class PropertiesViewProvider implements vscode.WebviewViewProvider, vscod
   private readonly revealSub: { dispose(): void };
   /** Diagramas (por `editorId`) em que a view já foi revelada: só a primeira seleção revela. */
   private readonly revealedEditors = new Set<string>();
+  private warned = false;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -156,6 +158,13 @@ export class PropertiesViewProvider implements vscode.WebviewViewProvider, vscod
     }
   }
 
+  /** Aviso de edição recusada: uma vez por view (não a cada tecla digitada num arquivo somente leitura). */
+  private warnOnce(text: string): void {
+    if (this.warned) return;
+    this.warned = true;
+    void vscode.window.showWarningMessage(text);
+  }
+
   private async post(message: HostToProperties): Promise<void> {
     await this.view?.webview.postMessage(message);
   }
@@ -169,7 +178,24 @@ export class PropertiesViewProvider implements vscode.WebviewViewProvider, vscod
       return;
     }
     const message: DiagramToHost = parsed.message;
+    // O documento do diagrama ativo só é aberto se o comando o usa; guardado para a confirmação com a versão nova.
+    let doc: vscode.TextDocument | undefined;
+    const ctx: SharedCommandContext = {
+      getDocument: async () => {
+        const active = this.store.active;
+        if (!active) throw new Error(PATCH_TEXT.NO_ACTIVE_DIAGRAM);
+        doc = await vscode.workspace.openTextDocument(vscode.Uri.parse(active.documentId));
+        return doc;
+      },
+      resync: () => this.syncState(),
+      warn: (text) => this.warnOnce(text),
+    };
     try {
+      if (await runSharedCommand(message, ctx)) {
+        const result = doc && ackFor(message, doc.version);
+        if (result) await webview.postMessage(result);
+        return;
+      }
       switch (message.command) {
         case DIAGRAM_COMMAND.READY:
           await this.syncState();
@@ -177,36 +203,6 @@ export class PropertiesViewProvider implements vscode.WebviewViewProvider, vscod
         case DIAGRAM_COMMAND.NEW_TABLE:
           await vscode.commands.executeCommand(TREE_COMMAND.NEW_TABLE);
           break;
-        case DIAGRAM_COMMAND.IMPORT_SQL:
-          await vscode.commands.executeCommand(NATIVE_FLOW_COMMAND.IMPORT_SQL);
-          break;
-        case DIAGRAM_COMMAND.APPLY_PATCH: {
-          const active = this.store.active;
-          if (!active) throw new Error('No active diagram');
-          const uri = vscode.Uri.parse(active.documentId);
-          const doc = await vscode.workspace.openTextDocument(uri);
-          if (message.base_version !== doc.version) {
-            await this.syncState();
-            throw new Error(`Document version changed (view has ${message.base_version}, current is ${doc.version})`);
-          }
-          if (message.patch.expected_source !== doc.getText()) {
-            await this.syncState();
-            throw new Error('Document changed outside this editor');
-          }
-          const range = new vscode.Range(
-            new vscode.Position(message.patch.range.start.line, message.patch.range.start.character),
-            new vscode.Position(message.patch.range.end.line, message.patch.range.end.character)
-          );
-          const edit = new vscode.WorkspaceEdit();
-          edit.replace(uri, range, message.patch.new_text);
-          if (!(await vscode.workspace.applyEdit(edit))) {
-            throw new Error('Could not apply edit');
-          }
-          if (message.id != null) {
-            await webview.postMessage({ type: DIAGRAM_EVENT.RESULT, id: message.id, version: doc.version });
-          }
-          break;
-        }
         default:
           break;
       }

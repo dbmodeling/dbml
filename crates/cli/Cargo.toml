@@ -49,3 +49,9 @@ workspace = true
 collab = { workspace = true, features = ["conformance"] }
 rusqlite = { version = "=0.42.0", features = ["bundled"] }
 tempfile.workspace = true
+
+# O agente falso é este próprio executável (variável `DBML_FAKE_ACP_AGENT`): sem o harness do
+# libtest, que imprimiria "running 1 test" no stdout do agente e quebraria o JSON-RPC.
+[[test]]
+name = "acp_bridge_process_test"
+harness = false

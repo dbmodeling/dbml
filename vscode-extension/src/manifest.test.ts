@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  AGENT_VIEW_ID,
   COMMAND_ID,
   CONTEXT_KEY,
   DEFAULT_EDITOR_CONFIG,
@@ -74,13 +75,14 @@ describe('manifesto da extensão', () => {
     const nls = (file: string): Record<string, string> =>
       JSON.parse(readFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), 'utf-8'));
 
-    it('ordem Schema, Relationships, Problems, Connections, Participantes, com os ids das constantes', () => {
+    it('ordem Schema, Relationships, Problems, Connections, Participantes e Agente, com os ids das constantes', () => {
       expect(views.map((v) => v.id)).toEqual([
         VIEW_ID.SCHEMA,
         VIEW_ID.RELATIONSHIPS,
         VIEW_ID.PROBLEMS,
         VIEW_ID.CONNECTIONS,
         VIEW_ID.PARTICIPANTS,
+        AGENT_VIEW_ID,
       ]);
     });
 

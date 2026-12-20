@@ -6,7 +6,7 @@ Integração da extensão DB Modeling com a UI nativa do VS Code: views em árvo
 ## ADDED Requirements
 
 ### Requirement: Views nativas no container DB Modeling
-O container `dbmodeling-sidebar` da Activity Bar SHALL contribuir as views `Schema`, `Relationships` e `Files`, todas como Tree Views nativas e cada uma com ícone. `Schema` SHALL mostrar Grupos → Tabelas, Tabelas sem grupo e Enums do editor de diagrama ativo. `Relationships` SHALL listar as refs. `Files` SHALL substituir a view "Esquemas DBML" com o mesmo conteúdo.
+O container `dbmodeling-sidebar` da Activity Bar SHALL contribuir as views `Schema` e `Relationships` (mais `Problems` e `Connections`, escopo aceito no `design.md`), todas como Tree Views nativas com ícone. `Schema` SHALL mostrar Grupos → Tabelas, Tabelas sem grupo e Enums do editor de diagrama ativo. `Relationships` SHALL listar as refs. A extensão SHALL NOT contribuir a view `Files` nem a antiga "Esquemas DBML", que só duplicavam o Explorer.
 
 #### Scenario: Árvore acompanha o editor ativo
 - **WHEN** o usuário alterna entre dois `.dbml` abertos no editor de diagrama
@@ -15,6 +15,16 @@ O container `dbmodeling-sidebar` da Activity Bar SHALL contribuir as views `Sche
 #### Scenario: Sem diagrama ativo
 - **WHEN** nenhum editor de diagrama está ativo
 - **THEN** a view Schema mostra uma welcome view com os links "Abrir um arquivo .dbml" e "Novo esquema"
+
+#### Scenario: View Files removida
+- **WHEN** o manifesto da extensão é inspecionado
+- **THEN** não existe a view `dbmodeling.workspaceView` nem o comando `dbmodeling.refresh`
+
+#### Scenario: Abrir DB Modeling sem a view Files
+- **WHEN** o usuário executa "DB Modeling: Abrir DB Modeling" (`dbmodeling.openWorkbench`)
+- **THEN** o `.dbml` ativo abre no diagrama
+- **AND** sem `.dbml` ativo e com vários no workspace, uma QuickPick ordenada por caminho escolhe o arquivo
+- **AND** sem nenhum `.dbml`, a extensão oferece criar um esquema ou abrir o exemplo
 
 ### Requirement: Sincronia de seleção entre árvore e diagrama
 Selecionar uma tabela, enum ou ref na view SHALL selecionar e centralizar o elemento no diagrama. Selecionar no diagrama SHALL revelar e destacar o item na árvore. Itens de árvore SHALL NOT disparar ações destrutivas ao clique.
@@ -60,11 +70,15 @@ Importar SQL DDL, conectar ao banco e exportar SHALL usar a UI nativa (QuickPick
 - **THEN** uma QuickPick oferece PNG, JPEG e SVG, e um `showSaveDialog` escolhe o destino
 
 #### Scenario: Conectar ao banco
-- **WHEN** o usuário executa "DB Modeling: Conectar ao banco…" e informa os dados nas etapas da QuickPick/InputBox
-- **THEN** a senha é salva em `SecretStorage`, e o esquema introspectado é inserido como DBML por patch
+- **WHEN** o usuário executa "DB Modeling: Conectar ao banco…", escolhe o dialeto numa QuickPick e digita **uma única string de conexão** num InputBox com `password: true` (SQLite usa `showOpenDialog` para o arquivo)
+- **THEN** a conexão guardada mantém o segredo em `SecretStorage` (nunca o texto da senha em `globalState` ou em mensagens de erro), e o esquema introspectado é entregue como DBML por patch (novo esquema, arquivo ou inserção no ativo)
 
-### Requirement: Properties na Secondary Sidebar (fase 2)
-Na fase 2, a extensão SHALL contribuir uma webview view "Properties" para a Secondary Sidebar, com fallback no painel quando a versão do VS Code não suportar. Ela SHALL editar o elemento selecionado no diagrama ativo e SHALL mostrar o estado vazio sem seleção. O inspector embutido no webview do diagrama SHALL ser removido nessa fase.
+### Requirement: Properties na Secondary Sidebar
+A extensão SHALL contribuir a webview view "Properties" (`dbmodeling.propertiesView`) somente em `viewsContainers.secondarySidebar`, com `engines.vscode` em `^1.106.0` ou maior, e SHALL NOT ter fallback no painel inferior. A view SHALL editar o elemento selecionado no diagrama ativo e mostrar o estado vazio sem seleção. O inspector embutido no webview do diagrama SHALL ser removido.
+
+#### Scenario: Manifesto sem fallback no painel
+- **WHEN** o manifesto da extensão é inspecionado
+- **THEN** `dbmodeling.propertiesView` está em `viewsContainers.secondarySidebar`, não existe contêiner `panel` para ela e `engines.vscode` é `^1.106.0` ou maior
 
 #### Scenario: Editar pela Secondary Sidebar
 - **WHEN** `users` está selecionado e o usuário muda a cor do cabeçalho na view Properties

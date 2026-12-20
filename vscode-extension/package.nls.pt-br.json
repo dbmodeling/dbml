@@ -103,5 +103,11 @@
   "command.toggleGroupCollapse.title": "Grupo: recolher/expandir",
   "command.collapseAllGroups.title": "Grupos: recolher todos",
   "command.expandAllGroups.title": "Grupos: expandir todos",
-  "submenu.arrange.label": "Alinhar e distribuir"
+  "submenu.arrange.label": "Alinhar e distribuir",
+  "view.agent.name": "Agente",
+  "command.agent.show.title": "Agente: mostrar a view do agente",
+  "command.agent.connect.title": "Agente: conectar agente",
+  "command.agent.cancel.title": "Agente: cancelar a resposta do agente",
+  "command.agent.disconnect.title": "Agente: desconectar agente",
+  "command.agent.authenticate.title": "Agente: autenticar agente"
 }

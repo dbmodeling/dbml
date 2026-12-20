@@ -4,6 +4,18 @@ All notable changes to **DB Modeling** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.5] — 2026-12-19
+
+### Fixed
+- **ACP agents (Desktop, Web CLI and VS Code):** installing, starting, authenticating and resuming sessions of ACP agents, permission prompts, streaming and agent writes to the schema were fixed (change `corrigir-agentes-acp`). Agent files are guarded against writes outside the workspace and to layout sidecars.
+- **VS Code Go to Table shortcut:** now `Ctrl+Alt+G` / `Cmd+Alt+G`, because `Ctrl+Shift+O` collided with VS Code's Go to Symbol in Editor. Edits from the Properties panel now warn when the editor rejects them and refresh the panel when they were based on stale text.
+
+### Changed
+- **VS Code agent (ADR 0015):** the extension no longer ships its own TypeScript ACP client. It starts `dbml acp-bridge`, the same Rust core used by Desktop and the Web CLI; agent writes go through a `WorkspaceEdit`, so `Ctrl+Z` undoes them. The `.vsix` for `win32-x64`, `linux-x64` and `darwin-arm64` bundles `dbml` in `bin/<platform>/`.
+
+### Removed
+- **VS Code settings `dbmodeling.acpCommand` and `dbmodeling.acpArgs`:** the agent command now comes from the list discovered by the core.
+
 ## [0.9.4] — 2026-12-18
 
 ### Added

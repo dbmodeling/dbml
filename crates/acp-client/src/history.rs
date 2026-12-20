@@ -37,6 +37,13 @@ pub struct SavedAcpSession {
     /// Conversation transcript messages.
     #[serde(default)]
     pub messages: Vec<SavedChatMessage>,
+    /// Session id the agent gave this conversation (`session/new`), used by `session/load` on resume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session_id: Option<String>,
+    /// Catalog id of the agent (`AgentProfile::id`), kept next to the session id because an id only
+    /// means something to the agent that issued it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
 }
 
 fn sessions_file_path() -> Option<PathBuf> {
@@ -132,6 +139,7 @@ mod tests {
             id: id.to_owned(),
             title: id.to_owned(),
             profile: AgentProfile {
+                id: None,
                 label: "Agent".to_owned(),
                 command: "agent".to_owned(),
                 args: Vec::new(),
@@ -139,7 +147,42 @@ mod tests {
             },
             updated_at_secs: 1,
             messages: Vec::new(),
+            agent_session_id: None,
+            agent_id: None,
         }
+    }
+
+    #[test]
+    fn history_saved_before_session_ids_still_loads_and_ids_round_trip() {
+        let old = r#"[{"id":"t1","title":"T","profile":{"command":"agent"},"updatedAtSecs":5}]"#;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ACP_SESSIONS_FILE);
+        std::fs::write(&path, old).unwrap();
+        let loaded = load_sessions_from(&path);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].agent_session_id, None);
+        assert_eq!(loaded[0].agent_id, None);
+        // Nada foi movido para `.corrupt-`: o arquivo antigo é lido como está.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+
+        let with_ids = SavedAcpSession {
+            agent_session_id: Some("sess-7".to_owned()),
+            agent_id: Some("claude-agent".to_owned()),
+            ..session("t2")
+        };
+        let json = serde_json::to_string(&with_ids).unwrap();
+        assert!(json.contains(r#""agentSessionId":"sess-7""#), "{json}");
+        assert!(json.contains(r#""agentId":"claude-agent""#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<SavedAcpSession>(&json).unwrap(),
+            with_ids
+        );
+        // Sem ids, os campos nem são escritos.
+        let bare = serde_json::to_string(&session("t3")).unwrap();
+        assert!(
+            !bare.contains("agentSessionId") && !bare.contains("agentId"),
+            "{bare}"
+        );
     }
 
     #[test]
@@ -179,6 +222,7 @@ mod tests {
             id: "thread-1".to_owned(),
             title: "Add orders table".to_owned(),
             profile: AgentProfile {
+                id: None,
                 label: "Google Antigravity".to_owned(),
                 command: "agy".to_owned(),
                 args: vec!["acp".to_owned()],
@@ -190,6 +234,8 @@ mod tests {
                 text: "Add orders table".to_owned(),
                 tool_status: None,
             }],
+            agent_session_id: Some("sess-1".to_owned()),
+            agent_id: None,
         };
         let json = serde_json::to_string(&session).unwrap();
         let decoded: SavedAcpSession = serde_json::from_str(&json).unwrap();

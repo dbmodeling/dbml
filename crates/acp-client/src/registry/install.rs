@@ -27,7 +27,7 @@ fn acp_cache_root() -> Option<PathBuf> {
     Some(base.join("db-modeling").join(ACP_CACHE_SUBDIR))
 }
 
-pub(super) fn load_installed_agent_ids() -> HashSet<String> {
+pub(crate) fn load_installed_agent_ids() -> HashSet<String> {
     let Some(path) = acp_cache_root().map(|r| r.join(ACP_INSTALLED_MANIFEST)) else {
         return HashSet::new();
     };

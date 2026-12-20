@@ -8,7 +8,8 @@ export interface DiagramHtmlInput {
   nonce: string;
   /** `webview.cspSource`: origem dos recursos locais da extensão (estilos, fontes). */
   cspSource: string;
-  wasmScriptUri: string;
+  /** Ausente nas views sem Wasm (agente): o script e o `wasm-unsafe-eval` da CSP saem juntos. */
+  wasmScriptUri?: string;
   diagramScriptUri: string;
   /** CSS dos codicons empacotado localmente; omitido enquanto o pacote não está no `dist/`. */
   codiconStyleUri?: string;
@@ -29,7 +30,7 @@ export function buildDiagramHtml({
     `img-src ${cspSource} data: blob:`,
     `style-src ${cspSource} 'unsafe-inline'`,
     `font-src ${cspSource}`,
-    `script-src 'nonce-${nonce}' 'wasm-unsafe-eval'`,
+    `script-src 'nonce-${nonce}'${wasmScriptUri ? " 'wasm-unsafe-eval'" : ''}`,
     `connect-src ${cspSource}`,
   ].join('; ');
 
@@ -44,8 +45,7 @@ ${codiconStyleUri ? `  <link rel="stylesheet" href="${codiconStyleUri}">\n` : ''
 </head>
 <body>
   <div id="${WEBVIEW_APP_ROOT_ID}"></div>
-  <script nonce="${nonce}" src="${wasmScriptUri}"></script>
-  <script nonce="${nonce}" src="${diagramScriptUri}"></script>
+${wasmScriptUri ? `  <script nonce="${nonce}" src="${wasmScriptUri}"></script>\n` : ''}  <script nonce="${nonce}" src="${diagramScriptUri}"></script>
 </body>
 </html>`;
 }

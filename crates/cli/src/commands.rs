@@ -33,6 +33,11 @@ pub(crate) async fn run(command: Commands) -> anyhow::Result<()> {
             let code = i32::from(outcome.is_err());
             std::process::exit(code);
         }
+        Commands::AcpBridge { root } => {
+            // Como o rtc-edge: o stdin pode ter uma leitura bloqueante pendente; sair direto.
+            let outcome = dbml_cli::acp_bridge::run_stdio(root).await;
+            std::process::exit(i32::from(outcome.is_err()));
+        }
         Commands::Export {
             file,
             format,
