@@ -802,6 +802,28 @@ export function savedConnectionsText(language?: string): SavedConnectionsText {
   return language?.toLowerCase().startsWith(LOCALE_PREFIX_PT) ? SAVED_CONN_TEXT_PT : SAVED_CONN_TEXT_EN;
 }
 
+/** Link da CLI `dbml` avulsa (release mais recente); definido em `shared/cli.ts`, fonte única com o webview do agente. */
+export { CLI_DOWNLOAD_URL } from '../shared/cli.js';
+
+/** Aviso quando a CLI `dbml` não é encontrada (conexão com banco, relay, agente), no idioma do VS Code. */
+export interface CliMissingText {
+  MESSAGE: string;
+  DOWNLOAD: string;
+}
+export const CLI_MISSING_TEXT_PT: CliMissingText = {
+  MESSAGE:
+    'A CLI `dbml` não foi encontrada. Ela vem no app DB Modeling Desktop ou como download avulso na página da release mais recente. Instale e deixe o `dbml` no PATH (ou ajuste "dbmodeling.cliPath").',
+  DOWNLOAD: 'Baixar a CLI',
+};
+export const CLI_MISSING_TEXT_EN: CliMissingText = {
+  MESSAGE:
+    'The `dbml` CLI was not found. It ships with the DB Modeling desktop app or as a standalone download on the latest release page. Install it and keep `dbml` on your PATH (or set "dbmodeling.cliPath").',
+  DOWNLOAD: 'Download the CLI',
+};
+export function cliMissingText(language?: string): CliMissingText {
+  return language?.toLowerCase().startsWith(LOCALE_PREFIX_PT) ? CLI_MISSING_TEXT_PT : CLI_MISSING_TEXT_EN;
+}
+
 /** Formatos do comando Exportar. */
 export const EXPORT_FORMAT = {
   DBML: 'dbml',

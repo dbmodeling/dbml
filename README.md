@@ -58,7 +58,7 @@ Most visual database modeling tools either lock your schemas inside a cloud web 
 ## Installation & Usage
 
 - **Windows:** Download `db-modeling-windows-setup.exe` from [GitHub Releases](https://github.com/dbmodeling/dbml/releases) and run the installer. Each release page starts with a table saying which file to download.
-  Or install **DB Modeling** from the [Microsoft Store](https://apps.microsoft.com/detail/9p65qrpt34f2): that copy is updated by the Store (not by the app's own updater) and does not include the `dbml` CLI; for the CLI, use the `.exe` installer.
+  Or install **DB Modeling** from the [Microsoft Store](https://apps.microsoft.com/detail/9p65qrpt34f2): that copy is updated by the Store (not by the app's own updater) and does not include the `dbml` CLI; for the CLI, use the `.exe` installer or the standalone CLI download below.
 - **macOS (Apple Silicon only):** Download `db-modeling-macos-arm64.dmg` (or the `.pkg` installer) from [GitHub Releases](https://github.com/dbmodeling/dbml/releases). The app is Apple Silicon only; there is no Intel Mac build.
 - **Linux (Ubuntu / Debian / Fedora):** Needs glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, current Fedora). Download `db-modeling-linux-amd64.deb` or `db-modeling-linux-x86_64.rpm` from [GitHub Releases](https://github.com/dbmodeling/dbml/releases), or run:
   ```bash
@@ -68,7 +68,7 @@ Most visual database modeling tools either lock your schemas inside a cloud web 
   ```bash
   code --install-extension dbmodeling.dbmodeling-vscode
   ```
-- **Interactive Web CLI (`dbml`):** Bundled with the Desktop installers (and updated with them). Start a local HTTP + WebSocket server with live reload and two-way persistence:
+- **Interactive Web CLI (`dbml`):** Bundled with the Desktop installers (and updated with them), or as a standalone download without the app (for the Microsoft Store copy, the VS Code extension and CI): `dbml-<version>-<target>.tar.gz` (`.zip` on Windows) plus a `.sha256` file on [GitHub Releases](https://github.com/dbmodeling/dbml/releases), for Linux x64 and arm64 (static musl binary, any distro), macOS Apple Silicon and Intel, and Windows x64. Check it with `sha256sum -c <file>.sha256`; it is unsigned and does not update itself. Start a local HTTP + WebSocket server with live reload and two-way persistence:
   ```bash
   dbml run path/to/schema.dbml     # or `dbml run` to open the current folder
   # Options: --port 3000 --no-open --no-watch

@@ -8,6 +8,8 @@ import { parseConnectionString, redactSecrets, sqliteRequest } from './connectio
 import {
   APPEND_SEPARATOR,
   CHANGE_ICON,
+  CLI_DOWNLOAD_URL,
+  cliMissingText,
   COMMAND_ID,
   COMPARE_CHOICE,
   CONNECTION_STRING_EXAMPLE,
@@ -52,6 +54,7 @@ import { createDbmlCore, type DbmlCore, type MigrationRequest } from './dbmlCore
 import type { DiagramEditorStore } from './diagramStore.js';
 import { driftItems, mergeChanges, type DriftItem } from './driftItems.js';
 import type { ExportDataReply } from './exportRequests.js';
+import { CliNotFoundError } from './cliNotFound.js';
 import type { IntrospectRequest, IntrospectResult } from './introspect.js';
 import {
   maskedConnectionString,
@@ -1198,6 +1201,13 @@ class NativeFlows {
   async reportFailure(error: unknown, secrets: readonly string[] = []): Promise<void> {
     const message = redactSecrets(errorText(error), secrets);
     this.logLine(message);
+    if (error instanceof CliNotFoundError) {
+      const text = cliMissingText(vscode.env.language);
+      const choice = await vscode.window.showErrorMessage(text.MESSAGE, text.DOWNLOAD, NATIVE_FLOW_TEXT.SHOW_LOG);
+      if (choice === text.DOWNLOAD) void vscode.env.openExternal(vscode.Uri.parse(CLI_DOWNLOAD_URL));
+      else if (choice === NATIVE_FLOW_TEXT.SHOW_LOG) this.log?.show();
+      return;
+    }
     const answer = await vscode.window.showErrorMessage(NATIVE_FLOW_TEXT.FAILED_PREFIX + message, NATIVE_FLOW_TEXT.SHOW_LOG);
     if (answer === NATIVE_FLOW_TEXT.SHOW_LOG) this.log?.show();
   }

@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Standalone `dbml` CLI (#310, #280):** every stable release now attaches `dbml-<version>-<target>.tar.gz` (`.zip` on Windows) with a `.sha256` file, for Linux x64 and arm64 (static musl binary), macOS Apple Silicon and Intel, and Windows x64. It is for people who use the Microsoft Store copy, only the VS Code extension, or CI. It is unsigned, does not update itself, and is not part of the auto-update manifest.
+- **VS Code:** when the `dbml` CLI is missing (agent view or database connection), the extension explains it and offers a button to the latest release page, in English and Portuguese.
+
+### Changed
+- **Static musl build:** on `target_env = "musl"` the password vault builds `libdbus` from source (`dbus` feature `vendored`), so the Linux musl binary has no system library to install. The glibc packages still link the system `libdbus-1`.
+
 ### Removed
 - **BREAKING — VS Code extension distribution (#308):** the extension is now distributed only through the VS Code Marketplace. Releases no longer attach `dbmodeling-vscode-<version>.vsix` (nor list it in `SHA256SUMS.txt`), and the Open VSX publishing added in 0.9.4 (#272, `publish-openvsx` job, `OVSX_PAT`) is gone. Installs made from a `.vsix` now update through the Marketplace: install **DB Modeling** (`dbmodeling.dbmodeling-vscode`) from it. The `.vsix` is still packaged in CI as an internal artifact for the Marketplace job, and you can build one locally with `npx @vscode/vsce package`. The extension stays in Preview.
 

@@ -549,11 +549,154 @@ jobs:
           retention-days: 1
 
   # ============================================================
+  # 3b. CLI `dbml` AVULSA (#310, #280): sem o app Desktop, para CI, Homebrew e quem usa só a extensão
+  #     Linux em musl (estático, qualquer distro). Fora do manifesto de auto-update (ADR 0010):
+  #     o `generate-update-manifest.sh` escolhe os ativos por nome e estes não estão na lista.
+  #     Cada runner executa o próprio binário no smoke test (musl arm64 usa o runner arm64 nativo).
+  # ============================================================
+  build-cli-standalone:
+    name: CLI avulsa (${{ matrix.target }})
+    needs: web-bundle
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-24.04, archive: tar.gz, bin: dbml }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm, archive: tar.gz, bin: dbml }
+          - { target: aarch64-apple-darwin, runner: macos-latest, archive: tar.gz, bin: dbml }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel, archive: tar.gz, bin: dbml }
+          - { target: x86_64-pc-windows-msvc, runner: windows-latest, archive: zip, bin: dbml.exe }
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCHIVE: ${{ matrix.archive }}
+      BIN: ${{ matrix.bin }}
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Usar o bundle web reconstruído a partir da tag
+        shell: bash
+        run: find crates/cli/web -mindepth 1 -delete
+
+      - name: Baixar o bundle web
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-bundle
+          path: crates/cli/web
+
+      # musl-gcc compila o C das dependências (ring, SQLite embutido e o libdbus embutido do cofre de
+      # senhas, ver crates/db-introspect/Cargo.toml) contra a musl; o resultado liga estático.
+      - name: Instalar musl-tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Instalar Toolchain Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+
+      - name: Cache de compilação
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: "release-cli-${{ matrix.target }}"
+          save-if: false
+
+      - name: Compilar a CLI (release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${RUNNER_OS}" = "Linux" ]; then
+            export "CC_${TARGET//-/_}=musl-gcc"
+          fi
+          cargo build --locked --release -p dbml-cli --target "${TARGET}"
+
+      # Binário musl tem de ser estático: nada de libdbus/libc do sistema (o requisito da #310).
+      - name: Conferir que o binário Linux é estático
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          info="$(file "target/${TARGET}/release/${BIN}")"
+          echo "${info}"
+          if ! printf '%s' "${info}" | grep -Eq 'statically linked|static-pie linked'; then
+            echo "::error::O binário ${TARGET} não é estático."
+            exit 1
+          fi
+
+      # `dbml-<versão>-<alvo>.tar.gz` (ou `.zip`), com o binário na raiz do arquivo, e o `.sha256`
+      # no formato aceito por `sha256sum -c` (hash, dois espaços, nome do arquivo).
+      - name: Empacotar e gerar o .sha256
+        shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-+.][0-9A-Za-z.-]+)?$'; then
+            echo "::error::Tag inválida: '$tag' (esperado vMAJOR.MINOR.PATCH)."
+            exit 1
+          fi
+          archive_name="dbml-${tag#v}-${TARGET}.${ARCHIVE}"
+          mkdir -p dist
+          if [ "${ARCHIVE}" = "zip" ]; then
+            (cd "target/${TARGET}/release" && 7z a -tzip "../../../dist/${archive_name}" "${BIN}")
+          else
+            tar -czf "dist/${archive_name}" -C "target/${TARGET}/release" "${BIN}"
+          fi
+          cd dist
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${archive_name}" > "${archive_name}.sha256"
+          else
+            shasum -a 256 "${archive_name}" > "${archive_name}.sha256"
+          fi
+          cat "${archive_name}.sha256"
+          ls -l
+          echo "ARCHIVE_NAME=${archive_name}" >> "${GITHUB_ENV}"
+
+      # Baixa nada: abre o arquivo recém-gerado, confere a soma e roda o binário que vai para os usuários.
+      - name: Smoke test (sha256sum -c, dbml --version e dbml export)
+        shell: bash
+        run: |
+          set -euo pipefail
+          smoke="${RUNNER_TEMP}/dbml-smoke"
+          rm -rf "${smoke}"
+          mkdir -p "${smoke}"
+          cp "dist/${ARCHIVE_NAME}" "dist/${ARCHIVE_NAME}.sha256" "${smoke}/"
+          cd "${smoke}"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum -c "${ARCHIVE_NAME}.sha256"
+          else
+            shasum -a 256 -c "${ARCHIVE_NAME}.sha256"
+          fi
+          if [ "${ARCHIVE}" = "zip" ]; then
+            7z x -y "${ARCHIVE_NAME}" > /dev/null
+          else
+            tar -xzf "${ARCHIVE_NAME}"
+          fi
+          version="$("./${BIN}" --version)"
+          echo "${version}"
+          printf '%s' "${version}" | grep -Eq '^dbml [0-9]+\.[0-9]+\.[0-9]+'
+          printf 'Table users {\n  id int [pk]\n}\n' > schema.dbml
+          sql="$("./${BIN}" export schema.dbml --dialect postgres)"
+          echo "${sql}"
+          printf '%s' "${sql}" | grep -q 'CREATE TABLE'
+
+      - name: Upload da CLI avulsa
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: artifacts-cli-${{ matrix.target }}
+          path: dist/*
+          retention-days: 1
+
+  # ============================================================
   # 4. PUBLICAÇÃO OFICIAL NO GITHUB RELEASES
   # ============================================================
   publish:
     name: Publicar Release Oficial
-    needs: [web-bundle, build-linux, build-windows, build-macos]
+    needs: [web-bundle, build-linux, build-windows, build-macos, build-cli-standalone]
     runs-on: ubuntu-latest
     # Único job com permissão de escrita.
     permissions:
@@ -565,6 +708,15 @@ jobs:
 
       - name: Criar pasta consolidada de distribuição
         run: mkdir -p release-dist
+
+      # CLI avulsa (#310): 5 arquivos + 5 `.sha256`. Só entram no SHA256SUMS.txt e na Release; o manifesto
+      # de auto-update não os conhece (escolhe os ativos por nome).
+      - name: Baixar a CLI avulsa
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: artifacts-cli-*
+          merge-multiple: true
+          path: release-dist
 
       - name: Baixar artefatos Linux
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

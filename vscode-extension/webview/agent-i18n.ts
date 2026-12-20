@@ -16,6 +16,7 @@ export interface AgentText {
   AUTH: string;
   UNTRUSTED: string;
   NO_BINARY: string;
+  DOWNLOAD_CLI: string;
   NO_DOCUMENT: string;
   CONTEXT_NOT_RESTORED: string;
   NOT_INSTALLED: string;
@@ -43,7 +44,8 @@ export const AGENT_TEXT_PT: AgentText = {
   AUTH: 'O agente pede login:',
   UNTRUSTED: 'Agentes só rodam em um workspace confiável. Confie neste workspace para usar um agente.',
   NO_BINARY:
-    'Esta extensão não traz o executável `dbml` da sua plataforma e ele não está no PATH. Instale o DB Modeling Desktop (que inclui o `dbml`) ou use o pacote da extensão para a sua plataforma.',
+    'Falta a CLI `dbml`: ela não está no PATH. Instale o DB Modeling Desktop (que inclui o `dbml`) ou baixe a CLI avulsa na página da release mais recente e deixe o `dbml` no PATH.',
+  DOWNLOAD_CLI: 'Baixar a CLI',
   NO_DOCUMENT: 'Abra um arquivo .dbml salvo em disco para usar um agente.',
   CONTEXT_NOT_RESTORED: 'Este agente não retomou o contexto: a conversa acima é só o histórico salvo e ele não se lembra dela.',
   NOT_INSTALLED: 'baixar',
@@ -71,7 +73,8 @@ export const AGENT_TEXT_EN: AgentText = {
   AUTH: 'The agent needs you to log in:',
   UNTRUSTED: 'Agents only run in a trusted workspace. Trust this workspace to use an agent.',
   NO_BINARY:
-    'This extension does not ship the `dbml` executable for your platform and it is not on the PATH. Install DB Modeling Desktop (it includes `dbml`) or use the extension package for your platform.',
+    'The `dbml` CLI is missing: it is not on the PATH. Install DB Modeling Desktop (it includes `dbml`) or download the standalone CLI from the latest release page and keep `dbml` on your PATH.',
+  DOWNLOAD_CLI: 'Download the CLI',
   NO_DOCUMENT: 'Open a .dbml file saved on disk to use an agent.',
   CONTEXT_NOT_RESTORED: 'This agent did not resume the context: the conversation above is only the saved history and it does not remember it.',
   NOT_INSTALLED: 'download',
