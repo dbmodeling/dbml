@@ -1134,6 +1134,7 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         crate::constants::RELAUNCH_USAGE,
         "Internal usage: db-modeling --relaunch-after <pid>",
     ),
+    ("Reportar problema", "Report a problem"),
     ("Verificar atualizações", "Check for updates"),
     (
         "Alternar atualização automática",

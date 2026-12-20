@@ -1283,3 +1283,13 @@ export const ACP_PLAN_MARK: Record<string, string> = {
 };
 /** Id do `<datalist>` com os comandos `/` anunciados pelo agente (liga ao campo do composer). */
 export const ACP_COMMANDS_LIST_ID = 'acp-commands';
+
+/** "Reportar problema": formulário de nova issue e ids dos campos que o link preenche (nunca dados do schema). */
+export const REPORT_ISSUE = {
+  BASE_URL: 'https://github.com/dbmodeling/dbml/issues/new?template=relatar-problema.yml',
+  KEY: { VERSION: 'versao', SYSTEM: 'sistema', MODALITY: 'modalidade' },
+  MODALITY: 'Web',
+  UNKNOWN_SYSTEM: 'unknown',
+  WINDOW_TARGET: '_blank',
+  WINDOW_FEATURES: 'noopener',
+} as const;

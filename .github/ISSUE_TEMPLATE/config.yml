@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Tirar dúvida (Discussions) / Ask a question (Discussions)
+    url: https://github.com/dbmodeling/dbml/discussions/categories/q-a
+    about: Dúvidas de uso vão para o Discussions. / Usage questions go to Discussions.
+  - name: Falha de segurança / Security vulnerability
+    url: https://github.com/dbmodeling/dbml/security/policy
+    about: Relate em particular, nunca numa issue pública. / Report it privately, never in a public issue.

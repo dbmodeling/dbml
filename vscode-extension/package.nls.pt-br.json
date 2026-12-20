@@ -16,6 +16,7 @@
   "command.openWorkbench.title": "Abrir DB Modeling",
   "command.newFile.title": "Novo esquema DBML",
   "command.openSample.title": "Ver exemplo",
+  "command.reportIssue.title": "Reportar problema",
   "command.newConnection.title": "Nova conexão...",
   "command.connectToSaved.title": "Conectar a…",
   "command.saveCurrentConnection.title": "Salvar conexão atual",

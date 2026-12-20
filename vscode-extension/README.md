@@ -44,4 +44,4 @@ DB Modeling is also a desktop app for Windows, macOS and Linux, and a local web 
 
 ## Feedback
 
-Report bugs and request features in [GitHub Issues](https://github.com/dbmodeling/dbml/issues).
+Run **DB Modeling: Report a problem** from the Command Palette to open a bug report with the extension version, system and modality filled in (your schema is never sent). Suggest improvements with the [improvement form](https://github.com/dbmodeling/dbml/issues/new?template=sugerir-melhoria.yml) and ask questions in [Discussions](https://github.com/dbmodeling/dbml/discussions/categories/q-a).

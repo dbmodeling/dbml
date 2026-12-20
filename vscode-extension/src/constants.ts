@@ -38,6 +38,7 @@ export const COMMAND_ID = {
   OPEN_WORKBENCH: 'dbmodeling.openWorkbench',
   NEW_FILE: 'dbmodeling.newFile',
   OPEN_SAMPLE: 'dbmodeling.openSample',
+  REPORT_ISSUE: 'dbmodeling.reportIssue',
   OPEN_CANVAS: 'dbmodeling.openCanvas',
   OPEN_TEXT_BESIDE: 'dbmodeling.openTextBeside',
   SET_ZOOM: 'dbmodeling.setZoom',
@@ -461,6 +462,7 @@ export const MANIFEST_COMMAND_IDS: readonly string[] = [
   COMMAND_ID.OPEN_WORKBENCH,
   COMMAND_ID.NEW_FILE,
   COMMAND_ID.OPEN_SAMPLE,
+  COMMAND_ID.REPORT_ISSUE,
   COMMAND_ID.OPEN_CANVAS,
   COMMAND_ID.OPEN_TEXT_BESIDE,
   COMMAND_ID.SET_ZOOM,
@@ -1251,4 +1253,13 @@ export const COLLAB_TEXT = {
   directRetrying: (attempt: number, max: number) => `Tentando de novo (${attempt}/${max})…`,
   directFailed: (detail: string) => `Não foi possível concluir a conexão direta: ${detail}`,
   INVALID_DIRECT_LINK: 'Convite direto inválido: esperado um link com #o= (offer) e #os= (assinatura) além da chave e de #h=.',
+} as const;
+
+/** "Reportar problema": formulário de nova issue e ids dos campos que o link preenche (nunca dados do schema). */
+export const REPORT_ISSUE = {
+  BASE_URL: 'https://github.com/dbmodeling/dbml/issues/new?template=relatar-problema.yml',
+  KEY: { VERSION: 'versao', SYSTEM: 'sistema', MODALITY: 'modalidade' },
+  MODALITY: 'VS Code',
+  VSCODE_LABEL: 'VS Code',
+  WEB_HOST: 'web',
 } as const;

@@ -180,7 +180,7 @@ pub(super) fn action_icon(action: &dyn Action, group: &str) -> IconName {
         IconName::Folder
     } else if action.partial_eq(&ShowSchema) {
         IconName::Table2
-    } else if action.partial_eq(&ShowProblems) {
+    } else if action.partial_eq(&ShowProblems) || action.partial_eq(&ReportIssue) {
         IconName::TriangleAlert
     } else if action.partial_eq(&ToggleTheme) {
         IconName::SunMoon

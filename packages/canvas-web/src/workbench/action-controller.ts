@@ -10,6 +10,8 @@ import { isPublicDemo } from '../demo-mode';
 import { diagnosticMessage, setLanguage, t, t as translate } from '../i18n';
 import { exportToMermaid, exportToSvg, exportSvgStringToRasterBlob } from '../export';
 import { WorkbenchPart } from './part';
+import { APP_VERSION } from '../guide';
+import { openReportIssue } from '../report-issue';
 
 /** `done`: a ação já cuidou de tudo; `persist`: salva as preferências e redesenha. */
 type Outcome = 'done' | 'persist';
@@ -258,6 +260,7 @@ export class ActionController extends WorkbenchPart {
       case 'ShowTour': this.ctx.guide.openTour(); return 'done';
       case 'ShowWhatsNew': this.ctx.guide.openWhatsNew(); return 'done';
       case 'OpenSample': this.ctx.doc.openSample(); return 'done';
+      case 'ReportIssue': openReportIssue(APP_VERSION); return 'done';
       default: return null;
     }
   }

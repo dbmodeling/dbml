@@ -163,6 +163,7 @@ export const translations: ReadonlyArray<readonly [string, string]> = [
   ["Atalhos de teclado", "Keyboard shortcuts"],
   ["Tour guiado", "Guided tour"],
   ["Ver exemplo", "Show sample"],
+  ["Reportar problema", "Report a problem"],
   ["Saia da sala ao vivo para ver o exemplo.", "Leave the live room to show the sample."],
   ["O que há de novo", "What's new"],
   ["Ver novidades desta versão", "See what's new in this version"],

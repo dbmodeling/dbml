@@ -246,6 +246,15 @@ pub const SETTING_AUTO_UPDATE: &str = "auto_update";
 /// Página das Releases (link mostrado quando o auto-update está desativado ou falhou).
 pub const RELEASES_URL: &str = "https://github.com/dbmodeling/dbml/releases/latest";
 
+/// "Reportar problema": formulário de nova issue (`.github/ISSUE_TEMPLATE/relatar-problema.yml`) e
+/// os ids dos campos que o link preenche (versão, sistema, modalidade; nunca dados do schema).
+pub const REPORT_ISSUE_BASE_URL: &str =
+    "https://github.com/dbmodeling/dbml/issues/new?template=relatar-problema.yml";
+pub const REPORT_ISSUE_KEY_VERSION: &str = "versao";
+pub const REPORT_ISSUE_KEY_SYSTEM: &str = "sistema";
+pub const REPORT_ISSUE_KEY_MODALITY: &str = "modalidade";
+pub const REPORT_ISSUE_MODALITY_DESKTOP: &str = "Desktop";
+
 /// Argumento interno: `db-modeling --relaunch-after <pid>` espera o PID terminar e reabre o app.
 pub const ARG_RELAUNCH_AFTER: &str = "--relaunch-after";
 /// Intervalo entre as conferências de "o PID antigo ainda existe?" no processo de relançamento.

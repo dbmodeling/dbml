@@ -268,6 +268,12 @@
         "category": "DB Modeling"
       },
       {
+        "command": "dbmodeling.reportIssue",
+        "title": "%command.reportIssue.title%",
+        "icon": "$(bug)",
+        "category": "DB Modeling"
+      },
+      {
         "command": "dbmodeling.openCanvas",
         "title": "%command.openCanvas.title%",
         "icon": "$(graph)",

@@ -540,6 +540,8 @@ export const window = {
 };
 
 /** Idioma do VS Code simulado (`vscode.env.language`). */
+export const version = '1.95.0';
+
 export const env = {
   language: 'en',
   async openExternal(target: Uri): Promise<boolean> {

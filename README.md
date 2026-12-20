@@ -147,6 +147,13 @@ cargo run -p dbml-cli -- diff old.dbml new.dbml [--format json]
 
 ---
 
+## Getting Help
+
+- **Questions:** ask in [Discussions](https://github.com/dbmodeling/dbml/discussions/categories/q-a).
+- **Bugs:** open a [problem report](https://github.com/dbmodeling/dbml/issues/new?template=relatar-problema.yml), or run **Report a problem** from the command palette (Desktop, Web or VS Code), which fills in the version, system and modality. It never sends your schema.
+- **Ideas:** [suggest an improvement](https://github.com/dbmodeling/dbml/issues/new?template=sugerir-melhoria.yml) or post in [Ideas](https://github.com/dbmodeling/dbml/discussions/categories/ideas).
+- **Security vulnerabilities:** report them privately, as described in [SECURITY.md](SECURITY.md).
+
 ## Contributing
 
 Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for the workspace layout, architecture rules, and CI checks (`cargo fmt`, `cargo clippy`, `cargo test`, and `./scripts/sync-build.sh`).
