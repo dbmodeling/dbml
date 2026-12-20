@@ -1241,6 +1241,19 @@ export const GROUP_COLLAPSE_UI = {
   MINIMAP_FILL_ALPHA_LIGHT: 0.45,
 } as const;
 
+/** Relação por arraste de uma coluna até a coluna de destino (#307), como no Desktop. */
+export const LINK_DRAG_UI = {
+  /** Dica na barra de status durante o arraste. */
+  HINT: 'Relação de {}.{}: solte na coluna de destino',
+  /** Aviso quando a soltura cai fora de uma coluna e o destino não tem PK de uma coluna só. */
+  NEEDS_COLUMN: '{} não tem PK de uma coluna só: solte a relação numa coluna',
+  /** Classe da linha de destino destacada durante o arraste. */
+  TARGET_CLASS: 'link-target',
+  /** Cartão de tabela e linha de coluna sob o ponteiro. */
+  CARD_SELECTOR: '.card[data-table]',
+  ROW_SELECTOR: '.row[data-col]',
+} as const;
+
 /** Rascunho local (`localStorage`) do documento: demo pública e edições feitas sem conexão com o servidor. */
 export const DRAFT = {
   KEY_PREFIX: 'dbml-draft:',
@@ -1270,3 +1283,13 @@ export const ACP_PLAN_MARK: Record<string, string> = {
 };
 /** Id do `<datalist>` com os comandos `/` anunciados pelo agente (liga ao campo do composer). */
 export const ACP_COMMANDS_LIST_ID = 'acp-commands';
+
+/** "Reportar problema": formulário de nova issue e ids dos campos que o link preenche (nunca dados do schema). */
+export const REPORT_ISSUE = {
+  BASE_URL: 'https://github.com/dbmodeling/dbml/issues/new?template=relatar-problema.yml',
+  KEY: { VERSION: 'versao', SYSTEM: 'sistema', MODALITY: 'modalidade' },
+  MODALITY: 'Web',
+  UNKNOWN_SYSTEM: 'unknown',
+  WINDOW_TARGET: '_blank',
+  WINDOW_FEATURES: 'noopener',
+} as const;

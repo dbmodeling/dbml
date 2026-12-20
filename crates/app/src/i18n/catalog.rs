@@ -562,6 +562,14 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Movendo grupo {}", "Moving group {}"),
     ("Movendo enum {}", "Moving enum {}"),
     (
+        "{} não tem PK de uma coluna só: solte a relação numa coluna",
+        "{} has no single-column primary key: drop the relationship on a column",
+    ),
+    (
+        "Não foi possível criar a relação: {}",
+        "Could not create the relationship: {}",
+    ),
+    (
         "Relação de {}.{}: solte na coluna de destino",
         "Relationship from {}.{}: release on the target column",
     ),
@@ -1126,6 +1134,7 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
         crate::constants::RELAUNCH_USAGE,
         "Internal usage: db-modeling --relaunch-after <pid>",
     ),
+    ("Reportar problema", "Report a problem"),
     ("Verificar atualizações", "Check for updates"),
     (
         "Alternar atualização automática",

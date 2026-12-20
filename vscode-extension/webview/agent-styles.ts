@@ -24,6 +24,7 @@ export const AGENT_STYLESHEET: string = [
   `.${C.BUTTON_PRIMARY}:hover { background: ${v(T.BUTTON_HOVER_BG)}; }`,
   `.${C.STATUS} { color: ${v(T.FG_MUTED)}; font-size: ${px(M.FONT_SM)}; }`,
   `.${C.BANNER} { padding: ${px(M.PAD)}; border: ${px(M.BORDER_W)} solid ${v(T.CARD_BORDER)}; border-radius: ${px(M.RADIUS)}; line-height: 1.4; }`,
+  `.${C.BANNER} a { display: block; margin-top: ${px(M.GAP_SM)}; }`,
   `.${C.WARNING} { color: ${v(T.FG_MUTED)}; font-size: ${px(M.FONT_SM)}; }`,
   `.${C.PLAN} { display: flex; flex-direction: column; gap: ${px(M.GAP_SM)}; padding: ${px(M.PAD)}; border: ${px(M.BORDER_W)} solid ${v(T.CARD_BORDER)}; border-radius: ${px(M.RADIUS)}; }`,
   `.${C.PLAN_TITLE} { font-weight: 600; text-transform: uppercase; font-size: ${px(M.FONT_SM)}; color: ${v(T.FG_MUTED)}; }`,

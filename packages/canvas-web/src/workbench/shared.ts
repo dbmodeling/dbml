@@ -47,7 +47,7 @@ export const ACTION_ICON: Partial<Record<ActionId, IconName>> = {
   ExportSqlOracle: 'Database', ExportMermaid: 'GitFork', ExportDocsHtml: 'FileCode', ExportDocsMarkdown: 'FileCode',
   ExportPng: 'Image', ExportJpeg: 'Image', ExportSvg: 'PenTool',
   OpenPalette: 'Command', QuickSearch: 'Search', ToggleFocusMode: 'Scan', ToggleDiff: 'GitCompare', CompareDatabase: 'Database', GenerateMigration: 'Database', CycleFocusDepth: 'Layers',
-  CopyTables: 'Copy', DuplicateTables: 'Copy', SelectAllTables: 'SquareDashed', ShowShortcuts: 'Keyboard', ShowTour: 'Info', ShowWhatsNew: 'WandSparkles', OpenSample: 'FileCode', AddPresetUuidPk: 'Fingerprint', AddPresetBigIntPk: 'KeyRound',
+  CopyTables: 'Copy', DuplicateTables: 'Copy', SelectAllTables: 'SquareDashed', ShowShortcuts: 'Keyboard', ShowTour: 'Info', ShowWhatsNew: 'WandSparkles', OpenSample: 'FileCode', ReportIssue: 'TriangleAlert', AddPresetUuidPk: 'Fingerprint', AddPresetBigIntPk: 'KeyRound',
   AddPresetTimestamps: 'Clock', AddPresetSoftDelete: 'Archive',
   ToggleGroupCollapse: 'ChevronsUpDown', CollapseAllGroups: 'Layers', ExpandAllGroups: 'Layers',
 };

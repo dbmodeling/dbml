@@ -14,6 +14,7 @@ import {
   type HostToAgentView,
   type ToolDiff,
 } from '../shared/agent.js';
+import { CLI_DOWNLOAD_URL } from '../shared/cli.js';
 import { DIAGRAM_ROOT_ID } from '../shared/protocol.js';
 import {
   AGENT_ACTION,
@@ -39,7 +40,7 @@ export type AgentWindow = Pick<Window, 'addEventListener'>;
 
 declare function acquireVsCodeApi(): AgentVsCodeApi;
 
-const TAG = { DIV: 'div', BUTTON: 'button', SELECT: 'select', OPTION: 'option', TEXTAREA: 'textarea', SPAN: 'span' } as const;
+const TAG = { LINK: 'a', DIV: 'div', BUTTON: 'button', SELECT: 'select', OPTION: 'option', TEXTAREA: 'textarea', SPAN: 'span' } as const;
 const EVENT = { CLICK: 'click', INPUT: 'input', KEYDOWN: 'keydown', CHANGE: 'change' } as const;
 const PATH_SEPARATOR = /[\\/]/;
 const percent = (done: number, total: number): number => Math.min(100, Math.round((done / total) * 100));
@@ -228,7 +229,16 @@ export class AgentApp {
       [AGENT_HOST_STATUS.NO_DOCUMENT]: this.text.NO_DOCUMENT,
     }[this.state.host];
     this.banner.textContent = message;
+    if (this.state.host === AGENT_HOST_STATUS.NO_BINARY) this.banner.append(this.cliDownloadLink());
     this.banner.style.display = message ? '' : 'none';
+  }
+
+  /** Link para a release mais recente; o VS Code abre links http(s) do webview no navegador. */
+  private cliDownloadLink(): HTMLAnchorElement {
+    const link = this.el(TAG.LINK);
+    link.setAttribute('href', CLI_DOWNLOAD_URL);
+    link.textContent = this.text.DOWNLOAD_CLI;
+    return link;
   }
 
   private renderPlan(): void {

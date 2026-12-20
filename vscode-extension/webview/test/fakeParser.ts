@@ -97,9 +97,15 @@ function applyFakeCommand(source: string, command: unknown): TextPatch {
     case 'group_tables':
       return appendPatch(source, `\nTableGroup g { ${(payload.tables as string[]).join(' ')} }`, { should_relayout: true });
     case 'add_ref': {
-      // como `link_tables`: FK `id_<origem>` na tabela-alvo apontando para a PK da origem
       const from = payload.from_table as string;
-      return appendPatch(source, `\nRef: ${payload.to_table as string}.id_${from} > ${from}.id`);
+      const to = payload.to_table as string;
+      // sem coluna de origem, como `link_tables`: FK `id_<origem>` na tabela-alvo apontando para a PK da origem
+      if (!payload.from_col) return appendPatch(source, `\nRef: ${to}.id_${from} > ${from}.id`);
+      // arraste (#307): coluna solta ou PK única do destino; sem ela, recusa como o núcleo
+      const pks = (columnsByTable(source).get(to) ?? []).filter((c) => c.pk);
+      const toCol = (payload.to_col as string) || (pks.length === 1 ? pks[0].name : undefined);
+      if (!toCol) throw new Error(`table '${to}' has no single-column primary key: drop on a column`);
+      return appendPatch(source, `\nRef: ${from}.${payload.from_col as string} > ${to}.${toCol}`);
     }
     case 'add_column':
       return appendPatch(source, `\n// add_column ${payload.table as string}`);

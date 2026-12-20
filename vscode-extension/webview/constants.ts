@@ -840,6 +840,14 @@ export const GROUP_COLLAPSE_TEXT_EN: GroupCollapseText = {
 /** Prefixo de idioma (`<html lang>`) que usa os textos em português. */
 export const PT_LANG_PREFIX = 'pt';
 
+/** Aviso quando a relação solta fora de uma coluna não acha a PK única do destino (issue 307). */
+export const LINK_NEEDS_COLUMN_PT = (table: string): string => `${table} não tem PK de uma coluna só: solte a relação numa coluna`;
+export const LINK_NEEDS_COLUMN_EN = (table: string): string => `${table} has no single-column primary key: drop the relationship on a column`;
+
+/** Aviso de PK ausente no idioma da página (`pt*` = português; o resto, inglês). */
+export const linkNeedsColumnText = (lang: string | undefined, table: string): string =>
+  ((lang ?? '').toLowerCase().startsWith(PT_LANG_PREFIX) ? LINK_NEEDS_COLUMN_PT : LINK_NEEDS_COLUMN_EN)(table);
+
 /** Textos do recolhimento para o idioma da página (`pt*` = português; o resto, inglês). */
 export const groupCollapseText = (lang: string | undefined): GroupCollapseText =>
   (lang ?? '').toLowerCase().startsWith(PT_LANG_PREFIX) ? GROUP_COLLAPSE_TEXT_PT : GROUP_COLLAPSE_TEXT_EN;

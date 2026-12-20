@@ -2,7 +2,7 @@
  * Estilos do Workbench (protótipo "DB Modeling v5"). Cores vêm só das variáveis CSS
  * preenchidas por `applyTheme` a partir de `glass.ts`; aqui só medidas e composição.
  */
-import { RAIL_RIGHT_CLASS, TOOLS_ISLAND, VIEW_DEFAULTS } from './constants';
+import { LINK_DRAG_UI, RAIL_RIGHT_CLASS, TOOLS_ISLAND, VIEW_DEFAULTS } from './constants';
 
 const NARROW = VIEW_DEFAULTS.NARROW_CLASS;
 const NARROW_RAIL = `${VIEW_DEFAULTS.NARROW_RAIL_W_PX}px`;
@@ -205,6 +205,7 @@ export const WORKBENCH_CSS = `${FONT_FACE_CSS}
 .wb .card.enum-card .ev .ev-ic { width: 14px; display: flex; justify-content: center; color: var(--accent); flex: none; }
 .wb .row { position: relative; height: 30px; padding: 0 12px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
 .wb .row:hover { background: var(--hover); }
+.wb .row.${LINK_DRAG_UI.TARGET_CLASS} { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
 .wb .row .rail14 { width: 14px; display: flex; justify-content: center; flex: none; }
 .wb .row .cn { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb .row .cn.pk { font-weight: 500; }

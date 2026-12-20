@@ -1,8 +1,10 @@
 import { execFile } from 'child_process';
 import { buildUrl } from './connectionString.js';
+import { CliNotFoundError, INSTALL_HELP } from './cliNotFound.js';
 import { CONSTRAINT_NAMES_FLAG } from './constants.js';
 
 export { buildUrl };
+export { CliNotFoundError };
 
 export type TlsMode = 'auto' | 'verify' | 'require' | 'disable';
 
@@ -57,9 +59,6 @@ export function runTestConnection(cliPath: string, req: IntrospectRequest): Prom
  */
 export const MIN_CLI_VERSION: readonly [number, number, number] = [0, 7, 0];
 
-const INSTALL_HELP =
-  'The dbml CLI ships with the DB Modeling desktop app (and updates with it); install or update the app from https://github.com/dbmodeling/dbml/releases (or run the install script from the README) and make sure dbml is on PATH, or set "dbmodeling.cliPath".';
-
 /** Extrai `x.y.z` da saída de `dbml --version` (ex.: `dbml 0.1.4`). */
 export function parseCliVersion(output: string): [number, number, number] | undefined {
   const m = /(\d+)\.(\d+)\.(\d+)/.exec(output);
@@ -81,11 +80,9 @@ export function checkCli(cliPath: string): Promise<string> {
       if (error) {
         const code = (error as NodeJS.ErrnoException).code;
         reject(
-          new Error(
-            code === 'ENOENT' || code === 'EACCES'
-              ? `The dbml CLI ("${cliPath}") was not found. ${INSTALL_HELP}`
-              : `Could not read the dbml CLI version from "${cliPath}": ${error.message}`
-          )
+          code === 'ENOENT' || code === 'EACCES'
+            ? new CliNotFoundError(cliPath)
+            : new Error(`Could not read the dbml CLI version from "${cliPath}": ${error.message}`)
         );
         return;
       }
@@ -122,7 +119,7 @@ function runCliFull(
         if (error) {
           const code = (error as NodeJS.ErrnoException).code;
           if (code === 'ENOENT') {
-            reject(new Error(`Could not run "${cliPath}". ${INSTALL_HELP}`));
+            reject(new CliNotFoundError(cliPath));
             return;
           }
           const msg = stderr.split('\n').find((l) => l.startsWith('Error:'))?.replace(/^Error:\s*/, '');

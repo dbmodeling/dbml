@@ -7,7 +7,7 @@
 
 use crate::eol::eol_fn;
 use crate::format as formatting;
-use crate::model::RefUpdate;
+use crate::model::{LinkError, RefUpdate};
 use crate::{ColumnPreset, enums, groups, indexes, model, props, records};
 use props::PropertyTarget;
 use schema::{IndexDef, Schema, SchemaDiff};
@@ -154,6 +154,19 @@ eol_fn! {
 eol_fn! {
     /// Links `source_table` to `target_table`: adds an FK column to `target_table` and its `Ref:`.
     link_tables(source_table: &str, target_table: &str) -> String => model::link_tables
+}
+/// Relação por arraste (#307): `Ref: from.col > to.col`; sem coluna de destino usa a PK única.
+///
+/// # Errors
+///
+/// [`LinkError`] para autorrelação, tabela/coluna inexistente ou destino sem PK única.
+pub fn link_columns(
+    text: &str,
+    from: (&str, &str),
+    to: (&str, Option<&str>),
+) -> Result<String, LinkError> {
+    // fora do `eol_fn!`: `Result` já é `#[must_use]` (clippy::double_must_use)
+    crate::eol::preserving(text, |text| model::link_columns(text, from, to))
 }
 eol_fn! {
     /// Removes the ref between `from` and `to`.

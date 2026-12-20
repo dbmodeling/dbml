@@ -4,7 +4,7 @@
 
 import { edgeKey, qualifiedEndpointTable, qualifiedTableName } from '../types';
 import { CARD_W, MIN_ZOOM, MAX_ZOOM } from '../glass';
-import { CANVAS_EDIT, COLLAB_UI, FREE_SPOT, GROUP_COLLAPSE_UI, TOOLS_DOCK, TOOLS_ISLAND } from '../constants';
+import { CANVAS_EDIT, COLLAB_UI, FREE_SPOT, GROUP_COLLAPSE_UI, LINK_DRAG_UI, TOOLS_DOCK, TOOLS_ISLAND } from '../constants';
 import { screenBoxToWorld, type Box } from '../view-defaults';
 import { panCamera, pinchCamera } from '../touch-gesture';
 import { cardHeightOf } from '../card-detail';
@@ -15,7 +15,7 @@ import { MOTION } from '../motion';
 import { canvasGroups } from '../scene-style';
 import { extendBounds } from '../diff/layout';
 import { Dirty } from './shared';
-import type { Pt } from './state';
+import type { LinkDrop, Pt } from './state';
 import { WorkbenchPart } from './part';
 
 export class CanvasController extends WorkbenchPart {
@@ -458,6 +458,7 @@ export class CanvasController extends WorkbenchPart {
       return;
     } else if (d.kind === 'link') {
       d.now = wp;
+      d.target = this.linkDropAt(e.clientX, e.clientY, d.table);
     }
     this.ctx.render.scheduleRender();
   }
@@ -589,13 +590,14 @@ export class CanvasController extends WorkbenchPart {
         this.ctx.render.scheduleRender();
         return;
       }
-      const targetCard = el?.closest('.card') as HTMLElement | null;
-      const targetTable = targetCard?.dataset.table;
-      if (targetTable && targetTable !== d.table) {
-        this.ctx.doc.dispatch({
-          action: 'add_ref',
-          payload: { from_table: d.table, from_col: d.col, to_table: targetTable, to_col: 'id' },
-        });
+      const drop = this.linkDropAt(this.s.lastMouse.x, this.s.lastMouse.y, d.table);
+      if (drop) {
+        // sem coluna o núcleo usa a PK única; sem ela recusa e o aviso orienta a soltar numa coluna
+        const needsColumn = () => this.ctx.chrome.toast(translate(LINK_DRAG_UI.NEEDS_COLUMN, drop.table));
+        this.ctx.doc.dispatch(
+          { action: 'add_ref', payload: { from_table: d.table, from_col: d.col, to_table: drop.table, to_col: drop.col ?? '' } },
+          drop.col ? undefined : { onError: needsColumn },
+        );
       }
     } else {
       if (d.kind === 'block') {
@@ -611,6 +613,15 @@ export class CanvasController extends WorkbenchPart {
       this.ctx.doc.queueSaveLayout();
     }
     this.ctx.render.scheduleRender();
+  }
+
+  /** Tabela (e coluna) de outra tabela sob o ponto de tela; a própria tabela não é alvo. */
+  private linkDropAt(x: number, y: number, from: string): LinkDrop | null {
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    const table = el?.closest<HTMLElement>(LINK_DRAG_UI.CARD_SELECTOR)?.dataset.table;
+    if (!table || table === from) return null;
+    const col = el?.closest<HTMLElement>(LINK_DRAG_UI.ROW_SELECTOR)?.dataset.col;
+    return col ? { table, col } : { table };
   }
 
   onWheel(e: WheelEvent): void {

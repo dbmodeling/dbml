@@ -44,7 +44,8 @@ contains "$OUT" "conserto A & B" && ok "traz a seção da versão do CHANGELOG (
 contains "$OUT" "coisa futura" && fail "não mistura o [Unreleased]" || ok "não mistura o [Unreleased]"
 contains "$OUT" "antigo" && fail "não mistura a versão anterior" || ok "não mistura a versão anterior"
 contains "$OUT" "## O que mudou em v1.2.3" && ok "título 'o que mudou' com a tag" || fail "título 'o que mudou' com a tag"
-contains "$OUT" "dbmodeling-vscode-1.2.3.vsix" && ok "nome do .vsix leva a versão" || fail "nome do .vsix leva a versão"
+contains "$OUT" ".vsix" && fail "não oferece o .vsix para baixar" || ok "não oferece o .vsix para baixar"
+contains "$OUT" "Open VSX" && fail "não cita o Open VSX" || ok "não cita o Open VSX"
 contains "$OUT" "dbmodeling.dbmodeling-vscode" && ok "cita o Marketplace" || fail "cita o Marketplace"
 contains "$OUT" "{{" && fail "nenhum placeholder sobra" || ok "nenhum placeholder sobra"
 contains "$OUT" "Mac com processador Intel" && contains "$OUT" "Não existe build para Intel" && ok "diz que não há build para Mac Intel" || fail "diz que não há build para Mac Intel"
@@ -68,6 +69,16 @@ for name in db-modeling-windows-setup.exe db-modeling-windows-x86_64.msix db-mod
     db-modeling-macos-arm64.dmg db-modeling-macos-arm64.pkg; do
     grep -qF "\`${name}\`" "$ROOT/.github/release-notes-template.md" && ok "template cita ${name}" || fail "template cita ${name}"
 done
+
+# CLI avulsa (#310): a tabela cita o padrão do nome e os 5 alvos, e o release.yml compila exatamente esses alvos.
+OUT="$("$RENDER" v1.2.3)"
+contains "$OUT" 'dbml-1.2.3-<alvo>.tar.gz' && ok "tabela cita o nome da CLI avulsa com a versão" || fail "tabela cita o nome da CLI avulsa"
+contains "$OUT" 'sha256sum -c' && ok "tabela explica como conferir a CLI avulsa" || fail "tabela explica como conferir a CLI avulsa"
+for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-msvc; do
+    grep -qF "\`${target}\`" "$ROOT/.github/release-notes-template.md" && ok "template cita o alvo ${target}" || fail "template cita o alvo ${target}"
+    grep -qE "target: ${target}," "$ROOT/.github/workflows/release.yml" && ok "release.yml compila a CLI avulsa para ${target}" || fail "release.yml compila a CLI avulsa para ${target}"
+done
+grep -q 'dbml.*Microsoft Store\|CLI avulsa' "$ROOT/.github/release-notes-template.md" && ok "linha da Microsoft Store aponta para a CLI avulsa" || fail "linha da Microsoft Store aponta para a CLI avulsa"
 
 # Os aliases com versão no nome (o mesmo arquivo repetido na página) não voltam.
 for pattern in 'db-modeling-v[$]{VERSION}' 'db-modeling-v[$]cleanVersion' 'aarch64[.]dmg'; do

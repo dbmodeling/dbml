@@ -13,6 +13,7 @@ import {
   DETAIL_UI_ACT,
   ID_COLLAB_TRANSPORT_STATUS,
   ID_TOOL_COLLAB,
+  LINK_DRAG_UI,
   RAIL_BUTTON,
   RAIL_EXPORT_BUTTONS,
   TOOLS_DOCK,
@@ -232,7 +233,7 @@ export class ChromeView extends WorkbenchPart {
     const d = this.s.drag;
     if (d?.kind === 'cards') return translate('Movendo {}', this.s.selection.join(', '));
     if (d?.kind === 'group') return translate('Movendo grupo {}', d.name);
-    if (d?.kind === 'link') return translate('Relação de {}.{}: solte na tabela de destino', d.table, d.col);
+    if (d?.kind === 'link') return translate(LINK_DRAG_UI.HINT, d.table, d.col);
     if (d?.kind === 'marquee') return translate("Selecionando: solte para selecionar as tabelas tocadas");
     if (this.s.diff.status === 'ready' && this.s.diff.database) return translate('Comparando com {}', this.s.diff.database.label);
     if (this.s.diff.status === 'ready') return translate('Comparando com o git HEAD · somente leitura');

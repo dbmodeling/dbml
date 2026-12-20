@@ -287,6 +287,7 @@ pub fn register_global_actions(win: AnyWindowHandle, shell: &Entity<Shell>, cx: 
         ShowTour => show_tour,
         ShowWhatsNew => show_whats_new,
         OpenSample => open_sample,
+        ReportIssue => report_issue,
         ToggleTheme => toggle_theme,
         ThemeLight => theme_light,
         ThemeDark => theme_dark,

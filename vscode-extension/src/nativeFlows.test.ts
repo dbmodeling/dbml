@@ -8,6 +8,9 @@ import {
   COMMAND_ID,
   COMPARE_CHOICE,
   CONNECTION_SECRET_KEY_PREFIX,
+  CLI_DOWNLOAD_URL,
+  CLI_MISSING_TEXT_EN,
+  CLI_MISSING_TEXT_PT,
   CONSTRAINT_NAMES_FLAG,
   DIAGRAM_EDITOR_VIEW_TYPE,
   EXPORT_FORMAT,
@@ -25,11 +28,12 @@ import {
 } from './constants.js';
 import { createDbmlCore, type DbmlCore } from './dbmlCore.js';
 import { DiagramEditorStore } from './diagramStore.js';
+import { CliNotFoundError } from './cliNotFound.js';
 import { buildArgs, type IntrospectRequest, type IntrospectResult } from './introspect.js';
 import { registerNativeFlows, type NativeFlowsProvider } from './nativeFlows.js';
 import { SavedConnectionsService, targetBindHash } from './savedConnections.js';
 import { fakeContext } from './test/harness.js';
-import { mockState, resetMock, Position, ProgressLocation, Uri } from './test/vscode-mock.js';
+import { env, mockState, resetMock, Position, ProgressLocation, Uri } from './test/vscode-mock.js';
 
 const WASM_PATH = fileURLToPath(new URL('../../packages/canvas-web/src/wasm/dbml_wasm_bg.wasm', import.meta.url));
 const HAS_WASM = existsSync(WASM_PATH);
@@ -465,6 +469,29 @@ describe('dbmodeling.connectDatabase', () => {
     expect(mockState.messages.errors[0]).toContain(REDACTED);
     expect(s.secretStores).toEqual([]);
     expect(mockState.openedDocuments).toEqual([]);
+  });
+
+  it('CLI ausente: explica que falta a CLI e o botão abre a release mais recente', async () => {
+    const s = setup();
+    s.introspect.mockRejectedValue(new CliNotFoundError('dbml'));
+    mockState.errorAnswers.push(CLI_MISSING_TEXT_EN.DOWNLOAD);
+    await connect();
+
+    expect(mockState.messages.errors).toEqual([CLI_MISSING_TEXT_EN.MESSAGE]);
+    expect(mockState.errorItems[0]).toEqual([CLI_MISSING_TEXT_EN.DOWNLOAD, NATIVE_FLOW_TEXT.SHOW_LOG]);
+    expect(mockState.externalUrls).toEqual([CLI_DOWNLOAD_URL]);
+  });
+
+  it('CLI ausente em pt-BR usa o texto em português e sem clique não abre nada', async () => {
+    const s = setup();
+    env.language = 'pt-br';
+    s.introspect.mockRejectedValue(new CliNotFoundError('dbml'));
+    await connect();
+    env.language = 'en';
+
+    expect(mockState.messages.errors).toEqual([CLI_MISSING_TEXT_PT.MESSAGE]);
+    expect(mockState.errorItems[0][0]).toBe(CLI_MISSING_TEXT_PT.DOWNLOAD);
+    expect(mockState.externalUrls).toEqual([]);
   });
 
   it('avisos da leitura vão para o log sem segredos', async () => {

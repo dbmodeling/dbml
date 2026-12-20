@@ -1232,3 +1232,33 @@ fn add_fk_ref_command_links_column_to_chosen_table() {
         "não pode chutar products: {ambiguous:?}"
     );
 }
+
+/// Arraste de coluna (#307): `to_col` vazio usa a PK única; sem ela o erro sai legível.
+#[test]
+fn add_ref_with_columns_links_to_the_dropped_column() {
+    const SRC: &str = "Table pedidos {\n  id int [pk]\n  cliente_ref int\n}\nTable clientes {\n  cliente_id int [pk]\n}\nTable notas {\n  texto text\n}\n";
+    let add = |to_table: &str, to_col: &str| {
+        apply_command_internal(
+            SRC,
+            Command::AddRef {
+                from_table: "pedidos".into(),
+                from_col: "cliente_ref".into(),
+                to_table: to_table.into(),
+                to_col: to_col.into(),
+            },
+        )
+    };
+    let on_col = add("clientes", "cliente_id")
+        .unwrap()
+        .updated_source
+        .unwrap();
+    assert!(
+        on_col.contains("Ref: pedidos.cliente_ref > clientes.cliente_id"),
+        "{on_col}"
+    );
+    assert!(!on_col.contains("id_pedidos"), "não cria coluna: {on_col}");
+    let on_header = add("clientes", "").unwrap().updated_source.unwrap();
+    assert_eq!(on_header, on_col);
+    let refused = add("notas", "").unwrap_err();
+    assert!(refused.contains("notas"), "{refused}");
+}

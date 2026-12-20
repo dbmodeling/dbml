@@ -9,6 +9,7 @@ import {
   GROUP_BLOCK_STYLE,
   GROUP_BLOCK_TABLES_LABEL,
   GROUP_COLLAPSE_UI,
+  LINK_DRAG_UI,
   MINIMAP_GHOST_DASH,
   SNAP_AXIS,
   SNAP_GUIDE_STYLE,
@@ -343,6 +344,8 @@ export class WorldView extends WorkbenchPart {
 
   private columnRowHtml(qname: string, c: Column, isFk: boolean, hasIdx: boolean, tDiff: TableDiff | undefined): string {
     const isHi = this.s.highlightedColumn?.[0] === qname && this.s.highlightedColumn?.[1] === c.name;
+    const drop = this.s.drag?.kind === 'link' ? this.s.drag.target : null;
+    const linkCls = drop?.table === qname && drop.col === c.name ? ` ${LINK_DRAG_UI.TARGET_CLASS}` : '';
     const colNote = c.note?.trim();
     const noteBadge = colNote
       ? `<span class="note-ic" style="color:var(--muted);display:flex;flex:none;cursor:help" title="${esc(colNote)}">${ICON('Info', 11)}</span>`
@@ -363,7 +366,7 @@ export class WorldView extends WorkbenchPart {
     const diffCls = cDiff ? ` ${diffStatusClass(cDiff.status)}` : '';
     const diffTitle = cDiff && columnDiffTitle(cDiff) ? ` title="${esc(columnDiffTitle(cDiff))}"` : '';
     const diffLabel = cDiff ? `, ${diffStatusLabel(cDiff.status)}` : '';
-    return `<div class="row${diffCls}" role="listitem" aria-label="${esc(rowLabel + diffLabel)}"${diffTitle} data-col="${esc(c.name)}" data-table="${esc(qname)}"${isHi ? ' style="background:color-mix(in srgb, var(--accent) 14%, transparent)"' : ''}><div class="rail14">${ic}</div>
+    return `<div class="row${diffCls}${linkCls}" role="listitem" aria-label="${esc(rowLabel + diffLabel)}"${diffTitle} data-col="${esc(c.name)}" data-table="${esc(qname)}"${isHi ? ' style="background:color-mix(in srgb, var(--accent) 14%, transparent)"' : ''}><div class="rail14">${ic}</div>
             <div class="cn ${c.pk ? 'pk' : ''}">${esc(c.name)}</div>${cDiff ? diffMark(cDiff.status) : ''}${noteBadge}${badges}<div class="ty">${esc(c.ty)}</div>
             <div class="port" data-port="1" data-table="${esc(qname)}" data-col="${esc(c.name)}"></div></div>`;
   }

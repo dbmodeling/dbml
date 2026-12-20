@@ -52,7 +52,7 @@ Protótipos descartáveis, cada um respondendo uma pergunta:
 - **3 alvos entregues (`v0.9.0` → preparação `v1.0.0`):** App Desktop (`crates/app`), CLI Web (`crates/cli` / `dbml` com Axum/WebSocket) e Extensão VS Code com layout nativo (`vscode-extension/` + `crates/dbml-wasm` + `packages/canvas-web`), sincronizados por `./scripts/sync-build.sh`.
 - **Recursos recentes concluídos:** edição básica no canvas nas 3 telas (copiar/colar, menu de contexto, ordem de colunas, setas/Alt+seta, alinhar/distribuir), níveis de detalhe canônicos (`#15`, `detail: { default, tables }` com sincronia CRDT e controles diretos na barra de status e no inspector), guias inteligentes e snap à grade de `16px` (`#16`, com `Alt` para bypass durante o arrasto), migração SQL (up/down) e drift contra banco ao vivo (`migracao-e-drift`), paridade DBML 2025–2026 (`TablePartial`, propriedades customizadas, `Records`, linhagem `dep`), colaboração ao vivo E2EE (Relay, `dbml relay` e P2P WebRTC) e agentes de IA via ACP.
 - **Contratos públicos `1.x` congelados:** especificação canônica do sidecar ([contrato-sidecar-v1.md](contrato-sidecar-v1.md)) e da CLI `dbml` ([contrato-cli-v1.md](contrato-cli-v1.md)) cobertos por testes de contrato.
-- **Empacotamento:** Windows (`.exe` Inno Setup), macOS (`.dmg`/`.pkg`), Debian/Ubuntu (`.deb`), Fedora (`.rpm`), extensão `.vsix` por Release, CLI `dbml` embutida no Desktop com auto-update e `scripts/install.sh`.
+- **Empacotamento:** Windows (`.exe` Inno Setup), macOS (`.dmg`/`.pkg`), Debian/Ubuntu (`.deb`), Fedora (`.rpm`), extensão VS Code pelo Marketplace, CLI `dbml` embutida no Desktop com auto-update e `scripts/install.sh`.
 
 ## Lacunas frente aos concorrentes (levantamento de 2026-12-11)
 

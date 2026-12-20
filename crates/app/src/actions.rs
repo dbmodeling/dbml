@@ -34,6 +34,7 @@ actions!(
         ShowTour,
         ShowWhatsNew,
         OpenSample,
+        ReportIssue,
         ToggleTheme,
         ThemeLight,
         ThemeDark,
@@ -605,6 +606,7 @@ pub fn catalog() -> Vec<Entry> {
         e("", ShowTour, "Ajuda", "Tour guiado"),
         e("", ShowWhatsNew, "Ajuda", "O que há de novo"),
         e("", OpenSample, "Ajuda", "Ver exemplo"),
+        e("", ReportIssue, "Ajuda", "Reportar problema"),
         // Sem atalho próprio (como Tour e Novidades): todas as três ficam na paleta (Ctrl+K) e no
         // menu do projeto; "Reiniciar" aparece na paleta e na title bar só com versão pendente.
         e("", CheckForUpdates, "Ajuda", "Verificar atualizações"),
@@ -908,6 +910,18 @@ mod tests {
             .collect();
         assert_eq!(bound.len(), 1);
         assert!(bound[0].action.partial_eq(&ToggleGroupCollapse));
+    }
+
+    #[test]
+    fn report_issue_is_in_the_help_group_of_the_palette_without_shortcut() {
+        let entry = catalog()
+            .into_iter()
+            .find(|e| e.action.partial_eq(&super::ReportIssue))
+            .expect("ReportIssue no catálogo");
+        assert_eq!(entry.label, "Reportar problema");
+        assert_eq!(entry.group, "Ajuda");
+        assert!(entry.binding.is_none());
+        assert!(palette_lists(&entry, false, NOTHING));
     }
 
     #[test]

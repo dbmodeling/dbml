@@ -38,6 +38,7 @@ export const COMMAND_ID = {
   OPEN_WORKBENCH: 'dbmodeling.openWorkbench',
   NEW_FILE: 'dbmodeling.newFile',
   OPEN_SAMPLE: 'dbmodeling.openSample',
+  REPORT_ISSUE: 'dbmodeling.reportIssue',
   OPEN_CANVAS: 'dbmodeling.openCanvas',
   OPEN_TEXT_BESIDE: 'dbmodeling.openTextBeside',
   SET_ZOOM: 'dbmodeling.setZoom',
@@ -461,6 +462,7 @@ export const MANIFEST_COMMAND_IDS: readonly string[] = [
   COMMAND_ID.OPEN_WORKBENCH,
   COMMAND_ID.NEW_FILE,
   COMMAND_ID.OPEN_SAMPLE,
+  COMMAND_ID.REPORT_ISSUE,
   COMMAND_ID.OPEN_CANVAS,
   COMMAND_ID.OPEN_TEXT_BESIDE,
   COMMAND_ID.SET_ZOOM,
@@ -800,6 +802,28 @@ export const SAVED_CONN_TEXT_EN: SavedConnectionsText = {
 /** Devolve os textos de conexões salvas no idioma do VS Code (`pt-*` → pt-BR, senão inglês). */
 export function savedConnectionsText(language?: string): SavedConnectionsText {
   return language?.toLowerCase().startsWith(LOCALE_PREFIX_PT) ? SAVED_CONN_TEXT_PT : SAVED_CONN_TEXT_EN;
+}
+
+/** Link da CLI `dbml` avulsa (release mais recente); definido em `shared/cli.ts`, fonte única com o webview do agente. */
+export { CLI_DOWNLOAD_URL } from '../shared/cli.js';
+
+/** Aviso quando a CLI `dbml` não é encontrada (conexão com banco, relay, agente), no idioma do VS Code. */
+export interface CliMissingText {
+  MESSAGE: string;
+  DOWNLOAD: string;
+}
+export const CLI_MISSING_TEXT_PT: CliMissingText = {
+  MESSAGE:
+    'A CLI `dbml` não foi encontrada. Ela vem no app DB Modeling Desktop ou como download avulso na página da release mais recente. Instale e deixe o `dbml` no PATH (ou ajuste "dbmodeling.cliPath").',
+  DOWNLOAD: 'Baixar a CLI',
+};
+export const CLI_MISSING_TEXT_EN: CliMissingText = {
+  MESSAGE:
+    'The `dbml` CLI was not found. It ships with the DB Modeling desktop app or as a standalone download on the latest release page. Install it and keep `dbml` on your PATH (or set "dbmodeling.cliPath").',
+  DOWNLOAD: 'Download the CLI',
+};
+export function cliMissingText(language?: string): CliMissingText {
+  return language?.toLowerCase().startsWith(LOCALE_PREFIX_PT) ? CLI_MISSING_TEXT_PT : CLI_MISSING_TEXT_EN;
 }
 
 /** Formatos do comando Exportar. */
@@ -1229,4 +1253,13 @@ export const COLLAB_TEXT = {
   directRetrying: (attempt: number, max: number) => `Tentando de novo (${attempt}/${max})…`,
   directFailed: (detail: string) => `Não foi possível concluir a conexão direta: ${detail}`,
   INVALID_DIRECT_LINK: 'Convite direto inválido: esperado um link com #o= (offer) e #os= (assinatura) além da chave e de #h=.',
+} as const;
+
+/** "Reportar problema": formulário de nova issue e ids dos campos que o link preenche (nunca dados do schema). */
+export const REPORT_ISSUE = {
+  BASE_URL: 'https://github.com/dbmodeling/dbml/issues/new?template=relatar-problema.yml',
+  KEY: { VERSION: 'versao', SYSTEM: 'sistema', MODALITY: 'modalidade' },
+  MODALITY: 'VS Code',
+  VSCODE_LABEL: 'VS Code',
+  WEB_HOST: 'web',
 } as const;

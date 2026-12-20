@@ -85,6 +85,7 @@ export type ActionId =
   | 'ShowTour'
   | 'ShowWhatsNew'
   | 'OpenSample'
+  | 'ReportIssue'
   | 'ExportSvg'
   | 'ExportPng'
   | 'ExportJpeg'
@@ -362,5 +363,6 @@ export function catalog(): ActionEntry[] {
     e('', [], 'ShowTour', 'Ajuda', 'Tour guiado'),
     e('', [], 'ShowWhatsNew', 'Ajuda', 'O que há de novo'),
     e('', [], 'OpenSample', 'Ajuda', 'Ver exemplo'),
+    e('', [], 'ReportIssue', 'Ajuda', 'Reportar problema'),
   ];
 }

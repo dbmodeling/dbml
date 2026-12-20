@@ -617,7 +617,7 @@ fn detail_level_changes_every_visible_measure() {
             assert_eq!(height(d, "a"), card_h(0));
             assert_eq!(anchor(d), HEADER_H / 2.);
             assert_eq!(d.content_rects(&d.pos)[0].h, card_h(0));
-            assert_eq!(d.table_at((10., 10.)).unwrap().1, "id", "a PK escondida segue valendo");
+            assert_eq!(d.table_at((10., 10.)).as_deref(), Some("a"), "o cabeçalho segue sendo alvo");
             assert_eq!(d.selected().unwrap().columns.len(), 3, "o inspector vê tudo");
             // o retângulo de seleção ignora a área que o cartão deixou de ocupar
             d.deselect();
