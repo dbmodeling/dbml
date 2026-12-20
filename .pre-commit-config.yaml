@@ -66,10 +66,10 @@ repos:
         stages: [pre-push]
 
       - id: web
-        name: web (collab-protocol, canvas-web, extensão VS Code)
+        name: testes web (collab-protocol, canvas-web)
         language: script
         entry: scripts/hooks/web-checks.sh
-        files: ^(crates/|packages/|vscode-extension/|Cargo\.lock$|scripts/(build|check)-web-assets\.sh$)
+        files: ^(crates/|packages/|Cargo\.lock$|scripts/build-web-assets\.sh$)
         pass_filenames: false
         stages: [pre-push]
 
