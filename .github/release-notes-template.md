@@ -8,7 +8,7 @@
 | Outra distro Linux x86_64 | `db-modeling-linux-x86_64.tar.gz` | Instalado pelo `db-modeling-install.sh`; também é o que o app atualiza sozinho. |
 | Mac com Apple Silicon (M1 ou mais novo) | `db-modeling-macos-arm64.dmg` | Arraste para Applications. O `db-modeling-macos-arm64.pkg` é o mesmo app, em instalador. |
 | Mac com processador Intel | Não há versão | O DB Modeling é só para Mac com Apple Silicon. Não existe build para Intel. |
-| VS Code, Cursor, Windsurf, VSCodium | [Marketplace](https://marketplace.visualstudio.com/items?itemName=dbmodeling.dbmodeling-vscode) ou [Open VSX](https://open-vsx.org/extension/dbmodeling/dbmodeling-vscode) (`dbmodeling.dbmodeling-vscode`), ou `dbmodeling-vscode-{{VERSION}}.vsix` | No `.vsix`: **Extensões → … → Instalar do VSIX…**. |
+| VS Code | [Marketplace](https://marketplace.visualstudio.com/items?itemName=dbmodeling.dbmodeling-vscode) (`dbmodeling.dbmodeling-vscode`) | Na view de Extensões, busque por **DB Modeling**, ou rode `code --install-extension dbmodeling.dbmodeling-vscode`. A extensão só é distribuída pelo Marketplace. |
 
 A CLI `dbml` (servidor web local) já vem dentro dos instaladores do app. Para conferir o download, use o `SHA256SUMS.txt`. Os arquivos `latest.json` e `latest.json.sig` são do auto-update; não precisa baixá-los. Dois anexos a mais, um instalador de Windows e um de macOS, existem só para manter funcionando links de versões passadas; têm o mesmo conteúdo dos arquivos da tabela.
 

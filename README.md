@@ -68,7 +68,6 @@ Most visual database modeling tools either lock your schemas inside a cloud web 
   ```bash
   code --install-extension dbmodeling.dbmodeling-vscode
   ```
-  Cursor, Windsurf and VSCodium use [Open VSX](https://open-vsx.org/extension/dbmodeling/dbmodeling-vscode): search for **DB Modeling** in the Extensions view. You can also download `dbmodeling-vscode-<version>.vsix` from [GitHub Releases](https://github.com/dbmodeling/dbml/releases) and install it with **Extensions → … → Install from VSIX…**.
 - **Interactive Web CLI (`dbml`):** Bundled with the Desktop installers (and updated with them). Start a local HTTP + WebSocket server with live reload and two-way persistence:
   ```bash
   dbml run path/to/schema.dbml     # or `dbml run` to open the current folder

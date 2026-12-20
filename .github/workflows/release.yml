@@ -21,12 +21,10 @@ env:
   RUST_TOOLCHAIN: "1.99.1"
   # Versão exata do rsign2 (minisign) que assina o manifesto de auto-update (job `publish`).
   RSIGN2_VERSION: "0.6.7"
-  # Versão exata do @vscode/vsce que empacota a extensão VS Code (.vsix) no job `web-bundle`.
+  # Versão exata do @vscode/vsce que empacota (job `web-bundle`) e publica (job `publish-vscode`) a extensão VS Code.
   VSCE_VERSION: "4.1.1"
   # Versão exata do Microsoft Store Developer CLI (msstore) que publica o MSIX (job `publish-msstore`).
   MSSTORE_CLI_VERSION: "v0.4.5"
-  # Versão exata do ovsx que publica o mesmo .vsix no Open VSX (job `publish-openvsx`).
-  OVSX_VERSION: "1.5.0"
   # Aliases mantidos SÓ para não quebrar links antigos (install.sh da v0.9.1 baixa o .pkg pelo nome
   # antigo; o site linka o .exe). Repetem o conteúdo de db-modeling-macos-arm64.pkg e
   # db-modeling-windows-setup.exe, então o `publish` os aceita como duplicata (scripts/check-release-duplicates.sh),
@@ -110,9 +108,9 @@ jobs:
       - name: Verificar saídas de build sem referência
         run: ./scripts/check-web-assets.sh
 
-      # --- Extensão VS Code (.vsix) como download da Release --------------------------------------
-      # Enquanto a extensão não está no Marketplace, o .vsix sai como ativo da Release. Ele usa o
-      # Wasm recém-construído acima (packages/canvas-web/src/wasm), nunca um bundle commitado.
+      # --- Extensão VS Code (.vsix), só como artefato interno para o job `publish-vscode` ---------
+      # O .vsix NÃO é anexado à Release (distribuição só pelo Marketplace). Ele usa o Wasm
+      # recém-construído acima (packages/canvas-web/src/wasm), nunca um bundle commitado.
       - name: Conferir a versão da extensão com a tag
         id: vsix_version
         env:
@@ -586,12 +584,6 @@ jobs:
           name: artifacts-macos
           path: release-dist
 
-      - name: Baixar a extensão VS Code (.vsix)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: artifacts-vscode
-          path: release-dist
-
       # O install.sh baixa este arquivo da mesma tag e confere o SHA-256 antes de instalar.
       - name: Gerar somas de verificação SHA-256
         run: |
@@ -748,9 +740,9 @@ jobs:
 
   # ============================================================
   # 5. PUBLICAÇÃO DA EXTENSÃO NO VS CODE MARKETPLACE
-  #    Mesmo .vsix anexado à Release (sem reempacotar). Só tags estáveis, e só depois de a
-  #    Release estar pública. Sem o segredo VSCE_PAT o passo é pulado com aviso, e a extensão
-  #    continua disponível como download da Release.
+  #    Único canal da extensão: o .vsix vem do artefato interno `artifacts-vscode` (sem reempacotar).
+  #    Só tags estáveis, e só depois de a Release estar pública. Sem o segredo VSCE_PAT o passo é
+  #    pulado com aviso e a extensão não é publicada.
   # ============================================================
   publish-vscode:
     name: Publicar extensão no VS Code Marketplace
@@ -784,56 +776,11 @@ jobs:
             exit 0
           fi
           if [ -z "${VSCE_PAT}" ]; then
-            echo "::warning::Segredo VSCE_PAT ausente: extensão não publicada no Marketplace (só na Release)."
+            echo "::warning::Segredo VSCE_PAT ausente: extensão não publicada no Marketplace."
             exit 0
           fi
           vsix="$(ls vsix-dist/*.vsix)"
           npx -y "@vscode/vsce@${VSCE_VERSION}" publish --packagePath "${vsix}" --skip-duplicate
-
-  # ============================================================
-  # 5b. PUBLICAÇÃO DA EXTENSÃO NO OPEN VSX (Cursor, Windsurf, VSCodium)
-  #     Mesmo .vsix do Marketplace. Só tags estáveis. Sem o segredo OVSX_PAT o passo é
-  #     pulado com aviso (#272). Antes do primeiro publish, uma vez só: assinar o Publisher
-  #     Agreement da Eclipse na conta do token e rodar `npx ovsx create-namespace dbmodeling -p <token>`;
-  #     sem o namespace o job falha (a Release já está pública e não é afetada).
-  # ============================================================
-  publish-openvsx:
-    name: Publicar extensão no Open VSX
-    needs: [publish]
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Baixar a extensão VS Code (.vsix)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: artifacts-vscode
-          path: vsix-dist
-
-      - name: Configurar Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
-
-      # O token entra só por `env:` (o ovsx lê OVSX_PAT). `--skip-duplicate` deixa o job ser
-      # reexecutado sem falhar quando a versão já está publicada.
-      - name: Publicar no Open VSX
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
-          INPUT_TAG: ${{ github.event.inputs.tag_name }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          tag="${INPUT_TAG:-$REF_NAME}"
-          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::notice::Tag '${tag}' é pré-release: a extensão não vai para o Open VSX."
-            exit 0
-          fi
-          if [ -z "${OVSX_PAT}" ]; then
-            echo "::warning::Segredo OVSX_PAT ausente: extensão não publicada no Open VSX (só na Release)."
-            exit 0
-          fi
-          vsix="$(ls vsix-dist/*.vsix)"
-          npx -y "ovsx@${OVSX_VERSION}" publish "${vsix}" --skip-duplicate
 
   publish-msstore:
     name: Publicar MSIX na Microsoft Store
