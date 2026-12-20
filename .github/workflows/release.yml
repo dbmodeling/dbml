@@ -623,7 +623,14 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: vscode-extension/package-lock.json
+          cache-dependency-path: |
+            packages/collab-protocol/package-lock.json
+            vscode-extension/package-lock.json
+
+      # A extensão importa o fonte TS do protocolo da sala ao vivo (ADR 0013) e precisa das dependências dele.
+      - name: Instalar as dependências do collab-protocol
+        run: npm ci
+        working-directory: packages/collab-protocol
 
       - name: Instalar as dependências da extensão
         run: npm ci
