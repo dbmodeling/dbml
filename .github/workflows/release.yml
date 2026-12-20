@@ -597,6 +597,13 @@ jobs:
           name: wasm-core
           path: packages/canvas-web/src/wasm
 
+      # `libdbus-sys` (cofre de senhas via `keyring`) linka a libdbus do sistema no Linux.
+      - name: Instalar dependências nativas da CLI (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libdbus-1-dev
+
       - name: Instalar Toolchain Rust
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
