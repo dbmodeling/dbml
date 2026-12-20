@@ -35,7 +35,7 @@ Whenever you implement a feature, fix a bug, change keyboard shortcuts, modify c
 2. **Changed UI, interaction, Inspector, Sidebar, or Canvas in Desktop (`crates/app`)?**
    - Port the exact same behavior and visual design to `packages/canvas-web` (or vice versa) to maintain 1:1 parity.
 3. **Changed `packages/canvas-web` or `crates/dbml-wasm`?**
-   - **MANDATORY:** Run `./scripts/sync-build.sh` so the static bundle in `crates/cli/web/` (embedded into the CLI binary via `rust-embed`) and the bundle in `vscode-extension/dist/` are updated!
+   - **MANDATORY:** Run `./scripts/sync-build.sh` so the local bundle in `crates/cli/web/` (embedded into the CLI binary via `rust-embed`) and the bundle in `vscode-extension/dist/` are updated! `crates/cli/web/index.html` and `assets/` are not committed: CI and the release build their own.
 
 ---
 
