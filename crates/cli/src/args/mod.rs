@@ -466,6 +466,13 @@ pub enum Commands {
     /// WebRTC sidecar for the VS Code extension (secrets via stdin, JSON events on stdout)
     #[command(name = "rtc-edge", hide = true)]
     RtcEdge,
+    /// ACP agent for the VS Code extension (JSON lines on stdin/stdout, see ADR 0015)
+    #[command(name = crate::constants::ACP_BRIDGE_SUBCOMMAND, hide = true)]
+    AcpBridge {
+        /// Workspace folder the agent may read and write
+        #[arg(long, value_name = "DIR")]
+        root: PathBuf,
+    },
     /// Start a stateless, zero-knowledge E2EE WebSocket relay for Live Collaborative Rooms
     Relay {
         /// Bind address
@@ -572,6 +579,9 @@ impl Cli {
             }
             Some(Commands::RtcEdge) => {
                 anyhow::bail!("rtc-edge command should be handled before starting the web server")
+            }
+            Some(Commands::AcpBridge { .. }) => {
+                anyhow::bail!("acp-bridge command should be handled before starting the web server")
             }
             None => (
                 self.file,

@@ -179,6 +179,8 @@ export interface MockState {
   textDocumentShows: Array<{ uri: Uri; options: unknown }>;
   /** Assinantes de foco da janela (`window.onDidChangeWindowState`). */
   windowStateListeners: Array<Listener<{ focused: boolean }>>;
+  /** Assinantes de `workspace.onDidGrantWorkspaceTrust`. */
+  trustListeners: Array<() => void>;
 }
 
 export interface MockTextEditor {
@@ -254,6 +256,7 @@ function fresh(): MockState {
     tabGroups: [],
     textDocumentShows: [],
     windowStateListeners: [],
+    trustListeners: [],
   };
 }
 
@@ -288,6 +291,13 @@ export const workspace = {
   },
   get isTrusted() {
     return mockState.isTrusted;
+  },
+  /** Documentos abertos (`openTextDocument` por URI devolve os mesmos). */
+  get textDocuments() {
+    return [...mockState.textDocuments.values()];
+  },
+  getWorkspaceFolder(uri: Uri) {
+    return mockState.workspaceFolders?.find((folder) => uri.path === folder.uri.path || uri.path.startsWith(`${folder.uri.path}/`));
   },
   asRelativePath(uri: Uri | string): string {
     const path = typeof uri === 'string' ? uri : uri.path;
@@ -364,7 +374,10 @@ export const workspace = {
   onDidDeleteFiles: noopEvent(),
   onDidRenameFiles: noopEvent(),
   onDidChangeConfiguration: noopEvent(),
-  onDidGrantWorkspaceTrust: noopEvent(),
+  onDidGrantWorkspaceTrust(l: () => void) {
+    mockState.trustListeners.push(l);
+    return { dispose: () => removeItem(mockState.trustListeners, l) };
+  },
   createFileSystemWatcher: () => ({ onDidCreate() {}, onDidDelete() {}, onDidChange() {}, dispose() {} }),
 };
 

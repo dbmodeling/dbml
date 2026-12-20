@@ -76,7 +76,8 @@
 
 ### D7. Inspector em duas fases
 - **Fase 1:** um painel recolhível à direita, dentro do webview do diagrama, com formulário no padrão do VS Code (rótulo em cima, descrição, `--vscode-input-*`, `--vscode-button-*`).
-- **Fase 2:** uma `WebviewViewProvider` "Properties" na Secondary Sidebar, com fallback no painel em versões sem suporte. A seleção trafega `diagram → host → properties`, e as edições voltam como `apply_patch` no documento. O painel da fase 1 sai.
+- **Fase 2:** uma `WebviewViewProvider` "Properties" na Secondary Sidebar. A seleção trafega `diagram → host → properties`, e as edições voltam como `apply_patch` no documento. O painel da fase 1 sai.
+- **Decisão final (2026-12-08): sem fallback.** O contêiner `viewsContainers.secondarySidebar` existe desde o VS Code 1.106, então `engines.vscode` subiu de `^1.85.0` para `^1.106.0` e o contêiner `panel` saiu do manifesto. Quem usa uma versão anterior não consegue instalar a extensão (o Marketplace filtra por `engines`). A alternativa, manter o `panel` e deixar o usuário arrastar a view, foi rejeitada pela spec. O rascunho original previa fallback no painel; esta decisão o substitui.
 
 ### D8. Atalhos
 - **No webview:** os atalhos de canvas (V, H, T, E, F, Ctrl+L, Delete, setas) valem com o foco no diagrama.
@@ -105,10 +106,21 @@
 | Comparar com git HEAD | não (change futura) | — |
 | Agente ACP | não (change futura) | — |
 
+## Escopo aceito (entregue além do desenho original)
+
+Itens que a implementação entregou e que o mantenedor aceitou. Não se removem; a spec e os tickets foram ajustados para registrá-los.
+
+- **View Problems na sidebar** (`dbmodeling.problemsView`): lista os diagnósticos do documento ativo; o clique abre o texto na linha, nunca o diagrama.
+- **View Connections** (`dbmodeling.connectionsView`): conexões salvas (SecretStorage), com conectar e esquecer. Complementa o fluxo "Conectar ao banco".
+- **`dbmodeling.defaultEditor` com padrão `both`**: abre o texto e o diagrama lado a lado. O custom editor segue com `priority: option`, então diffs e conflitos do Source Control continuam em texto. `text` e `canvas` continuam válidos.
+- **Publicação:** o `.vsix` sai como ativo da Release e é publicado no Open VSX e, com o segredo `VSCE_PAT`, no Marketplace (`release.yml`).
+- **Criar relação arrastando da coluna** e **renomear no cartão** (edição direta do nome), além do inspector.
+- **Paridade do Properties com o Desktop:** o inspector cobre propriedades customizadas, Records, colunas herdadas de partials, tabela associativa N:N e seletor de destino da FK, como o Desktop.
+
 ## Riscos / Trade-offs
 
 - [Perder funções que a extensão hoje herda do canvas-web] → A matriz de paridade vira checklist do ticket 12. ACP e diff saem conscientemente e ficam documentados no README da extensão.
 - [Renderer SVG lento em esquemas grandes] → Culling, um benchmark com 300 tabelas no ticket 03 e plano B em Canvas 2D (D3).
 - [Lógica duplicada entre os dois renderers] → Geometria e métricas vêm do `dbml-wasm` (D2). Cada renderer só desenha.
-- [API de Secondary Sidebar indisponível em versões antigas] → Fallback no painel e `engines.vscode` documentado (hoje `^1.85.0`). Se for preciso subir o mínimo, isso é decidido no ticket 11.
+- [API de Secondary Sidebar indisponível em versões antigas] → Resolvido subindo `engines.vscode` para `^1.106.0`, sem fallback no painel (D7).
 - [Divergência visual web × extensão] → Intencional (ADR 0012). O núcleo e os comandos semânticos continuam sincronizados.

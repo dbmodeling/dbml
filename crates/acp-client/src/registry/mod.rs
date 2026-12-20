@@ -11,17 +11,28 @@ mod install;
 mod local;
 mod remote;
 
+pub(crate) use install::load_installed_agent_ids;
 pub use install::{
     ensure_agent_installed, ensure_agent_installed_cancellable,
     ensure_agent_installed_with_progress, mark_agent_installed, unmark_agent_installed,
 };
 pub use local::{
-    discover_agents, is_executable_available, parse_zed_agent_servers, resolve_executable,
+    discover_agents, discover_agents_report, is_executable_available, parse_zed_agent_servers,
+    resolve_executable,
 };
 pub use remote::{
     BinaryDistribution, PackageDistribution, RegistryAgent, RegistryDistribution, RegistryIndex,
     current_platform_key, fetch_registry_agents, parse_registry_json,
 };
+
+/// Result of looking for agents: the list and the warnings to show next to it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentDiscovery {
+    /// Agents sorted with runnable ones first.
+    pub agents: Vec<DiscoveredAgent>,
+    /// Problems that hid some source of agents (for example, an unreadable Zed `settings.json`).
+    pub warnings: Vec<String>,
+}
 
 /// An external ACP agent discovered locally or listed in the built-in catalog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +69,7 @@ impl DiscoveredAgent {
     #[must_use]
     pub fn to_profile(&self) -> AgentProfile {
         AgentProfile {
+            id: Some(self.id.clone()),
             label: self.label.clone(),
             command: self.command.clone(),
             args: self.args.clone(),
@@ -142,10 +154,19 @@ pub fn filter_agents(
 /// Re-reads the user's shell `PATH` first, so it blocks: call it from a background thread.
 #[must_use]
 pub fn discover_agents_with_registry() -> Vec<DiscoveredAgent> {
+    discover_agents_with_registry_report().agents
+}
+
+/// Same as [`discover_agents_with_registry`], plus the warnings the list should show.
+#[must_use]
+pub fn discover_agents_with_registry_report() -> AgentDiscovery {
     crate::path_env::refresh_user_path();
-    let local = discover_agents();
+    let local = discover_agents_report();
     match fetch_registry_agents() {
-        Ok(registry) => merge_discovered_agents(local, registry),
+        Ok(registry) => AgentDiscovery {
+            agents: merge_discovered_agents(local.agents, registry),
+            warnings: local.warnings,
+        },
         Err(err) => {
             tracing::debug!(error = %err, "ACP registry unavailable; using local discovery");
             local

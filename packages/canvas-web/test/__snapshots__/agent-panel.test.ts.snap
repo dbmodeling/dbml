@@ -445,7 +445,7 @@ exports[`AgentPanelController (caracterização) > config custom, conexão, tran
     "
 `;
 
-exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > sessions 1`] = `"[{"id":"thread-1700000000000","title":"Hello <b>world</b>second","profile":{"label":"","command":"my-agent","args":["--acp","-v"]},"updatedAt":1700000000000,"messages":[{"role":"user","text":"Hello <b>world</b>second"},{"role":"thought","text":"thinking <i>"},{"role":"assistant","text":"# Title <script>alert(1)</script>\\n\\n- item **bold** and \`code\` and *em*\\n* [link](javascript:alert(1)) \\"quoted\\" & more\\n---\\n\`\`\`\\n<img src=x onerror=alert(1)>\\n\`\`\`\\nplain <a href=\\"x\\">a</a>\\n\`\`\`\\nunterminated \\"code\\""},{"role":"tool","text":"edit <file>","toolCallId":"t1","toolStatus":""},{"role":"error","text":"ACP protocol error: Internal error: bad \`thing\` <x>: {\\"a\\":1}"}]}]"`;
+exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > sessions 1`] = `"[{"id":"thread-1700000000000","title":"Hello <b>world</b>second","profile":{"label":"","command":"my-agent","args":["--acp","-v"]},"updatedAt":1700000000000,"messages":[{"role":"user","text":"Hello <b>world</b>second"},{"role":"thought","text":"thinking <i>"},{"role":"assistant","text":"# Title <script>alert(1)</script>\\n\\n- item **bold** and \`code\` and *em*\\n* [link](javascript:alert(1)) \\"quoted\\" & more\\n---\\n\`\`\`\\n<img src=x onerror=alert(1)>\\n\`\`\`\\nplain <a href=\\"x\\">a</a>\\n\`\`\`\\nunterminated \\"code\\""},{"role":"tool","text":"edit <file>","toolCallId":"t1","toolStatus":""},{"role":"error","text":"ACP protocol error: Internal error: bad \`thing\` <x>: {\\"a\\":1}"}],"agentSessionId":"s1"}]"`;
 
 exports[`AgentPanelController (caracterização) > config custom, conexão, transcript, markdown, permissões e seletores > sessions-drawer 1`] = `
 "
@@ -739,6 +739,7 @@ exports[`AgentPanelController (caracterização) > quick prompts, instalação c
         "a",
       ],
       "command": "z",
+      "id": "z",
       "label": "Zed <Agent>",
     },
     "type": "connect",
@@ -749,6 +750,7 @@ exports[`AgentPanelController (caracterização) > quick prompts, instalação c
         "a",
       ],
       "command": "z",
+      "id": "z",
       "label": "Zed <Agent>",
     },
     "type": "connect",

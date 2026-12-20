@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { ELEMENT_KIND, type DiagramSelection } from '../shared/protocol.js';
 import type { EditCommand } from './commands.js';
 import { InspectorPanel, InspectorView } from './inspector.js';
-import { INSPECTOR_CLS, INSPECTOR_METRICS, INSPECTOR_STATE_KEY, INSPECTOR_TEXT } from './inspector-constants.js';
+import { INSPECTOR_CLS, INSPECTOR_METRICS, INSPECTOR_STATE_KEY, INSPECTOR_TEXT,
+  INSPECTOR_ACTION,
+  INSPECTOR_FIELD,
+  INSPECTOR_KEY_OF,
+  COLUMN_FLAG,
+  INSPECTOR_ATTR,
+} from './inspector-constants.js';
 import { FakeDocument, FakeElement } from './test/fakeDom.js';
 import { loadRealParser } from './test/loadParser.js';
 
@@ -102,8 +108,8 @@ describe('InspectorView + dbml-wasm real (ticket 10)', async () => {
     expect(ctx.el.byClass(INSPECTOR_CLS.EMPTY)).toHaveLength(1);
     expect(ctx.el.textContent).toContain(INSPECTOR_TEXT.EMPTY_HELP);
 
-    findByAttr(ctx.el, 'data-action', 'new-table').dispatch('click');
-    findByAttr(ctx.el, 'data-action', 'import-sql').dispatch('click');
+    findByAttr(ctx.el, INSPECTOR_ATTR.DATA_ACTION, INSPECTOR_ACTION.NEW_TABLE).dispatch('click');
+    findByAttr(ctx.el, INSPECTOR_ATTR.DATA_ACTION, INSPECTOR_ACTION.IMPORT_SQL).dispatch('click');
     expect(ctx.getNewTableCount()).toBe(1);
     expect(ctx.getImportSqlCount()).toBe(1);
     ctx.dispose();
@@ -113,7 +119,7 @@ describe('InspectorView + dbml-wasm real (ticket 10)', async () => {
     const ctx = setup(FIXTURE, { kind: ELEMENT_KIND.TABLE, name: 'orders' });
 
     // Cor do cabeçalho
-    const swatch = ctx.el.findAll((e) => e.getAttribute('data-field') === 'table-color')[0];
+    const swatch = ctx.el.findAll((e) => e.getAttribute(INSPECTOR_ATTR.DATA_FIELD) === INSPECTOR_FIELD.TABLE_COLOR)[0];
     const color = swatch.getAttribute('data-color')!;
     swatch.dispatch('click');
     expect(ctx.getSource()).toContain(`headercolor: ${color}`);
@@ -122,21 +128,21 @@ describe('InspectorView + dbml-wasm real (ticket 10)', async () => {
 
     // Nota da tabela
     ctx.render();
-    const noteEl = findByAttr(ctx.el, 'data-field', 'table-note') as unknown as HTMLTextAreaElement & FakeElement;
+    const noteEl = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.TABLE_NOTE) as unknown as HTMLTextAreaElement & FakeElement;
     noteEl.value = 'Pedidos de venda';
     noteEl.dispatch('change');
     expect(ctx.getSource()).toContain('Pedidos de venda');
 
     // Grupo da tabela
     ctx.render();
-    const groupEl = findByAttr(ctx.el, 'data-field', 'table-group') as unknown as HTMLSelectElement & FakeElement;
+    const groupEl = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.TABLE_GROUP) as unknown as HTMLSelectElement & FakeElement;
     groupEl.value = 'core';
     groupEl.dispatch('change');
     expect(ctx.getSource()).toMatch(/TableGroup core[\s\S]*orders/);
 
     // Renomear tabela
     ctx.render();
-    const nameEl = findByAttr(ctx.el, 'data-field', 'table-name') as unknown as HTMLInputElement & FakeElement;
+    const nameEl = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.TABLE_NAME) as unknown as HTMLInputElement & FakeElement;
     nameEl.value = 'sales_orders';
     nameEl.dispatch('change');
     expect(ctx.getSource()).toContain('Table sales_orders');
@@ -148,62 +154,62 @@ describe('InspectorView + dbml-wasm real (ticket 10)', async () => {
     const ctx = setup(FIXTURE, { kind: ELEMENT_KIND.TABLE, name: 'orders' });
 
     // Seleciona a coluna `total`
-    ctx.el.findAll((e) => e.getAttribute('data-action') === 'select-column' && e.getAttribute('data-item') === 'total')[0].dispatch('click');
+    ctx.el.findAll((e) => e.getAttribute(INSPECTOR_ATTR.DATA_ACTION) === INSPECTOR_ACTION.SELECT_COLUMN && e.getAttribute(INSPECTOR_ATTR.DATA_ITEM) === 'total')[0].dispatch('click');
 
     // Tipo
-    const typeEl = findByAttr(ctx.el, 'data-field', 'column-type') as unknown as HTMLInputElement & FakeElement;
+    const typeEl = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.COLUMN_TYPE) as unknown as HTMLInputElement & FakeElement;
     typeEl.value = 'decimal(10,2)';
     typeEl.dispatch('change');
     expect(ctx.getSource()).toContain('total decimal(10,2)');
 
     // Flag NN (not null)
     ctx.render();
-    const nnEl = findByAttr(ctx.el, 'data-field', 'column-flag-not null') as unknown as HTMLInputElement & FakeElement;
+    const nnEl = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_KEY_OF.columnFlag(COLUMN_FLAG.NOT_NULL)) as unknown as HTMLInputElement & FakeElement;
     nnEl.checked = true;
     nnEl.dispatch('change');
     expect(ctx.getSource()).toContain('not null');
 
     // Flag UQ (unique)
     ctx.render();
-    const uqEl = findByAttr(ctx.el, 'data-field', 'column-flag-unique') as unknown as HTMLInputElement & FakeElement;
+    const uqEl = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_KEY_OF.columnFlag(COLUMN_FLAG.UNIQUE)) as unknown as HTMLInputElement & FakeElement;
     uqEl.checked = true;
     uqEl.dispatch('change');
     expect(ctx.getSource()).toContain('unique');
 
     // Default
     ctx.render();
-    const defEl = findByAttr(ctx.el, 'data-field', 'column-default') as unknown as HTMLInputElement & FakeElement;
+    const defEl = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.COLUMN_DEFAULT) as unknown as HTMLInputElement & FakeElement;
     defEl.value = '0';
     defEl.dispatch('change');
     expect(ctx.getSource()).toContain('default: 0');
 
     // Check
     ctx.render();
-    const checkEl = findByAttr(ctx.el, 'data-field', 'column-check') as unknown as HTMLInputElement & FakeElement;
+    const checkEl = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.COLUMN_CHECK) as unknown as HTMLInputElement & FakeElement;
     checkEl.value = 'total >= 0';
     checkEl.dispatch('change');
     expect(ctx.getSource()).toContain('check:');
 
     // Nota da coluna
     ctx.render();
-    const noteEl = findByAttr(ctx.el, 'data-field', 'column-note') as unknown as HTMLTextAreaElement & FakeElement;
+    const noteEl = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.COLUMN_NOTE) as unknown as HTMLTextAreaElement & FakeElement;
     noteEl.value = 'Valor líquido';
     noteEl.dispatch('change');
     expect(ctx.getSource()).toContain("note: 'Valor líquido'");
 
     // Renomear coluna
     ctx.render();
-    const colNameEl = findByAttr(ctx.el, 'data-field', 'column-name') as unknown as HTMLInputElement & FakeElement;
+    const colNameEl = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.COLUMN_NAME) as unknown as HTMLInputElement & FakeElement;
     colNameEl.value = 'amount';
     colNameEl.dispatch('change');
     expect(ctx.getSource()).toContain('amount decimal(10,2)');
 
     // Adicionar e remover coluna
     ctx.render();
-    findByAttr(ctx.el, 'data-action', 'add-column').dispatch('click');
+    findByAttr(ctx.el, INSPECTOR_ATTR.DATA_ACTION, INSPECTOR_ACTION.ADD_COLUMN).dispatch('click');
     expect(ctx.getSource()).toContain('column varchar(255)');
     ctx.render();
-    ctx.el.findAll((e) => e.getAttribute('data-action') === 'delete-column' && e.getAttribute('data-item') === 'column')[0].dispatch('click');
+    ctx.el.findAll((e) => e.getAttribute(INSPECTOR_ATTR.DATA_ACTION) === INSPECTOR_ACTION.DELETE_COLUMN && e.getAttribute(INSPECTOR_ATTR.DATA_ITEM) === 'column')[0].dispatch('click');
     expect(ctx.getSource()).not.toContain('column varchar(255)');
     expect(ctx.getSource()).toContain('// Chave primária de usuários');
     ctx.dispose();
@@ -213,21 +219,21 @@ describe('InspectorView + dbml-wasm real (ticket 10)', async () => {
     const ctx = setup(FIXTURE, { kind: ELEMENT_KIND.TABLE, name: 'users' });
 
     // Atualiza nome do índice existente
-    const idxName = findByAttr(ctx.el, 'data-field', 'index-name-0') as unknown as HTMLInputElement & FakeElement;
+    const idxName = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_KEY_OF.indexName(0)) as unknown as HTMLInputElement & FakeElement;
     idxName.value = 'idx_users_email_v2';
     idxName.dispatch('change');
     expect(ctx.getSource()).toContain('idx_users_email_v2');
 
     // Adiciona índice
     ctx.render();
-    findByAttr(ctx.el, 'data-action', 'add-index').dispatch('click');
+    findByAttr(ctx.el, INSPECTOR_ATTR.DATA_ACTION, INSPECTOR_ACTION.ADD_INDEX).dispatch('click');
     ctx.render();
-    expect(ctx.el.findAll((e) => e.getAttribute('data-action') === 'delete-index')).toHaveLength(2);
+    expect(ctx.el.findAll((e) => e.getAttribute(INSPECTOR_ATTR.DATA_ACTION) === INSPECTOR_ACTION.DELETE_INDEX)).toHaveLength(2);
 
     // Remove o segundo índice
-    ctx.el.findAll((e) => e.getAttribute('data-action') === 'delete-index')[1].dispatch('click');
+    ctx.el.findAll((e) => e.getAttribute(INSPECTOR_ATTR.DATA_ACTION) === INSPECTOR_ACTION.DELETE_INDEX)[1].dispatch('click');
     ctx.render();
-    expect(ctx.el.findAll((e) => e.getAttribute('data-action') === 'delete-index')).toHaveLength(1);
+    expect(ctx.el.findAll((e) => e.getAttribute(INSPECTOR_ATTR.DATA_ACTION) === INSPECTOR_ACTION.DELETE_INDEX)).toHaveLength(1);
     expect(ctx.getSource()).toContain('// Chave primária de usuários');
     ctx.dispose();
   });
@@ -236,29 +242,29 @@ describe('InspectorView + dbml-wasm real (ticket 10)', async () => {
     const ctx = setup(FIXTURE, { kind: ELEMENT_KIND.ENUM, name: 'order_status' });
 
     // Adicionar valor
-    findByAttr(ctx.el, 'data-action', 'add-enum-value').dispatch('click');
+    findByAttr(ctx.el, INSPECTOR_ATTR.DATA_ACTION, INSPECTOR_ACTION.ADD_ENUM_VALUE).dispatch('click');
     expect(ctx.getSource()).toContain('new_value');
 
     // Renomear valor
     ctx.render();
-    const valInput = findByAttr(ctx.el, 'data-field', 'enum-value-2') as unknown as HTMLInputElement & FakeElement;
+    const valInput = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_KEY_OF.enumValue(2)) as unknown as HTMLInputElement & FakeElement;
     valInput.value = 'cancelled';
     valInput.dispatch('change');
     expect(ctx.getSource()).toContain('cancelled');
 
     // Reordenar para cima
     ctx.render();
-    ctx.el.findAll((e) => e.getAttribute('data-action') === 'reorder-enum-up' && e.getAttribute('data-item') === 'cancelled')[0].dispatch('click');
+    ctx.el.findAll((e) => e.getAttribute(INSPECTOR_ATTR.DATA_ACTION) === INSPECTOR_ACTION.REORDER_ENUM_UP && e.getAttribute(INSPECTOR_ATTR.DATA_ITEM) === 'cancelled')[0].dispatch('click');
     expect(ctx.getSource().indexOf('cancelled')).toBeLessThan(ctx.getSource().indexOf('paid'));
 
     // Remover valor
     ctx.render();
-    ctx.el.findAll((e) => e.getAttribute('data-action') === 'delete-enum-value' && e.getAttribute('data-item') === 'cancelled')[0].dispatch('click');
+    ctx.el.findAll((e) => e.getAttribute(INSPECTOR_ATTR.DATA_ACTION) === INSPECTOR_ACTION.DELETE_ENUM_VALUE && e.getAttribute(INSPECTOR_ATTR.DATA_ITEM) === 'cancelled')[0].dispatch('click');
     expect(ctx.getSource()).not.toContain('cancelled');
 
     // Renomear enum
     ctx.render();
-    const enumName = findByAttr(ctx.el, 'data-field', 'enum-name') as unknown as HTMLInputElement & FakeElement;
+    const enumName = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.ENUM_NAME) as unknown as HTMLInputElement & FakeElement;
     enumName.value = 'payment_status';
     enumName.dispatch('change');
     expect(ctx.getSource()).toContain('Enum payment_status');
@@ -269,19 +275,19 @@ describe('InspectorView + dbml-wasm real (ticket 10)', async () => {
   it('edita Ref (cardinalidade, on delete, on update) preservando comentários', () => {
     const ctx = setup(FIXTURE, { kind: ELEMENT_KIND.REF, name: 'orders.user_id → users.id' });
 
-    const delSel = findByAttr(ctx.el, 'data-field', 'ref-on-delete') as unknown as HTMLSelectElement & FakeElement;
+    const delSel = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.REF_ON_DELETE) as unknown as HTMLSelectElement & FakeElement;
     delSel.value = 'cascade';
     delSel.dispatch('change');
     expect(ctx.getSource()).toContain('delete: cascade');
 
     ctx.render();
-    const updSel = findByAttr(ctx.el, 'data-field', 'ref-on-update') as unknown as HTMLSelectElement & FakeElement;
+    const updSel = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.REF_ON_UPDATE) as unknown as HTMLSelectElement & FakeElement;
     updSel.value = 'restrict';
     updSel.dispatch('change');
     expect(ctx.getSource()).toContain('update: restrict');
 
     ctx.render();
-    const kindSel = findByAttr(ctx.el, 'data-field', 'ref-kind') as unknown as HTMLSelectElement & FakeElement;
+    const kindSel = findByAttr(ctx.el, INSPECTOR_ATTR.DATA_FIELD, INSPECTOR_FIELD.REF_KIND) as unknown as HTMLSelectElement & FakeElement;
     kindSel.value = 'OneToOne';
     kindSel.dispatch('change');
     expect(ctx.getSource()).toContain('orders.user_id - users.id');
@@ -310,7 +316,7 @@ describe('InspectorPanel: recolher e salvar largura no estado do webview', () =>
 
     // Recolhe pelo botão
     const el = panel.element as unknown as FakeElement;
-    findByAttr(el, 'data-action', 'toggle-inspector').dispatch('click');
+    findByAttr(el, INSPECTOR_ATTR.DATA_ACTION, INSPECTOR_ACTION.TOGGLE_INSPECTOR).dispatch('click');
     expect(panel.isCollapsed).toBe(true);
     expect(saved).toEqual({ [INSPECTOR_STATE_KEY.WIDTH]: 340, [INSPECTOR_STATE_KEY.COLLAPSED]: true });
 

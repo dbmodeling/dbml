@@ -3,7 +3,11 @@ import { ELEMENT_KIND } from '../shared/protocol.js';
 import type { EditCommand } from './commands.js';
 import { EDIT_ACTION } from './constants.js';
 import { InspectorView, type FkTargetResult } from './inspector.js';
-import { FK_PICK, INSPECTOR_ATTR as A, INSPECTOR_TEXT } from './inspector-constants.js';
+import { FK_PICK, INSPECTOR_ATTR as A, INSPECTOR_TEXT,
+  INSPECTOR_ACTION,
+  INSPECTOR_KEY_OF,
+  COLUMN_FLAG,
+} from './inspector-constants.js';
 import type { SceneAnalysis } from './scene-types.js';
 import { FakeDocument, type FakeElement } from './test/fakeDom.js';
 
@@ -36,9 +40,9 @@ function setup(column: string, target: FkTargetResult) {
   const el = view.element as unknown as FakeElement;
   const byAction = (name: string) => el.findAll((e) => e.getAttribute(A.DATA_ACTION) === name);
   const field = (key: string) => el.findAll((e) => e.getAttribute(A.DATA_FIELD) === key)[0] as Field | undefined;
-  byAction('select-column').find((b) => b.getAttribute(A.DATA_ITEM) === column)!.dispatch('click');
+  byAction(INSPECTOR_ACTION.SELECT_COLUMN).find((b) => b.getAttribute(A.DATA_ITEM) === column)!.dispatch('click');
   const checkFk = () => {
-    const fk = field('column-flag-fk')!;
+    const fk = field(INSPECTOR_KEY_OF.columnFlag(COLUMN_FLAG.FK))!;
     fk.checked = true;
     fk.dispatch('change');
   };
@@ -102,10 +106,10 @@ describe('FK no inspetor do VS Code (#239)', () => {
     const ctx = setup('buyer_id', { kind: 'ambiguous', candidates: ['products', 'users'] });
     ctx.checkFk();
     ctx.field(FK_PICK.FIELD)!.dispatch('keydown', { key: 'Escape' });
-    expect(ctx.doc.activeElement).toBe(ctx.field('column-flag-fk'));
+    expect(ctx.doc.activeElement).toBe(ctx.field(INSPECTOR_KEY_OF.columnFlag(COLUMN_FLAG.FK)));
 
     ctx.checkFk();
     ctx.byAction(FK_PICK.ACT_CANCEL)[0].dispatch('click');
-    expect(ctx.doc.activeElement).toBe(ctx.field('column-flag-fk'));
+    expect(ctx.doc.activeElement).toBe(ctx.field(INSPECTOR_KEY_OF.columnFlag(COLUMN_FLAG.FK)));
   });
 });

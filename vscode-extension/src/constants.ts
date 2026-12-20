@@ -120,47 +120,70 @@ export const ACKNOWLEDGED_COMMANDS: readonly string[] = [
   DIAGRAM_COMMAND.CLIPBOARD_WRITE,
 ];
 
+/** Nome mostrado quando o URI do documento não tem último segmento. */
+export const DEFAULT_DOCUMENT_TITLE = 'schema.dbml';
+/** Erros e avisos do `apply_patch`, comuns ao diagrama e à view Properties (`hostCommands.ts`). */
+export const PATCH_TEXT = {
+  NO_ACTIVE_DIAGRAM: 'No active diagram',
+  STALE_VERSION: (baseVersion: number, currentVersion: number) =>
+    `Document version changed (view has ${baseVersion}, current is ${currentVersion}); state resynced, reapply your change`,
+  CHANGED_OUTSIDE: 'Document changed outside this editor; reload or reconcile changes',
+  EDIT_REJECTED: 'Could not apply edit',
+  EDIT_REJECTED_WARNING: (title: string) =>
+    `Could not apply the change to ${title}: the editor rejected the edit (is the file read-only?).`,
+} as const;
+
 export const TEXT_CHANGE_DEBOUNCE_MS = 80;
 export const MAX_SESSION_SELECTION = 500;
 
-/** Constantes do host ACP (Agent Client Protocol) na extensão VS Code. */
-export const ACP_CLIENT_NAME = 'db-modeling-vscode';
-export const ACP_LAYOUT_SIDECAR_SUFFIX = '.layout.json';
-export const ACP_MAX_FS_BYTES = 4 * 1024 * 1024;
-export const ACP_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
-export const ACP_REGISTRY_FALLBACK_URL =
-  'https://github.com/agentclientprotocol/registry/releases/latest/download/registry.json';
-/** Versão anunciada em `clientInfo` no `initialize` do ACP. */
-export const ACP_CLIENT_VERSION = '0.9.4';
-export const ACP_PERMISSION_ID_PREFIX = 'perm-';
-export const ACP_DEFAULT_STOP_REASON = 'end_turn';
-export const ACP_REGISTRY_SOURCE = 'registry';
-/** Origem dos agentes encontrados no `PATH`. */
-export const ACP_PATH_SOURCE = 'path';
-/** Extensões testadas ao procurar um executável no `PATH` (Windows). */
-export const ACP_WINDOWS_EXECUTABLE_EXTS: readonly string[] = ['.exe', '.cmd', '.bat'];
-/** CLI que indica que o adaptador `npx`/`uvx` já pode ser usado (ver `COMPANION_CLIS` em `acp-client`). */
-export const ACP_COMPANION_CLIS: Readonly<Record<string, string>> = {
-  'claude-acp': 'claude',
-  'codex-acp': 'codex',
-  gemini: 'gemini',
-  'pi-acp': 'pi',
-};
-/** Agentes que falam ACP direto, sem adaptador: listados quando o comando está no `PATH`. */
-export const ACP_NATIVE_AGENTS: readonly { id: string; label: string; command: string; args: string[] }[] = [
-  { id: 'google-antigravity', label: 'Google Antigravity', command: 'agy', args: ['acp'] },
-  { id: 'amp', label: 'Amp', command: 'amp', args: ['--acp'] },
-  { id: 'cline', label: 'Cline', command: 'cline', args: ['--acp'] },
-  { id: 'opencode', label: 'OpenCode', command: 'opencode', args: ['acp'] },
-];
-export const ACP_HOST_ERROR = {
-  NO_COMMAND: 'No ACP agent command configured.',
-  DISCONNECTED: 'ACP session is disconnected.',
-  DEFAULT_PERMISSION_TITLE: 'Agent permission request',
-  fileTooLarge: (max: number) => `File exceeds maximum allowed size (${max} bytes)`,
+/** Agente ACP (ADR 0015): o processo auxiliar `dbml acp-bridge`, a view nativa e os comandos. */
+export const AGENT_VIEW_ID = 'dbmodeling.agentView';
+/** Chave de contexto: `true` só no extension host Node (o host web não tem processos). */
+export const AGENT_CONTEXT_KEY = 'dbmodeling.agentAvailable';
+/** Bundle do webview da view do agente (esbuild). */
+export const WEBVIEW_AGENT_BUNDLE = 'agent.js';
+export const AGENT_COMMAND_ID = {
+  SHOW: 'dbmodeling.agent.show',
+  CONNECT: 'dbmodeling.agent.connect',
+  CANCEL: 'dbmodeling.agent.cancel',
+  DISCONNECT: 'dbmodeling.agent.disconnect',
+  AUTHENTICATE: 'dbmodeling.agent.authenticate',
 } as const;
-export const ACP_WEB_UNAVAILABLE_REASON =
-  'ACP agents require a local Node.js VS Code extension host and are not available in web workspaces.';
+export const AGENT_BRIDGE = {
+  SUBCOMMAND: 'acp-bridge',
+  ROOT_FLAG: '--root',
+  /** Pasta do `.vsix` por plataforma: `bin/<plataforma>-<arquitetura>/dbml[.exe]`. */
+  BIN_DIR: 'bin',
+  EXECUTABLE: 'dbml',
+  WINDOWS_EXECUTABLE: 'dbml.exe',
+  WINDOWS_PLATFORM: 'win32',
+  /** Depois do fim do stdin o bridge leva até 5 s para encerrar o agente; só então é morto. */
+  KILL_GRACE_MS: 7_000,
+  /** Teto de uma linha do stdout (um arquivo de até 4 MiB escapado em JSON cabe com folga). */
+  MAX_LINE_CHARS: 32 * 1024 * 1024,
+  /** Quanto do stderr aparece na mensagem quando o processo cai. */
+  STDERR_TAIL_CHARS: 2_000,
+  NEWLINE: '\n',
+} as const;
+/** Canal de saída do agente: stderr do `dbml acp-bridge` e do agente. */
+export const AGENT_OUTPUT_CHANNEL_NAME = 'DB Modeling: Agente';
+/** Rótulo de `DiagnosticSeverity` (0 a 3) no contexto enviado ao agente. */
+export const AGENT_SEVERITY_LABELS: readonly string[] = ['error', 'warning', 'info', 'hint'];
+/** Esquema dos documentos que o agente alcança (o `acp-bridge` roda onde está o arquivo). */
+export const AGENT_FILE_SCHEME = 'file';
+/** Textos do host do agente (pt-BR). */
+export const AGENT_TEXT = {
+  VIEW_TITLE: 'Agente',
+  PICK_AGENT: 'Qual agente conectar?',
+  PICK_AUTH: 'Como autenticar o agente?',
+  NO_AGENTS: 'Nenhum agente listado ainda. Tente de novo em instantes.',
+  NO_AUTH: 'O agente não pediu autenticação.',
+  UNKNOWN_AGENT: 'Esse agente não está na lista descoberta pelo DB Modeling.',
+  NOT_RUNNING: 'O processo do agente não está rodando.',
+  EXITED: (code: number | null, tail: string) =>
+    `O processo do agente terminou (código ${code ?? 'desconhecido'}).${tail ? ` ${tail}` : ''}`,
+  WRITE_REFUSED: 'O VS Code recusou a edição do agente.',
+} as const;
 
 /** Modo Comparar: leitura do arquivo no `HEAD` do git (mesmos códigos de erro da CLI `dbml run`). */
 export const GIT_PROGRAM = 'git';
@@ -456,6 +479,7 @@ export const MANIFEST_COMMAND_IDS: readonly string[] = [
   NATIVE_FLOW_COMMAND.EXPORT_DBML,
   NATIVE_FLOW_COMMAND.EXPORT_CODE,
   ...Object.values(COLLAB_COMMAND),
+  ...Object.values(AGENT_COMMAND_ID),
 ];
 
 /** `viewType` do editor de diagrama (igual ao `customEditors` do `package.json`). */

@@ -3,9 +3,11 @@
  * for `packages/canvas-web` (used by both CLI Web and VS Code Extension).
  */
 
-import { ACP_MAX_MESSAGES } from './constants';
+import { ACP_DENY_KINDS, ACP_MAX_MESSAGES, ACP_TEXT } from './constants';
 
 export interface AgentProfile {
+  /** Id do catálogo de agentes, quando o perfil vem da lista (ausente em perfis antigos). */
+  id?: string;
   label: string;
   command: string;
   args: string[];
@@ -37,6 +39,18 @@ export interface PermissionOptionDto {
 export type PermissionDecision =
   | { outcome: 'selected'; optionId: string }
   | { outcome: 'cancelled' };
+
+/**
+ * Resposta de "Deny": a opção de rejeição que o agente ofereceu (uma vez; na falta dela, sempre).
+ * `cancelled` quer dizer "o turno foi cancelado" no ACP, então só vale sem nenhuma rejeição.
+ */
+export function denyDecision(options: readonly PermissionOptionDto[]): PermissionDecision {
+  for (const kind of ACP_DENY_KINDS) {
+    const option = options.find((o) => o.kind === kind);
+    if (option) return { outcome: 'selected', optionId: option.optionId };
+  }
+  return { outcome: 'cancelled' };
+}
 
 /** Método de login oferecido pelo agente (`authMethods` do `initialize`). */
 export interface AuthMethodDto {
@@ -85,6 +99,25 @@ export interface InstallProgressDto {
   totalBytes?: number;
 }
 
+/** Entrada do plano do agente; `status` no formato do ACP (`pending`, `in_progress`, `completed`). */
+export interface PlanEntryDto {
+  content: string;
+  status: string;
+}
+
+/** Comando `/` anunciado pelo agente. */
+export interface CommandDto {
+  name: string;
+  description: string;
+}
+
+/** Diff de arquivo de uma ferramenta; `oldText` ausente em arquivo novo. */
+export interface ToolDiffDto {
+  path: string;
+  oldText?: string;
+  newText: string;
+}
+
 export const BUILTIN_EXTERNAL_AGENTS: readonly DiscoveredAgent[] = [
   { id: 'claude-agent', label: 'Claude Agent', command: 'claude-code-acp', args: [] },
   { id: 'codex', label: 'Codex', command: 'codex-acp', args: [] },
@@ -97,7 +130,7 @@ export const BUILTIN_EXTERNAL_AGENTS: readonly DiscoveredAgent[] = [
 ];
 
 export type AgentCommand =
-  | { type: 'connect'; profile: AgentProfile }
+  | { type: 'connect'; profile: AgentProfile; resumeSessionId?: string }
   | { type: 'disconnect' }
   | { type: 'sendPrompt'; text: string; context?: SchemaContext }
   | { type: 'cancelTurn' }
@@ -117,7 +150,9 @@ export type AgentEvent =
     }
   | { type: 'textDelta'; text: string }
   | { type: 'thoughtDelta'; text: string }
-  | { type: 'toolCallUpdated'; toolCallId: string; title: string; status: string }
+  | { type: 'toolCallUpdated'; toolCallId: string; title: string; status: string; diffs?: ToolDiffDto[] }
+  | { type: 'plan'; entries: PlanEntryDto[] }
+  | { type: 'commands'; list: CommandDto[] }
   | {
       type: 'permissionRequested';
       requestId: string;
@@ -125,15 +160,17 @@ export type AgentEvent =
       options: PermissionOptionDto[];
     }
   | { type: 'authRequired'; methods: AuthMethodDto[] }
+  | { type: 'contextNotRestored' }
   | { type: 'turnCompleted'; stopReason: string }
   | { type: 'modesUpdated'; currentModeId: string; modes: SessionModeDto[] }
   | { type: 'configOptionsUpdated'; options: ConfigOptionDto[] }
-  | { type: 'agentsUpdated'; agents: DiscoveredAgent[] }
+  | { type: 'agentsUpdated'; agents: DiscoveredAgent[]; warnings?: string[] }
   | { type: 'installProgress'; agentId: string; label: string; stage: string; downloadedBytes: number; totalBytes?: number }
   | { type: 'error'; message: string };
 
 export interface AcpChatEntry {
-  role: 'user' | 'assistant' | 'thought' | 'tool' | 'error';
+  /** `notice`: aviso da interface (chave de i18n em `text`); nunca vai para o histórico salvo. */
+  role: 'user' | 'assistant' | 'thought' | 'tool' | 'error' | 'notice';
   text: string;
   toolCallId?: string;
   toolStatus?: string;
@@ -151,6 +188,8 @@ export interface AcpPanelState {
   sessionId?: string;
   agentName?: string;
   agents: DiscoveredAgent[];
+  /** Avisos da busca de agentes (por exemplo, a configuração do Zed ilegível). */
+  agentWarnings: string[];
   installProgress?: InstallProgressDto;
   modes: SessionModeDto[];
   currentModeId?: string;
@@ -159,6 +198,12 @@ export interface AcpPanelState {
   pendingPermissions: AcpPendingPermission[];
   /** Métodos de login oferecidos; vazio quando nenhum login espera o usuário. */
   pendingAuth: AuthMethodDto[];
+  /** Plano do agente; cada atualização traz a lista inteira. */
+  plan: PlanEntryDto[];
+  /** Comandos `/` anunciados pelo agente. */
+  commands: CommandDto[];
+  /** Diffs por id de ferramenta; só da sessão ao vivo, não vão para o histórico salvo. */
+  toolDiffs: Record<string, ToolDiffDto[]>;
   lastError?: string;
 }
 
@@ -166,11 +211,15 @@ export function createAcpPanelState(): AcpPanelState {
   return {
     state: 'disconnected',
     agents: BUILTIN_EXTERNAL_AGENTS.map((a) => ({ ...a, args: [...a.args] })),
+    agentWarnings: [],
     modes: [],
     configOptions: [],
     messages: [],
     pendingPermissions: [],
     pendingAuth: [],
+    plan: [],
+    commands: [],
+    toolDiffs: {},
   };
 }
 
@@ -206,6 +255,9 @@ export function applyAcpEvent(panel: AcpPanelState, event: AgentEvent): void {
         panel.modes = [];
         panel.currentModeId = undefined;
         panel.configOptions = [];
+        panel.plan = [];
+        panel.commands = [];
+        panel.toolDiffs = {};
         if (event.state === 'disconnected') panel.installProgress = undefined;
       } else if (event.state === 'ready') {
         panel.pendingAuth = [];
@@ -231,6 +283,8 @@ export function applyAcpEvent(panel: AcpPanelState, event: AgentEvent): void {
       break;
     }
     case 'toolCallUpdated': {
+      // update sem conteúdo não apaga o diff já recebido
+      if (event.diffs && event.diffs.length > 0) panel.toolDiffs[event.toolCallId] = event.diffs;
       for (let i = panel.messages.length - 1; i >= 0; i--) {
         const entry = panel.messages[i];
         if (entry.role === 'tool' && entry.toolCallId === event.toolCallId) {
@@ -247,6 +301,12 @@ export function applyAcpEvent(panel: AcpPanelState, event: AgentEvent): void {
       });
       break;
     }
+    case 'plan':
+      panel.plan = event.entries;
+      break;
+    case 'commands':
+      panel.commands = event.list;
+      break;
     case 'permissionRequested':
       panel.pendingPermissions.push({
         requestId: event.requestId,
@@ -257,6 +317,9 @@ export function applyAcpEvent(panel: AcpPanelState, event: AgentEvent): void {
       break;
     case 'authRequired':
       panel.pendingAuth = event.methods;
+      break;
+    case 'contextNotRestored':
+      pushAcpEntry(panel, { role: 'notice', text: ACP_TEXT.CONTEXT_NOT_RESTORED });
       break;
     case 'turnCompleted':
       // fim do turno: nenhum pedido continua pendente (inclusive os cancelados pelo núcleo)
@@ -275,6 +338,7 @@ export function applyAcpEvent(panel: AcpPanelState, event: AgentEvent): void {
       if (event.agents.length > 0) {
         panel.agents = event.agents;
       }
+      panel.agentWarnings = event.warnings ?? [];
       break;
     case 'installProgress':
       panel.installProgress = {
@@ -291,6 +355,22 @@ export function applyAcpEvent(panel: AcpPanelState, event: AgentEvent): void {
       pushAcpEntry(panel, { role: 'error', text: event.message });
       break;
   }
+}
+
+/** Linhas adicionadas e removidas por um diff, comparando as linhas dos dois textos como multiconjuntos. */
+export function diffLineCounts(diff: ToolDiffDto): { added: number; removed: number } {
+  const pool = new Map<string, number>();
+  const lines = (text: string) => (text === '' ? [] : text.replace(/\r?\n$/, '').split(/\r?\n/));
+  for (const line of lines(diff.oldText ?? '')) pool.set(line, (pool.get(line) ?? 0) + 1);
+  let added = 0;
+  for (const line of lines(diff.newText)) {
+    const left = pool.get(line) ?? 0;
+    if (left > 0) pool.set(line, left - 1);
+    else added++;
+  }
+  let removed = 0;
+  for (const left of pool.values()) removed += left;
+  return { added, removed };
 }
 
 /**

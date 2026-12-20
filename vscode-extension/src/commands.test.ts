@@ -23,7 +23,10 @@ const manifest = readJson('package.json');
 const nlsEn: Record<string, string> = readJson('package.nls.json');
 const nlsPt: Record<string, string> = readJson('package.nls.pt-br.json');
 
-const FORBIDDEN_DEFAULT_KEYS = new Set(['ctrl+k', 'ctrl+b', 'ctrl+e', 'ctrl+t', 'ctrl+n', 'cmd+k', 'cmd+b', 'cmd+e', 'cmd+t', 'cmd+n']);
+/** Atalhos padrão do VS Code que a extensão não pode tomar (`ctrl+shift+o` = Go to Symbol in Editor, `ctrl+g` = Go to Line...). */
+const FORBIDDEN_DEFAULT_KEYS = new Set(
+  ['k', 'b', 'e', 't', 'n', 'p', 'g', 'shift+o', 'shift+g', 'shift+p', 'shift+f', 'shift+m'].flatMap((combo) => [`ctrl+${combo}`, `cmd+${combo}`])
+);
 
 function makeContext(): vscode.ExtensionContext {
   return { subscriptions: [] } as unknown as vscode.ExtensionContext;

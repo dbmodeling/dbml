@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use super::DiscoveredAgent;
 use super::install::load_installed_agent_ids;
+use super::{AgentDiscovery, DiscoveredAgent};
 #[cfg(windows)]
 use crate::constants::WINDOWS_EXECUTABLE_EXTENSIONS;
 use crate::path_env::effective_path;
@@ -127,10 +127,17 @@ pub(super) fn is_adapter_installed(
 /// followed by uninstalled built-in catalog entries so the user sees installed agents first.
 #[must_use]
 pub fn discover_agents() -> Vec<DiscoveredAgent> {
+    discover_agents_report().agents
+}
+
+/// Same as [`discover_agents`], plus the warnings the list should show (an unreadable Zed config).
+#[must_use]
+pub fn discover_agents_report() -> AgentDiscovery {
     let mut results = Vec::new();
     let mut seen_commands = HashSet::new();
 
-    for zed_agent in read_zed_agent_servers() {
+    let (zed_agents, zed_warning) = read_zed_agent_servers();
+    for zed_agent in zed_agents {
         seen_commands.insert(zed_agent.command.to_ascii_lowercase());
         results.push(zed_agent);
     }
@@ -191,7 +198,10 @@ pub fn discover_agents() -> Vec<DiscoveredAgent> {
 
     // Installed agents first, preserving order within each group.
     results.sort_by_key(|a| !a.installed);
-    results
+    AgentDiscovery {
+        agents: results,
+        warnings: zed_warning.into_iter().collect(),
+    }
 }
 
 /// Checks whether `command` exists either as an explicit path or on `PATH`.
@@ -238,25 +248,43 @@ fn zed_settings_path() -> Option<PathBuf> {
     Some(base.join("zed").join("settings.json"))
 }
 
-fn read_zed_agent_servers() -> Vec<DiscoveredAgent> {
+/// Agentes do `settings.json` do Zed e, se o arquivo existe mas não pôde ser lido, o aviso para a
+/// lista. Arquivo ausente não é problema: quem não usa o Zed não tem o que avisar.
+fn read_zed_agent_servers() -> (Vec<DiscoveredAgent>, Option<String>) {
     let Some(path) = zed_settings_path() else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return Vec::new();
+    let raw = match std::fs::read_to_string(&path) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), None),
+        Err(err) => return (Vec::new(), Some(zed_warning(&path, &err.to_string()))),
     };
-    parse_zed_agent_servers(&raw)
+    match parse_zed_agent_servers_checked(&raw) {
+        Ok(agents) => (agents, None),
+        Err(err) => (Vec::new(), Some(zed_warning(&path, &err))),
+    }
 }
 
-/// Parses Zed's `agent_servers` object from a JSON/JSONC string.
+/// Aviso mostrado na lista de agentes quando o arquivo de configuração do Zed não pode ser lido.
+fn zed_warning(path: &Path, detail: &str) -> String {
+    format!(
+        "Não foi possível ler a configuração do Zed ({}): {detail}",
+        path.display()
+    )
+}
+
+/// Parses Zed's `agent_servers` object from a JSON/JSONC string; unreadable text yields no agents.
 #[must_use]
 pub fn parse_zed_agent_servers(raw: &str) -> Vec<DiscoveredAgent> {
-    let cleaned = strip_json_line_comments(raw);
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(&cleaned) else {
-        return Vec::new();
-    };
+    parse_zed_agent_servers_checked(raw).unwrap_or_default()
+}
+
+/// Like [`parse_zed_agent_servers`], but reports why the text could not be parsed.
+fn parse_zed_agent_servers_checked(raw: &str) -> Result<Vec<DiscoveredAgent>, String> {
+    let cleaned = strip_jsonc(raw);
+    let val = serde_json::from_str::<serde_json::Value>(&cleaned).map_err(|err| err.to_string())?;
     let Some(servers) = val.get("agent_servers").and_then(|v| v.as_object()) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let mut out = Vec::new();
     for (name, cfg) in servers {
@@ -272,6 +300,15 @@ pub fn parse_zed_agent_servers(raw: &str) -> Vec<DiscoveredAgent> {
                     .collect()
             })
             .unwrap_or_default();
+        let env = cfg
+            .get("env")
+            .and_then(|v| v.as_object())
+            .map(|vars| {
+                vars.iter()
+                    .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default();
         let installed = is_executable_available(command);
         out.push(DiscoveredAgent {
             id: format!("zed-{}", name.to_ascii_lowercase().replace(' ', "-")),
@@ -283,18 +320,56 @@ pub fn parse_zed_agent_servers(raw: &str) -> Vec<DiscoveredAgent> {
             version: None,
             download_url: None,
             sha256: None,
-            env: BTreeMap::new(),
+            env,
         });
     }
-    out
+    Ok(out)
 }
 
-fn strip_json_line_comments(input: &str) -> String {
-    input
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .collect::<Vec<_>>()
-        .join("\n")
+/// Converte JSONC em JSON: tira `//…` e `/*…*/` e as vírgulas antes de `}`/`]`, sem mexer no que
+/// está dentro de strings (`"https://…"`, `"/* x */"`, `",}"`).
+fn strip_jsonc(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => {
+                out.push(ch);
+                while let Some(inner) = chars.next() {
+                    out.push(inner);
+                    match inner {
+                        '\\' => out.extend(chars.next()),
+                        '"' => break,
+                        _ => {}
+                    }
+                }
+            }
+            '/' if chars.peek() == Some(&'/') => {
+                // Mantém a quebra de linha, que separa os tokens.
+                while chars.next_if(|next| *next != '\n').is_some() {}
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut previous = ' ';
+                for inner in chars.by_ref() {
+                    if previous == '*' && inner == '/' {
+                        break;
+                    }
+                    previous = inner;
+                }
+                out.push(' ');
+            }
+            '}' | ']' => {
+                let kept = out.trim_end().len();
+                if out[..kept].ends_with(',') {
+                    out.truncate(kept - 1);
+                }
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -320,6 +395,82 @@ mod tests {
         assert_eq!(agents[0].command, "my-agent");
         assert_eq!(agents[0].args, vec!["--acp", "--fast"]);
         assert_eq!(agents[0].source, "zed");
+    }
+
+    fn zed_agents(raw: &str) -> Vec<DiscoveredAgent> {
+        parse_zed_agent_servers_checked(raw).unwrap()
+    }
+
+    #[test]
+    fn zed_settings_accept_comment_after_a_value() {
+        let raw = r#"{
+          "agent_servers": {
+            "Gemini": { "command": "gemini", // CLI do Google
+              "args": ["--acp"] }
+          }
+        }"#;
+        let agents = zed_agents(raw);
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0].command, "gemini");
+        assert_eq!(agents[0].args, vec!["--acp"]);
+    }
+
+    #[test]
+    fn zed_settings_accept_block_comments() {
+        let raw = r#"{ /* topo */
+          "agent_servers": {
+            /* um
+               agente */
+            "A": { "command": /* inline */ "a" }
+          }
+        }"#;
+        assert_eq!(zed_agents(raw)[0].command, "a");
+    }
+
+    #[test]
+    fn zed_settings_keep_comment_markers_inside_strings() {
+        let raw = r#"{
+          "agent_servers": {
+            "A": { "command": "a", "args": ["https://exemplo", "/* nao e comentario */", "q\"//x"] }
+          }
+        }"#;
+        assert_eq!(
+            zed_agents(raw)[0].args,
+            vec!["https://exemplo", "/* nao e comentario */", "q\"//x"]
+        );
+    }
+
+    #[test]
+    fn zed_settings_accept_trailing_commas() {
+        let raw = r#"{
+          "agent_servers": {
+            "A": { "command": "a", "args": ["x", "y",], },
+          },
+        }"#;
+        let agents = zed_agents(raw);
+        assert_eq!(agents[0].args, vec!["x", "y"]);
+        // Vírgula dentro de string, antes de `}`/`]`, fica.
+        let raw = r#"{ "agent_servers": { "A": { "command": "a", "args": [",}", ",]"] } } }"#;
+        assert_eq!(zed_agents(raw)[0].args, vec![",}", ",]"]);
+    }
+
+    #[test]
+    fn zed_agent_env_reaches_the_profile() {
+        let raw = r#"{ "agent_servers": { "A": {
+            "command": "a", "env": { "API_KEY": "x", "N": 1 } } } }"#;
+        let agents = zed_agents(raw);
+        assert_eq!(agents[0].env["API_KEY"], "x");
+        assert_eq!(agents[0].to_profile().env["API_KEY"], "x");
+        assert!(!agents[0].env.contains_key("N"));
+    }
+
+    #[test]
+    fn broken_zed_settings_become_a_warning_that_names_the_file() {
+        let err = parse_zed_agent_servers_checked("{ \"agent_servers\": ").unwrap_err();
+        assert_ne!(err, "");
+        let warning = zed_warning(Path::new("/home/u/.config/zed/settings.json"), &err);
+        assert!(warning.contains("settings.json"), "{warning}");
+        assert!(warning.contains(&err), "{warning}");
     }
 
     #[test]

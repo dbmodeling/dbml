@@ -1,15 +1,16 @@
 //! Bridge between the Desktop GPUI shell and `acp_client` runtime.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use acp_client::{
-    AcpError, AcpSessionHandle, AgentCommand, AgentEvent, AgentProfile, AuthMethodDto,
+    AcpError, AcpSessionHandle, AgentCommand, AgentEvent, AgentProfile, AuthMethodDto, CommandDto,
     ConfigOptionDto, ConnectionState, DiscoveredAgent, InstallProgressDto, PermissionDecision,
-    PermissionOptionDto, SavedAcpSession, SavedChatMessage, SchemaContext, SessionModeDto,
-    WorkspaceFileHooks, delete_saved_session, discover_agents, load_saved_sessions, now_unix_secs,
-    spawn_acp_session, upsert_saved_session,
+    PermissionOptionDto, PlanEntryDto, SavedAcpSession, SavedChatMessage, SchemaContext,
+    SessionModeDto, ToolDiffDto, WorkspaceFileHooks, delete_saved_session, discover_agents_report,
+    load_saved_sessions, now_unix_secs, spawn_acp_session, upsert_saved_session,
 };
 use tokio::sync::mpsc;
 
@@ -35,8 +36,13 @@ pub enum ChatRole {
     User,
     Assistant,
     Thought,
-    Tool { id: String, status: String },
+    Tool {
+        id: String,
+        status: String,
+    },
     Error,
+    /// Aviso da própria interface (chave de i18n em `text`); nunca vai para o histórico salvo.
+    Notice(&'static str),
 }
 
 /// Single entry in the Agent Panel conversation transcript.
@@ -140,11 +146,15 @@ pub struct AcpBridge {
     pub session_id: Option<String>,
     pub agent_name: Option<String>,
     pub discovered_agents: Vec<DiscoveredAgent>,
+    /// Avisos da última busca de agentes (por exemplo, a configuração do Zed ilegível).
+    pub agent_warnings: Vec<String>,
     pub install_progress: Option<InstallProgressDto>,
     pub saved_sessions: Vec<SavedAcpSession>,
     pub active_thread_id: Option<String>,
     pub active_agent_id: Option<String>,
     pub active_profile: Option<AgentProfile>,
+    /// Id que o agente deu à conversa ativa (`session/new`), salvo para retomá-la com `session/load`.
+    pub agent_session_id: Option<String>,
     pub modes: Vec<SessionModeDto>,
     pub current_mode_id: Option<String>,
     pub config_options: Vec<ConfigOptionDto>,
@@ -152,6 +162,12 @@ pub struct AcpBridge {
     pub pending_permissions: Vec<PendingPermission>,
     /// Authentication methods the agent offered; empty when no login is pending.
     pub pending_auth: Vec<AuthMethodDto>,
+    /// Plano do agente; cada atualização traz a lista inteira.
+    pub plan: Vec<PlanEntryDto>,
+    /// Comandos `/` que o agente anunciou.
+    pub commands: Vec<CommandDto>,
+    /// Diffs por ferramenta (id do tool call); só da sessão ao vivo, não vão para o histórico.
+    pub tool_diffs: BTreeMap<String, Vec<ToolDiffDto>>,
     pub last_error: Option<String>,
     handle: Option<AcpSessionHandle>,
     events_rx: Option<mpsc::Receiver<AgentEvent>>,
@@ -164,22 +180,28 @@ pub struct AcpBridge {
 
 impl Default for AcpBridge {
     fn default() -> Self {
+        let found = discover_agents_report();
         Self {
             state: ConnectionState::Disconnected,
             session_id: None,
             agent_name: None,
-            discovered_agents: discover_agents(),
+            discovered_agents: found.agents,
+            agent_warnings: found.warnings,
             install_progress: None,
             saved_sessions: load_saved_sessions(),
             active_thread_id: None,
             active_agent_id: None,
             active_profile: None,
+            agent_session_id: None,
             modes: Vec::new(),
             current_mode_id: None,
             config_options: Vec::new(),
             messages: Vec::new(),
             pending_permissions: Vec::new(),
             pending_auth: Vec::new(),
+            plan: Vec::new(),
+            commands: Vec::new(),
+            tool_diffs: BTreeMap::new(),
             last_error: None,
             handle: None,
             events_rx: None,
@@ -218,27 +240,32 @@ impl AcpBridge {
         profile: &AgentProfile,
         workspace_root: &Path,
     ) -> Result<(), AcpError> {
-        self.connect_with_history(profile, workspace_root, None, Vec::new())
+        self.connect_with_history(profile, workspace_root, None, Vec::new(), None)
     }
 
     /// Connects to `profile`, optionally preserving an existing `thread_id` and `messages`.
+    /// `resume_session_id` is the agent session id saved with the thread: the core asks the agent
+    /// to load it, or opens a new session (and warns in the transcript) when it cannot.
     pub fn connect_with_history(
         &mut self,
         profile: &AgentProfile,
         workspace_root: &Path,
         thread_id: Option<String>,
         existing_messages: Vec<ChatEntry>,
+        resume_session_id: Option<String>,
     ) -> Result<(), AcpError> {
         self.disconnect();
         self.messages = existing_messages;
         let rt = runtime()?;
         let _guard = rt.enter();
         let hooks = Arc::new(self.file_hooks());
-        let (handle, rx) = spawn_acp_session(profile, workspace_root, hooks)?;
+        let (handle, rx) =
+            spawn_acp_session(profile, workspace_root, hooks, resume_session_id.clone())?;
         self.handle = Some(handle);
         self.events_rx = Some(rx);
         self.state = ConnectionState::Connecting;
         self.active_profile = Some(profile.clone());
+        self.agent_session_id = resume_session_id;
         self.active_thread_id =
             Some(thread_id.unwrap_or_else(|| format!("thread-{}", now_unix_secs())));
         self.agent_name = if profile.label.is_empty() {
@@ -278,37 +305,7 @@ impl AcpBridge {
                 format!("New {name} Thread")
             });
 
-        let messages = self
-            .messages
-            .iter()
-            .map(|m| match &m.role {
-                ChatRole::User => SavedChatMessage {
-                    role: "user".to_owned(),
-                    text: m.text.clone(),
-                    tool_status: None,
-                },
-                ChatRole::Assistant => SavedChatMessage {
-                    role: "assistant".to_owned(),
-                    text: m.text.clone(),
-                    tool_status: None,
-                },
-                ChatRole::Thought => SavedChatMessage {
-                    role: "thought".to_owned(),
-                    text: m.text.clone(),
-                    tool_status: None,
-                },
-                ChatRole::Tool { status, .. } => SavedChatMessage {
-                    role: "tool".to_owned(),
-                    text: m.text.clone(),
-                    tool_status: Some(status.clone()),
-                },
-                ChatRole::Error => SavedChatMessage {
-                    role: "error".to_owned(),
-                    text: m.text.clone(),
-                    tool_status: None,
-                },
-            })
-            .collect();
+        let messages = saved_messages(&self.messages);
 
         upsert_saved_session(
             &mut self.saved_sessions,
@@ -318,6 +315,8 @@ impl AcpBridge {
                 profile: profile.clone(),
                 updated_at_secs: now_unix_secs(),
                 messages,
+                agent_session_id: self.agent_session_id.clone(),
+                agent_id: profile.id.clone(),
             },
         );
     }
@@ -330,6 +329,7 @@ impl AcpBridge {
             self.messages.clear();
             self.active_thread_id = None;
             self.active_profile = None;
+            self.agent_session_id = None;
         }
     }
 
@@ -410,6 +410,14 @@ impl AcpBridge {
         self.config_options.clear();
         self.pending_permissions.clear();
         self.pending_auth.clear();
+        self.clear_live_content();
+    }
+
+    /// Esquece o que só vale para a sessão viva: plano, comandos e diffs das ferramentas.
+    pub(super) fn clear_live_content(&mut self) {
+        self.plan.clear();
+        self.commands.clear();
+        self.tool_diffs.clear();
     }
 
     /// Switches the active ACP session mode (`session/set_mode`).
@@ -515,6 +523,28 @@ impl AcpBridge {
         }
         changed
     }
+}
+
+/// Mensagens do transcript no formato salvo; avisos da interface não entram no histórico.
+fn saved_messages(messages: &[ChatEntry]) -> Vec<SavedChatMessage> {
+    messages
+        .iter()
+        .filter_map(|m| {
+            let (role, tool_status) = match &m.role {
+                ChatRole::User => ("user", None),
+                ChatRole::Assistant => ("assistant", None),
+                ChatRole::Thought => ("thought", None),
+                ChatRole::Tool { status, .. } => ("tool", Some(status.clone())),
+                ChatRole::Error => ("error", None),
+                ChatRole::Notice(_) => return None,
+            };
+            Some(SavedChatMessage {
+                role: role.to_owned(),
+                text: m.text.clone(),
+                tool_status,
+            })
+        })
+        .collect()
 }
 
 mod events;

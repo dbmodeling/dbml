@@ -128,3 +128,34 @@ Limitação: se o usuário fechar a Secondary Sidebar, a próxima seleção a re
 - **i18n do webview:** `webview/inspector-i18n.ts` tem `INSPECTOR_TEXT_EN`; `INSPECTOR_TEXT` (pt-BR) continua sendo a referência das chaves (tipo `InspectorText`). O host passa `vscode.env.language` em `<html lang>` (`buildDiagramHtml({ lang })`, saneado) e `properties.ts` escolhe com `inspectorTextFor(document.documentElement.lang)`: `pt*` usa pt-BR, o resto inglês. O manifesto continua em `package.nls*.json` (o nome da view já estava lá).
 - Pendente de i18n: rótulos de `REF_KINDS`, `REF_ACTIONS`, `INDEX_TYPES` (`(Padrão)`) e `COLUMN_FLAGS` (aria-labels) ainda são pt-BR fixos; são opções de selects e cabem num próximo passo.
 - Enum e Ref ainda usam o cabeçalho antigo (seção com título); só a tabela ganhou o cabeçalho do Figma.
+
+
+## Revisão 7.1 (2026-12-19)
+
+Code review acumulado do PR #181 (`25dc4d3...1e3ccd7`). Regra aplicada: funcionalidade já entregue não é removida; onde código e spec divergiam, a spec passou a registrar a decisão tomada. A tarefa 7.1 está `[x]` em `tasks.md`.
+
+### Specs e artefatos atualizados
+- **View Files removida** (`specs/vscode/workbench-nativo`, `issues/07-*`): o requirement das views passa a listar Schema e Relationships (Problems e Connections como escopo aceito) e ganhou cenários "View Files removida" e "Abrir DB Modeling sem a view Files". Motivo: a lista de `.dbml` duplicava o Explorer (seção "Ticket C" acima).
+- **Properties só na Secondary Sidebar, sem fallback no painel, `engines.vscode ^1.106.0`** (requirement "Properties na Secondary Sidebar", D7 e o risco correspondente em `design.md`, `issues/13-*`).
+- **Conectar ao banco com uma string de conexão única** (cenário em `workbench-nativo` e `issues/11-*`), no lugar dos campos em etapas do rascunho.
+- **Protocolo:** novo requirement "Discriminante por direção" em `protocolo-host`: o webview manda `command` e o host manda `type`. O código não mudou. O cenário "Tipo desconhecido" passou a falar em `command`.
+- **Ticket 12 e `diagrama-webview`:** o aceite "`rg VsCodeTransport` não acha nada" exclui os testes de guarda (`diagramHtml.test.ts`, `legacyRemoval.test.ts`), que citam o nome de propósito.
+- **Escopo aceito** (nova seção em `design.md`): view Problems, view Connections, `defaultEditor` padrão `both`, publicação (`.vsix` na Release, Open VSX e Marketplace com `VSCE_PAT`), criar relação arrastando da coluna, renomear no cartão e paridade do Properties com o Desktop. Isso também resolve a "pendência de decisão do mantenedor" sobre o padrão `both` na seção "Ticket C".
+- **`tasks.md`:** 1.3 aponta para `shared/protocol.ts`; 3.3, 4.1, 5.1 e 6.1 marcadas `[x]` (commits `fa259d5`, `767dc48`, `0b886de`, `52fe49c`, já na branch).
+
+### Código corrigido
+- **`vscode-extension/webview/`:** `inspector.ts` deixou de usar IDs literais de `data-action`/`data-field`/`fieldKey`. Eles vivem em `INSPECTOR_ACTION`, `INSPECTOR_FIELD` e `INSPECTOR_KEY_OF` (chaves com sufixo) em `inspector-constants.ts`, e os testes do webview usam as mesmas constantes. `main.ts` deriva o tipo `Channel` de `DIAGRAM_COMMAND` (o canal de deduplicação passa a ser o próprio `command`). A fórmula da âncora da coluna virou `columnAnchorY(metrics, index)` em `scene-model.ts`, com teste.
+- **`crates/dbml-wasm`:** o fallback de posições faltantes vive em `scene::positions_with_fallback`, usado por `route_edges_for_source` e por `AnalyzedDocument`. Efeito: a rota solta passa a seguir o mesmo caminho da cena (`resolve_table_positions`), como o doc comment já prometia. `compute_scene` e `route_edges` reaproveitam o leitor de posições de `session.rs` (`positions_from_js` e `try_positions_from_js`, esta mantém o erro de formato inválido de `route_edges`); as duas funções passaram a receber `&JsValue` (a API JS não muda). Doc comments novos do PR (`LayoutMetrics`, `# Errors`) traduzidos para pt-BR.
+- **`CLAUDE.md`:** a regra "Zero magic strings" lista também `vscode-extension/webview/constants.ts` e `vscode-extension/webview/inspector-constants.ts` (bundle separado do webview).
+
+### Parte 2 (host da extensão, atalhos, docs e testes)
+- **`src/hostCommands.ts` (novo):** `applyDiagramPatch` com o comportamento completo (versão ou texto velho rejeitados com reenvio do estado atual; edição recusada avisa o usuário) e `runSharedCommand` com um mapa de handlers para os comandos que o diagrama (`customEditor.ts`) e a view Properties (`propertiesView.ts`) tratam igual (`apply_patch`, `import_sql`). `ackFor` monta o `result` (com `version` no `apply_patch`). Comando novo igual nos dois entra no mapa; `ready`, `new_table` e o resto continuam nos `switch` de cada roteador. Efeito para o Properties: passa a reenviar o estado e a avisar uma vez (`warnOnce`) quando o VS Code recusa a edição. Textos em `PATCH_TEXT` (`constants.ts`). Testes: `hostCommands.test.ts` e o bloco "apply_patch compartilhado" em `propertiesView.test.ts`.
+- **Atalho de "Ir para tabela…":** `Ctrl+Alt+G` / `Cmd+Alt+G` (era `Ctrl+Shift+O`, "Go to Symbol in Editor"). Segue o padrão `Ctrl+Alt+letra` dos outros atalhos da extensão e não existe nos atalhos padrão do VS Code; o único `Ctrl+Alt+G` do código do VS Code (`terminal.sendSequence.contribution.ts`) vale só com o terminal focado, e o `when` do diagrama não vale lá. `commands.test.ts` agora tem uma lista de atalhos padrão proibidos bem maior (inclui `ctrl+shift+o`, `ctrl+g`, `ctrl+shift+g`, `ctrl+p`...). README, `CHANGELOG.md` (raiz e extensão), ticket 08 e o checklist manual atualizados. O `Ctrl+Shift+O` do Connections no canvas-web (Web/CLI) é outro caso, fora da extensão, e não mudou.
+- **README:** a seção Settings já dizia `default both` (igual ao manifesto); nada a corrigir. Capturas de tela novas ficam manuais.
+- **`legacyRemoval.test.ts`:** falha explícita (com a dica de rodar `npm run build`) quando `dist/` não tem os bundles, em vez de passar sem verificar. Novo teste lê o `.vsix` de `target/vsix/` (diretório central do zip, sem dependência nova; `it.skipIf` quando não há `.vsix`) e exige: sem `canvas-web.js`, sem `.ts`, com `bin/<alvo>/dbml[.exe]` e `dist/diagram.js`.
+
+### O que fica manual
+- Capturas de tela novas do README/Marketplace.
+- `issues/checklist-manual.md` inteiro (inclui o atalho novo em VS Code real, em Windows, Linux e macOS).
+- Codicons: conferir no VS Code real que os ícones do `webview` (inspector, toolbar) aparecem com `WEBVIEW_CODICONS_BUNDLED`.
+- `@types/vscode` ainda em `1.85.0` (ver "Secondary Sidebar").

@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+pub mod acp_bridge;
+pub mod acp_core;
 pub mod args;
 pub mod assets;
 pub mod connections;

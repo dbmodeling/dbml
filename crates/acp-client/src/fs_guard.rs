@@ -2,7 +2,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use crate::constants::{LAYOUT_SIDECAR_SUFFIX, MAX_FS_FILE_BYTES};
+use crate::constants::{LAYOUT_SIDECAR_SUFFIX, MAX_FS_FILE_BYTES, VERBATIM_PREFIX};
 use crate::error::AcpError;
 
 /// Enforces workspace containment and sidecar protection for ACP file requests.
@@ -96,6 +96,29 @@ pub fn is_layout_sidecar(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.to_ascii_lowercase().ends_with(LAYOUT_SIDECAR_SUFFIX))
+}
+
+/// Forma do caminho que o sistema aceita como diretório atual: tira o prefixo `\\?\` de
+/// `\\?\C:\...`, que o `cmd.exe` recusa. `\\?\UNC\...` e caminhos Unix ficam como estão.
+/// Só para mostrar ao agente; o [`WorkspaceFsGuard`] continua comparando caminhos canônicos.
+#[must_use]
+pub fn display_path(path: &Path) -> PathBuf {
+    let Some(rest) = path
+        .to_str()
+        .and_then(|text| text.strip_prefix(VERBATIM_PREFIX))
+    else {
+        return path.to_path_buf();
+    };
+    let mut chars = rest.chars();
+    let is_drive = matches!(
+        (chars.next(), chars.next()),
+        (Some(letter), Some(':')) if letter.is_ascii_alphabetic()
+    );
+    if is_drive {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
 }
 
 fn canonicalize_with_nonexistent_tail(path: &Path) -> std::io::Result<PathBuf> {
@@ -229,6 +252,22 @@ mod tests {
         #[cfg(windows)]
         let res = std::os::windows::fs::symlink_file(target, link);
         res.is_ok()
+    }
+
+    #[test]
+    fn display_path_drops_verbatim_prefix_of_drive_paths() {
+        assert_eq!(display_path(Path::new(r"\\?\C:\x")), PathBuf::from(r"C:\x"));
+        assert_eq!(
+            display_path(Path::new(r"\\?\d:\projetos\db")),
+            PathBuf::from(r"d:\projetos\db")
+        );
+    }
+
+    #[test]
+    fn display_path_keeps_unc_and_plain_paths() {
+        for kept in [r"\\?\UNC\server\share\x", "/home/u/db", r"C:\x", ""] {
+            assert_eq!(display_path(Path::new(kept)), PathBuf::from(kept));
+        }
     }
 
     #[test]

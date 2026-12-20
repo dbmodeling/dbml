@@ -312,6 +312,38 @@ describe('AgentPanelController: um turno por vez', () => {
     expect(sent).toMatchObject([{ type: 'sendPrompt', text: 'agora sim' }]);
   });
 
+  it('Deny responde com a opção de rejeição oferecida, não com cancelamento', () => {
+    const { panel, el, sent } = setup();
+    panel.toggle();
+    sent.length = 0;
+    const options = [
+      { optionId: 'ok', name: 'Allow', kind: 'allow_once' },
+      { optionId: 'never', name: 'Reject always', kind: 'reject_always' },
+      { optionId: 'no', name: 'Reject', kind: 'reject_once' },
+    ];
+    panel.handleEvent({ type: 'permissionRequested', requestId: 'p1', title: 'Write x', options });
+    click(el, '[data-acp-perm="p1"][data-acp-deny]');
+    panel.handleEvent({ type: 'permissionRequested', requestId: 'p2', title: 'Write y', options: options.slice(0, 2) });
+    click(el, '[data-acp-perm="p2"][data-acp-deny]');
+    expect(sent).toEqual([
+      { type: 'resolvePermission', requestId: 'p1', decision: { outcome: 'selected', optionId: 'no' } },
+      { type: 'resolvePermission', requestId: 'p2', decision: { outcome: 'selected', optionId: 'never' } },
+    ]);
+  });
+
+  it('aviso da busca de agentes aparece na lista e some quando a busca volta sem ele', () => {
+    const { panel, el } = setup();
+    panel.toggle();
+    const agent = { id: 'a', label: 'A', command: 'a', args: [], installed: true, source: 'zed' };
+    panel.handleEvent({ type: 'agentsUpdated', agents: [agent], warnings: ['Não foi possível ler <settings.json>'] });
+    const alert = el.querySelector('[role="alert"]');
+    expect(alert?.textContent).toBe('Não foi possível ler <settings.json>');
+    expect(alert?.querySelector('settings\\.json')).toBeNull();
+
+    panel.handleEvent({ type: 'agentsUpdated', agents: [agent] });
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('Cancel tira da tela os pedidos de permissão pendentes', () => {
     const { panel, el } = busyPanel();
     panel.handleEvent({ type: 'permissionRequested', requestId: 'perm-1', title: 'Write x', options: [] });
@@ -400,5 +432,101 @@ describe('AgentPanelController: um turno por vez', () => {
     panel.handleEvent({ type: 'permissionRequested', requestId: 'perm-2', title: 'Write y', options: [] });
     panel.handleEvent({ type: 'turnCompleted', stopReason: 'cancelled' });
     expect(el.querySelector('[data-acp-perm="perm-2"]')).toBeNull();
+  });
+
+  it('mostra o plano com o status de cada entrada, as sugestões de comando e o diff da ferramenta', () => {
+    const { panel, el } = busyPanel();
+    panel.handleEvent({
+      type: 'plan',
+      entries: [
+        { content: 'Ler schema', status: 'completed' },
+        { content: 'Criar orders', status: 'in_progress' },
+        { content: 'Revisar FKs', status: 'pending' },
+      ],
+    });
+    const entries = [...el.querySelectorAll('[data-acp-plan-entry]')];
+    expect(entries.map((e) => e.getAttribute('data-acp-plan-entry'))).toEqual(['completed', 'in_progress', 'pending']);
+    expect(entries[1].textContent).toContain('Criar orders');
+
+    expect(el.querySelector('datalist')).toBeNull();
+    panel.handleEvent({ type: 'commands', list: [{ name: 'review', description: 'Revisa <schema>' }] });
+    const option = el.querySelector<HTMLOptionElement>('datalist option');
+    expect(option?.value).toBe('/review');
+    expect(option?.textContent).toBe('Revisa <schema>');
+    expect(el.querySelector('[data-acp-prompt]')?.getAttribute('list')).toBe(el.querySelector('datalist')?.id);
+
+    panel.handleEvent({
+      type: 'toolCallUpdated',
+      toolCallId: 'tc-9',
+      title: 'Edit schema.dbml',
+      status: 'completed',
+      diffs: [{ path: '/w/schema.dbml', oldText: 'a\nb', newText: 'a\nc\nd' }],
+    });
+    expect(el.querySelector('[data-acp-diff]')?.textContent).toBe('schema.dbml +2 -1');
+  });
+});
+
+describe('AgentPanelController: retomar sessão', () => {
+  const NOTICE_SELECTOR = '[data-acp-notice]';
+  const savedSession = (extra: object = {}) => ({
+    id: 'thread-1',
+    title: 'Antiga',
+    profile: { id: 'claude-agent', label: 'Claude', command: 'claude-code-acp', args: [] },
+    updatedAt: 5,
+    messages: [{ role: 'user', text: 'crie users' }],
+    ...extra,
+  });
+  const storedSessions = () => JSON.parse(window.localStorage.getItem(ACP_SESSIONS_STORAGE_KEY) ?? '[]');
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    document.body.innerHTML = '';
+  });
+
+  it('pede a retomada com o id de sessão salvo e repete ao tentar de novo', () => {
+    window.localStorage.setItem(ACP_SESSIONS_STORAGE_KEY, JSON.stringify([savedSession({ agentSessionId: 'sess-9' })]));
+    const { panel, sent } = setup();
+    panel.resumeSession('thread-1');
+    expect(sent.at(-1)).toMatchObject({ type: 'connect', resumeSessionId: 'sess-9' });
+    panel.handleEvent({ type: 'error', message: 'falhou' });
+    panel.retry();
+    expect(sent.at(-1)).toMatchObject({ type: 'connect', resumeSessionId: 'sess-9' });
+  });
+
+  it('histórico antigo, sem id de sessão, abre uma conexão comum', () => {
+    window.localStorage.setItem(ACP_SESSIONS_STORAGE_KEY, JSON.stringify([savedSession()]));
+    const { panel, sent } = setup();
+    panel.resumeSession('thread-1');
+    expect(sent.at(-1)).toEqual({ type: 'connect', profile: savedSession().profile });
+  });
+
+  it('guarda o id da sessão viva e o id do agente quando a sessão fica pronta', () => {
+    const { panel } = setup();
+    panel.toggle();
+    panel.handleEvent({
+      type: 'agentsUpdated',
+      agents: [{ id: 'gemini', label: 'Gemini CLI', command: 'gemini', args: [], installed: true }],
+    });
+    panel.pickAgent('gemini');
+    panel.handleEvent({ type: 'stateChanged', state: 'ready', sessionId: 'sess-1' });
+    expect(storedSessions()[0]).toMatchObject({ agentSessionId: 'sess-1', agentId: 'gemini' });
+
+    // O agente abriu outra sessão no lugar da salva: o histórico passa a guardar o id novo.
+    panel.handleEvent({ type: 'stateChanged', state: 'ready', sessionId: 'sess-2' });
+    expect(storedSessions()[0].agentSessionId).toBe('sess-2');
+  });
+
+  it('mostra o aviso quando o agente não retoma e não o salva no histórico', () => {
+    window.localStorage.setItem(ACP_SESSIONS_STORAGE_KEY, JSON.stringify([savedSession({ agentSessionId: 'sess-9' })]));
+    const { panel, el } = setup();
+    panel.toggle();
+    panel.resumeSession('thread-1');
+    panel.handleEvent({ type: 'contextNotRestored' });
+    panel.handleEvent({ type: 'stateChanged', state: 'ready', sessionId: 'sess-new' });
+
+    const notice = el.querySelector(NOTICE_SELECTOR);
+    expect(notice?.textContent).toContain('não retomou o contexto');
+    expect(storedSessions()[0].messages).toEqual([{ role: 'user', text: 'crie users' }]);
+    expect(storedSessions()[0].agentSessionId).toBe('sess-new');
   });
 });

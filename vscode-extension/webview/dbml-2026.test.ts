@@ -3,7 +3,11 @@ import { ACTION_ID, DIAGRAM_COMMAND, DIAGRAM_EVENT, ELEMENT_KIND, type DiagramSe
 import type { EditCommand } from './commands.js';
 import { CLS, DATA, EVENT, POINTER_BUTTON, RECORDS_PAGE_SIZE, SIDECAR, VIEW } from './constants.js';
 import { InspectorView } from './inspector.js';
-import { INSPECTOR_ATTR as A, INSPECTOR_ROLE as R, INSPECTOR_TEXT } from './inspector-constants.js';
+import { INSPECTOR_ATTR as A, INSPECTOR_ROLE as R, INSPECTOR_TEXT,
+  INSPECTOR_ACTION,
+  INSPECTOR_FIELD,
+  INSPECTOR_KEY_OF,
+} from './inspector-constants.js';
 import { readShowLineage, withShowLineage } from './layout-sidecar.js';
 import { DiagramApp } from './main.js';
 import { FakeDocument, fakeRoot, type FakeElement } from './test/fakeDom.js';
@@ -86,44 +90,44 @@ function inspector(source = SOURCE, selection: DiagramSelection = { kind: ELEMEN
     field.dispatch('change');
   };
   const selectColumn = (name: string) =>
-    actions('select-column').find((b) => b.getAttribute(A.DATA_ITEM) === name)!.dispatch('click');
+    actions(INSPECTOR_ACTION.SELECT_COLUMN).find((b) => b.getAttribute(A.DATA_ITEM) === name)!.dispatch('click');
   return { el, fields, actions, change, selectColumn, source: () => current };
 }
 
 describe('Properties: propriedades customizadas', () => {
   it('mostra e edita as propriedades da tabela e do grupo', () => {
     const ctx = inspector();
-    expect(ctx.fields('property-key-table')[0].value).toBe('owner');
-    expect(ctx.fields('property-key-group')[0].value).toBe('layer');
+    expect(ctx.fields(INSPECTOR_KEY_OF.propertyKey('table'))[0].value).toBe('owner');
+    expect(ctx.fields(INSPECTOR_KEY_OF.propertyKey('group'))[0].value).toBe('layer');
 
-    ctx.change('property-value-table', 'time b');
+    ctx.change(INSPECTOR_KEY_OF.propertyValue('table'), 'time b');
     expect(ctx.source()).toContain("owner: 'time b'");
-    ctx.change('property-key-group', 'zone');
+    ctx.change(INSPECTOR_KEY_OF.propertyKey('group'), 'zone');
     expect(ctx.source()).toContain("[zone: 'gold']");
     expect(ctx.source()).toContain('// topo');
   });
 
   it('adiciona e exclui propriedade', () => {
     const ctx = inspector();
-    ctx.actions('add-property-table')[0].dispatch('click');
-    expect(ctx.fields('property-key-table')).toHaveLength(2);
-    ctx.actions('delete-property-table')[0].dispatch('click');
-    expect(ctx.fields('property-key-table')).toHaveLength(1);
+    ctx.actions(INSPECTOR_KEY_OF.addProperty('table'))[0].dispatch('click');
+    expect(ctx.fields(INSPECTOR_KEY_OF.propertyKey('table'))).toHaveLength(2);
+    ctx.actions(INSPECTOR_KEY_OF.deleteProperty('table'))[0].dispatch('click');
+    expect(ctx.fields(INSPECTOR_KEY_OF.propertyKey('table'))).toHaveLength(1);
     expect(ctx.source()).not.toContain('owner');
   });
 
   it('chave reservada volta ao valor anterior e mostra o erro no campo', () => {
     const ctx = inspector();
-    ctx.change('property-key-table', 'note');
+    ctx.change(INSPECTOR_KEY_OF.propertyKey('table'), 'note');
     expect(ctx.source()).toBe(SOURCE);
-    expect(ctx.fields('property-key-table')[0].value).toBe('owner');
+    expect(ctx.fields(INSPECTOR_KEY_OF.propertyKey('table'))[0].value).toBe('owner');
     expect(ctx.el.findAll((e) => e.getAttribute(A.ROLE) === R.ALERT)[0].textContent).toBe(INSPECTOR_TEXT.INVALID_PROPERTY_KEY);
   });
 
   it('a coluna selecionada tem as próprias propriedades', () => {
     const ctx = inspector();
     ctx.selectColumn('total');
-    ctx.change('property-value-column', 'yes');
+    ctx.change(INSPECTOR_KEY_OF.propertyValue('column'), 'yes');
     expect(ctx.source()).toContain("pii: 'yes'");
   });
 });
@@ -131,12 +135,12 @@ describe('Properties: propriedades customizadas', () => {
 describe('Properties: Records e colunas herdadas', () => {
   it('edita célula, adiciona e exclui linha', () => {
     const ctx = inspector();
-    expect(ctx.fields('record-1-1')[0].value).toBe('20');
-    ctx.change('record-1-1', '25');
+    expect(ctx.fields(INSPECTOR_KEY_OF.record(1, 1))[0].value).toBe('20');
+    ctx.change(INSPECTOR_KEY_OF.record(1, 1), '25');
     expect(ctx.source()).toContain('2, 25');
-    ctx.actions('add-record')[0].dispatch('click');
-    expect(ctx.actions('delete-record')).toHaveLength(3);
-    ctx.actions('delete-record')[0].dispatch('click');
+    ctx.actions(INSPECTOR_ACTION.ADD_RECORD)[0].dispatch('click');
+    expect(ctx.actions(INSPECTOR_ACTION.DELETE_RECORD)).toHaveLength(3);
+    ctx.actions(INSPECTOR_ACTION.DELETE_RECORD)[0].dispatch('click');
     expect(ctx.source()).not.toContain('1, 10');
     expect(ctx.source()).toContain('2, 25');
   });
@@ -149,10 +153,10 @@ describe('Properties: Records e colunas herdadas', () => {
   it('coluna herdada oferece remover do partial ou ocultar só na tabela', () => {
     const ctx = inspector();
     ctx.selectColumn('id');
-    expect(ctx.actions('delete-from-partial')).toHaveLength(0);
+    expect(ctx.actions(INSPECTOR_ACTION.DELETE_FROM_PARTIAL)).toHaveLength(0);
     ctx.selectColumn('created_at');
-    expect(ctx.fields('column-origin')[0].value).toBe('~audit');
-    ctx.actions('delete-from-partial')[0].dispatch('click');
+    expect(ctx.fields(INSPECTOR_FIELD.COLUMN_ORIGIN)[0].value).toBe('~audit');
+    ctx.actions(INSPECTOR_ACTION.DELETE_FROM_PARTIAL)[0].dispatch('click');
     expect(ctx.source()).not.toContain('created_at');
   });
 });

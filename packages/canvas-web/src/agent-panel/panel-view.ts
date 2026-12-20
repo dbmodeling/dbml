@@ -4,11 +4,12 @@
  * Todo texto vindo do agente/usuário passa por `AgentMarkdownRenderer.escapeHtml`.
  */
 
-import { filterAgents, type AcpChatEntry, type AcpPanelState, type SchemaContext } from '../acp-protocol';
+import { diffLineCounts, filterAgents, type AcpChatEntry, type AcpPanelState, type SchemaContext } from '../acp-protocol';
 import {
   ACP_ACT,
   ACP_AGENT_LIST_MAX_H_PX,
   ACP_ATTR,
+  ACP_COMMANDS_LIST_ID,
   ACP_DATASET,
   ACP_ELLIPSIS,
   ACP_ERROR_CLEANUP,
@@ -17,11 +18,13 @@ import {
   ACP_INSTALL_COMMAND,
   ACP_MODE_CATEGORY,
   ACP_MODE_PICKER_KEY,
+  ACP_PLAN_MARK,
   ACP_PANEL_WIDTH_PX,
   ACP_PROGRESS,
   ACP_QUICK_PROMPTS,
   ACP_SCROLL_BOTTOM_THRESHOLD_PX,
   ACP_SELF_INSTALLING_COMMANDS,
+  ACP_STATUS,
   ACP_TEXT,
 } from '../constants';
 import { iconSvg as ICON } from '../icons';
@@ -113,7 +116,7 @@ export class AgentPanelView {
     const transcriptHtml = `
         ${this.progressHtml(m.state)}
         ${this.emptyConnectedHtml(m.state, connected)}
-        ${m.state.messages.map((entry) => this.entryHtml(entry, m.state.state === 'disconnected')).join('')}
+        ${m.state.messages.map((entry) => this.entryHtml(entry, m.state.state === 'disconnected', m.state)).join('')}${this.planHtml(m.state)}
         ${this.permissionsHtml(m.state)}${this.authHtml(m.state)}
       `;
 
@@ -259,6 +262,9 @@ export class AgentPanelView {
     const rows = visible.length
       ? visible.map((a) => this.agentRowHtml(a, a.label === m.activeAgentLabel)).join('')
       : `<div style="padding:8px;font-size:11px;color:var(--text-faint);">${ACP_TEXT.NO_AGENTS}</div>`;
+    const warnings = m.state.agentWarnings
+      .map((w) => `<div role="alert" style="padding:4px 8px;font-size:11px;color:var(--warning);">${esc(w)}</div>`)
+      .join('');
     const footerBtn = (act: string, icon: string, label: string) =>
       `<button ${ACP_ATTR.ACT}="${act}" class="btn" style="width:100%;justify-content:flex-start;gap:6px;padding:5px 8px;font-size:12px;background:transparent;border:none;color:var(--text-muted);">${icon}<span>${label}</span></button>`;
     const explore = canToggle
@@ -281,7 +287,7 @@ export class AgentPanelView {
             </span>
           </div>
           <input ${ACP_ATTR.AGENT_SEARCH} type="text" value="${esc(m.agentQuery)}" placeholder="${ACP_TEXT.SEARCH_AGENTS}" aria-label="${ACP_TEXT.SEARCH_AGENTS}" style="width:100%;flex:0 0 auto;padding:5px 7px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;" />
-          <div style="flex:0 1 auto;min-height:0;max-height:${ACP_AGENT_LIST_MAX_H_PX}px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;">${rows}</div>
+          <div style="flex:0 1 auto;min-height:0;max-height:${ACP_AGENT_LIST_MAX_H_PX}px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;">${rows}</div>${warnings}
           <div style="flex:0 0 auto;padding-top:4px;border-top:1px solid var(--edge-soft);">
             ${explore}${footerBtn(ACP_ACT.TOGGLE_CONFIG, ICON('Plus', ACP_ICON_PX.SM), ACP_TEXT.ADD_AGENTS)}
           </div>
@@ -352,7 +358,7 @@ export class AgentPanelView {
           </div>`;
   }
 
-  private entryHtml(entry: AcpChatEntry, canRetry: boolean): string {
+  private entryHtml(entry: AcpChatEntry, canRetry: boolean, state: AcpPanelState): string {
     switch (entry.role) {
       case 'user':
         return `<div style="padding:8px 10px;border-radius:8px;background:var(--hover);font-size:12px;color:var(--text);white-space:pre-wrap;word-break:break-word;">${esc(entry.text)}</div>`;
@@ -360,14 +366,57 @@ export class AgentPanelView {
         return `<div style="padding:2px;font-size:12px;line-height:1.55;color:var(--text);display:flex;flex-direction:column;gap:4px;word-break:break-word;">${AgentMarkdownRenderer.render(entry.text)}</div>`;
       case 'thought':
         return `<div style="padding:4px 8px;border-left:1px solid var(--edge);font-size:12px;color:var(--text-faint);white-space:pre-wrap;word-break:break-word;">${esc(entry.text)}</div>`;
-      case 'tool':
-        return `<div style="padding:5px 8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;">
+      case 'tool': {
+        const diff = AgentPanelView.diffHtml(entry.toolCallId ? state.toolDiffs[entry.toolCallId] : undefined);
+        return `<div style="padding:5px 8px;border-radius:6px;background:var(--sidebar);border:1px solid var(--edge-soft);display:flex;${diff ? 'flex-wrap:wrap;' : ''}align-items:center;justify-content:space-between;gap:6px;font-size:11px;">
             <span style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(entry.text)}</span>
-            <span style="color:var(--text-faint);flex:0 0 auto;">${esc(entry.toolStatus || ACP_TEXT.TOOL_RUNNING)}</span>
+            <span style="color:var(--text-faint);flex:0 0 auto;">${esc(entry.toolStatus || ACP_TEXT.TOOL_RUNNING)}</span>${diff}
           </div>`;
+      }
+      case 'notice':
+        return `<div ${ACP_ATTR.NOTICE} style="padding:4px 8px;font-size:11px;line-height:1.4;color:var(--text-faint);">${esc(t(entry.text))}</div>`;
       default:
         return this.errorEntryHtml(entry.text, canRetry);
     }
+  }
+
+  /** Resumo do diff no card da ferramenta: `arquivo +adicionadas -removidas`, um por arquivo. */
+  private static diffHtml(diffs: AcpPanelState['toolDiffs'][string] | undefined): string {
+    if (!diffs || diffs.length === 0) return '';
+    const summary = diffs
+      .map((d) => {
+        const { added, removed } = diffLineCounts(d);
+        const name = d.path.split(/[\\/]/).pop() || d.path;
+        return `${name} +${added} -${removed}`;
+      })
+      .join(', ');
+    return `<div ${ACP_ATTR.DIFF} style="flex:0 0 100%;color:var(--text-faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(summary)}</div>`;
+  }
+
+  /** Cartão com o plano do agente: uma linha por entrada, com o status de cada uma. */
+  private planHtml(state: AcpPanelState): string {
+    if (state.plan.length === 0) return '';
+    const rows = state.plan
+      .map((entry) => {
+        const mark = ACP_PLAN_MARK[entry.status] ?? ACP_PLAN_MARK[ACP_STATUS.PENDING];
+        const color =
+          entry.status === ACP_STATUS.IN_PROGRESS ? 'var(--accent)' : entry.status === ACP_STATUS.COMPLETED ? 'var(--text-muted)' : 'var(--text-faint)';
+        return `<div ${ACP_ATTR.PLAN_ENTRY}="${esc(entry.status)}" style="display:flex;gap:6px;font-size:12px;color:${color};"><span style="flex:0 0 auto;">${mark}</span><span style="word-break:break-word;">${esc(entry.content)}</span></div>`;
+      })
+      .join('');
+    return `<div ${ACP_ATTR.PLAN} style="padding:9px;border:1px solid var(--edge-soft);border-radius:8px;background:var(--sidebar);display:flex;flex-direction:column;gap:4px;">
+          <div style="font-size:12px;font-weight:600;color:var(--text);">${t(ACP_TEXT.PLAN)}</div>
+          ${rows}
+        </div>`;
+  }
+
+  /** Comandos `/` do agente como sugestões nativas do campo do composer. */
+  private commandsDatalistHtml(state: AcpPanelState): string {
+    if (state.commands.length === 0) return '';
+    const options = state.commands
+      .map((c) => `<option value="/${esc(c.name)}">${esc(c.description)}</option>`)
+      .join('');
+    return `<datalist id="${ACP_COMMANDS_LIST_ID}">${options}</datalist>`;
   }
 
   private errorEntryHtml(text: string, canRetry: boolean): string {
@@ -502,7 +551,7 @@ export class AgentPanelView {
         ${this.pickerPopupHtml(m)}
         <div style="padding:8px;border-radius:10px;background:var(--sidebar);border:1px solid var(--edge);display:flex;flex-direction:column;gap:8px;">
           ${this.contextChipHtml(m.context)}
-          <input ${ACP_ATTR.PROMPT} type="text" placeholder="${ACP_TEXT.PROMPT_PLACEHOLDER}" ${connected ? '' : 'disabled'} style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;" />
+          <input ${ACP_ATTR.PROMPT} type="text" ${m.state.commands.length > 0 ? `list="${ACP_COMMANDS_LIST_ID}" ` : ''}placeholder="${ACP_TEXT.PROMPT_PLACEHOLDER}" ${connected ? '' : 'disabled'} style="width:100%;padding:5px 6px;border-radius:6px;border:1px solid var(--edge-soft);background:var(--bg);color:var(--text);font-size:12px;" />${this.commandsDatalistHtml(m.state)}
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;">
               ${this.modeSelectorHtml(m.state)}

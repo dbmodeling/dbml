@@ -120,6 +120,34 @@
   ],
   "releases": [
     {
+      "version": "0.9.5",
+      "date": "2026-12-19",
+      "highlights": [
+        {
+          "kind": "fixed",
+          "title": {
+            "pt": "Agentes ACP funcionando de ponta a ponta",
+            "en": "ACP agents working end to end"
+          },
+          "detail": {
+            "pt": "Instalar, iniciar e autenticar um agente, retomar a conversa, aprovar permissões e gravar no schema voltaram a funcionar no Desktop, na CLI Web e no VS Code.",
+            "en": "Installing, starting and signing in to an agent, resuming a conversation, approving permissions and writing to the schema work again on Desktop, the Web CLI and VS Code."
+          }
+        },
+        {
+          "kind": "improved",
+          "title": {
+            "pt": "Agente no VS Code com desfazer",
+            "en": "Agent in VS Code with undo"
+          },
+          "detail": {
+            "pt": "O VS Code usa o mesmo núcleo do Desktop e da CLI Web, e o que o agente grava no schema aberto pode ser desfeito com Ctrl+Z.",
+            "en": "VS Code uses the same core as Desktop and the Web CLI, and what the agent writes to the open schema can be undone with Ctrl+Z."
+          }
+        }
+      ]
+    },
+    {
       "version": "0.9.4",
       "date": "2026-12-18",
       "highlights": [

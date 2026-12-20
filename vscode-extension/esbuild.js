@@ -118,6 +118,15 @@ async function main() {
       target: 'es2022',
       outfile: 'dist/properties.js',
     }),
+    // View do agente ACP (ADR 0015): sem Wasm, só o redutor compartilhado e o DOM.
+    esbuild.context({
+      ...common,
+      format: 'iife',
+      entryPoints: ['webview/agent.ts'],
+      platform: 'browser',
+      target: 'es2022',
+      outfile: 'dist/agent.js',
+    }),
   ]);
 
   if (isWatch) {

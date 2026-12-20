@@ -12,6 +12,10 @@ import {
   INSPECTOR_ROLE as R,
   INSPECTOR_TEXT,
   type InspectorText,
+  INSPECTOR_ACTION,
+  INSPECTOR_FIELD,
+  INSPECTOR_KEY_OF,
+  COLUMN_FLAG,
 } from './inspector-constants.js';
 import { INSPECTOR_TEXT_EN } from './inspector-i18n.js';
 import { FakeDocument, FakeElement } from './test/fakeDom.js';
@@ -91,8 +95,8 @@ const table = (name: string): DiagramSelection => ({ kind: ELEMENT_KIND.TABLE, n
 describe('Tipo: combobox com busca, como no Desktop', () => {
   it('o campo Tipo da coluna é um combobox e sugere os enums do esquema', () => {
     const ctx = setup(table('users'));
-    ctx.action('select-column').find((b) => b.getAttribute(A.DATA_ITEM) === 'status')!.dispatch('click');
-    const type = ctx.field('column-type');
+    ctx.action(INSPECTOR_ACTION.SELECT_COLUMN).find((b) => b.getAttribute(A.DATA_ITEM) === 'status')!.dispatch('click');
+    const type = ctx.field(INSPECTOR_FIELD.COLUMN_TYPE);
     expect(type.getAttribute(A.ROLE)).toBe(R.COMBOBOX);
     expect(type.value).toBe('order_status');
     type.dispatch('focus');
@@ -105,7 +109,7 @@ describe('Tipo: combobox com busca, como no Desktop', () => {
 
   it('escolher uma sugestão com o mouse troca o tipo no texto, preservando o resto', () => {
     const ctx = setup(table('users'));
-    const type = ctx.field('column-type');
+    const type = ctx.field(INSPECTOR_FIELD.COLUMN_TYPE);
     type.dispatch('focus');
     ctx.el.findAll((e) => e.getAttribute(A.DATA_VALUE) === 'uuid')[0].dispatch('mousedown');
     expect(ctx.commands.at(-1)).toMatchObject({ action: EDIT_ACTION.SET_COLUMN_TYPE, payload: { column: 'id', ty: 'uuid' } });
@@ -114,7 +118,7 @@ describe('Tipo: combobox com busca, como no Desktop', () => {
 
   it('digitação livre ainda vale (Enter)', () => {
     const ctx = setup(table('users'));
-    const type = ctx.field('column-type');
+    const type = ctx.field(INSPECTOR_FIELD.COLUMN_TYPE);
     type.value = 'geometry(Point)';
     type.dispatch('input');
     type.dispatch('keydown', { key: 'Enter' });
@@ -125,7 +129,7 @@ describe('Tipo: combobox com busca, como no Desktop', () => {
 describe('Predefinições de colunas', () => {
   it('há um botão por predefinição e cada um adiciona as colunas faltantes', () => {
     const ctx = setup(table('tags'));
-    const buttons = ctx.action('add-preset');
+    const buttons = ctx.action(INSPECTOR_ACTION.ADD_PRESET);
     expect(buttons.map((b) => b.getAttribute(A.DATA_ITEM))).toEqual(COLUMN_PRESETS.map((p) => p.id));
     buttons.find((b) => b.getAttribute(A.DATA_ITEM) === 'timestamps')!.dispatch('click');
     expect(ctx.commands.at(-1)).toMatchObject({ action: EDIT_ACTION.ADD_COLUMN_PRESET, payload: { table: 'tags', preset: 'timestamps' } });
@@ -136,15 +140,15 @@ describe('Predefinições de colunas', () => {
 describe('FK de coluna', () => {
   it('a flag FK reflete as relações do esquema, mesmo sem [ref] inline', () => {
     const ctx = setup(table('orders'));
-    ctx.action('select-column').find((b) => b.getAttribute(A.DATA_ITEM) === 'user_id')!.dispatch('click');
-    expect(ctx.field('column-flag-fk').checked).toBe(true);
-    expect(ctx.field('column-flag-pk').checked).toBe(false);
+    ctx.action(INSPECTOR_ACTION.SELECT_COLUMN).find((b) => b.getAttribute(A.DATA_ITEM) === 'user_id')!.dispatch('click');
+    expect(ctx.field(INSPECTOR_KEY_OF.columnFlag(COLUMN_FLAG.FK)).checked).toBe(true);
+    expect(ctx.field(INSPECTOR_KEY_OF.columnFlag(COLUMN_FLAG.PK)).checked).toBe(false);
   });
 
   it('desligar a FK exclui a relação (e a coluna FK), como o Desktop', () => {
     const ctx = setup(table('orders'));
-    ctx.action('select-column').find((b) => b.getAttribute(A.DATA_ITEM) === 'user_id')!.dispatch('click');
-    const fk = ctx.field('column-flag-fk');
+    ctx.action(INSPECTOR_ACTION.SELECT_COLUMN).find((b) => b.getAttribute(A.DATA_ITEM) === 'user_id')!.dispatch('click');
+    const fk = ctx.field(INSPECTOR_KEY_OF.columnFlag(COLUMN_FLAG.FK));
     fk.checked = false;
     fk.dispatch('change');
     expect(ctx.commands.at(-1)?.action).toBe(EDIT_ACTION.DELETE_REF);
@@ -153,8 +157,8 @@ describe('FK de coluna', () => {
 
   it('mostra a quem a coluna FK referencia', () => {
     const ctx = setup(table('orders'));
-    ctx.action('select-column').find((b) => b.getAttribute(A.DATA_ITEM) === 'user_id')!.dispatch('click');
-    expect(ctx.field('column-references').value).toBe('users.id');
+    ctx.action(INSPECTOR_ACTION.SELECT_COLUMN).find((b) => b.getAttribute(A.DATA_ITEM) === 'user_id')!.dispatch('click');
+    expect(ctx.field(INSPECTOR_FIELD.COLUMN_REFERENCES).value).toBe('users.id');
   });
 });
 
@@ -164,7 +168,7 @@ describe('Relações da tabela', () => {
     const rows = ctx.el.byClass(C.RELATION_ROW);
     expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toContain('orders.user_id');
-    ctx.action('delete-relation')[0].dispatch('click');
+    ctx.action(INSPECTOR_ACTION.DELETE_RELATION)[0].dispatch('click');
     expect(ctx.commands.at(-1)?.action).toBe(EDIT_ACTION.DELETE_REF);
     expect(ctx.source()).not.toContain('Ref: orders.user_id > users.id');
   });
@@ -179,7 +183,7 @@ describe('Relações da tabela', () => {
 describe('Índices com chips de coluna', () => {
   it('alterna colunas do índice por chips e nunca deixa o índice sem colunas', () => {
     const ctx = setup(table('orders'));
-    const chips = () => ctx.action('index-toggle-column');
+    const chips = () => ctx.action(INSPECTOR_ACTION.INDEX_TOGGLE_COLUMN);
     expect(chips().map((c) => [c.getAttribute(A.DATA_ITEM), c.getAttribute(A.ARIA_PRESSED)])).toEqual([
       ['id', 'true'],
       ['user_id', 'false'],
@@ -203,7 +207,7 @@ describe('Índices com chips de coluna', () => {
 describe('Grupo', () => {
   it('"Novo grupo" cria um grupo com a tabela', () => {
     const ctx = setup(table('tags'));
-    const select = ctx.field('table-group');
+    const select = ctx.field(INSPECTOR_FIELD.TABLE_GROUP);
     select.value = GROUP_NEW_VALUE;
     select.dispatch('change');
     expect(ctx.commands.at(-1)?.action).toBe(EDIT_ACTION.GROUP_TABLES);
@@ -214,7 +218,7 @@ describe('Grupo', () => {
 describe('Validação de nomes', () => {
   it('nome de tabela inválido não vira comando e mostra o erro no campo', () => {
     const ctx = setup(table('tags'));
-    const name = ctx.field('table-name');
+    const name = ctx.field(INSPECTOR_FIELD.TABLE_NAME);
     name.value = 'meu nome';
     name.dispatch('change');
     expect(ctx.commands).toHaveLength(0);
@@ -225,7 +229,7 @@ describe('Validação de nomes', () => {
 
   it('nome válido depois do erro limpa o aviso e renomeia', () => {
     const ctx = setup(table('tags'));
-    const name = ctx.field('table-name');
+    const name = ctx.field(INSPECTOR_FIELD.TABLE_NAME);
     name.value = 'a b';
     name.dispatch('change');
     name.value = 'etiquetas';
@@ -236,7 +240,7 @@ describe('Validação de nomes', () => {
 
   it('o aviso sai no idioma do webview', () => {
     const ctx = setup(table('tags'), FIXTURE, INSPECTOR_TEXT_EN);
-    const name = ctx.field('table-name');
+    const name = ctx.field(INSPECTOR_FIELD.TABLE_NAME);
     name.value = 'x-y';
     name.dispatch('change');
     expect(ctx.el.findAll((e) => e.getAttribute(A.ROLE) === R.ALERT)[0].textContent).toBe(INSPECTOR_TEXT_EN.INVALID_NAME);
@@ -256,7 +260,7 @@ describe('Enum', () => {
 
   it('valor de enum inválido é recusado', () => {
     const ctx = setup({ kind: ELEMENT_KIND.ENUM, name: 'order_status' });
-    const input = ctx.field('enum-value-0');
+    const input = ctx.field(INSPECTOR_KEY_OF.enumValue(0));
     input.value = 'tem espaço';
     input.dispatch('change');
     expect(ctx.commands).toHaveLength(0);
@@ -269,16 +273,16 @@ describe('Relação: tabela associativa', () => {
 
   it('só relações N:N oferecem criar tabela associativa, com nome opcional inline', () => {
     const other = setup({ kind: ELEMENT_KIND.REF, name: 'orders.user_id → users.id' });
-    expect(other.action('junction-start')).toHaveLength(0);
+    expect(other.action(INSPECTOR_ACTION.JUNCTION_START)).toHaveLength(0);
 
     const ctx = setup(ref);
-    const start = ctx.action('junction-start');
+    const start = ctx.action(INSPECTOR_ACTION.JUNCTION_START);
     expect(start).toHaveLength(1);
     start[0].dispatch('click');
-    const name = ctx.field('junction-name');
+    const name = ctx.field(INSPECTOR_FIELD.JUNCTION_NAME);
     expect(name).toBeDefined();
     name.value = 'post_tags';
-    ctx.action('junction-confirm')[0].dispatch('click');
+    ctx.action(INSPECTOR_ACTION.JUNCTION_CONFIRM)[0].dispatch('click');
     expect(ctx.commands.at(-1)).toMatchObject({
       action: EDIT_ACTION.CREATE_JUNCTION_TABLE,
       payload: { left_table: 'posts', right_table: 'tags', junction_name: 'post_tags' },
@@ -288,11 +292,11 @@ describe('Relação: tabela associativa', () => {
 
   it('nome em branco deixa o núcleo sugerir; cancelar volta ao botão', () => {
     const ctx = setup(ref);
-    ctx.action('junction-start')[0].dispatch('click');
-    ctx.action('junction-cancel')[0].dispatch('click');
-    expect(ctx.action('junction-start')).toHaveLength(1);
-    ctx.action('junction-start')[0].dispatch('click');
-    ctx.action('junction-confirm')[0].dispatch('click');
+    ctx.action(INSPECTOR_ACTION.JUNCTION_START)[0].dispatch('click');
+    ctx.action(INSPECTOR_ACTION.JUNCTION_CANCEL)[0].dispatch('click');
+    expect(ctx.action(INSPECTOR_ACTION.JUNCTION_START)).toHaveLength(1);
+    ctx.action(INSPECTOR_ACTION.JUNCTION_START)[0].dispatch('click');
+    ctx.action(INSPECTOR_ACTION.JUNCTION_CONFIRM)[0].dispatch('click');
     expect(ctx.commands.at(-1)).toMatchObject({ payload: { junction_name: null } });
   });
 });
@@ -300,7 +304,7 @@ describe('Relação: tabela associativa', () => {
 describe('Adicionar coluna', () => {
   it('seleciona a coluna recém-criada', () => {
     const ctx = setup(table('tags'));
-    ctx.action('add-column')[0].dispatch('click');
+    ctx.action(INSPECTOR_ACTION.ADD_COLUMN)[0].dispatch('click');
     ctx.render();
     const active = ctx.el.byClass(C.COLUMN_ROW).filter((r) => (r.attrs.class ?? '').split(/\s+/).includes(C.LIST_ITEM_ACTIVE));
     expect(active).toHaveLength(1);

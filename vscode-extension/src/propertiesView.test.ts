@@ -137,6 +137,56 @@ describe('PropertiesViewProvider (ticket 13)', () => {
     expect(wv.posted).toContainEqual({ type: DIAGRAM_EVENT.RESULT, id: 42, version: 2 });
   });
 
+  describe('apply_patch compartilhado com o diagrama (hostCommands)', () => {
+    const patchOf = (expected: string) => ({
+      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+      new_text: 'X',
+      expected_source: expected,
+    });
+    const open = async () => {
+      const { context } = fakeContext();
+      const store = new DiagramEditorStore();
+      const provider = registerPropertiesView(context, store);
+      const wv = createFakeWebviewView();
+      provider.resolveWebviewView(wv.view);
+      const doc = registerDoc('file:///ws/a.dbml', 'abc', 1);
+      store.setActive(store.register('file:///ws/a.dbml'));
+      wv.posted.length = 0;
+      return { wv, doc };
+    };
+
+    it('edição recusada pelo editor avisa o usuário uma vez e responde erro', async () => {
+      const { wv } = await open();
+      mockState.applyEditResult = false;
+      await wv.send({ command: DIAGRAM_COMMAND.APPLY_PATCH, id: 1, base_version: 1, patch: patchOf('abc') });
+      await wv.send({ command: DIAGRAM_COMMAND.APPLY_PATCH, id: 2, base_version: 1, patch: patchOf('abc') });
+      expect(mockState.messages.warnings).toHaveLength(1);
+      expect(mockState.messages.warnings[0].message).toContain('a.dbml');
+      expect(wv.posted.find((m) => m.type === DIAGRAM_EVENT.RESULT && m.id === 1)).toMatchObject({ error: 'Could not apply edit' });
+    });
+
+    it('versão velha: nada é aplicado, a view recebe o estado atual e o erro', async () => {
+      const { wv, doc } = await open();
+      doc.version = 4;
+      let applied = false;
+      mockState.afterApplyEdit = () => void (applied = true);
+      await wv.send({ command: DIAGRAM_COMMAND.APPLY_PATCH, id: 3, base_version: 1, patch: patchOf('abc') });
+      expect(applied).toBe(false);
+      expect(wv.posted).toContainEqual(expect.objectContaining({ type: DIAGRAM_EVENT.PROPERTIES_STATE, version: 4, source: 'abc' }));
+      expect(wv.posted.find((m) => m.type === DIAGRAM_EVENT.RESULT && m.id === 3)).toMatchObject({ error: expect.stringMatching(/version/) });
+      expect(mockState.messages.warnings).toHaveLength(0);
+    });
+
+    it('sem diagrama ativo responde erro', async () => {
+      const { context } = fakeContext();
+      const provider = registerPropertiesView(context, new DiagramEditorStore());
+      const wv = createFakeWebviewView();
+      provider.resolveWebviewView(wv.view);
+      await wv.send({ command: DIAGRAM_COMMAND.APPLY_PATCH, id: 4, base_version: 1, patch: patchOf('abc') });
+      expect(wv.posted.find((m) => m.type === DIAGRAM_EVENT.RESULT && m.id === 4)).toMatchObject({ error: 'No active diagram' });
+    });
+  });
+
   it('com dois diagramas abertos, a view segue sempre o ativo', async () => {
     const { context } = fakeContext();
     const store = new DiagramEditorStore();

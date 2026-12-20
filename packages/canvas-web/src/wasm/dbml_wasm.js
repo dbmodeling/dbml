@@ -768,7 +768,7 @@ export function install_panic_hook() {
  *
  * # Errors
  *
- * Returns a [`JsValue`] error if JSON serialization fails.
+ * Devolve um erro [`JsValue`] se a serialização JSON falhar.
  * @returns {any}
  */
 export function layout_metrics() {
@@ -924,8 +924,8 @@ export function query_records(source, table, offset, limit) {
  *
  * # Errors
  *
- * Returns a [`JsValue`] error if `positions_js` is not a `{name: {x, y}}` object or
- * serialization fails.
+ * Devolve um erro [`JsValue`] se `positions_js` não for um objeto `{nome: {x, y}}` ou se a
+ * serialização falhar.
  * @param {string} source
  * @param {any} positions_js
  * @returns {any}
@@ -1206,7 +1206,7 @@ function __wbg_get_imports() {
             const ret = Object.entries(arg0);
             return ret;
         },
-        __wbg_error_a66d0a928ad20b15: function(arg0, arg1) {
+        __wbg_error_9e04d5c17b24ebbe: function(arg0, arg1) {
             console.error(getStringFromWasm0(arg0, arg1));
         },
         __wbg_get_658f6698067d9515: function() { return handleError(function (arg0, arg1) {

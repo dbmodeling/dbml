@@ -66,6 +66,11 @@ export class DiagramEditorStore {
     if (this.activeId === editorId) this.setActive(undefined);
   }
 
+  /** Todos os editores abertos (vazio quando o último diagrama fechou). */
+  get editorStates(): readonly DiagramEditorState[] {
+    return [...this.editors.values()];
+  }
+
   get(editorId: string): DiagramEditorState | undefined {
     return this.editors.get(editorId);
   }

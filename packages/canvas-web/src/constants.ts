@@ -258,6 +258,10 @@ export const ACP_ATTR = {
   PICK_VAL: 'data-acp-pick-val',
   PROMPT: 'data-acp-prompt',
   AUTH: 'data-acp-auth',
+  DIFF: 'data-acp-diff',
+  PLAN: 'data-acp-plan',
+  PLAN_ENTRY: 'data-acp-plan-entry',
+  NOTICE: 'data-acp-notice',
 } as const;
 export const ACP_DATASET = {
   RESUME: 'acpResume',
@@ -342,6 +346,9 @@ export const ACP_TEXT = {
   AGENT_READY: 'Agent ready',
   EDITS_HINT: 'Edits apply directly to your DBML buffer with full undo support.',
   TOOL_RUNNING: 'running',
+  PLAN: 'Plano',
+  CONTEXT_NOT_RESTORED:
+    'Este agente não retomou o contexto: a conversa acima é só o histórico salvo e ele não se lembra dela.',
   START_FAILED: 'Could not start agent',
   INSTALL_REQUIRED: 'Installation required',
   COPY_INSTALL: 'Copy install command',
@@ -1250,3 +1257,16 @@ export const DRAFT = {
   /** Evento da janela que dispara a gravação imediata do rascunho (fechar ou recarregar a aba). */
   EVENT_PAGE_HIDE: 'pagehide',
 } as const;
+
+/** `kind` das opções de rejeição de um pedido de permissão, em ordem de preferência para "Deny". */
+export const ACP_DENY_KINDS: readonly string[] = ['reject_once', 'reject_always'];
+
+/** Plano do agente: marcador por status ACP (qualquer outro valor cai em `pending`). */
+export const ACP_STATUS = { PENDING: 'pending', IN_PROGRESS: 'in_progress', COMPLETED: 'completed' } as const;
+export const ACP_PLAN_MARK: Record<string, string> = {
+  [ACP_STATUS.PENDING]: '○',
+  [ACP_STATUS.IN_PROGRESS]: '◐',
+  [ACP_STATUS.COMPLETED]: '●',
+};
+/** Id do `<datalist>` com os comandos `/` anunciados pelo agente (liga ao campo do composer). */
+export const ACP_COMMANDS_LIST_ID = 'acp-commands';

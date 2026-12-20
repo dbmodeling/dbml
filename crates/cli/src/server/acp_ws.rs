@@ -1,11 +1,10 @@
 //! Comandos do painel ACP recebidos pelo WebSocket e encaminhados ao `acp-client`.
 
+use crate::acp_core::{AcpContext, handle_command};
 use crate::constants::{ACP_PUBLIC_DEMO_DISABLED, WS_MSG_ACP_EVENT};
 use crate::state::AppState;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
-type AcpSession = (acp_client::AcpSessionHandle, tokio::task::JoinHandle<()>);
 type ReplyTx = tokio::sync::mpsc::UnboundedSender<String>;
 
 fn emit_event(reply_tx: &ReplyTx, event: &acp_client::AgentEvent) {
@@ -59,140 +58,8 @@ impl acp_client::WorkspaceFileHooks for StateFileHooks {
     }
 }
 
-/// Instalação de agente em andamento: o download roda numa tarefa própria, sem prender o laço de
-/// mensagens do socket (patches, `save_layout`, `disconnect` seguem sendo atendidos).
-struct Install {
-    cancel: Arc<AtomicBool>,
-    task: tokio::task::JoinHandle<()>,
-}
-
-#[derive(Default)]
-struct SlotInner {
-    session: Option<AcpSession>,
-    install: Option<Install>,
-}
-
-/// Sessão ACP e instalação de um socket. Compartilhada com a tarefa de instalação, que inicia a
-/// sessão quando o download termina (a menos que tenha sido cancelada).
-#[derive(Clone, Default)]
-pub(super) struct AcpSlot(Arc<Mutex<SlotInner>>);
-
-impl AcpSlot {
-    fn lock(&self) -> MutexGuard<'_, SlotInner> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Cancela a instalação (o download para no próximo bloco) e entrega a sessão ativa.
-    fn take(&self) -> Option<AcpSession> {
-        let mut inner = self.lock();
-        if let Some(install) = inner.install.take() {
-            install.cancel.store(true, Ordering::Relaxed);
-            install.task.abort();
-        }
-        inner.session.take()
-    }
-
-    /// Fim do socket: nada fica rodando em nome dele.
-    pub(super) fn shutdown(&self) {
-        if let Some((handle, task)) = self.take() {
-            let _ = handle.try_send(acp_client::AgentCommand::Disconnect);
-            task.abort();
-        }
-    }
-}
-
-/// Encerra a instalação e a sessão ativas e avisa o cliente. O encaminhamento de eventos da sessão
-/// antiga termina antes do aviso, para nenhum evento dela chegar depois do `Disconnected`.
-async fn disconnect(slot: &AcpSlot, reply_tx: &ReplyTx) {
-    if let Some((handle, task)) = slot.take() {
-        let _ = handle.send(acp_client::AgentCommand::Disconnect).await;
-        task.abort();
-        let _ = task.await;
-    }
-    emit_event(
-        reply_tx,
-        &acp_client::AgentEvent::StateChanged {
-            state: acp_client::ConnectionState::Disconnected,
-            session_id: None,
-            agent_name: None,
-        },
-    );
-}
-
-fn start_session(
-    state: &AppState,
-    profile: &acp_client::AgentProfile,
-    root: &std::path::Path,
-    reply_tx: &ReplyTx,
-    session: &mut Option<AcpSession>,
-) {
-    let hooks = Arc::new(StateFileHooks {
-        state: state.clone(),
-    });
-    match acp_client::spawn_acp_session(profile, root, hooks) {
-        Ok((handle, mut rx)) => {
-            let tx = reply_tx.clone();
-            let forward = tokio::spawn(async move {
-                while let Some(event) = rx.recv().await {
-                    let msg = serde_json::json!({
-                        "type": WS_MSG_ACP_EVENT,
-                        "payload": event,
-                    })
-                    .to_string();
-                    if tx.send(msg).is_err() {
-                        break;
-                    }
-                }
-            });
-            *session = Some((handle, forward));
-        }
-        Err(err) => emit_event(
-            reply_tx,
-            &acp_client::AgentEvent::Error {
-                message: err.to_string(),
-            },
-        ),
-    }
-}
-
-/// Baixa o agente (se preciso) e inicia a sessão. Cancelado (`cancel`), não emite nada: quem
-/// cancelou já avisou o cliente.
-async fn install_and_start(
-    state: AppState,
-    agent: acp_client::DiscoveredAgent,
-    slot: AcpSlot,
-    cancel: Arc<AtomicBool>,
-    reply_tx: ReplyTx,
-) {
-    let root = project_root(&state);
-    let (tx, flag) = (reply_tx.clone(), Arc::clone(&cancel));
-    let installed = tokio::task::spawn_blocking(move || {
-        acp_client::ensure_agent_installed_cancellable(&agent, &flag, |prog| {
-            // O download pode demorar a notar o cancelamento: não mostra progresso depois dele.
-            if !flag.load(Ordering::Relaxed) {
-                emit_event(&tx, &acp_client::AgentEvent::InstallProgress(prog));
-            }
-        })
-    })
-    .await;
-
-    let message = match installed {
-        Ok(Ok(profile)) => {
-            let mut inner = slot.lock();
-            if !cancel.load(Ordering::Relaxed) {
-                inner.install = None;
-                start_session(&state, &profile, &root, &reply_tx, &mut inner.session);
-            }
-            return;
-        }
-        Ok(Err(acp_client::AcpError::Cancelled)) => return,
-        Ok(Err(err)) => err.to_string(),
-        Err(err) => format!("install task failed: {err}"),
-    };
-    if !cancel.load(Ordering::Relaxed) {
-        emit_event(&reply_tx, &acp_client::AgentEvent::Error { message });
-    }
-}
+/// Sessão ACP de um socket (ver [`AcpSlot`]); fim do socket encerra o agente.
+pub(super) use crate::acp_core::AcpSlot;
 
 pub(super) async fn handle_acp_ws_command(
     state: &AppState,
@@ -200,69 +67,21 @@ pub(super) async fn handle_acp_ws_command(
     slot: &AcpSlot,
     reply_tx: &ReplyTx,
 ) {
+    let tx = reply_tx.clone();
+    let ctx = AcpContext {
+        hooks: Arc::new(StateFileHooks {
+            state: state.clone(),
+        }),
+        root: project_root(state),
+        emit: Arc::new(move |event| emit_event(&tx, &event)),
+    };
     if state.public_demo {
-        emit_event(
-            reply_tx,
-            &acp_client::AgentEvent::Error {
-                message: ACP_PUBLIC_DEMO_DISABLED.to_owned(),
-            },
-        );
+        (ctx.emit)(acp_client::AgentEvent::Error {
+            message: ACP_PUBLIC_DEMO_DISABLED.to_owned(),
+        });
         return;
     }
-
-    match cmd {
-        acp_client::AgentCommand::ListAgents => {
-            let tx = reply_tx.clone();
-            tokio::spawn(async move {
-                let agents = tokio::task::spawn_blocking(acp_client::discover_agents_with_registry)
-                    .await
-                    .unwrap_or_else(|_| acp_client::discover_agents());
-                let msg = serde_json::json!({
-                    "type": WS_MSG_ACP_EVENT,
-                    "payload": acp_client::AgentEvent::AgentsUpdated { agents },
-                })
-                .to_string();
-                let _ = tx.send(msg);
-            });
-        }
-        acp_client::AgentCommand::InstallAndConnect { agent } => {
-            disconnect(slot, reply_tx).await;
-            let cancel = Arc::new(AtomicBool::new(false));
-            let task = tokio::spawn(install_and_start(
-                state.clone(),
-                agent,
-                slot.clone(),
-                Arc::clone(&cancel),
-                reply_tx.clone(),
-            ));
-            slot.lock().install = Some(Install { cancel, task });
-        }
-        acp_client::AgentCommand::Connect { profile } => {
-            disconnect(slot, reply_tx).await;
-            let root = project_root(state);
-            start_session(state, &profile, &root, reply_tx, &mut slot.lock().session);
-        }
-        acp_client::AgentCommand::Disconnect => disconnect(slot, reply_tx).await,
-        other => {
-            let handle = slot
-                .lock()
-                .session
-                .as_ref()
-                .map(|(handle, _)| handle.clone());
-            let error = match handle {
-                Some(handle) => handle.send(other).await.err(),
-                None => Some(acp_client::AcpError::Disconnected),
-            };
-            if let Some(err) = error {
-                emit_event(
-                    reply_tx,
-                    &acp_client::AgentEvent::Error {
-                        message: err.to_string(),
-                    },
-                );
-            }
-        }
-    }
+    handle_command(&ctx, cmd, slot).await;
 }
 
 #[cfg(test)]

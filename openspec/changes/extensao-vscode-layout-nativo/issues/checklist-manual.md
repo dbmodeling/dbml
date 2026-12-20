@@ -25,7 +25,7 @@ Verificação manual no VS Code real antes da publicação (Windows e macOS test
 - [ ] **Abrir DBML ao lado**: edição no texto atualiza o diagrama sem salvar; edição no diagrama atualiza o texto.
 - [ ] **Problems**: erro de sintaxe ou ref inválida aparece no painel Problems com linha/coluna e na Status Bar (`$(error) N`).
 - [ ] **Status Bar**: exibe validade, contagem de tabelas/refs e zoom (clique abre QuickPick de zoom).
-- [ ] **Ir para tabela…** (`Ctrl+Shift+O` / `Cmd+Shift+O`): lista tabelas do esquema ativo e centraliza a escolhida.
+- [ ] **Ir para tabela…** (`Ctrl+Alt+G` / `Cmd+Alt+G`; não é `Ctrl+Shift+O`, que é o "Go to Symbol in Editor" do VS Code): lista tabelas do esquema ativo e centraliza a escolhida.
 - [ ] **Walkthrough** "Primeiros passos no DB Modeling" abre sem links quebrados.
 
 ## 4. Desempenho

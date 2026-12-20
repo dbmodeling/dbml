@@ -100,7 +100,7 @@ import { newTableSpotRequest } from './new-table-spot.js';
 import { buildDiagnostics, buildOutline, edgeSelectionName, findEdgeByName } from './outline.js';
 import { PatchQueue } from './patch-queue.js';
 import { CursorSmoother, PresenceOverlay, followViewport, presenceFrame } from './presence.js';
-import { boundsOfNode, boundsOfTableOrBlock, cardPositions, enumPositionKey, type SceneModel } from './scene-model.js';
+import { boundsOfNode, boundsOfTableOrBlock, cardPositions, columnAnchorY, enumPositionKey, type SceneModel } from './scene-model.js';
 import { ScenePipeline } from './scene-pipeline.js';
 import type { LinkTarget } from './scene-renderer.js';
 import type { DbmParser, Rect, Size, SnapGuide, TextPatch, WorldPoint } from './scene-types.js';
@@ -149,7 +149,8 @@ function withoutType<T extends { type: string }>(message: T): Omit<T, 'type'> {
   return data;
 }
 
-type Channel = 'outline' | 'diagnostics' | 'status' | 'selection';
+/** Canal de deduplicação das mensagens publicadas: o próprio `command` de cada uma. */
+type Channel = typeof DIAGRAM_COMMAND.OUTLINE | typeof DIAGRAM_COMMAND.DIAGNOSTICS | typeof DIAGRAM_COMMAND.STATUS | typeof DIAGRAM_COMMAND.SELECTION_CHANGED;
 
 /** Um passo da pilha local de desfazer: posições dos cartões e grupos recolhidos (estado bruto do sidecar). */
 interface LayoutStep {
@@ -193,7 +194,12 @@ export class DiagramApp {
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private statusTimer: ReturnType<typeof setTimeout> | undefined;
   private outline: DiagramOutline | undefined;
-  private readonly sent = { outline: '', diagnostics: '', status: '', selection: '' };
+  private readonly sent: Record<Channel, string> = {
+    [DIAGRAM_COMMAND.OUTLINE]: '',
+    [DIAGRAM_COMMAND.DIAGNOSTICS]: '',
+    [DIAGRAM_COMMAND.STATUS]: '',
+    [DIAGRAM_COMMAND.SELECTION_CHANGED]: '',
+  };
   private pendingReveal: SelectedNode | undefined;
   private readonly focus = new FocusMode();
   /** Sala ao vivo (ADR 0013): estado vindo do host, presença local e camada dos outros participantes. */
@@ -587,16 +593,16 @@ export class DiagramApp {
     if (!analysis) return;
     const outline = buildOutline(analysis);
     this.outline = outline;
-    this.post({ command: DIAGRAM_COMMAND.OUTLINE, ...outline }, 'outline', JSON.stringify(outline));
+    this.post({ command: DIAGRAM_COMMAND.OUTLINE, ...outline }, DIAGRAM_COMMAND.OUTLINE, JSON.stringify(outline));
     const diagnostics = buildDiagnostics(analysis);
-    this.post({ command: DIAGRAM_COMMAND.DIAGNOSTICS, diagnostics }, 'diagnostics', JSON.stringify(diagnostics));
+    this.post({ command: DIAGRAM_COMMAND.DIAGNOSTICS, diagnostics }, DIAGRAM_COMMAND.DIAGNOSTICS, JSON.stringify(diagnostics));
     this.publishStatus();
   }
 
   private publishStatus(): void {
     if (!this.outline || !this.view) return;
     const status = { tables: this.outline.tables.length, refs: this.outline.refs.length, zoom: this.view.viewport.zoom };
-    this.post({ command: DIAGRAM_COMMAND.STATUS, ...status }, 'status', JSON.stringify(status));
+    this.post({ command: DIAGRAM_COMMAND.STATUS, ...status }, DIAGRAM_COMMAND.STATUS, JSON.stringify(status));
   }
 
   private onViewportChange(): void {
@@ -655,7 +661,7 @@ export class DiagramApp {
   private onSelectionChange(): void {
     this.schedulePresence();
     const selection = this.toDiagramSelection(this.selection?.primary);
-    this.post({ command: DIAGRAM_COMMAND.SELECTION_CHANGED, selection }, 'selection', selectionKey(selection));
+    this.post({ command: DIAGRAM_COMMAND.SELECTION_CHANGED, selection }, DIAGRAM_COMMAND.SELECTION_CHANGED, selectionKey(selection));
     if (this.focus.active) {
       const tables = this.focusSeeds();
       if (tables.length > 0) this.focus.reseed(tables);
@@ -698,7 +704,7 @@ export class DiagramApp {
       node = this.view.renderer.elementFor(nodeKind, name) ? { kind: nodeKind, id: name } : undefined;
     }
     if (!node || !this.scene) return;
-    this.sent.selection = selectionKey({ kind, name });
+    this.sent[DIAGRAM_COMMAND.SELECTION_CHANGED] = selectionKey({ kind, name });
     this.selection.set([node]);
     const bounds = boundsOfNode(this.scene, node.kind, node.id);
     if (bounds) this.view.centerOn(bounds);
@@ -882,8 +888,7 @@ export class DiagramApp {
     const table = scene?.tables.find((t) => t.id === from.table);
     const index = table?.rows.findIndex((r) => r.name === from.column) ?? -1;
     if (!scene || !table || index < 0) return undefined;
-    const { row_h } = scene.metrics;
-    return { x: table.x + table.w, y: table.y + scene.rowTop + row_h * index + row_h / 2 };
+    return { x: table.x + table.w, y: table.y + columnAnchorY(scene.metrics, index) };
   }
 
   private marqueeHits(rect: Rect): SelectedNode[] {

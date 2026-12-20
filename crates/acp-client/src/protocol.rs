@@ -4,10 +4,16 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::constants::{PERMISSION_KIND_REJECT_ALWAYS, PERMISSION_KIND_REJECT_ONCE};
+
 /// Configuration for launching an external ACP-compatible agent binary.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentProfile {
+    /// Registry/catalog id of the agent, when it comes from a list. Used to tell whether the
+    /// agent already connected on this machine (see `HANDSHAKE_TIMEOUT_FIRST_RUN`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     /// Human-readable label shown in the UI (for example, `"Claude Code"`).
     #[serde(default)]
     pub label: String,
@@ -27,6 +33,21 @@ impl AgentProfile {
     #[must_use]
     pub fn is_configured(&self) -> bool {
         !self.command.trim().is_empty()
+    }
+}
+
+impl PermissionDecision {
+    /// Resposta do botão "Deny": a opção de rejeição que o agente ofereceu (uma vez; na falta
+    /// dela, sempre). `Cancelled` quer dizer "o turno foi cancelado" no ACP, então só vale quando
+    /// o agente não ofereceu nenhuma rejeição.
+    #[must_use]
+    pub fn deny(options: &[PermissionOptionDto]) -> Self {
+        [PERMISSION_KIND_REJECT_ONCE, PERMISSION_KIND_REJECT_ALWAYS]
+            .iter()
+            .find_map(|kind| options.iter().find(|opt| opt.kind == *kind))
+            .map_or(Self::Cancelled, |opt| Self::Selected {
+                option_id: opt.option_id.clone(),
+            })
     }
 }
 
@@ -69,7 +90,8 @@ impl SchemaContext {
         if let Some(path) = &self.dbml_path
             && !path.is_empty()
         {
-            lines.push(format!("Active DBML file: {path}"));
+            let shown = crate::fs_guard::display_path(std::path::Path::new(path));
+            lines.push(format!("Active DBML file: {}", shown.display()));
         }
         if let Some(table) = &self.selected_table
             && !table.is_empty()
@@ -185,6 +207,58 @@ pub struct ConfigOptionDto {
     pub choices: Vec<ConfigChoiceDto>,
 }
 
+/// One entry of the agent's plan (ACP `plan` update).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanEntryDto {
+    /// What the task aims to accomplish.
+    pub content: String,
+    /// Status string (`"pending"`, `"in_progress"`, `"completed"`).
+    pub status: String,
+}
+
+/// One slash command the agent announced (ACP `available_commands_update`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandDto {
+    /// Command name without the leading `/`.
+    pub name: String,
+    /// Human-readable description.
+    pub description: String,
+}
+
+/// File modification carried by a tool call (ACP `diff` content).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolDiffDto {
+    /// Absolute path of the modified file.
+    pub path: String,
+    /// Original content; absent for new files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_text: Option<String>,
+    /// Content after the modification.
+    pub new_text: String,
+}
+
+impl ToolDiffDto {
+    /// Returns `(added, removed)` line counts, comparing the lines of both texts as multisets.
+    #[must_use]
+    pub fn line_counts(&self) -> (usize, usize) {
+        let mut pool: BTreeMap<&str, usize> = BTreeMap::new();
+        for line in self.old_text.as_deref().unwrap_or_default().lines() {
+            *pool.entry(line).or_default() += 1;
+        }
+        let mut added = 0;
+        for line in self.new_text.lines() {
+            match pool.get_mut(line) {
+                Some(left) if *left > 0 => *left -= 1,
+                _ => added += 1,
+            }
+        }
+        (added, pool.values().sum())
+    }
+}
+
 /// Progress update emitted while downloading or preparing an ACP agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -223,6 +297,14 @@ pub enum AgentCommand {
     Connect {
         /// Agent executable profile.
         profile: AgentProfile,
+        /// Agent session id saved with a conversation being resumed; the core asks the agent to
+        /// `session/load` it when the agent supports that, and opens a new session otherwise.
+        #[serde(
+            default,
+            rename = "resumeSessionId",
+            skip_serializing_if = "Option::is_none"
+        )]
+        resume_session_id: Option<String>,
     },
     /// Stop the active ACP session and terminate the agent subprocess.
     Disconnect,
@@ -307,6 +389,19 @@ pub enum AgentEvent {
         title: String,
         /// Status string (`"pending"`, `"in_progress"`, `"completed"`, `"failed"`).
         status: String,
+        /// File diffs carried by the call; empty when the update brings no content.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        diffs: Vec<ToolDiffDto>,
+    },
+    /// The agent's plan: always the full list, replacing the previous one.
+    Plan {
+        /// Plan entries with the current status of each.
+        entries: Vec<PlanEntryDto>,
+    },
+    /// Slash commands the agent announced: always the full list.
+    Commands {
+        /// Available commands.
+        list: Vec<CommandDto>,
     },
     /// The agent requested explicit user permission before proceeding.
     PermissionRequested {
@@ -323,9 +418,12 @@ pub enum AgentEvent {
         /// Methods to offer as buttons.
         methods: Vec<AuthMethodDto>,
     },
+    /// A resumed conversation got a new session: the agent cannot (or failed to) load the old one,
+    /// so the transcript is only the saved history and the agent does not remember it.
+    ContextNotRestored,
     /// The active prompt turn finished.
     TurnCompleted {
-        /// Stop reason string reported by the ACP agent.
+        /// Stop reason in ACP wire form (`"end_turn"`, `"max_tokens"`, `"cancelled"`, ...).
         #[serde(rename = "stopReason")]
         stop_reason: String,
     },
@@ -347,6 +445,9 @@ pub enum AgentEvent {
     AgentsUpdated {
         /// Discovered and registry agents sorted with runnable agents first.
         agents: Vec<crate::registry::DiscoveredAgent>,
+        /// Problems that hid some source of agents; shown next to the list.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        warnings: Vec<String>,
     },
     /// Download/extraction progress while installing an ACP agent.
     InstallProgress(InstallProgressDto),
@@ -423,6 +524,32 @@ mod tests {
     }
 
     #[test]
+    fn resume_messages_use_camel_case_on_the_wire() {
+        assert_eq!(
+            serde_json::to_string(&AgentEvent::ContextNotRestored).unwrap(),
+            r#"{"type":"contextNotRestored"}"#
+        );
+        let resume: AgentCommand = serde_json::from_str(
+            r#"{"type":"connect","profile":{"command":"a"},"resumeSessionId":"s1"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            resume,
+            AgentCommand::Connect { resume_session_id: Some(id), .. } if id == "s1"
+        ));
+        // Sem o campo (clientes antigos): conexão nova.
+        let fresh: AgentCommand =
+            serde_json::from_str(r#"{"type":"connect","profile":{"command":"a"}}"#).unwrap();
+        assert!(matches!(
+            fresh,
+            AgentCommand::Connect {
+                resume_session_id: None,
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn schema_context_formats_prefix_when_non_empty() {
         let ctx = SchemaContext {
             dbml_path: Some("app.dbml".to_owned()),
@@ -456,7 +583,98 @@ mod tests {
     }
 
     #[test]
+    fn plan_commands_and_diffs_use_camel_case_on_the_wire() {
+        let plan = AgentEvent::Plan {
+            entries: vec![PlanEntryDto {
+                content: "Criar tabela".to_owned(),
+                status: "in_progress".to_owned(),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&plan).unwrap(),
+            r#"{"type":"plan","entries":[{"content":"Criar tabela","status":"in_progress"}]}"#
+        );
+        let commands = AgentEvent::Commands {
+            list: vec![CommandDto {
+                name: "review".to_owned(),
+                description: "Revisa".to_owned(),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&commands).unwrap(),
+            r#"{"type":"commands","list":[{"name":"review","description":"Revisa"}]}"#
+        );
+        let tool = AgentEvent::ToolCallUpdated {
+            tool_call_id: "t1".to_owned(),
+            title: "Edit".to_owned(),
+            status: "completed".to_owned(),
+            diffs: vec![ToolDiffDto {
+                path: "/w/a.dbml".to_owned(),
+                old_text: None,
+                new_text: "x".to_owned(),
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&tool).unwrap(),
+            r#"{"type":"toolCallUpdated","toolCallId":"t1","title":"Edit","status":"completed","diffs":[{"path":"/w/a.dbml","newText":"x"}]}"#
+        );
+    }
+
+    #[test]
+    fn diff_counts_added_and_removed_lines() {
+        let diff = ToolDiffDto {
+            path: "a.dbml".to_owned(),
+            old_text: Some("a\nb\nc".to_owned()),
+            new_text: "a\nc\nd\ne".to_owned(),
+        };
+        assert_eq!(diff.line_counts(), (2, 1));
+        let new_file = ToolDiffDto {
+            path: "n.dbml".to_owned(),
+            old_text: None,
+            new_text: "x\ny".to_owned(),
+        };
+        assert_eq!(new_file.line_counts(), (2, 0));
+    }
+
+    #[test]
+    fn deny_picks_the_reject_option_the_agent_offered() {
+        let option = |id: &str, kind: &str| PermissionOptionDto {
+            option_id: id.to_owned(),
+            name: id.to_owned(),
+            kind: kind.to_owned(),
+        };
+        let selected = |id: &str| PermissionDecision::Selected {
+            option_id: id.to_owned(),
+        };
+        let both = [
+            option("a", "allow_once"),
+            option("always-no", "reject_always"),
+            option("no", "reject_once"),
+        ];
+        assert_eq!(PermissionDecision::deny(&both), selected("no"));
+        assert_eq!(PermissionDecision::deny(&both[..2]), selected("always-no"));
+        assert_eq!(
+            PermissionDecision::deny(&both[..1]),
+            PermissionDecision::Cancelled
+        );
+        assert_eq!(PermissionDecision::deny(&[]), PermissionDecision::Cancelled);
+    }
+
+    #[test]
     fn empty_schema_context_returns_none() {
         assert!(SchemaContext::default().format_prompt_prefix().is_none());
+    }
+
+    #[test]
+    fn prompt_prefix_shows_the_path_without_the_verbatim_prefix() {
+        let ctx = SchemaContext {
+            dbml_path: Some(r"\\?\C:\db\schema.dbml".to_owned()),
+            ..SchemaContext::default()
+        };
+        let prefix = ctx.format_prompt_prefix().unwrap();
+        assert!(
+            prefix.contains(r"Active DBML file: C:\db\schema.dbml"),
+            "{prefix}"
+        );
     }
 }

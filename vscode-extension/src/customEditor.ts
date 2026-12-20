@@ -8,17 +8,13 @@ import {
   type HostToDiagram,
   type PresenceBody,
 } from '../shared/protocol.js';
-import type { AcpHost } from './acpHost.js';
-import { webAcpHost } from './acpHost.web.js';
 import { base64ToBytes } from './base64.js';
 import type { CliHost } from './cliHost.js';
 import {
-  ACKNOWLEDGED_COMMANDS,
   CSP_NONCE_BYTES,
   HEX_PAD_CHAR,
   HEX_PAD_LEN,
   HEX_RADIX,
-  NATIVE_FLOW_COMMAND,
   NATIVE_FLOW_TEXT,
   OUTPUT_CHANNEL_NAME,
   SERIALIZED_COMMANDS,
@@ -33,6 +29,7 @@ import {
 import { buildDiagramHtml } from './diagramHtml.js';
 import { DiagramEditorStore } from './diagramStore.js';
 import { ExportRequests, type ExportDataReply } from './exportRequests.js';
+import { ackFor, documentTitle, runSharedCommand, type SharedCommandContext } from './hostCommands.js';
 import { parseDiagramMessage } from './messages.js';
 import { writeSidecarAtomic } from './sidecarFile.js';
 import { displayPath } from './workspaceFiles.js';
@@ -75,7 +72,6 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
   constructor(
     private readonly context: vscode.ExtensionContext,
     _cli?: CliHost,
-    _acp: AcpHost = webAcpHost,
     /** Estado por editor (outline/seleção/status) para as views nativas e a status bar. */
     public readonly store: DiagramEditorStore = new DiagramEditorStore(),
     private log: HostLog | undefined = undefined
@@ -91,11 +87,10 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     context: vscode.ExtensionContext,
     diagnostics: vscode.DiagnosticCollection,
     cli: CliHost,
-    acp: AcpHost = webAcpHost,
     store: DiagramEditorStore = new DiagramEditorStore(),
     log?: HostLog
   ): vscode.Disposable {
-    return DbmlCustomEditorProvider.registerWithProvider(context, diagnostics, cli, acp, store, log).disposable;
+    return DbmlCustomEditorProvider.registerWithProvider(context, diagnostics, cli, store, log).disposable;
   }
 
   /** Como `register`, mas devolve também o provider (as views nativas e a status bar falam com os editores por ele). */
@@ -103,11 +98,10 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
     context: vscode.ExtensionContext,
     diagnostics: vscode.DiagnosticCollection,
     cli: CliHost,
-    acp: AcpHost = webAcpHost,
     store: DiagramEditorStore = new DiagramEditorStore(),
     log?: HostLog
   ): { provider: DbmlCustomEditorProvider; disposable: vscode.Disposable } {
-    const provider = new DbmlCustomEditorProvider(context, cli, acp, store, log);
+    const provider = new DbmlCustomEditorProvider(context, cli, store, log);
     provider.diagnostics = diagnostics;
     context.subscriptions.push(vscode.workspace.onDidCloseTextDocument((document) => diagnostics.delete(document.uri)));
     const disposable = vscode.window.registerCustomEditorProvider(DbmlCustomEditorProvider.viewType, provider, {
@@ -217,7 +211,7 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
       }
     }
 
-    const title = () => document.uri.path.split('/').pop() || 'schema.dbml';
+    const title = () => documentTitle(document.uri);
     const documentId = document.uri.toString();
     // Diagrama reaberto durante uma sala: volta o layout em memória (o do disco pode estar defasado).
     if (this.orphanLayouts.has(documentId)) {
@@ -284,32 +278,25 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
       void vscode.window.showWarningMessage(text);
     };
 
-    /** Patch calculado sobre uma versão que já passou: nada é aplicado; a Webview recebe o estado atual. */
-    const rejectStale = (baseVersion: number): never => {
-      postTextUpdate(true);
-      throw new Error(`Document version changed (webview has ${baseVersion}, current is ${document.version}); state resynced, reapply your change`);
+    // Comandos que a view Properties trata igual (`apply_patch`, `import_sql`) passam por `runSharedCommand`.
+    const sharedCtx: SharedCommandContext = {
+      getDocument: () => document,
+      resync: () => postTextUpdate(true),
+      warn: (text) => warnOnce('edit', text),
+    };
+
+    const acknowledge = async (message: DiagramToHost) => {
+      const result = ackFor(message, document.version);
+      if (result) await webview.postMessage(result);
     };
 
     const handleMessage = async (message: DiagramToHost) => {
       try {
+        if (await runSharedCommand(message, sharedCtx)) {
+          await acknowledge(message);
+          return;
+        }
         switch (message.command) {
-          case DIAGRAM_COMMAND.APPLY_PATCH: {
-            const patch = message.patch;
-            if (message.base_version !== document.version) rejectStale(message.base_version);
-            if (patch.expected_source !== document.getText()) throw new Error('Document changed outside this editor; reload or reconcile changes');
-            const range = new vscode.Range(
-              new vscode.Position(patch.range.start.line, patch.range.start.character),
-              new vscode.Position(patch.range.end.line, patch.range.end.character)
-            );
-            const edit = new vscode.WorkspaceEdit();
-            edit.replace(document.uri, range, patch.new_text);
-            // Integra com o histórico nativo (Ctrl+Z / Ctrl+Y)
-            if (!(await vscode.workspace.applyEdit(edit))) {
-              warnOnce('edit', `Could not apply the change to ${title()}: the editor rejected the edit (is the file read-only?).`);
-              throw new Error('Could not apply edit');
-            }
-            break;
-          }
           case DIAGRAM_COMMAND.SAVE_LAYOUT: {
             // Sala ao vivo: as tabelas movidas vão para a sala; só o Host grava o sidecar no disco.
             this.collab?.onLocalLayout(documentId, message.layout, message.moved ?? []);
@@ -398,24 +385,13 @@ export class DbmlCustomEditorProvider implements vscode.CustomTextEditorProvider
             if (message.id !== undefined) this.exportRequests.settle(message.id, message);
             break;
           }
-          case DIAGRAM_COMMAND.IMPORT_SQL: {
-            await vscode.commands.executeCommand(NATIVE_FLOW_COMMAND.IMPORT_SQL);
-            break;
-          }
           case DIAGRAM_COMMAND.READY: {
             await sendUpdate(true);
             this.collab?.onEditorReady(documentId);
             break;
           }
         }
-        if (message.id != null && ACKNOWLEDGED_COMMANDS.includes(message.command)) {
-          const versioned = message.command === DIAGRAM_COMMAND.APPLY_PATCH;
-          await webview.postMessage(
-            versioned
-              ? { type: DIAGRAM_EVENT.RESULT, id: message.id, version: document.version }
-              : { type: DIAGRAM_EVENT.RESULT, id: message.id }
-          );
-        }
+        await acknowledge(message);
       } catch (err) {
         if (message.id != null) {
           await webview.postMessage({
