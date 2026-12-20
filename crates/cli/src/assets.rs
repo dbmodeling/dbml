@@ -2,7 +2,7 @@ use crate::constants::{
     API_PATH_PREFIX, API_PATH_ROOT, CACHE_CONTROL_IMMUTABLE, CACHE_CONTROL_NO_CACHE,
     CONTENT_TYPE_HTML, CSP_PREFIX, CSP_SUFFIX, DEMO_META_TAG, ETAG_HEADER_CAPACITY, HEAD_OPEN_TAG,
     HEADER_FRAME_DENY, HEADER_NOSNIFF, HEADER_REFERRER_NO_REFERRER, IMMUTABLE_ASSETS_PREFIX,
-    INDEX_HTML_PATH,
+    INDEX_HTML_PATH, MISSING_BUNDLE_HTML,
 };
 use axum::{
     body::Body,
@@ -15,6 +15,12 @@ use std::fmt::Write as _;
 #[derive(RustEmbed)]
 #[folder = "web/"]
 pub struct WebAssets;
+
+/// O `index.html` do bundle, ou a página que manda gerá-lo (clone novo, sem `build-web-assets.sh`).
+fn index_html() -> std::borrow::Cow<'static, [u8]> {
+    WebAssets::get(INDEX_HTML_PATH)
+        .map_or(std::borrow::Cow::Borrowed(MISSING_BUNDLE_HTML), |f| f.data)
+}
 
 /// Script injetado no `index.html`: lê `?token=` da URL aberta pelo terminal uma única vez,
 /// guarda em `sessionStorage` e em memória (`window.__DBML_TOKEN__`), remove o parâmetro com
@@ -101,43 +107,38 @@ fn static_response(uri: &axum::http::Uri, headers: &HeaderMap, demo: bool) -> Re
         path = INDEX_HTML_PATH.to_string();
     }
 
-    match WebAssets::get(&path) {
-        Some(content) if path == INDEX_HTML_PATH => html_response(&content.data, demo),
-        Some(content) => {
-            let etag = format_etag(&content.metadata.sha256_hash());
-            let cache_control = cache_control_for(&path);
-            if if_none_match_hits(headers, &etag) {
-                return Response::builder()
-                    .status(StatusCode::NOT_MODIFIED)
-                    .header(header::ETAG, etag)
-                    .header(header::CACHE_CONTROL, cache_control)
-                    .body(Body::empty())
-                    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
-            }
-            let mime = mime_guess::from_path(&path).first_or_octet_stream();
-            Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, mime.as_ref())
-                .header(header::ETAG, etag)
-                .header(header::CACHE_CONTROL, cache_control)
-                .header(header::X_CONTENT_TYPE_OPTIONS, HEADER_NOSNIFF)
-                .header(header::X_FRAME_OPTIONS, HEADER_FRAME_DENY)
-                .header(header::REFERRER_POLICY, HEADER_REFERRER_NO_REFERRER)
-                .body(Body::from(content.data))
-                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
-        }
-        None => {
-            if path.starts_with(API_PATH_PREFIX) || path == API_PATH_ROOT {
-                return StatusCode::NOT_FOUND.into_response();
-            }
-            // Fallback para index.html (SPA routing)
-            if let Some(content) = WebAssets::get(INDEX_HTML_PATH) {
-                html_response(&content.data, demo)
-            } else {
-                StatusCode::NOT_FOUND.into_response()
-            }
-        }
+    if path == INDEX_HTML_PATH {
+        return html_response(&index_html(), demo);
     }
+
+    let Some(content) = WebAssets::get(&path) else {
+        if path.starts_with(API_PATH_PREFIX) || path == API_PATH_ROOT {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        // Fallback para index.html (SPA routing)
+        return html_response(&index_html(), demo);
+    };
+    let etag = format_etag(&content.metadata.sha256_hash());
+    let cache_control = cache_control_for(&path);
+    if if_none_match_hits(headers, &etag) {
+        return Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(header::ETAG, etag)
+            .header(header::CACHE_CONTROL, cache_control)
+            .body(Body::empty())
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
+    let mime = mime_guess::from_path(&path).first_or_octet_stream();
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime.as_ref())
+        .header(header::ETAG, etag)
+        .header(header::CACHE_CONTROL, cache_control)
+        .header(header::X_CONTENT_TYPE_OPTIONS, HEADER_NOSNIFF)
+        .header(header::X_FRAME_OPTIONS, HEADER_FRAME_DENY)
+        .header(header::REFERRER_POLICY, HEADER_REFERRER_NO_REFERRER)
+        .body(Body::from(content.data))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 #[cfg(test)]
@@ -208,9 +209,11 @@ mod tests {
 
     #[tokio::test]
     async fn static_assets_emit_etag_cache_control_and_304() {
+        // Com o bundle gerado, um asset com hash (imutável); sem ele, o favicon versionado.
         let asset_path = WebAssets::iter()
             .find(|p| p.starts_with(IMMUTABLE_ASSETS_PREFIX))
-            .expect("embedded hashed asset must exist")
+            .or_else(|| WebAssets::iter().find(|p| p.as_ref() != INDEX_HTML_PATH))
+            .expect("crates/cli/web must hold at least the committed favicon")
             .into_owned();
         let uri: axum::http::Uri = format!("/{asset_path}").parse().unwrap();
         let resp = static_handler(uri.clone(), HeaderMap::new()).await;
@@ -225,7 +228,7 @@ mod tests {
             resp.headers()
                 .get(header::CACHE_CONTROL)
                 .and_then(|v| v.to_str().ok()),
-            Some(CACHE_CONTROL_IMMUTABLE)
+            Some(cache_control_for(&asset_path))
         );
         let mut req_headers = HeaderMap::new();
         req_headers.insert(header::IF_NONE_MATCH, etag.parse().unwrap());

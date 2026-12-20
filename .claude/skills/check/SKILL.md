@@ -22,10 +22,6 @@ Não corrija nada sem o usuário pedir. Exceção: se só o `fmt` falhar, ofere�
 
 Antes de commitar, confira também:
 
-1. **Bundle web (`crates/cli/web/`):** o `./scripts/sync-build.sh` no Windows gera um `.wasm` que nunca bate com o do Linux, e o job "Check the committed bundle is up to date" falha. Se o commit muda Rust que entra no Wasm (`crates/core/*`, `crates/dbml-wasm`) ou `packages/canvas-web`, não confie no bundle local: depois do push, baixe o artifact do run que falhou e commite `assets/` + `index.html` (não os favicons):
-   ```bash
-   gh run download <run-id> -n web-bundle-ci -D <pasta-temp>
-   git rm -q crates/cli/web/assets/* && cp <pasta-temp>/assets/* crates/cli/web/assets/ && cp <pasta-temp>/index.html crates/cli/web/
-   ```
+1. **Bundle web (`crates/cli/web/`):** não é versionado (`index.html` e `assets/` estão no `.gitignore`; só os favicons entram no git). O CI e a release geram o seu; o `./scripts/sync-build.sh` local serve só para a CLI local. Nunca commite o bundle, nem o tire do `.gitignore`.
 2. **Bit de execução:** `.sh` novo criado no Windows vai como `100644` e o CI falha com "Permission denied" (exit 126). Rode `git ls-files -s 'scripts/*.sh' 'scripts/**/*.sh' | grep -v ^100755` e corrija com `git update-index --chmod=+x <arquivo>`.
 3. **Código `cfg(unix)`/macOS e testes de canvas do Desktop (`cfg(target_os = "linux")`):** não compilam aqui; só o CI valida.

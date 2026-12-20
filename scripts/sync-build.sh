@@ -31,9 +31,8 @@ echo "==> [1/5] Running Rust core tests..."
 cargo test -p schema -p dbml-syntax -p dbml-analysis -p dbml-edit -p layout -p dbml-wasm
 
 echo "==> [2/5] Building web assets (Wasm -> packages/canvas-web -> crates/cli/web/)..."
-# O bundle versionado (crates/cli/web) é sempre release e sem wasm-opt, para ser reproduzível
-# (o CI o reconstrói e falha se divergir). `--release` aqui só liga o wasm-opt, que reduz o .wasm
-# mas depende da versão do binaryen; use-o para empacotar, não para commitar o bundle.
+# O bundle (crates/cli/web) não é versionado: serve à CLI local. O CI e a release geram o seu.
+# `--release` aqui só liga o wasm-opt, que reduz o .wasm mas depende da versão do binaryen.
 if [[ "$MODE" == "--release" ]]; then
   ./scripts/build-web-assets.sh --opt
 else

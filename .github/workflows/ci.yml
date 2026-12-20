@@ -311,30 +311,15 @@ jobs:
         run: npm ci
         working-directory: packages/canvas-web
 
+      # The bundle (crates/cli/web) is not committed: built here, and again by release.yml from the
+      # tag. Build it before the tests, so vitest loads the Wasm built from this commit together with
+      # its matching dbml_wasm.js glue.
+      - name: Build web assets (Wasm + canvas-web -> crates/cli/web)
+        run: ./scripts/build-web-assets.sh
+
       - name: canvas-web tests (vitest)
         run: npm test
         working-directory: packages/canvas-web
-
-      - name: Rebuild web assets (Wasm + canvas-web -> crates/cli/web)
-        run: ./scripts/build-web-assets.sh
-
-      # The bundle in crates/cli/web is committed and embedded in the CLI: if it differs from what
-      # the current code generates, someone forgot ./scripts/sync-build.sh and the shipped UI is stale.
-      - name: Check the committed bundle is up to date
-        run: |
-          if [ -n "$(git status --porcelain -- crates/cli/web)" ]; then
-            echo "::error::crates/cli/web is out of date. Run ./scripts/sync-build.sh and commit."
-            git status --short -- crates/cli/web
-            exit 1
-          fi
-
-      - name: Upload the CI-built bundle (divergence diagnostics)
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: web-bundle-ci
-          path: crates/cli/web
-          retention-days: 7
 
       - name: Install VS Code extension dependencies
         run: npm ci

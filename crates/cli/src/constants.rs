@@ -5,6 +5,9 @@ pub const IMPORT_INTO_FLAG: &str = "into";
 
 /// Caminho padrão do documento HTML principal no bundle embutido.
 pub const INDEX_HTML_PATH: &str = "index.html";
+/// Página servida quando `crates/cli/web/` não tem o bundle (ele não é versionado: o CI e a release
+/// o geram). Tem `<head>` para receber o shim do token, como o `index.html` real.
+pub const MISSING_BUNDLE_HTML: &[u8] = b"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>DB Modeling</title></head><body><h1>Web bundle not built</h1><p>Run <code>./scripts/build-web-assets.sh</code> (or <code>./scripts/sync-build.sh</code>) and rebuild the CLI.</p></body></html>";
 /// Content-Type do documento HTML da SPA.
 pub const CONTENT_TYPE_HTML: &str = "text/html; charset=utf-8";
 /// Tag de abertura `<head>` onde o shim de token é inserido.
