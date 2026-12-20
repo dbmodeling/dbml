@@ -6,7 +6,9 @@
 
 **Visual relational database modeling in a fast, native desktop app, interactive web CLI, and VS Code extension. Built in Rust with GPUI and WebAssembly — no Electron, 100% local-first, and pure DBML as the single source of truth.**
 
-[Download](https://github.com/dbmodeling/dbml/releases) · [Highlights](#highlights) · [Installation](#installation--usage) · [Running & Building](#running--building) · [Contributing](#contributing)
+**[Website](https://dbml.vercel.app)** · **[Demo](https://dbml-sandbox.onrender.com/)** · **[Download](https://github.com/dbmodeling/dbml/releases/latest)** · **[Documentation](https://dbml.vercel.app/docs)**
+
+[Highlights](#highlights) · [Installation](#installation--usage) · [Running & Building](#running--building) · [Contributing](#contributing)
 
 **[Try the public demo](https://dbml-sandbox.onrender.com/)** — the demo is public, and nothing you write in it is saved on the server, so export your DBML to keep it.
 
@@ -144,6 +146,6 @@ Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for the worksp
 
 ## Security & License
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), using a certificate by [SignPath Foundation](https://signpath.org/). DB Modeling runs locally with zero telemetry — see [SECURITY.md](SECURITY.md) for details.
+DB Modeling runs locally with zero telemetry — see [SECURITY.md](SECURITY.md) for details.
 
 Licensed under the **[Apache License 2.0](LICENSE)**: free to use, modify and distribute, including commercially, provided the license text and copyright notice are kept. Copyright (c) 2026 Samuel Viana da Silva.
