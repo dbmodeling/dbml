@@ -120,6 +120,45 @@
   ],
   "releases": [
     {
+      "version": "0.9.6",
+      "date": "2026-12-20",
+      "highlights": [
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Relação arrastando até a coluna",
+            "en": "Relationship by dragging to a column"
+          },
+          "detail": {
+            "pt": "Solte o arraste sobre uma coluna da outra tabela para ligar exatamente essas colunas; solte no cabeçalho para ligar à chave primária.",
+            "en": "Drop the drag on a column of the other table to link exactly those columns; drop it on the header to link to the primary key."
+          }
+        },
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Homebrew e CLI avulsa",
+            "en": "Homebrew and standalone CLI"
+          },
+          "detail": {
+            "pt": "No Mac, instale com brew install --cask dbmodeling/tap/db-modeling. Cada release traz a CLI dbml avulsa para Linux, macOS e Windows.",
+            "en": "On a Mac, install with brew install --cask dbmodeling/tap/db-modeling. Every release ships the standalone dbml CLI for Linux, macOS and Windows."
+          }
+        },
+        {
+          "kind": "added",
+          "title": {
+            "pt": "Relatar um problema",
+            "en": "Report a problem"
+          },
+          "detail": {
+            "pt": "A ação Relatar um problema, na paleta de comandos, abre o formulário no GitHub já com versão, sistema e modalidade.",
+            "en": "The Report a problem action in the command palette opens the GitHub form with the version, system and modality already filled in."
+          }
+        }
+      ]
+    },
+    {
       "version": "0.9.5",
       "date": "2026-12-19",
       "highlights": [

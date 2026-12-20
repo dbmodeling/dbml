@@ -23,8 +23,10 @@ vscode-extension/dist/
 # WebAssembly gerado localmente (gerado via cargo build / wasm-bindgen)
 **/wasm/*.wasm
 *.wasm
-# A CLI incorpora esses arquivos no binário durante o build do Cargo.
-!/crates/cli/web/assets/*.wasm
+# Bundle web da CLI: gerado por scripts/build-web-assets.sh (CI e release geram o seu); só os favicons
+# de crates/cli/web/ são versionados. Sem o bundle, a CLI serve uma página que manda gerá-lo.
+/crates/cli/web/index.html
+/crates/cli/web/assets/
 
 # Ferramentas de IA e caches locais
 .claude/*
