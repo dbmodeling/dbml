@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACTION_ID, DIAGRAM_COMMAND, DIAGRAM_EVENT, ELEMENT_KIND } from '../shared/protocol.js';
-import { CLS, DATA, EVENT, EXPORT_OMITTED_RULE_MARKERS, HTML_TAG, KEY, VIEW } from './constants.js';
+import { CLS, DATA, EVENT, EXPORT_OMITTED_RULE_MARKERS, HTML_TAG, KEY, LINK_NEEDS_COLUMN_EN, VIEW } from './constants.js';
 import { DIAGRAM_STYLE_RULES, THEME_VAR } from './styles.js';
 import { THEME_TOKEN, THEME_TOKEN_MAP } from './theme-tokens.js';
 import { FAKE_METRICS } from './test/fakeParser.js';
@@ -48,18 +48,34 @@ describe('criar relação arrastando da coluna', () => {
     expect(ghosts(s)).toHaveLength(0);
     expect(targets(s)).toHaveLength(0);
     const [patch] = s.sent(DIAGRAM_COMMAND.APPLY_PATCH);
-    expect(patch.patch.new_text).toBe('\nRef: b.id_a > a.id');
+    // #307: da coluna de origem para a coluna solta, sem criar coluna
+    expect(patch.patch.new_text).toBe('\nRef: a.id > b.id');
     s.ack();
-    expect(s.app.document?.source).toBe(`${HARNESS_SOURCE}\nRef: b.id_a > a.id`);
+    expect(s.app.document?.source).toBe(`${HARNESS_SOURCE}\nRef: a.id > b.id`);
   });
 
-  it('sobre o cartão (fora das linhas) o alvo é a tabela inteira', () => {
+  it('soltar numa coluna sem id manda add_ref com a coluna de origem e a de destino', () => {
+    const s = setupApp('Table a {}\nTable b {\ncliente_id int [pk]\nnome text\n}\nEnum st {}');
+    startLink(s);
+    upAt(s, TABLE_B_X + 100, ROW_MID_Y + FAKE_METRICS.row_h);
+    expect(s.sent(DIAGRAM_COMMAND.APPLY_PATCH)[0].patch.new_text).toBe('\nRef: a.id > b.nome');
+  });
+
+  it('sobre o cartão (fora das linhas) o alvo é a tabela inteira e vale a PK única', () => {
     const s = setupApp();
     startLink(s);
     moveTo(s, TABLE_B_X + 100, 10);
     expect(targets(s)).toEqual([s.card('b')]);
     upAt(s, TABLE_B_X + 100, 10);
-    expect(s.sent(DIAGRAM_COMMAND.APPLY_PATCH)).toHaveLength(1);
+    expect(s.sent(DIAGRAM_COMMAND.APPLY_PATCH).map((p) => p.patch.new_text)).toEqual(['\nRef: a.id > b.id']);
+  });
+
+  it('cartão sem PK única: nada é gravado e aparece o aviso', () => {
+    const s = setupApp('Table a {}\nTable b {\ntexto text\n}\nEnum st {}');
+    startLink(s);
+    upAt(s, TABLE_B_X + 100, 10);
+    expect(s.sent(DIAGRAM_COMMAND.APPLY_PATCH)).toHaveLength(0);
+    expect(s.root.byClass(CLS.NOTICE)[0]?.textContent).toBe(LINK_NEEDS_COLUMN_EN('b'));
   });
 
   it('fora de qualquer tabela a linha fica inválida e soltar não edita', () => {

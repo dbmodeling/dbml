@@ -50,6 +50,7 @@ import {
   EVENT,
   groupCollapseText,
   HTML_TAG,
+  linkNeedsColumnText,
   KEY,
   LABEL,
   ERROR_EDIT_PREFIX,
@@ -534,7 +535,7 @@ export class DiagramApp {
         if (start) view.renderer.showLinkGhost(start, at, target !== undefined);
         view.renderer.setLinkTarget(target);
       },
-      onLink: (from, target) => this.edit(addRef(from.table, target.table)),
+      onLink: (from, target) => this.link(from, target),
       onMarquee: (rect) => view.renderer.showMarquee(rect),
       marqueeHits: (rect) => this.marqueeHits(rect),
       clearOverlay: () => view.renderer.clearOverlay(),
@@ -880,6 +881,16 @@ export class DiagramApp {
     const index = Math.floor((at.y - table.y - scene.rowTop) / scene.metrics.row_h);
     const row = index >= 0 ? table.rows[index] : undefined;
     return row ? { table: table.id, column: row.name } : { table: table.id };
+  }
+
+  /** Relação por arraste (issue 307): a recusa do núcleo (ex.: destino sem PK única) vira aviso. */
+  private link(from: ColumnRef, target: LinkTarget): void {
+    if (this.readOnly) return;
+    const lang = this.root.ownerDocument.documentElement?.lang;
+    this.queue.submit({
+      command: addRef(from.table, target.table, from.column, target.column),
+      onError: (message) => this.notify(target.column ? message : linkNeedsColumnText(lang, target.table)),
+    });
   }
 
   /** Centro da alça (borda direita da linha) de onde a linha-fantasma sai. */

@@ -151,12 +151,12 @@ pub enum Command {
     AddRef {
         /// Source table name.
         from_table: String,
-        /// Source column name (auto-created if empty).
+        /// Source column name; empty = "link table" (creates the FK column in the target).
         #[serde(default)]
         from_col: String,
         /// Target table name.
         to_table: String,
-        /// Target column name (resolved to primary key if empty).
+        /// Target column name; empty = the target single-column primary key (#307).
         #[serde(default)]
         to_col: String,
     },

@@ -50,6 +50,109 @@ pub(crate) fn add_ref(text: &str, from: (&str, &str), to: (&str, &str)) -> Strin
     out
 }
 
+/// Por que a relação criada arrastando de uma coluna foi recusada (#307).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkError {
+    /// Origem e destino são a mesma tabela (o arraste não cria autorrelação).
+    SameTable,
+    /// A tabela não existe no documento.
+    TableNotFound(String),
+    /// A coluna não existe na tabela.
+    ColumnNotFound {
+        /// Tabela procurada.
+        table: String,
+        /// Coluna ausente.
+        column: String,
+    },
+    /// Soltou fora de uma coluna e o destino não tem PK de uma coluna só.
+    NoSinglePrimaryKey(String),
+}
+
+impl std::fmt::Display for LinkError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SameTable => write!(f, "a table cannot be linked to itself by dragging"),
+            Self::TableNotFound(t) => write!(f, "table not found: {t}"),
+            Self::ColumnNotFound { table, column } => {
+                write!(f, "column not found: {table}.{column}")
+            }
+            Self::NoSinglePrimaryKey(t) => write!(
+                f,
+                "table '{t}' has no single-column primary key: drop on a column"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for LinkError {}
+
+/// PK de uma coluna só (índice `[pk]` ou uma única coluna `[pk]`); composta ou ausente dá `None`.
+fn single_pk(t: &schema::Table) -> Option<&str> {
+    if let Some(ix) = t.indexes.iter().find(|ix| ix.pk) {
+        return match ix.columns.as_slice() {
+            [c] => c.column_name(),
+            _ => None,
+        };
+    }
+    let mut pks = t.columns.iter().filter(|c| c.pk);
+    match (pks.next(), pks.next()) {
+        (Some(c), None) => Some(&c.name),
+        _ => None,
+    }
+}
+
+/// `Ref: from.col > to.col` para a relação por arraste; sem coluna de destino usa a PK única.
+/// Nunca cria coluna; uma Ref igual (em qualquer sentido, inline ou não) devolve o texto intacto.
+pub(crate) fn link_columns(
+    text: &str,
+    from: (&str, &str),
+    to: (&str, Option<&str>),
+) -> Result<String, LinkError> {
+    let model = dbml_analysis::analyze(text);
+    let table = |name: &str| {
+        model
+            .table(name)
+            .ok_or_else(|| LinkError::TableNotFound(name.to_string()))
+    };
+    let has_col = |t: &schema::Table, col: &str| {
+        t.columns
+            .iter()
+            .chain(&t.hidden_columns)
+            .any(|c| c.name == col)
+    };
+    let (ft, tt) = (table(from.0)?, table(to.0)?);
+    if ft.qualified_name() == tt.qualified_name() {
+        return Err(LinkError::SameTable);
+    }
+    let missing = |table: &str, column: &str| LinkError::ColumnNotFound {
+        table: table.to_string(),
+        column: column.to_string(),
+    };
+    if !has_col(ft, from.1) {
+        return Err(missing(from.0, from.1));
+    }
+    let to_col = match to.1 {
+        Some(c) if has_col(tt, c) => c,
+        Some(c) => return Err(missing(to.0, c)),
+        None => single_pk(tt).ok_or_else(|| LinkError::NoSinglePrimaryKey(to.0.to_string()))?,
+    };
+    let (fq, tq) = (ft.qualified_name(), tt.qualified_name());
+    let same = |a: &schema::Endpoint, b: &schema::Endpoint| {
+        a.qualified_table() == fq
+            && a.cols() == [from.1]
+            && b.qualified_table() == tq
+            && b.cols() == [to_col]
+    };
+    if model
+        .refs
+        .iter()
+        .any(|r| same(&r.from, &r.to) || same(&r.to, &r.from))
+    {
+        return Ok(text.to_string());
+    }
+    Ok(add_ref(text, from, (to.0, to_col)))
+}
+
 /// Linka `source_table` à `target_table` criando automaticamente a coluna `id_<source_table>`
 /// (classificada como FK) em `target_table` e adicionando `Ref: target_table.id_<source_table> > source_table.<pk>`.
 #[must_use]

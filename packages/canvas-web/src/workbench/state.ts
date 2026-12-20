@@ -60,7 +60,11 @@ export type Drag =
   /** Bloco de grupo recolhido: arrasta as tabelas escondidas juntas (D4). */
   | { kind: 'block'; name: string; last: Pt }
   | { kind: 'marquee'; start: Pt; now: Pt; base: string[] }
-  | { kind: 'link'; table: string; col: string; now: Pt };
+  /** `target`: tabela (e coluna, se o ponteiro está numa linha) sob o ponteiro, destacada no canvas. */
+  | { kind: 'link'; table: string; col: string; now: Pt; target?: LinkDrop | null };
+
+/** Onde a relação em arraste cai: sem `col`, o núcleo usa a PK única do destino (#307). */
+export type LinkDrop = { table: string; col?: string };
 
 export type SelectedRef = { from_table: string; from_col: string; to_table: string; to_col: string } | null;
 

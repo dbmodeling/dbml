@@ -562,6 +562,14 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Movendo grupo {}", "Moving group {}"),
     ("Movendo enum {}", "Moving enum {}"),
     (
+        "{} não tem PK de uma coluna só: solte a relação numa coluna",
+        "{} has no single-column primary key: drop the relationship on a column",
+    ),
+    (
+        "Não foi possível criar a relação: {}",
+        "Could not create the relationship: {}",
+    ),
+    (
         "Relação de {}.{}: solte na coluna de destino",
         "Relationship from {}.{}: release on the target column",
     ),

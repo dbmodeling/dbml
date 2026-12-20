@@ -1241,6 +1241,19 @@ export const GROUP_COLLAPSE_UI = {
   MINIMAP_FILL_ALPHA_LIGHT: 0.45,
 } as const;
 
+/** Relação por arraste de uma coluna até a coluna de destino (#307), como no Desktop. */
+export const LINK_DRAG_UI = {
+  /** Dica na barra de status durante o arraste. */
+  HINT: 'Relação de {}.{}: solte na coluna de destino',
+  /** Aviso quando a soltura cai fora de uma coluna e o destino não tem PK de uma coluna só. */
+  NEEDS_COLUMN: '{} não tem PK de uma coluna só: solte a relação numa coluna',
+  /** Classe da linha de destino destacada durante o arraste. */
+  TARGET_CLASS: 'link-target',
+  /** Cartão de tabela e linha de coluna sob o ponteiro. */
+  CARD_SELECTOR: '.card[data-table]',
+  ROW_SELECTOR: '.row[data-col]',
+} as const;
+
 /** Rascunho local (`localStorage`) do documento: demo pública e edições feitas sem conexão com o servidor. */
 export const DRAFT = {
   KEY_PREFIX: 'dbml-draft:',

@@ -214,12 +214,24 @@ fn apply_relation_group_command(
     meta: &mut PatchMeta,
 ) -> Result<String, String> {
     Ok(match command {
+        // sem coluna de origem: "Ligar tabela" do inspector (cria a FK); com ela: arraste (#307)
         Command::AddRef {
             from_table,
-            from_col: _,
+            from_col,
             to_table,
             to_col: _,
-        } => dbml_edit::link_tables(source, &from_table, &to_table),
+        } if from_col.is_empty() => dbml_edit::link_tables(source, &from_table, &to_table),
+        Command::AddRef {
+            from_table,
+            from_col,
+            to_table,
+            to_col,
+        } => dbml_edit::link_columns(
+            source,
+            (&from_table, &from_col),
+            (&to_table, Some(to_col.as_str()).filter(|c| !c.is_empty())),
+        )
+        .map_err(|e| e.to_string())?,
         Command::DeleteRef {
             from_table,
             from_col,

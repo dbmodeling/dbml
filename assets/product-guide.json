@@ -48,8 +48,8 @@
         "en": "Drag, connect, and edit"
       },
       "body": {
-        "pt": "Arraste tabelas para posicioná-las e arraste de uma coluna até a tabela de destino para criar uma relação. Clique duas vezes para editar no lugar. Copiar, colar, duplicar e desfazer funcionam como de costume.",
-        "en": "Drag tables to place them, and drag from a column to the target table to create a relationship. Double-click to edit in place. Copy, paste, duplicate, and undo work as usual."
+        "pt": "Arraste tabelas para posicioná-las e arraste de uma coluna até a coluna de destino para criar uma relação. Clique duas vezes para editar no lugar. Copiar, colar, duplicar e desfazer funcionam como de costume.",
+        "en": "Drag tables to place them, and drag from a column to the target column to create a relationship. Double-click to edit in place. Copy, paste, duplicate, and undo work as usual."
       }
     },
     {

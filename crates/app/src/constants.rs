@@ -894,6 +894,11 @@ pub const GROUP_BLOCK_HINT: &str =
 /// Dica ao arrastar uma relação sobre um bloco: não dá para soltar nele.
 pub const GROUP_LINK_DROP_HINT: &str =
     "Grupo {} recolhido: expanda-o para ligar a uma de suas tabelas";
+/// Aviso quando a relação solta no cartão não acha a PK única do destino (#307).
+pub const LINK_NEEDS_COLUMN_NOTICE: &str =
+    "{} não tem PK de uma coluna só: solte a relação numa coluna";
+/// Aviso genérico quando o núcleo recusa a relação por arraste; `{}` é o motivo.
+pub const LINK_REFUSED_NOTICE: &str = "Não foi possível criar a relação: {}";
 /// Prefixos dos IDs de elemento do bloco, do botão de expandir e do botão de recolher.
 pub const ID_GROUP_BLOCK_PREFIX: &str = "group-block";
 pub const ID_GROUP_EXPAND_PREFIX: &str = "group-expand";
