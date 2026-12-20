@@ -124,6 +124,18 @@ Dependabot opens at most one grouped PR per ecosystem every Monday (06:00 Americ
 
 ## Checks Before Opening a Pull Request
 
+Install the git hooks once per clone. They run the checks below before each commit and push, so CI
+failures show up locally first:
+
+```bash
+winget install j178.Prek   # or: cargo install --locked prek / brew install prek
+prek install               # registers pre-commit and pre-push from .pre-commit-config.yaml
+```
+
+The pre-commit hooks are fast: branch name, executable bit on scripts, `cargo fmt`, the web bundle
+kept out of git. The pre-push hooks run clippy, the test suite and the web checks only for the areas
+the push changes. `git push --no-verify` skips them; CI still runs.
+
 CI runs the following checks on pull requests (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
 
 ```bash

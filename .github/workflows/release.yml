@@ -183,14 +183,18 @@ jobs:
           npm test
         working-directory: packages/collab-protocol
 
-      - name: Testes do canvas-web
-        run: |
-          npm ci
-          npm test
+      - name: Instalar dependências do canvas-web
+        run: npm ci
         working-directory: packages/canvas-web
 
+      # Antes dos testes: a cola do wasm-bindgen (src/wasm) não é versionada, e o vitest carrega o
+      # Wasm deste commit, como no job `web` do ci.yml.
       - name: Reconstruir os ativos web (com wasm-opt)
         run: ./scripts/build-web-assets.sh --opt
+
+      - name: Testes do canvas-web
+        run: npm test
+        working-directory: packages/canvas-web
 
       - name: Verificar saídas de build sem referência
         run: ./scripts/check-web-assets.sh

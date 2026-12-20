@@ -22,6 +22,8 @@ vscode-extension/dist/
 
 # WebAssembly gerado localmente (gerado via cargo build / wasm-bindgen)
 **/wasm/*.wasm
+# Cola do wasm-bindgen: gerada junto do .wasm (no Windows sai com outros hashes que no Linux).
+/packages/canvas-web/src/wasm/
 *.wasm
 # Bundle web da CLI: gerado por scripts/build-web-assets.sh (CI e release geram o seu); só os favicons
 # de crates/cli/web/ são versionados. Sem o bundle, a CLI serve uma página que manda gerá-lo.
