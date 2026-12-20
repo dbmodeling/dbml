@@ -4,6 +4,20 @@ on:
   push:
     tags:
       - 'v*'
+    # Push to main that changes the dependency set: only the `warm-cache` job runs. GitHub does not
+    # evaluate `paths` for tag pushes, so every v* tag still triggers the full release.
+    branches: [ main ]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**/Cargo.toml'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - '.github/workflows/release.yml'
+  # Twice a week, `warm-cache` only restores (cache hit, build skipped): that keeps the release
+  # caches accessed, since GitHub evicts entries unused for 7 days and LRU evicts the least used.
+  schedule:
+    - cron: '0 6 * * 1,4'
   workflow_dispatch:
     inputs:
       tag_name:
@@ -42,8 +56,80 @@ jobs:
   # 0. ATIVOS WEB (Wasm + canvas-web) RECONSTRUÍDOS A PARTIR DA TAG
   #    A CLI embute crates/cli/web; não confiamos no bundle commitado.
   # ============================================================
+  # ============================================================
+  # CACHE DE RELEASE AQUECIDO NA MAIN
+  #   Um cache salvo numa tag só serve àquela tag; o da main (branch padrão) serve a todas.
+  #   Este job compila exatamente o que os builds da release compilam (mesmo runner, mesmo
+  #   comando, mesmo shared-key, mesmo `env` do workflow, que entra na chave do rust-cache) e
+  #   salva o cache. Os jobs da tag só restauram (save-if: false). Roda só quando as
+  #   dependências mudam (filtro `paths` acima); a tag seguinte encontra o cache já pronto.
+  #   As CLIs avulsas (build-cli-standalone) não entram por causa da cota de 10 GB. Com os
+  #   builds principais mornos elas podem virar o caminho crítico: medir na primeira tag.
+  #   Crie a tag só depois deste job ficar verde, ou ela sai fria.
+  # ============================================================
+  warm-cache:
+    name: Aquecer cache de release (${{ matrix.key }})
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Manter cada linha igual ao job correspondente: runner, alvo e comando de `cargo build`
+          # (build-linux usa scripts/build-deb.sh; build-macos usa scripts/build-macos.sh arm64).
+          - { key: release-linux, runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, build: "cargo build --release -p app -p dbml-cli" }
+          - { key: release-windows, runner: windows-latest, target: x86_64-pc-windows-msvc, build: "cargo build --locked --release -p app -p dbml-cli -p auto-update-helper" }
+          - { key: release-macos, runner: macos-latest, target: aarch64-apple-darwin, build: "cargo build --release -p app -p dbml-cli" }
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Instalar dependências nativas (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libasound2-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libvulkan-dev \
+            libwayland-dev \
+            libx11-xcb-dev \
+            libxcb1-dev \
+            libxcb-xkb-dev \
+            libssl-dev \
+            libdbus-1-dev
+
+      - name: Instalar Toolchain Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+
+      - name: Cache de compilação
+        id: cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: ${{ matrix.key }}
+          save-if: true
+
+      # A chave ignora a versão das crates do workspace: o bump de versão de cada release muda o
+      # Cargo.lock mas não a chave. Acerto exato = nada novo a salvar, então não compila.
+      - name: Compilar (release)
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: ${{ matrix.build }}
+
   web-bundle:
     name: Ativos web (Wasm + canvas-web)
+    # Push to main only warms the cache (job `warm-cache`); every release job hangs off this one,
+    # so skipping it skips them all.
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:
@@ -59,8 +145,9 @@ jobs:
       - name: Cache de compilação
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: "release-web"
-          # A cache saved on a tag ref only serves that tag: restore only (see ci.yml).
+          # Mesmo cache do job `web` do ci.yml (mesmo runner, mesmo env, mesmo build-web-assets.sh),
+          # que é salvo na main e por isso visível à tag. Só restaura.
+          shared-key: "web-ci"
           save-if: false
 
       - name: Descobrir a versão do wasm-bindgen travada no Cargo.lock
