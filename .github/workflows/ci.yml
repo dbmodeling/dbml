@@ -3,25 +3,27 @@ name: CI
 # How CI works (same 5 lines in CONTRIBUTING.md):
 #  1. PR into develop: a cheap preflight (branch name, changed paths, fmt, scripts), then the full
 #     Linux/Windows/macOS + web suite for the areas the PR touches. This is the gate.
-#  2. Merge into develop: the PR already ran the suite, so nothing is repeated, EXCEPT when the
-#     dependency set changed (Cargo.lock, toolchain, .cargo, npm lockfiles, ci.yml). Only then does
-#     the suite run on develop, because that run is the only one that can save the build cache.
+#  2. Merge into develop: the PR already ran the suite, so only the preflight runs (~1 min).
 #  3. PR develop -> main: nothing is rebuilt; `gate` requires the develop run of that SHA to be green.
-#  4. PR release/* | hotfix/* | dependabot/* -> main, and "Run workflow" on any branch: full suite.
-#  5. The only required check is `CI ok`; a job skipped on purpose counts as ok. Fedora: fedora.yml.
+#  4. Merge into main: full suite, warm, nobody waits for it. It tests the combined tree before a tag
+#     and refreshes the cache. release.yml warms the release cache (job `warm-cache`) when deps change.
+#  5. PR release/* | hotfix/* | dependabot/* -> main, and "Run workflow" on any branch: full suite.
+#  The only required check is `CI ok`; a job skipped on purpose counts as ok. Fedora: fedora.yml.
 #
-# Why the cache is saved only on develop: GitHub scopes a cache to the ref that created it. A PR's
-# cache lives on refs/pull/N/merge and no other run can restore it; it only fills the 10 GB quota
-# and evicts the develop cache. Every PR into develop restores the develop cache (~3.5 min on
-# Windows/macOS); a run with no cache builds ~400 crates from scratch (~16-20 min measured).
+# Why the cache is saved only on main: GitHub scopes a cache to the ref that created it, and any
+# run can also restore the caches of the default branch (main). A cache saved on main therefore
+# serves every PR (into develop or main), develop itself and the release tags; one saved on
+# develop serves only develop and PRs into it, and refreshing it made every merge into develop
+# rebuild the whole suite while the develop -> main PR waited (~17 min). A PR's own cache lives on
+# refs/pull/N/merge, no other run can restore it, and it only fills the 10 GB quota. A run with
+# no cache builds ~400 crates from scratch (~16-20 min measured); a warm one ~3.5 min.
 #
-# Why no merge queue: merge_group runs live on gh-readonly-queue/develop/* refs, which can restore
-# caches only from their own ref and the default branch (main), not from develop. Every queued
-# merge would wait for a cold build, instead of merging at once and testing afterwards, warm.
+# Why no merge queue: merging at once and testing afterwards is faster here than a queue that
+# re-runs the suite for every merge.
 
 on:
   push:
-    branches: [ develop ]
+    branches: [ develop, main ]
   pull_request:
     branches: [ develop, main ]
     types: [ opened, synchronize, reopened, ready_for_review ]
@@ -32,8 +34,8 @@ on:
 permissions:
   contents: read
 
-# New commits on a PR cancel that PR's previous run. Pushes to develop are never cancelled:
-# they save the cache and are what the `gate` job checks.
+# New commits on a PR cancel that PR's previous run. Pushes are never cancelled: the develop run
+# is what the `gate` job checks and the main run saves the cache.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -95,25 +97,19 @@ jobs:
           DRAFT: ${{ github.event.pull_request.draft }}
           HEAD_REF: ${{ github.head_ref }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set_all() { for g in rust web scripts; do echo "$g=$1" >> "$GITHUB_OUTPUT"; done; }
           if [ "$EVENT" = "push" ]; then
-            # The PR that produced this commit already ran the suite. Re-run the heavy jobs only
-            # when the dependency set changed: the cache holds dependencies only (rust-cache never
-            # stores workspace crates) and cache keys are immutable, so any other push could not
-            # save anything new. A new branch or an unreachable BEFORE runs everything.
+            # develop: the PR that produced this commit already ran the suite; only the preflight.
+            # main: always the full suite, warm and waited on by nobody. It is the only run that tests
+            # the combined tree (two green PRs can still break together) before a tag, and the only
+            # one that saves the cache; rust-cache skips the save when the key did not change.
             echo "scripts=true" >> "$GITHUB_OUTPUT"
-            if [ -z "$BEFORE" ] || [ "${BEFORE//0/}" = "" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-              echo "push without a usable BEFORE: run everything"; set_all true; exit 0
-            fi
-            files="$(git diff --name-only "$BEFORE" HEAD)"
-            echo "$files"
-            if grep -Eq '^(Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo/|\.github/workflows/ci\.yml$|packages/[^/]+/package-lock\.json$|vscode-extension/package-lock\.json$)' <<< "$files"; then
-              echo "dependency set changed: run the suite and refresh the develop cache"
-              set_all true
+            if [ "$REF_NAME" = "main" ]; then
+              echo "push to main: full suite (combined tree + cache refresh)"; set_all true
             else
-              echo "dependencies unchanged: PR already tested this code, no cache to refresh"
+              echo "push to ${REF_NAME}: the PR already ran the suite"
               echo "rust=false" >> "$GITHUB_OUTPUT"; echo "web=false" >> "$GITHUB_OUTPUT"
             fi
             exit 0
@@ -183,6 +179,11 @@ jobs:
     if: needs.preflight.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      # link.exe is the slow part of the Windows test build (~35 test binaries, each linking the
+      # whole dependency graph). rust-lld ships with the toolchain; rustc finds it in the sysroot.
+      # Only read for the MSVC target, so Linux/macOS are unaffected.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     strategy:
       fail-fast: false
       matrix:
@@ -221,10 +222,19 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: "workspace-ci-${{ matrix.os }}"
-          save-if: ${{ github.ref == 'refs/heads/develop' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # Linux only: clippy builds in check mode, so on Windows/macOS it was a second compile of the
+      # whole workspace (~1.5 min) on top of cargo test. Same split as Bevy (lints on Linux, tests on
+      # all 3 OSes). Code under cfg(windows) / cfg(target_os = "macos") is not linted here.
       - name: Lint (cargo clippy)
+        if: runner.os == 'Linux'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      # The Windows-only code lives in these two small crates (~30 s): lint it where it compiles.
+      - name: Lint Windows-only code (cargo clippy)
+        if: runner.os == 'Windows'
+        run: cargo clippy --locked -p auto-update-helper -p updater-net --all-targets -- -D warnings
 
       - name: Test suite (cargo test)
         run: cargo test --locked --workspace
@@ -263,7 +273,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: "web-ci"
-          save-if: ${{ github.ref == 'refs/heads/develop' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Clippy for wasm32
         run: cargo clippy --locked -p dbml-wasm --target wasm32-unknown-unknown -- -D warnings
@@ -341,9 +351,9 @@ jobs:
         run: ./scripts/check-web-assets.sh
 
   # ------------------------------------------------------------------ gate and aggregator
-  # PR develop -> main: the PR head is the same SHA already tested on develop. A PR into main
-  # cannot restore the develop cache, so re-testing would be a cold ~19 min build. Instead,
-  # confirm that run passed. Never passes by omission.
+  # PR develop -> main: every change in that SHA was already tested by the PR that merged it into
+  # develop, so re-testing would repeat ~15 min of work. Instead, confirm the develop run of that
+  # SHA (preflight: fmt, scripts) passed. Never passes by omission.
   gate:
     name: Gate (develop → main)
     if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'develop'
