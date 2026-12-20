@@ -1,6 +1,6 @@
 /**
- * Onde está o `dbml` que roda o `acp-bridge` (ADR 0015): primeiro o que vem dentro do `.vsix`
- * (`bin/<plataforma>-<arquitetura>/dbml[.exe]`), depois o do PATH (instalado com o Desktop; é também
+ * Onde está o `dbml` que roda o `acp-bridge` (ADR 0015): primeiro um `bin/<plataforma>-<arquitetura>/dbml[.exe]`
+ * dentro da extensão (o release publica um `.vsix` único, sem ele), depois o do PATH (instalado com o Desktop; é também
  * o fallback de desenvolvimento: `cargo build -p dbml-cli` e `target/debug` no PATH).
  * Funções puras: o sistema de arquivos entra por `exists`.
  */
