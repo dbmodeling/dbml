@@ -370,7 +370,7 @@ mod tests {
         let out = std::process::Command::new("ps")
             .args(["-o", "stat=", "-p", pid])
             .output()
-            .unwrap();
+            .expect("ps deve rodar no Unix");
         let state = String::from_utf8_lossy(&out.stdout);
         !state.trim().is_empty() && !state.trim().starts_with('Z')
     }
