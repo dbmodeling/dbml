@@ -1003,3 +1003,79 @@ jobs:
             --clientId "$MSSTORE_CLIENT_ID" \
             --clientSecret "$MSSTORE_CLIENT_SECRET"
           msstore publish "$msix" --appId "$MSSTORE_PRODUCT_ID" --replacePackages
+
+  # ============================================================
+  # 6. ATUALIZAÇÃO DO TAP HOMEBREW (dbmodeling/homebrew-tap, #313)
+  #    Reescreve o cask `db-modeling` e a fórmula `dbml` com a versão e os SHA-256 do
+  #    SHA256SUMS.txt da Release (por isso roda depois do `publish`). Só tags estáveis. Sem o
+  #    segredo HOMEBREW_TAP_DEPLOY_KEY (deploy key SSH com escrita só no tap) o passo é pulado
+  #    com aviso. Se a CLI avulsa (#310) faltar na Release, o script falha e o tap não muda.
+  # ============================================================
+  publish-homebrew:
+    name: Atualizar o tap do Homebrew
+    needs: [publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Conferir tag e chave do tap
+        id: gate
+        env:
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::notice::Tag '${tag}' é pré-release: o tap do Homebrew não muda."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "${HOMEBREW_TAP_DEPLOY_KEY}" ]; then
+            echo "::warning::Segredo HOMEBREW_TAP_DEPLOY_KEY ausente: tap do Homebrew não atualizado."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout do repositório
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Checkout do tap
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: dbmodeling/homebrew-tap
+          ref: main
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: tap
+
+      - name: Baixar o SHA256SUMS.txt da Release
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.gate.outputs.tag }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir .
+
+      - name: Gerar cask e fórmula, commit e push no tap
+        if: steps.gate.outputs.run == 'true'
+        env:
+          TAG: ${{ steps.gate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          ./scripts/render-homebrew-tap.sh "$version" SHA256SUMS.txt tap
+          cd tap
+          git add -A
+          if git diff --cached --quiet; then
+            echo "::notice::Tap já está na versão ${version}: nada a publicar."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: db-modeling e dbml ${version}"
+          git push origin HEAD:main

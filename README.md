@@ -62,6 +62,15 @@ Most visual database modeling tools either lock your schemas inside a cloud web 
 - **Windows:** Download `db-modeling-windows-setup.exe` from [GitHub Releases](https://github.com/dbmodeling/dbml/releases) and run the installer. Each release page starts with a table saying which file to download.
   Or install **DB Modeling** from the [Microsoft Store](https://apps.microsoft.com/detail/9p65qrpt34f2): that copy is updated by the Store (not by the app's own updater) and does not include the `dbml` CLI; for the CLI, use the `.exe` installer or the standalone CLI download below.
 - **macOS (Apple Silicon only):** Download `db-modeling-macos-arm64.dmg` (or the `.pkg` installer) from [GitHub Releases](https://github.com/dbmodeling/dbml/releases). The app is Apple Silicon only; there is no Intel Mac build.
+- **Homebrew (macOS and Linux):** from the `dbmodeling/tap` tap (updated on every stable release):
+  ```bash
+  brew install --cask dbmodeling/tap/db-modeling   # the app, Apple Silicon only
+  brew install dbmodeling/tap/dbml                 # the standalone `dbml` CLI (macOS and Linux)
+  ```
+  The app is not signed or notarized, so macOS may call it "damaged" or block it. Remove the quarantine mark and open it again:
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/DB Modeling.app"
+  ```
 - **Linux (Ubuntu / Debian / Fedora):** Needs glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, current Fedora). Download `db-modeling-linux-amd64.deb` or `db-modeling-linux-x86_64.rpm` from [GitHub Releases](https://github.com/dbmodeling/dbml/releases), or run:
   ```bash
   curl -fsSL https://github.com/dbmodeling/dbml/releases/latest/download/db-modeling-install.sh | bash
