@@ -232,7 +232,8 @@ mod tests {
             spawn_acp_session(&profile, dir.path(), Arc::new(DiskFileHooks), None).unwrap();
         let started = tokio::task::spawn_blocking({
             let marker = marker.clone();
-            move || eventually(Duration::from_secs(15), || processes_with(&marker) > 0)
+            // 60s: no runner windows-latest, iniciar o PowerShell + consulta CIM já passou de 15s.
+            move || eventually(Duration::from_secs(60), || processes_with(&marker) > 0)
         })
         .await
         .unwrap();
