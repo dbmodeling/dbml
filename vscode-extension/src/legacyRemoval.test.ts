@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 const EXT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_DIR = join(EXT_DIR, 'dist');
-/** `sync-build.sh --package` grava os `.vsix` aqui. */
-const VSIX_DIR = join(EXT_DIR, '..', 'target', 'vsix');
+/** `npm run package` grava o `.vsix` aqui. */
+const VSIX_DIR = EXT_DIR;
 const BUILD_HINT = 'rode `npm run build` em vscode-extension/ (ou ./scripts/sync-build.sh) antes dos testes';
 const BUILT_BUNDLES = ['extension.cjs', 'extension.web.js', 'diagram.js', 'properties.js'];
 const LEGACY_BUNDLE = 'canvas-web.js';
@@ -68,13 +68,12 @@ describe('remoção do componente antigo (ticket 12)', () => {
     }
   });
 
-  // Só vale quando `sync-build.sh --package` (ou `package-vsix.sh`) gerou um `.vsix` em target/vsix/.
-  it.skipIf(vsixFiles.length === 0)('os .vsix em target/vsix/ não levam canvas-web.js nem fontes (.ts) e levam o dbml', () => {
+  // Só vale quando `npm run package` gerou um `.vsix` em vscode-extension/.
+  it.skipIf(vsixFiles.length === 0)('o .vsix não leva canvas-web.js nem fontes (.ts)', () => {
     for (const file of vsixFiles) {
       const entries = listZipEntries(readFileSync(join(VSIX_DIR, file)));
       expect(entries.filter((e) => e.endsWith(LEGACY_BUNDLE)), file).toEqual([]);
       expect(entries.filter((e) => e.endsWith('.ts')), file).toEqual([]);
-      expect(entries.some((e) => /^extension\/bin\/[^/]+\/dbml(\.exe)?$/.test(e)), `${file}: falta bin/<alvo>/dbml`).toBe(true);
       expect(entries, file).toContain('extension/dist/diagram.js');
     }
   });

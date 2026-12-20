@@ -161,15 +161,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      # O job `package-vscode` refaz o JS da extensão (o `vsce package` roda `npm run build`) com este Wasm.
-      - name: Upload do Wasm do núcleo
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: wasm-core
-          path: packages/canvas-web/src/wasm
-          retention-days: 1
-          if-no-files-found: error
-
   # ============================================================
   # 1. BUILD LINUX (Ubuntu / Debian .deb & Fedora .rpm)
   #    O runner é FIXO em ubuntu-22.04 (glibc 2.35) de propósito (#247): o binário é linkado contra a
@@ -560,100 +551,11 @@ jobs:
           retention-days: 1
 
   # ============================================================
-  # 3b. EXTENSÃO VS CODE POR PLATAFORMA (ADR 0015)
-  #     Um .vsix por alvo, com o `dbml` em bin/<alvo>/: a extensão inicia `dbml acp-bridge` a partir
-  #     dele. Os alvos sem runner aqui (linux-arm64, win32-arm64, darwin-x64) ficam com o .vsix
-  #     universal do job `web-bundle`, que cai no `dbml` do PATH (instalado com o Desktop).
-  # ============================================================
-  package-vscode:
-    name: Extensão VS Code (${{ matrix.target }})
-    needs: web-bundle
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { target: linux-x64, runner: ubuntu-22.04, exe: dbml }
-          - { target: win32-x64, runner: windows-latest, exe: dbml.exe }
-          - { target: darwin-arm64, runner: macos-latest, exe: dbml }
-
-    steps:
-      - name: Checkout do repositório
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Usar o bundle web reconstruído a partir da tag
-        shell: bash
-        run: find crates/cli/web -mindepth 1 -delete
-
-      - name: Baixar o bundle web
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: web-bundle
-          path: crates/cli/web
-
-      - name: Baixar o Wasm do núcleo
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: wasm-core
-          path: packages/canvas-web/src/wasm
-
-      # `libdbus-sys` (cofre de senhas via `keyring`) linka a libdbus do sistema no Linux.
-      - name: Instalar dependências nativas da CLI (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libdbus-1-dev
-
-      - name: Instalar Toolchain Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-
-      - name: Cache de compilação
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: "release-vscode-${{ matrix.target }}"
-          save-if: false
-
-      - name: Compilar a CLI release (dbml)
-        run: cargo build --locked --release -p dbml-cli
-
-      - name: Configurar Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: vscode-extension/package-lock.json
-
-      - name: Instalar as dependências da extensão
-        run: npm ci
-        working-directory: vscode-extension
-
-      - name: Empacotar a extensão para a plataforma
-        shell: bash
-        env:
-          TARGET: ${{ matrix.target }}
-          EXE: ${{ matrix.exe }}
-        run: |
-          set -euo pipefail
-          version="$(jq -r .version vscode-extension/package.json)"
-          ./scripts/package-vsix.sh "${TARGET}" "target/release/${EXE}" \
-            "vsix-dist/dbmodeling-vscode-${version}-${TARGET}.vsix"
-
-      - name: Upload da extensão VS Code (${{ matrix.target }})
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: artifacts-vscode-${{ matrix.target }}
-          path: vsix-dist/*.vsix
-          retention-days: 1
-          if-no-files-found: error
-
-  # ============================================================
   # 4. PUBLICAÇÃO OFICIAL NO GITHUB RELEASES
   # ============================================================
   publish:
     name: Publicar Release Oficial
-    needs: [web-bundle, build-linux, build-windows, build-macos, package-vscode]
+    needs: [web-bundle, build-linux, build-windows, build-macos]
     runs-on: ubuntu-latest
     # Único job com permissão de escrita.
     permissions:
@@ -688,13 +590,6 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: artifacts-vscode
-          path: release-dist
-
-      - name: Baixar as extensões VS Code por plataforma (.vsix)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: artifacts-vscode-*
-          merge-multiple: true
           path: release-dist
 
       # O install.sh baixa este arquivo da mesma tag e confere o SHA-256 antes de instalar.
@@ -869,13 +764,6 @@ jobs:
           name: artifacts-vscode
           path: vsix-dist
 
-      - name: Baixar as extensões VS Code por plataforma (.vsix)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: artifacts-vscode-*
-          merge-multiple: true
-          path: vsix-dist
-
       - name: Configurar Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -899,9 +787,8 @@ jobs:
             echo "::warning::Segredo VSCE_PAT ausente: extensão não publicada no Marketplace (só na Release)."
             exit 0
           fi
-          # O universal (cai no `dbml` do PATH) e um por plataforma, com o `dbml` dentro (ADR 0015).
-          mapfile -t vsix < <(ls vsix-dist/*.vsix)
-          npx -y "@vscode/vsce@${VSCE_VERSION}" publish --packagePath "${vsix[@]}" --skip-duplicate
+          vsix="$(ls vsix-dist/*.vsix)"
+          npx -y "@vscode/vsce@${VSCE_VERSION}" publish --packagePath "${vsix}" --skip-duplicate
 
   # ============================================================
   # 5b. PUBLICAÇÃO DA EXTENSÃO NO OPEN VSX (Cursor, Windsurf, VSCodium)
@@ -920,13 +807,6 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: artifacts-vscode
-          path: vsix-dist
-
-      - name: Baixar as extensões VS Code por plataforma (.vsix)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: artifacts-vscode-*
-          merge-multiple: true
           path: vsix-dist
 
       - name: Configurar Node.js
@@ -952,10 +832,8 @@ jobs:
             echo "::warning::Segredo OVSX_PAT ausente: extensão não publicada no Open VSX (só na Release)."
             exit 0
           fi
-          # O universal e um por plataforma (ADR 0015): o ovsx publica um arquivo por vez.
-          for vsix in vsix-dist/*.vsix; do
-            npx -y "ovsx@${OVSX_VERSION}" publish "${vsix}" --skip-duplicate
-          done
+          vsix="$(ls vsix-dist/*.vsix)"
+          npx -y "ovsx@${OVSX_VERSION}" publish "${vsix}" --skip-duplicate
 
   publish-msstore:
     name: Publicar MSIX na Microsoft Store
