@@ -12,6 +12,7 @@ import {
   type AgentViewToHost,
   type DiscoveredAgent,
 } from '../shared/agent.js';
+import { CLI_DOWNLOAD_URL } from '../shared/cli.js';
 import { AGENT_ACTION, AGENT_ATTR } from './agent-constants.js';
 import { AGENT_TEXT_EN, AGENT_TEXT_PT } from './agent-i18n.js';
 import { AgentApp, type AgentWindow } from './agent.js';
@@ -63,6 +64,23 @@ describe('AgentApp', () => {
     const app = start('pt-BR');
     app.snapshot({ host: AGENT_HOST_STATUS.NO_BINARY });
     expect(app.root.textContent).toContain(AGENT_TEXT_PT.NO_BINARY);
+  });
+
+  it.each([
+    ['pt-BR', AGENT_TEXT_PT],
+    ['en', AGENT_TEXT_EN],
+  ])('sem o executável auxiliar (%s): oferece o link da CLI avulsa', (lang, text) => {
+    const app = start(lang);
+    app.snapshot({ host: AGENT_HOST_STATUS.NO_BINARY });
+    const link = app.root.findAll((e) => e.tag === 'a')[0];
+    expect(link.getAttribute('href')).toBe(CLI_DOWNLOAD_URL);
+    expect(link.textContent).toBe(text.DOWNLOAD_CLI);
+  });
+
+  it('com o executável presente não há link de download', () => {
+    const app = start();
+    app.snapshot({ host: AGENT_HOST_STATUS.OK });
+    expect(app.root.findAll((e) => e.tag === 'a')).toHaveLength(0);
   });
 
   it('Disconnected depois de um erro oferece Tentar de novo', () => {

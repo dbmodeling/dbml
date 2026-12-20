@@ -154,6 +154,21 @@ impl Shell {
         self.open_sample_doc(window, cx);
     }
 
+    /// Ação `ReportIssue` ("Reportar problema"): abre o formulário de issue no navegador, só com
+    /// versão, sistema e modalidade no link.
+    #[expect(
+        clippy::unused_self,
+        reason = "GPUI cx.listener requires &mut self on action handlers"
+    )]
+    pub(super) fn report_issue(
+        &mut self,
+        _: &crate::actions::ReportIssue,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.open_url(&crate::report_issue::current_report_issue_url());
+    }
+
     pub(super) fn save_session(&self, cx: &App) {
         if self.restoring_session {
             return;

@@ -81,6 +81,18 @@ describe.skipIf(!parser)('núcleo Wasm real: cada ação vira patch textual mín
     expect(linked.updated_source).toContain('// comentário que precisa sobreviver');
   });
 
+  it('relação por arraste (#307): coluna solta, PK única no cabeçalho e recusa sem PK única', () => {
+    const p = pipeline();
+    const src = 'Table pedidos {\n  id int [pk]\n  cliente_ref int\n}\n\nTable clientes {\n  cliente_id int [pk]\n  nome text\n}\n\nTable notas {\n  texto text\n}\n';
+    const onCol = p.applyCommand(src, addRef('pedidos', 'clientes', 'cliente_ref', 'nome'));
+    expect(applyPatch(src, onCol)).toBe(onCol.updated_source);
+    expect(onCol.updated_source).toContain('Ref: pedidos.cliente_ref > clientes.nome');
+    expect(onCol.updated_source).not.toContain('id_pedidos');
+    const onHeader = p.applyCommand(src, addRef('pedidos', 'clientes', 'cliente_ref'));
+    expect(onHeader.updated_source).toContain('Ref: pedidos.cliente_ref > clientes.cliente_id');
+    expect(() => p.applyCommand(src, addRef('pedidos', 'notas', 'cliente_ref'))).toThrow(/notas/);
+  });
+
   it('GroupSelection cria o grupo e Delete do grupo o desfaz', () => {
     const p = pipeline();
     const grouped = p.applyCommand(SOURCE, groupTables(['users', 'orders']));
@@ -154,7 +166,10 @@ describe.skipIf(!parser)('DiagramApp com o núcleo Wasm real', () => {
     svg.dispatch(EVENT.POINTER_MOVE, { ...base, ...over, target: svg });
     svg.dispatch(EVENT.POINTER_UP, { ...base, ...over, target: svg });
     const [patch] = sent(DIAGRAM_COMMAND.APPLY_PATCH);
-    expect(applyPatch(SOURCE, patch.patch)).toContain('Ref: users.id_orders > orders.id');
+    // issue 307: soltar no cabeçalho liga à PK única do destino, sem criar coluna
+    const out = applyPatch(SOURCE, patch.patch);
+    expect(out).toContain('Ref: orders.id > users.id');
+    expect(out).not.toContain('id_orders');
   });
 
   it('clicar numa aresta publica a relação como "orders.user_id → users.id"', () => {

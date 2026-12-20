@@ -67,6 +67,12 @@ impl Restore for Option<String> {
     }
 }
 
+impl<E> Restore for Result<String, E> {
+    fn restore(self, eol: LineEnding) -> Self {
+        self.map(|s| eol.apply(&s))
+    }
+}
+
 /// Executa `f` sobre o texto normalizado para LF e devolve o resultado no terminador original.
 pub(crate) fn preserving<R: Restore>(text: &str, f: impl FnOnce(&str) -> R) -> R {
     let eol = LineEnding::detect(text);

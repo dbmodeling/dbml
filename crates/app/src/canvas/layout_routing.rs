@@ -32,8 +32,8 @@ impl Diagram {
         })
     }
 
-    /// Tabela sob o ponto (mundo), para soltar uma relação em qualquer parte do cartão.
-    pub(super) fn table_at(&self, p: (f32, f32)) -> Option<(String, String)> {
+    /// Tabela sob o ponto (mundo); soltar uma relação fora de uma coluna não escolhe coluna (#307).
+    pub(super) fn table_at(&self, p: (f32, f32)) -> Option<String> {
         self.drawn_schema().tables.iter().find_map(|t| {
             let qname = t.qualified_name();
             let &(x, y) = self.pos.get(&qname)?;
@@ -42,17 +42,7 @@ impl Diagram {
             }
             let inside =
                 p.0 >= x && p.0 <= x + CARD_W && p.1 >= y && p.1 <= y + card_h(t.columns.len());
-            if !inside {
-                return None;
-            }
-            let pk_col = t
-                .columns
-                .iter()
-                .chain(&t.hidden_columns)
-                .find(|c| c.pk)
-                .or_else(|| t.columns.first().or(t.hidden_columns.first()))
-                .map_or_else(|| "id".to_string(), |c| c.name.clone());
-            Some((qname, pk_col))
+            inside.then_some(qname)
         })
     }
 
@@ -268,18 +258,19 @@ impl Diagram {
         cx.notify();
     }
 
-    /// Alvo válido de uma relação em arraste: coluna (ou cartão) de outra tabela.
+    /// Alvo válido de uma relação em arraste: coluna (ou cartão, sem coluna) de outra tabela.
     /// Um bloco recolhido está por cima das tabelas e recusa a relação (orienta a expandir).
     pub(super) fn link_target(
         &self,
         from: &(String, String),
         at: (f32, f32),
-    ) -> Option<(String, String)> {
+    ) -> Option<(String, Option<String>)> {
         if self.block_at(at).is_some() {
             return None;
         }
         self.column_at(at)
-            .or_else(|| self.table_at(at))
+            .map(|(t, c)| (t, Some(c)))
+            .or_else(|| self.table_at(at).map(|t| (t, None)))
             .filter(|to| to.0 != from.0)
     }
 }

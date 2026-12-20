@@ -21,12 +21,10 @@ env:
   RUST_TOOLCHAIN: "1.99.1"
   # Versão exata do rsign2 (minisign) que assina o manifesto de auto-update (job `publish`).
   RSIGN2_VERSION: "0.6.7"
-  # Versão exata do @vscode/vsce que empacota a extensão VS Code (.vsix) no job `web-bundle`.
+  # Versão exata do @vscode/vsce que empacota (job `web-bundle`) e publica (job `publish-vscode`) a extensão VS Code.
   VSCE_VERSION: "4.1.1"
   # Versão exata do Microsoft Store Developer CLI (msstore) que publica o MSIX (job `publish-msstore`).
   MSSTORE_CLI_VERSION: "v0.4.5"
-  # Versão exata do ovsx que publica o mesmo .vsix no Open VSX (job `publish-openvsx`).
-  OVSX_VERSION: "1.5.0"
   # Aliases mantidos SÓ para não quebrar links antigos (install.sh da v0.9.1 baixa o .pkg pelo nome
   # antigo; o site linka o .exe). Repetem o conteúdo de db-modeling-macos-arm64.pkg e
   # db-modeling-windows-setup.exe, então o `publish` os aceita como duplicata (scripts/check-release-duplicates.sh),
@@ -110,9 +108,9 @@ jobs:
       - name: Verificar saídas de build sem referência
         run: ./scripts/check-web-assets.sh
 
-      # --- Extensão VS Code (.vsix) como download da Release --------------------------------------
-      # Enquanto a extensão não está no Marketplace, o .vsix sai como ativo da Release. Ele usa o
-      # Wasm recém-construído acima (packages/canvas-web/src/wasm), nunca um bundle commitado.
+      # --- Extensão VS Code (.vsix), só como artefato interno para o job `publish-vscode` ---------
+      # O .vsix NÃO é anexado à Release (distribuição só pelo Marketplace). Ele usa o Wasm
+      # recém-construído acima (packages/canvas-web/src/wasm), nunca um bundle commitado.
       - name: Conferir a versão da extensão com a tag
         id: vsix_version
         env:
@@ -551,11 +549,154 @@ jobs:
           retention-days: 1
 
   # ============================================================
+  # 3b. CLI `dbml` AVULSA (#310, #280): sem o app Desktop, para CI, Homebrew e quem usa só a extensão
+  #     Linux em musl (estático, qualquer distro). Fora do manifesto de auto-update (ADR 0010):
+  #     o `generate-update-manifest.sh` escolhe os ativos por nome e estes não estão na lista.
+  #     Cada runner executa o próprio binário no smoke test (musl arm64 usa o runner arm64 nativo).
+  # ============================================================
+  build-cli-standalone:
+    name: CLI avulsa (${{ matrix.target }})
+    needs: web-bundle
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-24.04, archive: tar.gz, bin: dbml }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm, archive: tar.gz, bin: dbml }
+          - { target: aarch64-apple-darwin, runner: macos-latest, archive: tar.gz, bin: dbml }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel, archive: tar.gz, bin: dbml }
+          - { target: x86_64-pc-windows-msvc, runner: windows-latest, archive: zip, bin: dbml.exe }
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCHIVE: ${{ matrix.archive }}
+      BIN: ${{ matrix.bin }}
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Usar o bundle web reconstruído a partir da tag
+        shell: bash
+        run: find crates/cli/web -mindepth 1 -delete
+
+      - name: Baixar o bundle web
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-bundle
+          path: crates/cli/web
+
+      # musl-gcc compila o C das dependências (ring, SQLite embutido e o libdbus embutido do cofre de
+      # senhas, ver crates/db-introspect/Cargo.toml) contra a musl; o resultado liga estático.
+      - name: Instalar musl-tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Instalar Toolchain Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+
+      - name: Cache de compilação
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: "release-cli-${{ matrix.target }}"
+          save-if: false
+
+      - name: Compilar a CLI (release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${RUNNER_OS}" = "Linux" ]; then
+            export "CC_${TARGET//-/_}=musl-gcc"
+          fi
+          cargo build --locked --release -p dbml-cli --target "${TARGET}"
+
+      # Binário musl tem de ser estático: nada de libdbus/libc do sistema (o requisito da #310).
+      - name: Conferir que o binário Linux é estático
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          info="$(file "target/${TARGET}/release/${BIN}")"
+          echo "${info}"
+          if ! printf '%s' "${info}" | grep -Eq 'statically linked|static-pie linked'; then
+            echo "::error::O binário ${TARGET} não é estático."
+            exit 1
+          fi
+
+      # `dbml-<versão>-<alvo>.tar.gz` (ou `.zip`), com o binário na raiz do arquivo, e o `.sha256`
+      # no formato aceito por `sha256sum -c` (hash, dois espaços, nome do arquivo).
+      - name: Empacotar e gerar o .sha256
+        shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-+.][0-9A-Za-z.-]+)?$'; then
+            echo "::error::Tag inválida: '$tag' (esperado vMAJOR.MINOR.PATCH)."
+            exit 1
+          fi
+          archive_name="dbml-${tag#v}-${TARGET}.${ARCHIVE}"
+          mkdir -p dist
+          if [ "${ARCHIVE}" = "zip" ]; then
+            (cd "target/${TARGET}/release" && 7z a -tzip "../../../dist/${archive_name}" "${BIN}")
+          else
+            tar -czf "dist/${archive_name}" -C "target/${TARGET}/release" "${BIN}"
+          fi
+          cd dist
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "${archive_name}" > "${archive_name}.sha256"
+          else
+            shasum -a 256 "${archive_name}" > "${archive_name}.sha256"
+          fi
+          cat "${archive_name}.sha256"
+          ls -l
+          echo "ARCHIVE_NAME=${archive_name}" >> "${GITHUB_ENV}"
+
+      # Baixa nada: abre o arquivo recém-gerado, confere a soma e roda o binário que vai para os usuários.
+      - name: Smoke test (sha256sum -c, dbml --version e dbml export)
+        shell: bash
+        run: |
+          set -euo pipefail
+          smoke="${RUNNER_TEMP}/dbml-smoke"
+          rm -rf "${smoke}"
+          mkdir -p "${smoke}"
+          cp "dist/${ARCHIVE_NAME}" "dist/${ARCHIVE_NAME}.sha256" "${smoke}/"
+          cd "${smoke}"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum -c "${ARCHIVE_NAME}.sha256"
+          else
+            shasum -a 256 -c "${ARCHIVE_NAME}.sha256"
+          fi
+          if [ "${ARCHIVE}" = "zip" ]; then
+            7z x -y "${ARCHIVE_NAME}" > /dev/null
+          else
+            tar -xzf "${ARCHIVE_NAME}"
+          fi
+          version="$("./${BIN}" --version)"
+          echo "${version}"
+          printf '%s' "${version}" | grep -Eq '^dbml [0-9]+\.[0-9]+\.[0-9]+'
+          printf 'Table users {\n  id int [pk]\n}\n' > schema.dbml
+          sql="$("./${BIN}" export schema.dbml --dialect postgres)"
+          echo "${sql}"
+          printf '%s' "${sql}" | grep -q 'CREATE TABLE'
+
+      - name: Upload da CLI avulsa
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: artifacts-cli-${{ matrix.target }}
+          path: dist/*
+          retention-days: 1
+
+  # ============================================================
   # 4. PUBLICAÇÃO OFICIAL NO GITHUB RELEASES
   # ============================================================
   publish:
     name: Publicar Release Oficial
-    needs: [web-bundle, build-linux, build-windows, build-macos]
+    needs: [web-bundle, build-linux, build-windows, build-macos, build-cli-standalone]
     runs-on: ubuntu-latest
     # Único job com permissão de escrita.
     permissions:
@@ -567,6 +708,15 @@ jobs:
 
       - name: Criar pasta consolidada de distribuição
         run: mkdir -p release-dist
+
+      # CLI avulsa (#310): 5 arquivos + 5 `.sha256`. Só entram no SHA256SUMS.txt e na Release; o manifesto
+      # de auto-update não os conhece (escolhe os ativos por nome).
+      - name: Baixar a CLI avulsa
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: artifacts-cli-*
+          merge-multiple: true
+          path: release-dist
 
       - name: Baixar artefatos Linux
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -584,12 +734,6 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: artifacts-macos
-          path: release-dist
-
-      - name: Baixar a extensão VS Code (.vsix)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: artifacts-vscode
           path: release-dist
 
       # O install.sh baixa este arquivo da mesma tag e confere o SHA-256 antes de instalar.
@@ -748,9 +892,9 @@ jobs:
 
   # ============================================================
   # 5. PUBLICAÇÃO DA EXTENSÃO NO VS CODE MARKETPLACE
-  #    Mesmo .vsix anexado à Release (sem reempacotar). Só tags estáveis, e só depois de a
-  #    Release estar pública. Sem o segredo VSCE_PAT o passo é pulado com aviso, e a extensão
-  #    continua disponível como download da Release.
+  #    Único canal da extensão: o .vsix vem do artefato interno `artifacts-vscode` (sem reempacotar).
+  #    Só tags estáveis, e só depois de a Release estar pública. Sem o segredo VSCE_PAT o passo é
+  #    pulado com aviso e a extensão não é publicada.
   # ============================================================
   publish-vscode:
     name: Publicar extensão no VS Code Marketplace
@@ -784,56 +928,11 @@ jobs:
             exit 0
           fi
           if [ -z "${VSCE_PAT}" ]; then
-            echo "::warning::Segredo VSCE_PAT ausente: extensão não publicada no Marketplace (só na Release)."
+            echo "::warning::Segredo VSCE_PAT ausente: extensão não publicada no Marketplace."
             exit 0
           fi
           vsix="$(ls vsix-dist/*.vsix)"
           npx -y "@vscode/vsce@${VSCE_VERSION}" publish --packagePath "${vsix}" --skip-duplicate
-
-  # ============================================================
-  # 5b. PUBLICAÇÃO DA EXTENSÃO NO OPEN VSX (Cursor, Windsurf, VSCodium)
-  #     Mesmo .vsix do Marketplace. Só tags estáveis. Sem o segredo OVSX_PAT o passo é
-  #     pulado com aviso (#272). Antes do primeiro publish, uma vez só: assinar o Publisher
-  #     Agreement da Eclipse na conta do token e rodar `npx ovsx create-namespace dbmodeling -p <token>`;
-  #     sem o namespace o job falha (a Release já está pública e não é afetada).
-  # ============================================================
-  publish-openvsx:
-    name: Publicar extensão no Open VSX
-    needs: [publish]
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Baixar a extensão VS Code (.vsix)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: artifacts-vscode
-          path: vsix-dist
-
-      - name: Configurar Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
-
-      # O token entra só por `env:` (o ovsx lê OVSX_PAT). `--skip-duplicate` deixa o job ser
-      # reexecutado sem falhar quando a versão já está publicada.
-      - name: Publicar no Open VSX
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
-          INPUT_TAG: ${{ github.event.inputs.tag_name }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          tag="${INPUT_TAG:-$REF_NAME}"
-          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::notice::Tag '${tag}' é pré-release: a extensão não vai para o Open VSX."
-            exit 0
-          fi
-          if [ -z "${OVSX_PAT}" ]; then
-            echo "::warning::Segredo OVSX_PAT ausente: extensão não publicada no Open VSX (só na Release)."
-            exit 0
-          fi
-          vsix="$(ls vsix-dist/*.vsix)"
-          npx -y "ovsx@${OVSX_VERSION}" publish "${vsix}" --skip-duplicate
 
   publish-msstore:
     name: Publicar MSIX na Microsoft Store
@@ -904,3 +1003,79 @@ jobs:
             --clientId "$MSSTORE_CLIENT_ID" \
             --clientSecret "$MSSTORE_CLIENT_SECRET"
           msstore publish "$msix" --appId "$MSSTORE_PRODUCT_ID" --replacePackages
+
+  # ============================================================
+  # 6. ATUALIZAÇÃO DO TAP HOMEBREW (dbmodeling/homebrew-tap, #313)
+  #    Reescreve o cask `db-modeling` e a fórmula `dbml` com a versão e os SHA-256 do
+  #    SHA256SUMS.txt da Release (por isso roda depois do `publish`). Só tags estáveis. Sem o
+  #    segredo HOMEBREW_TAP_DEPLOY_KEY (deploy key SSH com escrita só no tap) o passo é pulado
+  #    com aviso. Se a CLI avulsa (#310) faltar na Release, o script falha e o tap não muda.
+  # ============================================================
+  publish-homebrew:
+    name: Atualizar o tap do Homebrew
+    needs: [publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Conferir tag e chave do tap
+        id: gate
+        env:
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::notice::Tag '${tag}' é pré-release: o tap do Homebrew não muda."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "${HOMEBREW_TAP_DEPLOY_KEY}" ]; then
+            echo "::warning::Segredo HOMEBREW_TAP_DEPLOY_KEY ausente: tap do Homebrew não atualizado."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout do repositório
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Checkout do tap
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: dbmodeling/homebrew-tap
+          ref: main
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: tap
+
+      - name: Baixar o SHA256SUMS.txt da Release
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.gate.outputs.tag }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir .
+
+      - name: Gerar cask e fórmula, commit e push no tap
+        if: steps.gate.outputs.run == 'true'
+        env:
+          TAG: ${{ steps.gate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          ./scripts/render-homebrew-tap.sh "$version" SHA256SUMS.txt tap
+          cd tap
+          git add -A
+          if git diff --cached --quiet; then
+            echo "::notice::Tap já está na versão ${version}: nada a publicar."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: db-modeling e dbml ${version}"
+          git push origin HEAD:main

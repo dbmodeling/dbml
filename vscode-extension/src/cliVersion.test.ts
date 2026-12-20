@@ -2,6 +2,8 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { CLI_DOWNLOAD_URL } from './constants.js';
+import { CliNotFoundError } from './cliNotFound.js';
 import { checkCli, compareVersions, MIN_CLI_VERSION, parseCliVersion } from './introspect.js';
 
 describe('parseCliVersion', () => {
@@ -61,5 +63,13 @@ describe.skipIf(process.platform === 'win32')('checkCli', () => {
 
   it('CLI ausente orienta a instalação', async () => {
     await expect(checkCli(join(dir, 'nao-existe'))).rejects.toThrow(/releases/);
+  });
+});
+
+describe('checkCli sem a CLI', () => {
+  it('CLI ausente rejeita com CliNotFoundError e o link da release mais recente', async () => {
+    const err = await checkCli(join(tmpdir(), 'dbm-cli-inexistente', 'dbml')).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(CliNotFoundError);
+    expect((err as Error).message).toContain(CLI_DOWNLOAD_URL);
   });
 });

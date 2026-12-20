@@ -10,6 +10,17 @@ pub(super) fn edges_sidecar_target(path: Option<&Path>, blocked: bool) -> Option
     path.filter(|_| !blocked)
 }
 
+/// Texto (já traduzido) do aviso quando o núcleo recusa a relação por arraste.
+fn link_refused_notice(e: &dbml_edit::LinkError) -> String {
+    use crate::constants::{LINK_NEEDS_COLUMN_NOTICE, LINK_REFUSED_NOTICE};
+    match e {
+        dbml_edit::LinkError::NoSinglePrimaryKey(table) => {
+            crate::i18n::t(LINK_NEEDS_COLUMN_NOTICE).replace("{}", table)
+        }
+        other => crate::i18n::t(LINK_REFUSED_NOTICE).replace("{}", &other.to_string()),
+    }
+}
+
 impl Shell {
     pub(super) fn snapshot_of(doc: &Doc, cx: &App) -> crate::history::DocSnapshot {
         let d = doc.diagram.read(cx);
@@ -112,10 +123,15 @@ impl Shell {
     ) {
         match ev {
             DiagramEvent::CreateRef { from, to } => {
-                let (f, t) = (from.clone(), to.clone());
+                let mut refused = None;
                 self.edit_text(false, window, cx, |text| {
-                    Some(dbml_edit::link_tables(text, &f.0, &t.0))
+                    dbml_edit::link_columns(text, (&from.0, &from.1), (&to.0, to.1.as_deref()))
+                        .map_err(|e| refused = Some(e))
+                        .ok()
                 });
+                if let Some(e) = refused {
+                    window.push_notification(link_refused_notice(&e), cx);
+                }
             }
             DiagramEvent::AddColumn(table) => self.add_column_to(table.clone(), window, cx),
             DiagramEvent::Rename(table) => {

@@ -1,0 +1,25 @@
+name: Sugerir melhoria / Suggest an improvement
+description: Uma ideia para o DB Modeling ficar melhor. / An idea to make DB Modeling better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Que problema isso resolve? / What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: O que você propõe? / What do you propose?
+    validations:
+      required: true
+  - type: input
+    id: modalidade
+    attributes:
+      label: Modalidade / Modality
+      description: Desktop, Web, VS Code ou todas. / Desktop, Web, VS Code or all.
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas que você considerou / Alternatives you considered

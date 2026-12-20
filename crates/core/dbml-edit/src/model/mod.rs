@@ -17,9 +17,10 @@ pub(crate) use dependents::{
     block_range, effective_columns, header_tokens, records_header_columns, remove_list_item,
     setting_is, settings,
 };
+pub use refs::LinkError;
 pub use refs::RefUpdate;
 use refs::parse_top_ref_endpoints;
-pub(crate) use refs::{add_ref, delete_ref, link_tables, update_ref};
+pub(crate) use refs::{add_ref, delete_ref, link_columns, link_tables, update_ref};
 pub(crate) use tables::{add_table, delete_table, rename_table};
 
 use dbml_syntax::{SyntaxKind, SyntaxNode, SyntaxToken, descendant_tokens as sig, parse, unquote};

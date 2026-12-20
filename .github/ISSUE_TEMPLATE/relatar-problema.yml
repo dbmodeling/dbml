@@ -1,0 +1,54 @@
+name: Relatar problema / Report a problem
+description: Algo não funciona como deveria. / Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por relatar. Não cole schemas com dados sensíveis: um exemplo mínimo basta.
+        Thanks for reporting. Do not paste schemas with sensitive data: a minimal example is enough.
+  - type: input
+    id: versao
+    attributes:
+      label: Versão / Version
+      description: Em "Sobre" no app, ou `dbml --version`. / From "About" in the app, or `dbml --version`.
+      placeholder: "0.9.5"
+    validations:
+      required: true
+  - type: input
+    id: sistema
+    attributes:
+      label: Sistema / System
+      placeholder: "windows x86_64, macos aarch64, Ubuntu 24.04..."
+    validations:
+      required: true
+  - type: input
+    id: modalidade
+    attributes:
+      label: Modalidade / Modality
+      description: Desktop, Web (`dbml run`) ou VS Code. / Desktop, Web (`dbml run`) or VS Code.
+      placeholder: "Desktop"
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Passos para reproduzir / Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: Resultado esperado / Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: obtido
+    attributes:
+      label: Resultado obtido / Actual result
+      description: Mensagens de erro, logs ou capturas de tela ajudam. / Error messages, logs or screenshots help.
+    validations:
+      required: true

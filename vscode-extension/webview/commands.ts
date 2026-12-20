@@ -146,9 +146,13 @@ export interface RefEnds {
   toCol: string;
 }
 
-export const addRef = (fromTable: string, toTable: string): EditCommand => ({
+/**
+ * Sem `fromCol`: "Ligar tabela" (o núcleo cria a FK no destino). Com ela: relação por arraste (issue 307),
+ * para `toCol` ou, sem ela, para a PK única do destino.
+ */
+export const addRef = (fromTable: string, toTable: string, fromCol = '', toCol = ''): EditCommand => ({
   action: EDIT_ACTION.ADD_REF,
-  payload: { from_table: fromTable, from_col: '', to_table: toTable, to_col: '' },
+  payload: { from_table: fromTable, from_col: fromCol, to_table: toTable, to_col: toCol },
 });
 
 export const deleteRef = (ends: RefEnds): EditCommand => ({

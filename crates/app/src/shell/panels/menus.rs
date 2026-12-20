@@ -72,6 +72,11 @@ fn main_menu(
             Box::new(OpenSample),
         )
         .menu_with_icon(
+            crate::i18n::t("Reportar problema"),
+            Icon::new(IconName::TriangleAlert),
+            Box::new(ReportIssue),
+        )
+        .menu_with_icon(
             crate::i18n::t("Verificar atualizações"),
             Icon::new(IconName::RefreshCw),
             Box::new(CheckForUpdates),

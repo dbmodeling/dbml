@@ -109,7 +109,8 @@ export class OverlayController extends WorkbenchPart {
         <button class="mi" data-act="ShowShortcuts">${ICON('Keyboard', 14)}${t('Atalhos de teclado')}<span class="k">Ctrl /</span></button>
         <button class="mi" data-act="ShowTour">${ICON('Info', 14)}${t('Tour guiado')}</button>
         <button class="mi" data-act="ShowWhatsNew">${ICON('WandSparkles', 14)}${t('O que há de novo')}</button>
-        <button class="mi" data-act="OpenSample">${ICON('FileCode', 14)}${t('Ver exemplo')}</button></div>
+        <button class="mi" data-act="OpenSample">${ICON('FileCode', 14)}${t('Ver exemplo')}</button>
+        <button class="mi" data-act="ReportIssue">${ICON('TriangleAlert', 14)}${t('Reportar problema')}</button></div>
       <div class="menu" style="width:280px">${barsRow}${items}</div>${bars}`;
     if (reopen) m.querySelectorAll('.menu').forEach((n) => n.classList.add('noanim'));
     this.s.wb.appendChild(m);

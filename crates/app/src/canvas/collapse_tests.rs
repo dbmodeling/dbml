@@ -124,7 +124,7 @@ fn collapsing_replaces_tables_with_a_block_and_groups_links() {
             assert_eq!(d.selected_blocks(), [] as [String; 0]);
             assert_eq!(d.pos, before);
             assert!(d.block_links().is_empty());
-            assert_eq!(d.table_at((410., 10.)).map(|t| t.0).as_deref(), Some("a"));
+            assert_eq!(d.table_at((410., 10.)).as_deref(), Some("a"));
         });
     });
 }
@@ -281,7 +281,7 @@ fn compare_mode_and_viewer_do_not_touch_the_collapsed_state() {
             let head = d.schema.clone();
             d.diff = Some(super::tests::diff_session(SCHEMA, &head));
             assert!(d.shown_collapsed().is_empty());
-            assert_eq!(d.table_at(IN_BLOCK).map(|t| t.0).as_deref(), Some("a"));
+            assert_eq!(d.table_at(IN_BLOCK).as_deref(), Some("a"));
             assert!(!d.toggle_group("billing"));
             assert!(!d.set_all_groups_collapsed(false));
             assert_eq!(d.collapsed_groups().len(), 1, "estado salvo intacto");

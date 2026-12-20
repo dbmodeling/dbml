@@ -6,7 +6,9 @@
 
 **Visual relational database modeling in a fast, native desktop app, interactive web CLI, and VS Code extension. Built in Rust with GPUI and WebAssembly — no Electron, 100% local-first, and pure DBML as the single source of truth.**
 
-[Download](https://github.com/dbmodeling/dbml/releases) · [Highlights](#highlights) · [Installation](#installation--usage) · [Running & Building](#running--building) · [Contributing](#contributing)
+**[Website](https://dbml.vercel.app)** · **[Demo](https://dbml-sandbox.onrender.com/)** · **[Download](https://github.com/dbmodeling/dbml/releases/latest)** · **[Documentation](https://dbml.vercel.app/docs)**
+
+[Highlights](#highlights) · [Installation](#installation--usage) · [Running & Building](#running--building) · [Contributing](#contributing)
 
 **[Try the public demo](https://dbml-sandbox.onrender.com/)** — the demo is public, and nothing you write in it is saved on the server, so export your DBML to keep it.
 
@@ -58,8 +60,17 @@ Most visual database modeling tools either lock your schemas inside a cloud web 
 ## Installation & Usage
 
 - **Windows:** Download `db-modeling-windows-setup.exe` from [GitHub Releases](https://github.com/dbmodeling/dbml/releases) and run the installer. Each release page starts with a table saying which file to download.
-  Or install **DB Modeling** from the [Microsoft Store](https://apps.microsoft.com/detail/9p65qrpt34f2): that copy is updated by the Store (not by the app's own updater) and does not include the `dbml` CLI; for the CLI, use the `.exe` installer.
-- **macOS (Apple Silicon only):** Download `db-modeling-macos-arm64.dmg` (or the `.pkg` installer) from [GitHub Releases](https://github.com/dbmodeling/dbml/releases). The app is Apple Silicon only; there is no Intel Mac build.
+  Or install **DB Modeling** from the [Microsoft Store](https://apps.microsoft.com/detail/9p65qrpt34f2): that copy is updated by the Store (not by the app's own updater) and does not include the `dbml` CLI; for the CLI, use the `.exe` installer or the standalone CLI download below.
+- **macOS (Apple Silicon only):** Download `db-modeling-macos-arm64.dmg` (or the `.pkg` installer) from [GitHub Releases](https://github.com/dbmodeling/dbml/releases), or install it with Homebrew: `brew install --cask dbmodeling/tap/db-modeling` (see below). The app is Apple Silicon only; there is no Intel Mac build.
+- **Homebrew (macOS and Linux):** from the `dbmodeling/tap` tap (updated on every stable release):
+  ```bash
+  brew install --cask dbmodeling/tap/db-modeling   # the app, Apple Silicon only
+  brew install dbmodeling/tap/dbml                 # the standalone `dbml` CLI (macOS and Linux)
+  ```
+  The app is not signed or notarized, so macOS may call it "damaged" or block it. Remove the quarantine mark and open it again:
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/DB Modeling.app"
+  ```
 - **Linux (Ubuntu / Debian / Fedora):** Needs glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, current Fedora). Download `db-modeling-linux-amd64.deb` or `db-modeling-linux-x86_64.rpm` from [GitHub Releases](https://github.com/dbmodeling/dbml/releases), or run:
   ```bash
   curl -fsSL https://github.com/dbmodeling/dbml/releases/latest/download/db-modeling-install.sh | bash
@@ -68,8 +79,7 @@ Most visual database modeling tools either lock your schemas inside a cloud web 
   ```bash
   code --install-extension dbmodeling.dbmodeling-vscode
   ```
-  Cursor, Windsurf and VSCodium use [Open VSX](https://open-vsx.org/extension/dbmodeling/dbmodeling-vscode): search for **DB Modeling** in the Extensions view. You can also download `dbmodeling-vscode-<version>.vsix` from [GitHub Releases](https://github.com/dbmodeling/dbml/releases) and install it with **Extensions → … → Install from VSIX…**.
-- **Interactive Web CLI (`dbml`):** Bundled with the Desktop installers (and updated with them). Start a local HTTP + WebSocket server with live reload and two-way persistence:
+- **Interactive Web CLI (`dbml`):** Bundled with the Desktop installers (and updated with them), or as a standalone download without the app (for the Microsoft Store copy, the VS Code extension and CI): `dbml-<version>-<target>.tar.gz` (`.zip` on Windows) plus a `.sha256` file on [GitHub Releases](https://github.com/dbmodeling/dbml/releases), for Linux x64 and arm64 (static musl binary, any distro), macOS Apple Silicon and Intel, and Windows x64. Check it with `sha256sum -c <file>.sha256`; it is unsigned and does not update itself. Start a local HTTP + WebSocket server with live reload and two-way persistence:
   ```bash
   dbml run path/to/schema.dbml     # or `dbml run` to open the current folder
   # Options: --port 3000 --no-open --no-watch
@@ -137,6 +147,13 @@ cargo run -p dbml-cli -- diff old.dbml new.dbml [--format json]
 
 ---
 
+## Getting Help
+
+- **Questions:** ask in [Discussions](https://github.com/dbmodeling/dbml/discussions/categories/q-a).
+- **Bugs:** open a [problem report](https://github.com/dbmodeling/dbml/issues/new?template=relatar-problema.yml), or run **Report a problem** from the command palette (Desktop, Web or VS Code), which fills in the version, system and modality. It never sends your schema.
+- **Ideas:** [suggest an improvement](https://github.com/dbmodeling/dbml/issues/new?template=sugerir-melhoria.yml) or post in [Ideas](https://github.com/dbmodeling/dbml/discussions/categories/ideas).
+- **Security vulnerabilities:** report them privately, as described in [SECURITY.md](SECURITY.md).
+
 ## Contributing
 
 Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for the workspace layout, architecture rules, and CI checks (`cargo fmt`, `cargo clippy`, `cargo test`, and `./scripts/sync-build.sh`).
@@ -145,6 +162,6 @@ Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for the worksp
 
 ## Security & License
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), using a certificate by [SignPath Foundation](https://signpath.org/). DB Modeling runs locally with zero telemetry — see [SECURITY.md](SECURITY.md) for details.
+DB Modeling runs locally with zero telemetry — see [SECURITY.md](SECURITY.md) for details.
 
 Licensed under the **[Apache License 2.0](LICENSE)**: free to use, modify and distribute, including commercially, provided the license text and copyright notice are kept. Copyright (c) 2026 Samuel Viana da Silva.

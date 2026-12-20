@@ -161,6 +161,8 @@ export interface MockState {
   /** Respostas (em ordem) de `showErrorMessage` com botões. */
   errorAnswers: Array<string | undefined>;
   errorItems: string[][];
+  /** URLs abertas por `env.openExternal`. */
+  externalUrls: string[];
   clipboardText: string;
   /** Documentos criados por `openTextDocument({ language, content })` e os mostrados com `showTextDocument`. */
   openedDocuments: Array<{ uri: Uri; language?: string; content: string }>;
@@ -245,6 +247,7 @@ function fresh(): MockState {
     inputBoxCalls: [],
     errorAnswers: [],
     errorItems: [],
+    externalUrls: [],
     clipboardText: '',
     openedDocuments: [],
     shownDocuments: [],
@@ -537,8 +540,14 @@ export const window = {
 };
 
 /** Idioma do VS Code simulado (`vscode.env.language`). */
+export const version = '1.95.0';
+
 export const env = {
   language: 'en',
+  async openExternal(target: Uri): Promise<boolean> {
+    mockState.externalUrls.push(target.toString());
+    return true;
+  },
   clipboard: {
     async readText(): Promise<string> {
       return mockState.clipboardText;

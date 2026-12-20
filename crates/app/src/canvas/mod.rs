@@ -51,9 +51,10 @@ pub type Summary = (Option<String>, Vec<String>, i32, String, usize, usize);
 
 /// Pedidos do canvas que viram edição do DBML (o shell aplica no texto, com undo).
 pub enum DiagramEvent {
+    /// Relação por arraste: `to.1` é a coluna solta (`None` = cartão, o núcleo usa a PK única).
     CreateRef {
         from: (String, String),
-        to: (String, String),
+        to: (String, Option<String>),
     },
     AddColumn(String),
     Rename(String),

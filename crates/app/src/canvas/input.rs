@@ -315,7 +315,7 @@ impl Diagram {
             cx.notify();
             return;
         }
-        let hit = self.table_at(at).map(|(t, _)| t);
+        let hit = self.table_at(at);
         if let Some(t) = &hit
             && !self.is_selected(t)
         {

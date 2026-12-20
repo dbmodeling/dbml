@@ -18,6 +18,7 @@ import type { CliHost } from './cliHost.js';
 import { getTrustedCliPath } from './cliPath.js';
 import { CollabManager } from './collab/manager.js';
 import { registerAgent, type AgentLauncher } from './agentView.js';
+import { registerReportIssue } from './reportIssue.js';
 
 async function openInCanvas(uri: vscode.Uri, column?: vscode.ViewColumn): Promise<void> {
   await vscode.commands.executeCommand('vscode.openWith', uri, DbmlCustomEditorProvider.viewType, column);
@@ -140,6 +141,8 @@ export function activateExtension(
       }
     })
   );
+
+  registerReportIssue(context);
 
   // Primeira ativação da extensão: abre o `sample.dbml` automaticamente apenas se o workspace não tem `.dbml`.
   void maybeOpenFirstRunSample(context, {
