@@ -44,23 +44,23 @@ collab = { path = "crates/collab" }
 collab-rtc = { path = "crates/collab-rtc" }
 
 # Parsing & CST
-logos = "=0.16.1"
+logos = "=0.16.2"
 rowan = "=0.18.0-alpha.2"
 
 # Serialization & Error Handling
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-anyhow = "=1.0.104"
+anyhow = "=1.0.105"
 thiserror = "=2.0.21"
-tracing = "=0.1.44"
-zeroize = "=1.9.1"
+tracing = "=0.1.45"
+zeroize = "=1.9.2"
 
 # Keychain / Secret Storage (crates/db-introspect)
 keyring = { version = "=3.6.3", default-features = false }
 dbus = "=0.9.12"
 
 # Desktop UI & Platform (crates/app)
-gpui-kit = "=0.8.0"
+gpui-kit = "=0.11.0"
 lsp-types = "=0.97.0"
 embed-resource = "=3.0.12"
 
@@ -68,31 +68,31 @@ embed-resource = "=3.0.12"
 agent-client-protocol = { version = "5.6", features = ["process"] }
 clap = { version = "4.5", features = ["derive", "env"] }
 tokio = { version = "1", features = ["full"] }
-tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
 axum = { version = "0.8", features = ["ws"] }
 futures-util = "0.3"
 # Adapta stdio do tokio ao `futures::io` do SDK ACP (Windows: spawn do agente em Job Object)
 tokio-util = { version = "0.7", features = ["compat"] }
-notify = "8"
-rust-embed = "=8.13.0"
+notify = "9"
+rust-embed = "=8.14.0"
 mime_guess = "2.0"
 colored = "3.0"
-opener = "0.7"
+opener = "0.9"
 
 # Live Collaborative Room (crates/collab & crates/collab-rtc)
-yrs = "0.21"
-aes-gcm = "0.10"
-base64 = "0.22"
-getrandom = "0.3"
-similar = "2"
-socket2 = "=0.6.5"
+yrs = "0.28"
+aes-gcm = "0.11"
+base64 = "0.23"
+getrandom = "0.4"
+similar = "3"
+socket2 = "=0.6.7"
 p256 = { version = "=0.14.0", features = ["ecdsa", "sha2"] }
 postcard = { version = "=1.2.0", default-features = false, features = ["alloc"] }
 str0m = { version = "=0.26.0", default-features = false, features = ["rust-crypto"] }
 # DTLS do str0m (mesma versão/features do str0m-rust-crypto) para alongar o prazo de handshake
 dimpl = { version = "=0.9.0", default-features = false, features = ["rust-crypto", "rcgen"] }
 # QR do convite/resposta da sala direta no Desktop (só a matriz de módulos; sem renderizador de imagem)
-qrcode = { version = "=0.14.1", default-features = false }
+qrcode = { version = "=0.15.0", default-features = false }
 
 # WebAssembly (crates/dbml-wasm)
 wasm-bindgen = "0.2"
@@ -100,16 +100,16 @@ serde-wasm-bindgen = "0.6"
 
 # Auto-update (crates/updater)
 semver = "=1.0.28"
-sha2 = "=0.11.1"
-minisign-verify = "=0.3.0"
+sha2 = "=0.11.3"
+minisign-verify = "=0.3.2"
 
 # Auto-update: rede (crates/updater-net)
-ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls"] }
 rustls-native-certs = "=0.8.5"
 url = "=2.5.9"
-fs4 = { version = "=1.1.0", default-features = false, features = ["sync"] }
-windows-sys = "=0.61.2"
-minisign = "=0.10.0"
+fs4 = { version = "=1.1.1", default-features = false, features = ["sync"] }
+windows-sys = "=0.101.0"
+minisign = "=0.11.0"
 libc = "=0.2.191"
 
 # Dev / Testing
