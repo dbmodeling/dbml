@@ -14,7 +14,7 @@ default = ["drivers"]
 drivers = ["dep:sqlx", "dep:tokio", "dep:tiberius", "dep:tokio-util", "dep:rusqlite"]
 # `keychain` habilita o cofre nativo do SO (`KeyringStore`). Fica fora de `default` para que o
 # alvo `wasm32-unknown-unknown` (`dbml-wasm`) continue compilando sem dependências de sistema.
-keychain = ["dep:keyring", "dep:dbus"]
+keychain = ["dep:keyring"]
 # `store` habilita a persistência compartilhada de `connections.json` (`saved::store`) com trava
 # de arquivo (`fs4`) e gravação estritamente atômica (`atomic-write`). Nunca ligar em `dbml-wasm`.
 store = ["dep:fs4", "dep:atomic-write"]
@@ -43,12 +43,6 @@ atomic-write = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
 keyring = { workspace = true, optional = true, features = ["sync-secret-service", "crypto-rust"] }
-
-# CLI avulsa (musl estático, #310): sem `vendored` o `libdbus-sys` liga `libdbus-1.so` via pkg-config e o
-# binário deixa de ser estático. Só no musl o libdbus é compilado junto (C, via `musl-gcc`); os pacotes
-# glibc do Desktop continuam ligando o `libdbus-1` do sistema (`libdbus-1-3` no .deb, `dbus-libs` no .rpm).
-[target.'cfg(all(target_os = "linux", target_env = "musl"))'.dependencies]
-dbus = { workspace = true, optional = true, features = ["vendored"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { workspace = true, optional = true, features = ["apple-native"] }

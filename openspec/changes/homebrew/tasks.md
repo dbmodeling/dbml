@@ -1,8 +1,8 @@
 ## 1. Tap
 
 - [x] 1.1 Criar `dbmodeling/homebrew-tap` (mantenedor) e a credencial de escrita como segredo no dbml (deploy key SSH em vez de token; o segredo se chama `HOMEBREW_TAP_DEPLOY_KEY`)
-- [x] 1.2 Cask `db-modeling` (arm64 apenas, `depends_on arch: :arm64`) e fórmula `dbml` com os binários da CLI avulsa (`scripts/render-homebrew-tap.sh`, com teste em `scripts/tests/homebrew_tap_test.sh`)
-- [ ] 1.3 `brew audit` e `brew install` verdes num Mac Apple Silicon e num Linux
+- [x] 1.2 Cask `db-modeling` (arm64 apenas, `depends_on arch: :arm64`) (`scripts/render-homebrew-tap.sh`, com teste em `scripts/tests/homebrew_tap_test.sh`)
+- [ ] 1.3 `brew audit` e `brew install` verdes num Mac Apple Silicon
 
 ## 2. Release
 
