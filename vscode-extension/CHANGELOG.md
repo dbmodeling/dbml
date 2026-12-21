@@ -5,7 +5,7 @@
 ## 0.9.6 — 2026-12-20
 
 ### Added
-- **Missing `dbml` CLI**: the agent view and **Connect to Database** now explain that the CLI is missing and link to the latest release page, where the standalone CLI (Linux, macOS, Windows) can be downloaded. The message is in English and Portuguese.
+- **Missing `dbml` CLI**: the agent view and **Connect to Database** now explain that the CLI is missing and link to the latest release page, to download the DB Modeling desktop app that includes it. The message is in English and Portuguese.
 
 ## 0.9.5 — 2026-12-19
 

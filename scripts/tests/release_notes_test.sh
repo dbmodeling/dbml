@@ -70,16 +70,6 @@ for name in db-modeling-windows-setup.exe db-modeling-windows-x86_64.msix db-mod
     grep -qF "\`${name}\`" "$ROOT/.github/release-notes-template.md" && ok "template cita ${name}" || fail "template cita ${name}"
 done
 
-# CLI avulsa (#310): a tabela cita o padrão do nome e os 5 alvos, e o release.yml compila exatamente esses alvos.
-OUT="$("$RENDER" v1.2.3)"
-contains "$OUT" 'dbml-1.2.3-<alvo>.tar.gz' && ok "tabela cita o nome da CLI avulsa com a versão" || fail "tabela cita o nome da CLI avulsa"
-contains "$OUT" 'sha256sum -c' && ok "tabela explica como conferir a CLI avulsa" || fail "tabela explica como conferir a CLI avulsa"
-for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-msvc; do
-    grep -qF "\`${target}\`" "$ROOT/.github/release-notes-template.md" && ok "template cita o alvo ${target}" || fail "template cita o alvo ${target}"
-    grep -qE "target: ${target}," "$ROOT/.github/workflows/release.yml" && ok "release.yml compila a CLI avulsa para ${target}" || fail "release.yml compila a CLI avulsa para ${target}"
-done
-grep -q 'dbml.*Microsoft Store\|CLI avulsa' "$ROOT/.github/release-notes-template.md" && ok "linha da Microsoft Store aponta para a CLI avulsa" || fail "linha da Microsoft Store aponta para a CLI avulsa"
-
 # Os aliases com versão no nome (o mesmo arquivo repetido na página) não voltam.
 for pattern in 'db-modeling-v[$]{VERSION}' 'db-modeling-v[$]cleanVersion' 'aarch64[.]dmg'; do
     if grep -rqE "$pattern" "$ROOT/.github/workflows/release.yml" "$ROOT/scripts/build-deb.sh" \

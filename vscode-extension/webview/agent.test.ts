@@ -69,7 +69,7 @@ describe('AgentApp', () => {
   it.each([
     ['pt-BR', AGENT_TEXT_PT],
     ['en', AGENT_TEXT_EN],
-  ])('sem o executável auxiliar (%s): oferece o link da CLI avulsa', (lang, text) => {
+  ])('sem o executável auxiliar (%s): oferece o link de download', (lang, text) => {
     const app = start(lang);
     app.snapshot({ host: AGENT_HOST_STATUS.NO_BINARY });
     const link = app.root.findAll((e) => e.tag === 'a')[0];

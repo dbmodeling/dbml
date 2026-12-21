@@ -105,6 +105,5 @@ Portanto, o inventário de IDs (`ConnectionId`) permanece exclusivamente no `con
 ## 5. Verificação de supply chain (ticket `18`)
 
 - `keyring = "=3.6.3"`, `dbus = "=0.9.12"` e `zeroize = "=1.9.1"` fixados no `Cargo.toml` do workspace; `dbus-secret-service = 4.2.1` travado no `Cargo.lock`.
-- CLI avulsa musl estática (#310): em `target_env = "musl"` o `db-introspect` liga `dbus` com a feature `vendored`, que compila o libdbus junto (via `musl-gcc`) em vez de ligar `libdbus-1.so`; os pacotes glibc seguem com o libdbus do sistema.
 - `deny.toml` verifica advisories/yanked (`yanked = "deny"`), licenças (`MIT OR Apache-2.0` de `keyring`, `dbus-secret-service`, `dbus` e `zeroize` estão na allowlist), e fontes (`crates.io` oficial apenas).
 - `.github/workflows/security.yml` já executa `cargo audit` e `cargo deny --locked check` em PRs/pushes que alteram `Cargo.toml`, `Cargo.lock`, `deny.toml` ou `crates/**/Cargo.toml`.

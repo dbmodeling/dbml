@@ -61,7 +61,7 @@ Cinco changes OpenSpec em `openspec/changes/`, revisados por um revisor sênior 
 | Fase | O que entra | Depende de | Pode rodar em paralelo com |
 |---|---|---|---|
 | **0. Pesquisa e ADRs** (sem código) | <ul><li>`dbml-paridade-2026` §1: sintaxe oficial e corpus</li><li>`servidor-mcp` §1: `rmcp`, VS Code com documento sujo, ADR de segurança</li><li>`import-orm` §1.1: PSL, `schema.rb`, inflector, comandos dos ORMs</li><li>ADR consolidada de exceções de sincronia (`cli-integracao-continua` §1.2 + `import-orm` §1.2)</li></ul> | — | tudo da fase 0 |
-| **1. Base compartilhada** | `migracao-e-drift` §2: <ul><li>projeção física;</li><li>`ref_key` normalizado;</li><li>nomes de constraint estáveis (**incompatível**: muda os nomes do export SQL);</li><li>`destructive_changes`;</li><li>matriz de exit codes do `diff`.</li></ul> | — | `cli-integracao-continua` §2 (`check`), §4 (site) e §5 (binários avulsos) |
+| **1. Base compartilhada** | `migracao-e-drift` §2: <ul><li>projeção física;</li><li>`ref_key` normalizado;</li><li>nomes de constraint estáveis (**incompatível**: muda os nomes do export SQL);</li><li>`destructive_changes`;</li><li>matriz de exit codes do `diff`.</li></ul> | — | `cli-integracao-continua` §2 (`check`) e §4 (site) |
 | **2. Migração e drift** | `migracao-e-drift` §3 a §8 | fase 1 | `cli-integracao-continua` §3 (diff em Markdown), seguido de §6 (Action) |
 | **3. CI completa** | `cli-integracao-continua` §3, §6 e §7 | fase 1 (§2.1, §2.4, §2.5 da migração) | fim da fase 2 |
 | **4. Servidor MCP** | `servidor-mcp` §2 a §8 | fase 1 (`destructive_changes`); a ferramenta de migração entra depois da fase 2 | `import-orm` §2 a §5 (núcleo e runner, sem UI) |
