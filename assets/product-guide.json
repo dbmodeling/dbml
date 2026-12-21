@@ -137,12 +137,12 @@
         {
           "kind": "added",
           "title": {
-            "pt": "Homebrew e CLI avulsa",
-            "en": "Homebrew and standalone CLI"
+            "pt": "Homebrew",
+            "en": "Homebrew"
           },
           "detail": {
-            "pt": "No Mac, instale com brew install --cask dbmodeling/tap/db-modeling. Cada release traz a CLI dbml avulsa para Linux, macOS e Windows.",
-            "en": "On a Mac, install with brew install --cask dbmodeling/tap/db-modeling. Every release ships the standalone dbml CLI for Linux, macOS and Windows."
+            "pt": "No Mac, instale com brew install --cask dbmodeling/tap/db-modeling.",
+            "en": "On a Mac, install with brew install --cask dbmodeling/tap/db-modeling."
           }
         },
         {

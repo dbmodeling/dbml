@@ -1976,7 +1976,6 @@ dependencies = [
  "atomic-write",
  "dbml-analysis",
  "dbml-edit",
- "dbus",
  "fs4",
  "keyring",
  "percent-encoding",
