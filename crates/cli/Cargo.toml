@@ -24,7 +24,7 @@ anyhow.workspace = true
 tracing.workspace = true
 colored.workspace = true
 opener.workspace = true
-getrandom = "0.3"
+getrandom = "0.4"
 base64.workspace = true
 tokio-tungstenite.workspace = true
 ureq.workspace = true
@@ -47,7 +47,7 @@ workspace = true
 
 [dev-dependencies]
 collab = { workspace = true, features = ["conformance"] }
-rusqlite = { version = "=0.42.0", features = ["bundled"] }
+rusqlite = { version = "=0.44.0", features = ["bundled"] }
 tempfile.workspace = true
 
 # O agente falso é este próprio executável (variável `DBML_FAKE_ACP_AGENT`): sem o harness do
